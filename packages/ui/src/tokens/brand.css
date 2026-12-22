@@ -1,0 +1,76 @@
+/* Makola Brand: the landing page layer over the storefront tokens (ADR-049).
+   The landing page uses the storefront palette (storefront.css, on <body>) and
+   adds the few colours only it needs: the red utility bar, the photo hero and
+   the dark footer. `:where()` keeps every rule at
+   zero specificity so component styles win. Fonts: --font-figtree. */
+:where(.theme-brand) {
+  --lp-max: 1240px;
+  --lp-radius: 16px;
+
+  --lp-topbar-bg: #b11111;
+  --lp-topbar-text: #ffffff;
+  --lp-open: #7dffa8;
+  --lp-closed: #ffd0c9;
+  --lp-soon: #ffd166;
+
+  --lp-hero-bg: #1c120c;
+  --lp-hero-text: #ffffff;
+  --lp-hero-muted: rgb(255 255 255 / 90%);
+  --lp-hero-accent: #ffd166;
+  --lp-scrim-strong: rgb(28 18 12 / 76%);
+  --lp-scrim-mid: rgb(28 18 12 / 48%);
+  --lp-scrim-soft: rgb(28 18 12 / 10%);
+  --lp-glass: rgb(255 255 255 / 14%);
+  --lp-glass-line: rgb(255 255 255 / 70%);
+
+  --lp-way-kitchen: #fff3e8;
+  --lp-section-warm: #fff8f1;
+
+  --lp-footer-bg: #191919;
+  --lp-footer-text: #ffffff;
+  --lp-footer-muted: #c9c9c9;
+  --lp-footer-line: rgb(255 255 255 / 16%);
+  --lp-footer-accent: #ffd166;
+}
+html:where(.theme-brand) {
+  scroll-behavior: smooth;
+  scroll-padding-top: 88px;
+  -webkit-text-size-adjust: 100%;
+}
+:where(.theme-brand) body {
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+:where(.theme-brand) a {
+  color: inherit;
+  text-decoration: none;
+}
+:where(.theme-brand) :is(button, input) {
+  font: inherit;
+  color: inherit;
+}
+:where(.theme-brand) button {
+  cursor: pointer;
+}
+:where(.theme-brand) :is(h1, h2, h3) {
+  margin: 0;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+:where(.theme-brand) :focus-visible {
+  outline: 3px solid var(--sf-text);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:where(.theme-brand) {
+    scroll-behavior: auto;
+  }
+  :where(.theme-brand) *,
+  :where(.theme-brand) *::before,
+  :where(.theme-brand) *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

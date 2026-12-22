@@ -1,0 +1,181 @@
+import { defineConfig, devices } from "@playwright/test";
+
+/**
+ * End-to-end tests (ARCHITECTURE §12.3).
+ *
+ * - `hosts`: hostname routing for the five apps (DOMAIN §2).
+ * - `visual`: landing page screenshots against the reference baselines in
+ *   e2e/reference (M1.6). See e2e/README.md for how baselines are captured.
+ * - `behaviour`: landing page behaviour checklist (UI_UX §2.3) and the Kitchen menu register (ADR-049).
+ * - `video-*`: the hero video plays in each browser engine (FR-L-07). The
+ *   chrome and msedge projects use the installed browsers.
+ * - `ui`: the component gallery on admin./_gallery: axe (WCAG 2.2 AA) per
+ *   design language and the keyboard contract of each primitive (M1.7).
+ * - `auth`: customer accounts and unified staff identity against the local
+ *   stack and its demo staff (M1.8). `auth-cookies-*`: the cross-subdomain
+ *   cookie checks in Chrome, Edge and Firefox (`pnpm test:auth-cookies`).
+ *
+ * Tests run against `MAKOLA_E2E_ROOT` (default localtest.me:3000, DOMAIN §3.8). Locally the
+ * production server is started for you; run `pnpm build` first.
+ */
+const root = process.env.MAKOLA_E2E_ROOT ?? "localtest.me:3000";
+const scheme = process.env.MAKOLA_E2E_SCHEME ?? "http";
+const isLocal = /^(localhost|localtest\.me)(:\d+)?$/.test(root);
+
+export default defineConfig({
+  testDir: "e2e",
+  fullyParallel: true,
+  forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 1 : 0,
+  reporter: [["list"]],
+  outputDir: "test-results",
+  snapshotPathTemplate: "{testDir}/reference/{arg}{ext}",
+  expect: {
+    toHaveScreenshot: { maxDiffPixelRatio: 0.005, animations: "disabled", caret: "hide", scale: "css" },
+  },
+  use: {
+    baseURL: `${scheme}://${root}`,
+    timezoneId: "America/Chicago",
+    locale: "en-US",
+    trace: "retain-on-failure",
+  },
+  projects: [
+    { name: "hosts", testMatch: /hosts\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
+    {
+      name: "visual",
+      testMatch: /landing-visual\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"], deviceScaleFactor: 1 },
+    },
+    {
+      name: "admin",
+      testMatch: /admin-(products|orders)\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 }, // sign-in, as for auth
+    },
+    {
+      // kds.spec also enrols gmanager in two-step sign-in, as admin-products does:
+      // it runs after the admin project so the two enrolments never race.
+      name: "kds",
+      testMatch: /kds\.spec\.ts/,
+      dependencies: ["admin"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // pos.spec pairs its own till and screen; it runs after kds.spec, whose
+      // set-up revokes every device of earlier runs.
+      name: "pos",
+      testMatch: /pos\.spec\.ts/,
+      dependencies: ["kds"],
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Opening hours and Ordering (M3.1): kmanager enrols two-step sign-in, as auth.spec
+      // does, so it runs after the auth project.
+      name: "settings",
+      testMatch: /admin-settings\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Customers (M3.2): kmanager enrols two-step sign-in, as the settings project does.
+      name: "customers",
+      testMatch: /admin-customers\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Reports (M3.4): kmanager enrols two-step sign-in, as the customers project does.
+      name: "reports",
+      testMatch: /admin-reports\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"], acceptDownloads: true },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Staff (M3.3): the admin and kmanager enrol two-step sign-in, as the customers project does.
+      name: "staff",
+      testMatch: /admin-staff\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Promotions (M3.5, ADR-079): kmanager enrols two-step sign-in, as the reports project does.
+      name: "promotions",
+      testMatch: /admin-promotions\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Stock and the audit log (M3.7, ADR-080): kmanager and admin enrol two-step sign-in.
+      name: "stock",
+      testMatch: /admin-stock\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Online card payment in Stripe test mode (M3.6, ADR-074): skipped without test keys.
+      // kmanager enrols two-step sign-in, as the settings project does.
+      name: "payments",
+      testMatch: /checkout-payments\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    { name: "ui", testMatch: /ui-gallery\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
+    // The enforced CSP and security headers (M3.8, ADR-077): no page may report a violation.
+    { name: "security", testMatch: /security\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
+    // axe on the real customer and staff screens (M3.8).
+    { name: "a11y", testMatch: /a11y\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
+    {
+      name: "auth",
+      testMatch: /auth(-cookies)?\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+      // Sign-ins hash passwords; under parallel workers they outlast the 5 s default.
+      expect: { timeout: 15_000 },
+    },
+    {
+      name: "auth-cookies-chrome",
+      testMatch: /auth-cookies\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"], channel: "chrome" },
+    },
+    {
+      name: "auth-cookies-edge",
+      testMatch: /auth-cookies\.spec\.ts/,
+      use: { ...devices["Desktop Edge"], channel: "msedge" },
+    },
+    { name: "auth-cookies-firefox", testMatch: /auth-cookies\.spec\.ts/, use: { ...devices["Desktop Firefox"] } },
+    {
+      name: "behaviour",
+      testMatch: /(landing-behaviour|kitchen-register|kitchen-checkout)\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    { name: "video-chromium", testMatch: /landing-video\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
+    {
+      name: "video-chrome",
+      testMatch: /landing-video\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"], channel: "chrome" },
+    },
+    {
+      name: "video-edge",
+      testMatch: /landing-video\.spec\.ts/,
+      use: { ...devices["Desktop Edge"], channel: "msedge" },
+    },
+    { name: "video-firefox", testMatch: /landing-video\.spec\.ts/, use: { ...devices["Desktop Firefox"] } },
+    { name: "video-webkit", testMatch: /landing-video\.spec\.ts/, use: { ...devices["Desktop Safari"] } },
+  ],
+  webServer: isLocal
+    ? {
+        command: "pnpm start",
+        url: `${scheme}://${root}/api/health`,
+        reuseExistingServer: true,
+        timeout: 60_000,
+      }
+    : undefined,
+});

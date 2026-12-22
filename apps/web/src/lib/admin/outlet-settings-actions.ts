@@ -1,0 +1,159 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { makolaErrorCode } from "@makola/domain";
+import { requireWorkspace } from "@/lib/auth/staff";
+import { stripeConfig } from "@/lib/payments/stripe";
+import type { DeliveryPayload, OrderingInput, TimeRange } from "./outlet-settings";
+
+/**
+ * Admin → Opening hours and Ordering (M3.1, ADR-066). The database checks every
+ * call again: settings.edit at the outlet, with two-step verification.
+ */
+
+export interface SettingsActionResult {
+  readonly ok: boolean;
+  readonly error?: string;
+}
+
+const FORBIDDEN =
+  "Only the Kitchen manager can change this, signed in with two-step verification. Sign out and back in if you just set it up.";
+
+function friendly(message: string): SettingsActionResult {
+  switch (makolaErrorCode(message)) {
+    case "FORBIDDEN":
+    case "MFA_REQUIRED":
+      return { ok: false, error: FORBIDDEN };
+    case "NOT_CONFIGURED":
+      return {
+        ok: false,
+        error:
+          "The payments job is not set up on the database yet, so unpaid orders could not expire. See the setup guide.",
+      };
+    case "INVALID_INPUT": {
+      const text = message.split(": ").slice(1).join(": ");
+      return { ok: false, error: text ? text[0]!.toUpperCase() + text.slice(1) + "." : "Check the details." };
+    }
+    default:
+      return { ok: false, error: "Something went wrong. Please try again." };
+  }
+}
+
+async function rpc(fn: string, args: Record<string, unknown>): Promise<SettingsActionResult> {
+  const { context } = await requireWorkspace("admin.kitchen");
+  const { error } = await context.client.rpc(fn as never, args as never);
+  revalidatePath("/kitchen/hours");
+  revalidatePath("/kitchen/ordering");
+  return error ? friendly(error.message) : { ok: true };
+}
+
+const isId = (id: string) => /^[0-9a-f-]{36}$/i.test(id);
+const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+const cleanRanges = (ranges: readonly TimeRange[]) =>
+  ranges.slice(0, 3).map((r) => ({ opens_at: String(r.opens_at), closes_at: String(r.closes_at) }));
+
+export async function saveOrdering(outletId: string, s: OrderingInput) {
+  if (!isId(outletId)) return { ok: false, error: "Check the details." };
+  return rpc("save_outlet_ordering", {
+    p_division_location_id: outletId,
+    p: {
+      online_ordering_enabled: s.onlineOrderingEnabled === true,
+      pos_enabled: s.posEnabled === true,
+      allow_guest_checkout: s.allowGuestCheckout === true,
+      prep_minutes_min: Number(s.prepMinutesMin),
+      prep_minutes_max: Number(s.prepMinutesMax),
+      last_order_cutoff_minutes: Number(s.lastOrderCutoffMinutes),
+      customer_cancel_window_minutes: Number(s.customerCancelWindowMinutes),
+      collection_deadline_minutes: Number(s.collectionDeadlineMinutes),
+      require_payment_before_handover: s.requirePaymentBeforeHandover === true,
+      allowed_pos_methods: [...s.allowedPosMethods].map(String),
+    },
+  });
+}
+
+export async function saveHours(outletId: string, hours: readonly (TimeRange & { weekday: number })[]) {
+  if (!isId(outletId)) return { ok: false, error: "Check the details." };
+  return rpc("save_outlet_hours", {
+    p_division_location_id: outletId,
+    p_hours: hours.slice(0, 21).map((h) => ({ weekday: Number(h.weekday), ...cleanRanges([h])[0] })),
+  });
+}
+
+export async function saveSpecialDay(
+  outletId: string,
+  day: { date: string; closed: boolean; hours: readonly TimeRange[]; note: string },
+) {
+  if (!isId(outletId) || !isDate(day.date)) return { ok: false, error: "Choose a date." };
+  return rpc("save_special_day", {
+    p_division_location_id: outletId,
+    p_date: day.date,
+    p_closed: day.closed === true,
+    p_hours: day.closed ? [] : cleanRanges(day.hours),
+    p_note: String(day.note ?? "").slice(0, 120),
+  });
+}
+
+export async function deleteSpecialDay(outletId: string, date: string) {
+  if (!isId(outletId) || !isDate(date)) return { ok: false, error: "Choose a date." };
+  return rpc("delete_special_day", { p_division_location_id: outletId, p_date: date });
+}
+
+/** Online orders only; the till keeps selling. `minutes` null = until reopened. */
+export async function pauseOnline(outletId: string, minutes: number | null) {
+  if (!isId(outletId)) return { ok: false, error: "Check the details." };
+  return rpc("pause_online_ordering", {
+    p_division_location_id: outletId,
+    // The generated types mark nullable SQL arguments as non-null; null pauses until reopened.
+    p_minutes: (minutes === null ? null : Math.round(minutes)) as number,
+  });
+}
+
+export async function resumeOnline(outletId: string) {
+  if (!isId(outletId)) return { ok: false, error: "Check the details." };
+  return rpc("resume_online_ordering", { p_division_location_id: outletId });
+}
+
+/**
+ * Card payment (ADR-074): Pay now at checkout and the time to pay. Turning it on is
+ * refused while Stripe is not configured on this server; the database also refuses
+ * while the payments job (which expires unpaid orders) is not set up.
+ */
+export async function saveCardPayments(outletId: string, enabled: boolean, minutes: number) {
+  if (!isId(outletId)) return { ok: false, error: "Check the details." };
+  if (enabled === true && !stripeConfig().configured) {
+    return { ok: false, error: "Stripe is not set up on the server, so card payment cannot be turned on." };
+  }
+  return rpc("save_card_payments", {
+    p_division_location_id: outletId,
+    p_enabled: enabled === true,
+    p_minutes: Math.round(Number(minutes)),
+  });
+}
+
+/** Auto-accept (0049): new online or till orders skip Pending and go straight to Accepted. */
+export async function saveAutoAccept(outletId: string, online: boolean, pos: boolean) {
+  if (!isId(outletId)) return { ok: false, error: "Check the details." };
+  return rpc("save_auto_accept", { p_division_location_id: outletId, p_online: online === true, p_pos: pos === true });
+}
+
+/** "Only registered tills can sell" (R-46): a location setting, shared with the Store. */
+export async function saveTillRegistration(locationId: string, required: boolean) {
+  if (!isId(locationId)) return { ok: false, error: "Check the details." };
+  return rpc("save_till_registration", { p_location_id: locationId, p_required: required === true });
+}
+
+/** Delivery fees by distance (ADR-070). Saving them never turns delivery on. */
+export async function saveDelivery(outletId: string, d: DeliveryPayload) {
+  if (!isId(outletId)) return { ok: false, error: "Check the details." };
+  const num = (n: unknown) => (n === null ? null : Number(n));
+  return rpc("save_delivery_settings", {
+    p_division_location_id: outletId,
+    p: {
+      origin_latitude: num(d.origin_latitude),
+      origin_longitude: num(d.origin_longitude),
+      tiers: d.tiers.slice(0, 10).map((t) => ({ up_to_miles: Number(t.up_to_miles), fee_cents: Number(t.fee_cents) })),
+      minimum_cents: Number(d.minimum_cents),
+      free_from_cents: num(d.free_from_cents),
+    },
+  });
+}

@@ -1,0 +1,815 @@
+/* Kitchen orders in Admin (M2.5, UI_UX §4.9). Admin tokens only. */
+
+/* Live indicator in the page header */
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--a-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.live::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--a-faint);
+}
+.live[data-connected]::before {
+  background: var(--a-positive);
+}
+
+/* New-order alert */
+.alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--a-primary-tint);
+  color: var(--a-primary-text);
+  font-weight: 700;
+}
+.alert svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.alert span {
+  flex: 1;
+}
+.alert button {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: var(--a-primary);
+  color: var(--a-on-primary);
+  font: 700 13px/1 var(--ui-font);
+  cursor: pointer;
+}
+.alert button:hover {
+  background: var(--a-primary-hover);
+}
+.method:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+/* Detail */
+/* The product editor's layout (owner request, 2026-12-21): main column and a
+   320px side column of white cards, 16px apart. */
+.detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  gap: 16px;
+}
+.detail > [role="alert"] {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.detailMain,
+.detailSide {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.items li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--a-border);
+}
+.qty {
+  font-size: 18px;
+  font-weight: 500;
+}
+.itemText {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.option {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: var(--a-chip);
+  font-size: 13px;
+  font-weight: 500;
+}
+.itemNote {
+  flex-basis: 100%;
+  color: var(--a-warning);
+  font-size: 14px;
+  font-weight: 400;
+}
+.customerNote {
+  display: grid;
+  gap: 2px;
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--a-warning-tint);
+  color: var(--a-text);
+}
+.mixedNote {
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--a-info-tint);
+  color: var(--a-info);
+  font-size: 14px;
+  font-weight: 400;
+}
+.totals {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 16px;
+  margin: 16px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.totals dt {
+  color: var(--a-muted);
+}
+.totals dd {
+  margin: 0;
+  text-align: right;
+}
+.totals .total {
+  padding-top: 8px;
+  border-top: 1px solid var(--a-border);
+  color: var(--a-text);
+  font-size: 18px;
+  font-weight: 600;
+}
+.timeline {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.timeline li {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+}
+.timeline time {
+  color: var(--a-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.timeline span {
+  display: grid;
+  gap: 2px;
+  font-weight: 500;
+}
+.timeline small {
+  color: var(--a-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.statusBlock {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.statusMeta {
+  color: var(--a-muted);
+  font-size: 14px;
+}
+.cancelReason {
+  margin: 12px 0 0;
+  color: var(--a-danger);
+  font-weight: 400;
+}
+.collectBy {
+  margin: 10px 0 0;
+  color: var(--a-warning);
+  font-size: 13px;
+  font-weight: 400;
+}
+.blocked {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--a-warning-tint);
+  color: var(--a-warning);
+  font-size: 14px;
+  font-weight: 500;
+}
+.actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.actions:empty {
+  display: none;
+}
+.fact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-weight: 400;
+}
+.fact + .fact {
+  margin-top: 10px;
+}
+.fact svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--a-muted);
+}
+.fact a {
+  color: inherit;
+}
+.dialogFields {
+  display: grid;
+  gap: 16px;
+}
+.methods {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.method {
+  height: 48px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 12px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font: 700 14px/1 var(--ui-font);
+  cursor: pointer;
+}
+.method[aria-checked="true"] {
+  border-color: var(--a-selected);
+  background: var(--a-selected);
+  color: var(--a-on-selected);
+}
+
+@media (max-width: 1100px) {
+  .detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .detail > [role="alert"] {
+    order: -2;
+  }
+  .detailSide {
+    order: -1;
+  }
+}
+
+/* ── Order list as a table (owner request, 2026-12-21) ─────────────────── */
+/* Date filter: a 38px box like the other filters, opening a month calendar. */
+.dateFilter {
+  position: relative;
+  flex: none;
+}
+.dateButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  min-width: 150px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 10px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font: 500 14px/20px var(--ui-font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dateButton svg {
+  width: 16px;
+  height: 16px;
+  color: var(--a-muted);
+}
+.dateButton span {
+  flex: 1;
+  text-align: left;
+}
+/* Another day chosen: an × takes the chevron's place and goes back to Today. */
+.dateFilter[data-set] .dateButton {
+  padding-right: 36px;
+}
+.dateClear {
+  position: absolute;
+  top: 7px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--a-muted);
+  cursor: pointer;
+}
+.dateClear:hover {
+  background: var(--a-chip);
+  color: var(--a-text);
+}
+.dateClear:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 1px;
+}
+.dateClear svg {
+  width: 16px;
+  height: 16px;
+}
+.dateButton[aria-expanded="true"],
+.dateButton:focus-visible {
+  border-color: var(--a-text);
+  outline: 0;
+  box-shadow: inset 0 0 0 1px var(--a-text);
+}
+.dateChevron {
+  transition: transform 150ms ease;
+}
+.dateButton[aria-expanded="true"] .dateChevron {
+  transform: rotate(180deg);
+}
+.datePop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 284px;
+  padding: 12px;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+  box-shadow: var(--a-shadow-pop);
+  animation: date-in 140ms ease;
+}
+@keyframes date-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.dateHead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.dateMonth {
+  flex: 1;
+  padding-left: 4px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.dateNav {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--a-text);
+  cursor: pointer;
+}
+.dateNav svg {
+  width: 18px;
+  height: 18px;
+}
+.dateNav:hover:not(:disabled) {
+  background: var(--a-chip);
+}
+.dateNav:disabled {
+  color: var(--a-faint);
+  cursor: default;
+}
+.dateGrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.dateWeekday {
+  padding: 4px 0 6px;
+  color: var(--a-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+.dateDay {
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--a-text);
+  font: 500 14px/1 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.dateDay:hover:not(:disabled) {
+  background: var(--a-chip);
+}
+.dateDay[data-today] {
+  font-weight: 800;
+  box-shadow: inset 0 0 0 1px var(--a-border-strong);
+}
+.dateDay[aria-pressed="true"],
+.dateDay[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--a-text);
+  color: var(--a-bg);
+  box-shadow: none;
+}
+.dateDay:disabled {
+  color: var(--a-faint);
+  cursor: default;
+}
+.dateDay:focus-visible,
+.dateNav:focus-visible,
+.dateToday:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 1px;
+}
+.dateFoot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--a-border);
+}
+.dateToday {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--a-chip);
+  color: var(--a-text);
+  font: 600 13px/1 var(--ui-font);
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .datePop {
+    animation: none;
+  }
+}
+.soundButton {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 10px;
+  background: var(--a-bg);
+  color: var(--a-muted);
+  cursor: pointer;
+}
+.soundButton[aria-pressed="true"] {
+  color: var(--a-text);
+}
+.soundButton svg {
+  width: 18px;
+  height: 18px;
+}
+.soundButton:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+/* The card lets the date calendar hang below it (it was cut off when the list
+   was short); the table keeps the card's rounded bottom corners itself. */
+.ordersCard {
+  overflow: visible;
+}
+.tableScroll {
+  overflow-x: auto;
+  border-radius: 0 0 12px 12px;
+}
+.ordersTable {
+  min-width: 980px;
+  font-size: 14px;
+}
+/* Every row is the same height, with or without a next-step button. */
+.ordersTable td {
+  height: 52px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.ordersTable tbody tr[data-fresh] {
+  background: var(--a-info-tint);
+}
+.orderNumber {
+  color: var(--a-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+.ordersTable tbody tr:hover .orderNumber {
+  color: var(--a-primary-text);
+}
+.orderNumber:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.mixed {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--a-info-tint);
+  color: var(--a-info);
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+.sub {
+  display: block;
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.customer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.noteMark {
+  display: inline-grid;
+  color: var(--a-warning);
+}
+.noteMark svg {
+  width: 15px;
+  height: 15px;
+}
+.itemsCell {
+  display: block;
+  max-width: 260px;
+  overflow: hidden;
+  color: var(--a-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.muted {
+  color: var(--a-muted);
+}
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+.ordersTable th.num {
+  text-align: right;
+}
+/* Actions: a ⋮ menu, as on the products table. */
+.ordersTable th.actionHead,
+.ordersTable td.actionCell {
+  width: 80px;
+  padding-right: 16px;
+  text-align: right;
+}
+.more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--a-border);
+  font-size: 13px;
+}
+
+/* A ticket hidden from the kitchen screens (ADR-063). */
+.statusCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hiddenMark {
+  display: inline-grid;
+  color: var(--a-muted);
+}
+.hiddenMark svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* The order page (owner request, 2026-12-21): only headings are bold. */
+.itemName {
+  flex-basis: 100%;
+  font-size: 15px;
+  font-weight: 500;
+}
+.noteLabel {
+  display: block;
+  color: var(--a-warning);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Change pickup: a small calendar under the Change button. */
+.pickupAnchor {
+  position: relative;
+  display: inline-flex;
+}
+/* Landscape: the month on the left, the chosen day's times on the right. */
+.pickupPop {
+  z-index: 25;
+  display: grid;
+  grid-template-columns: 272px 228px;
+  column-gap: 16px;
+  width: auto;
+  padding: 14px 16px 12px;
+}
+.pickupPop > .dateFoot {
+  grid-column: 1 / -1;
+}
+.pickupTimes {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-left: 16px;
+  border-left: 1px solid var(--a-border);
+}
+.pickupDay {
+  margin: 0;
+  padding: 6px 0 10px;
+  color: var(--a-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.timeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 6px;
+  max-height: 236px;
+  padding-right: 2px;
+  overflow-y: auto;
+}
+.timeChip {
+  height: 34px;
+  border: 1px solid var(--a-border);
+  border-radius: 8px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font: 500 13px/1 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.timeChip:hover {
+  border-color: var(--a-border-strong);
+}
+.timeChip[aria-pressed="true"] {
+  border-color: var(--a-text);
+  background: var(--a-text);
+  color: var(--a-bg);
+}
+.timeChip:focus-visible,
+.pickupSave:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 1px;
+}
+.pickupNone {
+  margin: 0;
+  color: var(--a-muted);
+  font-size: 13px;
+}
+.pickupSave {
+  height: 32px;
+  margin-left: 8px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--a-primary);
+  color: var(--a-on-primary);
+  font: 600 13px/1 var(--ui-font);
+  cursor: pointer;
+}
+.pickupSave:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* The phone, edited in place: the icon opens the field. */
+.phoneIcon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: -4px 0 -4px -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--a-muted);
+  cursor: pointer;
+}
+.phoneIcon:hover {
+  background: var(--a-chip);
+  color: var(--a-text);
+}
+.phoneIcon:focus-visible,
+.phoneAction:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 1px;
+}
+.phoneEdit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.phoneEdit > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--a-muted);
+}
+.phoneInput {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--a-text);
+  border-radius: 8px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font: 400 14px/20px var(--ui-font);
+  outline: 0;
+}
+.phoneAction {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--a-chip);
+  color: var(--a-text);
+  cursor: pointer;
+}
+.phoneAction[type="submit"] {
+  background: var(--a-text);
+  color: var(--a-bg);
+}
+.phoneAction svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Online payment: refunds and chargebacks under the payment (ADR-074). */
+.refunds {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.refunds li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--a-border);
+  border-radius: 8px;
+}
+.refunds li[data-stuck] {
+  border-color: var(--a-danger);
+}
+.refunds small {
+  font-size: 13px;
+  color: var(--a-muted);
+}
+.refundLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.refunds .refundProblem {
+  color: var(--a-danger);
+}
+.attention {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+.attention a {
+  color: inherit;
+  font-weight: 600;
+}

@@ -1,0 +1,183 @@
+/* Menu banners (ADR-079): one panel-wide slide above the dishes. Without a photo the
+   slide is the dark selection colour; with one, the photo fills it under a shade that
+   keeps the white text readable. The button is quiet: red stays for Checkout. */
+.carousel {
+  position: relative;
+  margin: 0 0 16px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.track {
+  display: flex;
+  transition: transform 420ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track {
+    transition: none;
+  }
+}
+
+.slide {
+  position: relative;
+  display: flex;
+  flex: 0 0 100%;
+  align-items: center;
+  min-height: 168px;
+  background: var(--sel);
+  color: var(--on-sel);
+}
+
+.slide[data-photo] {
+  color: var(--sf-on-brand);
+}
+
+.photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.slide[data-photo]::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    var(--photo-scrim-strong) 0%,
+    var(--photo-scrim-mid) 55%,
+    var(--photo-scrim-soft) 100%
+  );
+  content: "";
+}
+
+.copy {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  max-width: 34rem;
+  padding: 22px 24px 30px;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--kitchen-font, inherit);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  opacity: 0.92;
+}
+
+.button {
+  margin-top: 8px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--line-soft);
+}
+
+.button:focus-visible,
+.dot:focus-visible,
+.pause:focus-visible {
+  outline: 2px solid var(--on-sel);
+  outline-offset: 2px;
+}
+
+.controls {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 24px targets around an 8px dot (WCAG 2.5.8). */
+.dot {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dot::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--on-sel);
+  opacity: 0.45;
+  content: "";
+}
+
+.dot[aria-current="true"]::before {
+  opacity: 1;
+}
+
+.pause {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--on-sel);
+  cursor: pointer;
+}
+
+.pause svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* Over a photo the controls are white, like its text. */
+.carousel[data-photo] .dot::before {
+  background: var(--sf-on-brand);
+}
+
+.carousel[data-photo] .pause {
+  color: var(--sf-on-brand);
+}
+
+.carousel[data-photo] :is(.button, .dot, .pause):focus-visible {
+  outline-color: var(--sf-on-brand);
+}
+
+@media (width <= 720px) {
+  .slide {
+    min-height: 150px;
+  }
+
+  .copy {
+    padding: 18px 18px 30px;
+  }
+
+  .title {
+    font-size: 20px;
+  }
+}

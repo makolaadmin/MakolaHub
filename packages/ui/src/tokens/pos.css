@@ -1,0 +1,244 @@
+/* Makola Flat POS: the register on pos. and the KDS (UI_UX §3.1–3.2).
+   Light by default; data-theme="dark" gives Makola Dark. --muted is the corrected
+   #656d75 (§7). The --ui-* layer is the primitives' contract (UI_UX §6.1). Fonts:
+   --font-inter and --font-barlow from next/font, set by the layout. */
+:where(.theme-pos) {
+  /* Surfaces */
+  --bg: #f7f7f7;
+  --panel: #ffffff;
+  --field: #ffffff;
+  --hover: #f8f9fa;
+  --rail: #e4e7eb;
+  --rail-line: #d3d7dc;
+  --rail-hover: #d6dadf;
+  --gray-1: #f1f3f5;
+  --gray-2: #f7f8fa;
+  --raise: #f1f3f5;
+  --panel-line: #dde1e5;
+  --tile-line: #e1e4e8;
+  /* Text */
+  --text: #1f2328;
+  --muted: #656d75;
+  --rail-muted: #50575e; /* --muted is 4.1:1 on --rail (§7.1) */
+  --dim: #8a929a; /* disabled text and decoration only (§7.1) */
+  --ink-2: #3a4148;
+  --struck: #6b737b;
+  /* Lines */
+  --line: #d5d9de;
+  --line-soft: #ebedf0;
+  --line-strong: #b9c0c8;
+  --btn-line: #b9c0c8;
+  /* Selection = slate */
+  --sel: #2d3339;
+  --sel-hover: #1f2328;
+  --on-sel: #ffffff;
+  --focus-ring: 0 0 0 3px rgb(45 51 57 / 12%);
+  /* The one action colour */
+  --action: #b3261e;
+  --action-hover: #961f18;
+  --on-action: #ffffff;
+  --action-shadow: 0 1px 2px rgb(120 20 15 / 25%), inset 0 -1px 0 rgb(0 0 0 / 12%);
+  --btn-shadow: 0 1px 2px rgb(31 35 40 / 8%);
+  --tile-hover-shadow: 0 2px 8px rgb(31 35 40 / 8%);
+  --cart-shadow: 0 1px 3px rgb(31 35 40 / 6%);
+  --dialog-shadow: 0 12px 32px rgb(31 35 40 / 18%);
+  --menu-shadow: 0 4px 16px rgba(25, 25, 25, 0.16);
+  /* Status */
+  --good: #1e7b45;
+  --good-soft: #e7f4ec;
+  --good-line: #b9dfc8;
+  --warn: #8a5a00;
+  --warn-soft: #fff4e0;
+  --warn-line: #f1d49b;
+  --bad: #b3261e;
+  --bad-soft: #ffffff;
+  --bad-line: #b3261e;
+  --bad-hover: #fdf1f0;
+  --flash-bg: #1f2328;
+  --flash-fg: #ffffff;
+  --flash-check: #8fd3a8;
+  /* Disabled */
+  --off-bg: #eef0f2;
+  --off-text: #8a929a;
+  /* Photos */
+  --photo-bg: #f6f3ef;
+  --photo-line: #e8e1d9;
+  --photo-strip: #ece7e1;
+  --photo-icon: #9b3b33;
+  --scrim: rgb(31 35 40 / 50%);
+  /* Brand lockup (POS only) */
+  --brand-red: #f51113;
+  --brand-green: #028700;
+  --brand-green-ink: #006b25; /* #00832d is 4.0:1 on --rail (§7.1) */
+  /* Layout */
+  --rail-w: 184px;
+  --cart-w: clamp(390px, 33vw, 540px);
+  --font-ui: var(--font-inter), -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --logo-font: var(--font-barlow), "Arial Narrow", system-ui, sans-serif;
+
+  /* --- Contract (UI_UX §6.1) --- */
+  --ui-font: var(--font-ui);
+  --ui-letter-spacing: normal;
+  --ui-text: var(--text);
+  --ui-text-muted: var(--muted);
+  --ui-text-placeholder: var(--muted); /* not --dim: 3.15:1 fails 1.4.3 (§7.1) */
+  --ui-bg: var(--bg);
+  --ui-surface: var(--panel);
+  --ui-surface-subtle: var(--hover);
+  --ui-surface-raised: var(--gray-2);
+  --ui-border: var(--line);
+  --ui-border-strong: var(--line-strong);
+  --ui-decoration: var(--dim);
+  --ui-radius-sm: 4px;
+  --ui-radius-md: 6px;
+  --ui-radius-lg: 12px;
+  --ui-shadow-pop: var(--menu-shadow);
+  --ui-shadow-dialog: var(--dialog-shadow);
+  --ui-shadow-segment: var(--btn-shadow);
+  --ui-shadow-thumb: var(--btn-shadow);
+  --ui-overlay: var(--scrim);
+  --ui-focus-color: var(--sel);
+
+  --ui-control-h: 48px;
+  --ui-control-h-sm: 40px;
+  --ui-control-h-lg: 56px;
+  --ui-control-radius: 6px;
+  --ui-control-pad: 18px;
+  --ui-control-font: 500 14px/20px var(--ui-font);
+  --ui-control-border: var(--btn-line);
+  --ui-control-shadow: var(--btn-shadow);
+  --ui-btn-bg: var(--panel);
+  --ui-btn-fg: var(--text);
+  --ui-btn-hover-bg: var(--panel);
+  --ui-btn-hover-border: var(--sel);
+  --ui-primary-bg: var(--sel);
+  --ui-primary-fg: var(--on-sel);
+  --ui-primary-hover: var(--sel-hover);
+  --ui-action-bg: var(--action);
+  --ui-action-fg: var(--on-action);
+  --ui-action-hover: var(--action-hover);
+  --ui-action-shadow: var(--action-shadow);
+  --ui-danger-fg: var(--bad);
+  --ui-danger-bg: var(--panel);
+  --ui-danger-border: var(--bad-line);
+  --ui-danger-hover-bg: var(--bad-hover);
+  /* Destructive actions are never a red fill on the POS (§3.6 rule 1). */
+  --ui-danger-solid-bg: var(--panel);
+  --ui-danger-solid-fg: var(--bad);
+  --ui-danger-solid-hover: var(--bad-hover);
+  --ui-danger-solid-border: var(--bad-line);
+  --ui-ghost-hover: var(--gray-1);
+  --ui-disabled-opacity: 1;
+  --ui-off-bg: var(--off-bg);
+  --ui-off-fg: var(--off-text);
+  --ui-sel-bg: var(--sel);
+  --ui-sel-fg: var(--on-sel);
+
+  --ui-field-h: 44px;
+  --ui-field-bg: var(--field);
+  --ui-field-border: var(--btn-line);
+  --ui-field-radius: 6px;
+  --ui-field-font: 400 15px/20px var(--ui-font);
+  --ui-label-font: 500 13px/18px var(--ui-font);
+  --ui-label-color: var(--ink-2);
+  --ui-field-disabled-bg: var(--off-bg);
+  --ui-field-focus-ring: var(--focus-ring);
+
+  --ui-chip-bg: var(--panel);
+  --ui-chip-hover: var(--gray-1);
+  --ui-badge-h: 20px;
+  --ui-badge-radius: 4px;
+  --ui-badge-font: 600 10.5px/14px var(--ui-font);
+  --ui-badge-transform: uppercase;
+
+  --ui-good: var(--good);
+  --ui-good-ink: var(--good);
+  --ui-good-soft: var(--good-soft);
+  --ui-good-line: var(--good-line);
+  --ui-warn-ink: var(--warn);
+  --ui-warn-soft: var(--warn-soft);
+  --ui-warn-line: var(--warn-line);
+  --ui-bad-ink: var(--bad);
+  --ui-bad-soft: var(--bad-soft);
+  --ui-bad-line: var(--bad-line);
+  --ui-info-ink: var(--text);
+  --ui-info-soft: var(--gray-1);
+  --ui-info-line: var(--line);
+  --ui-accent-ink: var(--on-sel);
+  --ui-accent-soft: var(--sel);
+  --ui-neutral-ink: var(--text);
+  --ui-neutral-soft: var(--gray-1);
+
+  --ui-toast-bg: var(--flash-bg);
+  --ui-toast-fg: var(--flash-fg);
+  --ui-toast-icon: var(--flash-check);
+  --ui-switch-off: var(--line-strong);
+  --ui-switch-on: var(--good);
+  --ui-switch-thumb: var(--panel);
+
+  color-scheme: light;
+  font-family: var(--ui-font);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ui-text);
+  background: var(--ui-bg);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Makola Dark (§3.2): restaurant-wide option and the KDS default. Soft status
+   fills are 13% of the ink. */
+:where(.theme-pos[data-theme="dark"]) {
+  --bg: #111318;
+  --rail: #171a20;
+  --panel: #1d2128;
+  --field: #14171c;
+  --hover: #262b33;
+  --raise: #262b33;
+  --line: #323843;
+  --line-soft: #2a2f38;
+  --line-strong: #4a515d;
+  --btn-line: #4a515d;
+  --panel-line: #323843;
+  --tile-line: #323843;
+  --rail-line: #2a2f38;
+  --text: #f1f3f6;
+  --muted: #aab1bc;
+  --rail-muted: #aab1bc;
+  --brand-green-ink: #3ccb3a;
+  --dim: #8f97a3;
+  --ink-2: #dde1e6;
+  --struck: #aab1bc;
+  --sel: #dde1e6;
+  --sel-hover: #f1f3f6;
+  --on-sel: #111318;
+  --gray-1: #262b33;
+  --gray-2: #1a1e24;
+  --rail-hover: #222730;
+  --action: #b3261e;
+  --action-hover: #c9332a;
+  --good: #3ccb3a;
+  --warn: #fdb022;
+  --bad: #ff8a80;
+  --bad-line: #ff8a80;
+  --good-soft: color-mix(in srgb, var(--good) 13%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 13%, transparent);
+  --bad-soft: color-mix(in srgb, var(--bad) 13%, transparent);
+  --bad-hover: color-mix(in srgb, var(--bad) 13%, transparent);
+  --good-line: color-mix(in srgb, var(--good) 40%, transparent);
+  --warn-line: color-mix(in srgb, var(--warn) 40%, transparent);
+  --off-bg: #262b33;
+  --off-text: #8f97a3;
+  --photo-bg: #262b33;
+  --photo-line: #323843;
+  --photo-strip: #323843;
+  --photo-icon: #ff8a80;
+  --scrim: rgb(0 0 0 / 55%);
+  --flash-bg: #f1f3f6;
+  --flash-fg: #111318;
+  --flash-check: #1e7b45;
+  --btn-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+  --dialog-shadow: 0 30px 70px rgb(0 0 0 / 60%);
+  --menu-shadow: 0 30px 70px rgb(0 0 0 / 60%);
+  --focus-ring: 0 0 0 3px rgb(221 225 230 / 25%);
+  color-scheme: dark;
+}

@@ -1,0 +1,602 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bell, BellOff, History, Maximize, RefreshCw, WifiOff, X } from "lucide-react";
+import { subscribePublicSignals, type SignalSubscription } from "@makola/auth/realtime";
+import { deviceBoard, deviceMove, forgetScreen } from "@/lib/kds/actions";
+import type { BoardResult, KdsBoard, KdsTicket as Ticket, MoveResult } from "@/lib/kds/types";
+import { KdsListRow, KdsTicket, type Move } from "./KdsTicket";
+import styles from "./kds.module.css";
+
+/**
+ * The Kitchen display (M2.6, simplified in ADR-059): a screen of its own, paired
+ * with a code; Admin only configures it. Pending · Preparing · Ready, or one
+ * list. Signals carry no data: a signal, a 15-second poll or a reconnect
+ * refetches the whole board, keyed by group id, so duplicate or out-of-order
+ * signals never duplicate a ticket (LOCAL_HARDWARE §7.4). Actions send the
+ * version shown and are disabled while offline; they are never queued (ADR-039).
+ */
+
+export interface KdsAppProps {
+  readonly initial: BoardResult;
+  readonly realtime: { readonly url: string; readonly publishableKey: string };
+}
+
+type Connection = "connected" | "degraded" | "offline";
+type Lane = "pending" | "preparing" | "ready";
+
+const POLL_MS = 15_000;
+const LANES: readonly { id: Lane; title: string }[] = [
+  { id: "pending", title: "Pending" },
+  { id: "preparing", title: "Preparing" },
+  { id: "ready", title: "Ready" },
+];
+
+function laneOf(t: Ticket): Lane | "scheduled" {
+  if (t.status === "held") return "scheduled";
+  if (t.status === "preparing") return "preparing";
+  if (t.status === "ready" || t.status === "completed") return "ready";
+  return "pending";
+}
+
+/** A short two-note chime, made in the browser (no audio file). */
+function chime(context: AudioContext | null) {
+  if (!context) return;
+  const start = context.currentTime;
+  for (const [i, frequency] of [880, 1175].entries()) {
+    const osc = context.createOscillator();
+    const gain = context.createGain();
+    osc.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.0001, start + i * 0.18);
+    gain.gain.exponentialRampToValueAtTime(0.4, start + i * 0.18 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + i * 0.18 + 0.35);
+    osc.connect(gain).connect(context.destination);
+    osc.start(start + i * 0.18);
+    osc.stop(start + i * 0.18 + 0.4);
+  }
+}
+
+function since(seconds: number): string {
+  if (seconds < 60) return `${Math.max(0, Math.floor(seconds))}s`;
+  return `${Math.floor(seconds / 60)} min`;
+}
+
+export function KdsApp({ initial, realtime }: KdsAppProps) {
+  const [board, setBoard] = useState<KdsBoard | null>(initial.kind === "board" ? initial.board : null);
+  const [gone, setGone] = useState<"revoked" | "unpaired" | null>(
+    initial.kind === "revoked" || initial.kind === "unpaired" ? initial.kind : null,
+  );
+  const [connection, setConnection] = useState<Connection>(initial.kind === "error" ? "offline" : "connected");
+  const [live, setLive] = useState(false);
+  // The first render uses the board's server time, so server and browser render the same text.
+  const [lastOk, setLastOk] = useState<number>(() =>
+    initial.kind === "board" ? Date.parse(initial.board.server_now) : 0,
+  );
+  const [now, setNow] = useState<number>(() => (initial.kind === "board" ? Date.parse(initial.board.server_now) : 0));
+  const [started, setStarted] = useState(false);
+  const [view, setView] = useState<"board" | "list">(
+    initial.kind === "board" && initial.board.device?.layout === "list" ? "list" : "board",
+  );
+  const [tab, setTab] = useState<Lane>("pending");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Record<string, string>>({});
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  const [toast, setToast] = useState<string | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const [muted, setMuted] = useState(false);
+  const [portrait, setPortrait] = useState(false);
+  const [isFull, setIsFull] = useState(false);
+  const holdRef = useRef<number | null>(null);
+
+  const boardRef = useRef<KdsBoard | null>(board);
+  // Server clock minus device clock: timers use the server's time (no device clock drift).
+  const [initialOffset] = useState(() =>
+    initial.kind === "board" ? Date.parse(initial.board.server_now) - Date.now() : 0,
+  );
+  const offsetRef = useRef(initialOffset);
+  const seenRef = useRef<Set<string>>(new Set(board?.groups.map((g) => g.id) ?? []));
+  const missedRef = useRef(0);
+  const offlineRef = useRef(initial.kind === "error");
+  const audioRef = useRef<AudioContext | null>(null);
+  const mutedRef = useRef(false);
+  const inFlight = useRef(false);
+  const again = useRef(false);
+  const retryRef = useRef<number | null>(null);
+  const backoffRef = useRef(2_000);
+  const debounceRef = useRef<number | null>(null);
+  const refetchRef = useRef<() => Promise<void>>(async () => undefined);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
+  const apply = useCallback((next: KdsBoard) => {
+    const arrived = next.groups.filter((g) => !seenRef.current.has(g.id) && g.status !== "cancelled");
+    for (const g of next.groups) seenRef.current.add(g.id);
+    boardRef.current = next;
+    offsetRef.current = Date.parse(next.server_now) - Date.now();
+    setBoard(next);
+    if (arrived.length > 0) {
+      if (offlineRef.current) missedRef.current += arrived.length;
+      if (next.screen.sound_on_new && !mutedRef.current) chime(audioRef.current);
+      setFresh(new Set(arrived.map((g) => g.id)));
+      setAnnounce(
+        `${arrived.length} new order${arrived.length === 1 ? "" : "s"}: ${arrived.map((g) => g.number).join(", ")}`,
+      );
+      window.setTimeout(() => setFresh(new Set()), 2_000);
+    }
+  }, []);
+
+  const refetch = useCallback(async () => {
+    if (inFlight.current) {
+      again.current = true;
+      return;
+    }
+    inFlight.current = true;
+    try {
+      const result = await deviceBoard(boardRef.current?.board_version ?? null);
+      if (result.kind === "revoked" || result.kind === "unpaired") {
+        setGone(result.kind);
+        return;
+      }
+      if (result.kind === "error") throw new Error("board");
+      if (result.kind === "board") apply(result.board);
+      else offsetRef.current = Date.parse(result.server_now) - Date.now();
+      if (offlineRef.current && missedRef.current > 0) {
+        const n = missedRef.current;
+        setToast(`${n} new order${n === 1 ? "" : "s"} arrived while offline`);
+        window.setTimeout(() => setToast(null), 6_000);
+      }
+      offlineRef.current = false;
+      missedRef.current = 0;
+      backoffRef.current = 2_000;
+      setLastOk(Date.now() + offsetRef.current);
+      setConnection("connected");
+    } catch {
+      offlineRef.current = true;
+      setConnection("offline");
+      // Retry with backoff: 2, 4, 8 … 30 s (§7.6).
+      if (retryRef.current === null) {
+        const wait = backoffRef.current;
+        backoffRef.current = Math.min(wait * 2, 30_000);
+        retryRef.current = window.setTimeout(() => {
+          retryRef.current = null;
+          void refetchRef.current();
+        }, wait);
+      }
+    } finally {
+      inFlight.current = false;
+      if (again.current) {
+        again.current = false;
+        void refetchRef.current();
+      }
+    }
+  }, [apply]);
+
+  useEffect(() => {
+    refetchRef.current = refetch;
+  }, [refetch]);
+
+  // At most one refetch a second, however many signals arrive.
+  const signal = useCallback(() => {
+    if (debounceRef.current !== null) return;
+    debounceRef.current = window.setTimeout(() => {
+      debounceRef.current = null;
+      void refetch();
+    }, 1_000);
+  }, [refetch]);
+
+  // Signals on the screen's secret public topic.
+  const topic = board?.device?.signal_topic ?? null;
+  useEffect(() => {
+    let subscription: SignalSubscription | null = null;
+    if (topic) {
+      subscription = subscribePublicSignals({
+        url: realtime.url,
+        publishableKey: realtime.publishableKey,
+        topic: `sig:${topic}`,
+        onSignal: signal,
+        onStatus: setLive,
+      });
+    }
+    return () => subscription?.close();
+  }, [topic, realtime.url, realtime.publishableKey, signal]);
+
+  // Polling, the clock, and connection checks.
+  useEffect(() => {
+    const poll = window.setInterval(() => void refetch(), POLL_MS);
+    const tick = window.setInterval(() => setNow(Date.now() + offsetRef.current), 1_000);
+    const onOffline = () => {
+      offlineRef.current = true;
+      setConnection("offline");
+    };
+    const onOnline = () => void refetch();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refetch();
+    };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(poll);
+      window.clearInterval(tick);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
+      if (retryRef.current !== null) window.clearTimeout(retryRef.current);
+      if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
+    };
+  }, [refetch]);
+
+  // Keep the screen awake while the page is open (re-acquired when visible again).
+  useEffect(() => {
+    if (!started || !("wakeLock" in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    const acquire = () => {
+      if (document.visibilityState !== "visible") return;
+      navigator.wakeLock.request("screen").then(
+        (sentinel) => {
+          lock = sentinel;
+        },
+        () => undefined,
+      );
+    };
+    acquire();
+    document.addEventListener("visibilitychange", acquire);
+    return () => {
+      document.removeEventListener("visibilitychange", acquire);
+      void lock?.release();
+    };
+  }, [started]);
+
+  // Orientation "auto" follows the screen's shape.
+  const orientation = board?.device?.orientation ?? "auto";
+  useEffect(() => {
+    const query = window.matchMedia("(orientation: portrait)");
+    const update = () => setPortrait(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  const stacked = orientation === "portrait" || (orientation === "auto" && portrait);
+
+  // Kiosk mode (ADR-059): no long-press menu, a full-screen state to return to.
+  const kiosk = Boolean(board?.device?.kiosk);
+  useEffect(() => {
+    const onChange = () => setIsFull(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  useEffect(() => {
+    if (!kiosk) return;
+    const block = (event: Event) => event.preventDefault();
+    document.addEventListener("contextmenu", block);
+    return () => document.removeEventListener("contextmenu", block);
+  }, [kiosk]);
+
+  const degraded = connection === "connected" && !live;
+  const offline = connection === "offline";
+  const canAct = Boolean(board?.device?.can_act);
+
+  const move = useCallback(
+    async (ticket: Ticket, to: Move) => {
+      setBusy(ticket.id);
+      let result: MoveResult;
+      try {
+        result = await deviceMove(ticket.id, to, ticket.version);
+      } catch {
+        result = { ok: false, error: "No connection. Try again when the connection returns." };
+      }
+      setBusy(null);
+      if (result.revoked) {
+        setGone("revoked");
+        return;
+      }
+      if (!result.ok && result.error) {
+        setMessages((m) => ({ ...m, [ticket.id]: result.error! }));
+        window.setTimeout(
+          () =>
+            setMessages((m) => {
+              const rest = { ...m };
+              delete rest[ticket.id];
+              return rest;
+            }),
+          5_000,
+        );
+      }
+      void refetch();
+    },
+    [refetch],
+  );
+
+  const groups = useMemo(() => board?.groups ?? [], [board]);
+  const scheduled = groups.filter((g) => laneOf(g) === "scheduled");
+  const counts = Object.fromEntries(
+    LANES.map((l) => [l.id, groups.filter((g) => laneOf(g) === l.id).length]),
+  ) as Record<Lane, number>;
+
+  if (gone) {
+    return (
+      <div className={`theme-pos ${styles.kds}`}>
+        <div className={styles.cover}>
+          <div className={styles.coverCard}>
+            <h1>
+              {gone === "revoked" ? "This screen has been disconnected by a manager" : "This screen is not paired"}
+            </h1>
+            <p>Ask a manager for a pairing code in Admin → Kitchen displays.</p>
+            <form action={forgetScreen}>
+              <button type="submit" className={styles.startButton}>
+                Pair again
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const title = board ? `${board.outlet.division} · ${board.screen.name}` : "Kitchen display";
+  const timeZone = board?.outlet.timezone ?? "UTC";
+  const clock = (ms: number) =>
+    new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(ms));
+  const ticketProps = {
+    now,
+    timeZone,
+    warningMinutes: board?.screen.warning_minutes ?? 10,
+    lateMinutes: board?.screen.late_minutes ?? 20,
+    canAct,
+    canComplete: Boolean(board?.device?.can_complete),
+    offline,
+    onMove: move,
+  };
+
+  const fullScreen = () => {
+    if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => undefined);
+  };
+  // Leaving full screen in kiosk mode takes a 3-second hold, so a stray tap does not.
+  const holdStart = () => {
+    holdRef.current = window.setTimeout(() => {
+      holdRef.current = null;
+      void document.exitFullscreen?.().catch(() => undefined);
+    }, 3_000);
+  };
+  const holdEnd = () => {
+    if (holdRef.current !== null) window.clearTimeout(holdRef.current);
+    holdRef.current = null;
+  };
+
+  return (
+    <div className={`theme-pos ${styles.kds}`} data-kiosk={kiosk || undefined}>
+      {!started ? (
+        <div className={styles.cover}>
+          <div className={styles.coverCard}>
+            <h1>{title}</h1>
+            <p>
+              {canAct
+                ? "Tap to start: sound and the screen light stay on."
+                : "Display only: no buttons on this screen."}
+            </p>
+            <button
+              type="button"
+              className={styles.startButton}
+              onClick={() => {
+                // A tap unlocks sound (browsers block it until then), Wake Lock and full screen.
+                const Ctor =
+                  window.AudioContext ??
+                  (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+                if (Ctor) audioRef.current = new Ctor();
+                if (board?.device?.start_fullscreen || board?.device?.kiosk) fullScreen();
+                setStarted(true);
+              }}
+            >
+              Tap to start
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <header className={styles.topBar}>
+        <div className={styles.brand}>
+          <span className={styles.mark} aria-hidden="true">
+            M
+          </span>
+          <h1 className={styles.title}>{title}</h1>
+        </div>
+        <div className={styles.viewSwitch} role="group" aria-label="View">
+          <button type="button" aria-pressed={view === "board"} onClick={() => setView("board")}>
+            Board
+          </button>
+          <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}>
+            List
+          </button>
+        </div>
+        <div className={styles.tools}>
+          <span className={styles.sync} data-state={offline ? "offline" : degraded ? "degraded" : "live"} role="status">
+            {offline ? <WifiOff size={16} aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
+            {offline ? "Offline" : `Sync (${since((now - lastOk) / 1000)})`}
+          </span>
+          <button
+            type="button"
+            className={styles.tool}
+            aria-pressed={muted}
+            onClick={() => {
+              setMuted((m) => !m);
+              if (muted) chime(audioRef.current);
+            }}
+          >
+            {muted ? <BellOff size={16} aria-hidden="true" /> : <Bell size={16} aria-hidden="true" />}
+            {muted ? "Unmute" : "Mute"}
+          </button>
+          <button type="button" className={styles.tool} onClick={() => setHistoryOpen(true)}>
+            <History size={16} aria-hidden="true" /> Served history
+          </button>
+          {kiosk && isFull ? (
+            <button
+              type="button"
+              className={styles.tool}
+              onPointerDown={holdStart}
+              onPointerUp={holdEnd}
+              onPointerLeave={holdEnd}
+              onPointerCancel={holdEnd}
+            >
+              Hold 3 s to leave full screen
+            </button>
+          ) : (
+            <button type="button" className={styles.tool} aria-label="Full screen" onClick={fullScreen}>
+              <Maximize size={16} aria-hidden="true" />
+            </button>
+          )}
+          <span className={styles.clock}>{clock(now)}</span>
+        </div>
+      </header>
+
+      {kiosk && started && !isFull ? (
+        <button type="button" className={styles.kioskReturn} onClick={fullScreen}>
+          Tap to return to full screen
+        </button>
+      ) : null}
+      {offline ? (
+        <div className={styles.offline} role="alert">
+          No connection. Showing orders as of {clock(lastOk)}. Buttons are paused until the connection returns.
+        </div>
+      ) : degraded ? (
+        <div className={styles.degraded} role="status">
+          Live updates paused, refreshing every 15 s
+        </div>
+      ) : null}
+
+      {view === "board" ? (
+        <>
+          {stacked ? null : (
+            <div className={styles.tabs} role="tablist" aria-label="Columns">
+              {LANES.map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === l.id}
+                  className={styles.tab}
+                  onClick={() => setTab(l.id)}
+                >
+                  {l.title} ({counts[l.id]})
+                </button>
+              ))}
+            </div>
+          )}
+          <main className={styles.lanes} data-stacked={stacked || undefined}>
+            {LANES.map((l) => (
+              <section
+                key={l.id}
+                className={styles.lane}
+                data-lane={l.id}
+                data-active={tab === l.id || undefined}
+                aria-label={`${l.title} orders`}
+              >
+                <h2 className={styles.laneTitle}>
+                  {l.title} <span className={styles.count}>{counts[l.id]}</span>
+                </h2>
+                <div className={styles.laneList}>
+                  {groups
+                    .filter((g) => laneOf(g) === l.id)
+                    .map((t) => (
+                      <KdsTicket
+                        key={t.id}
+                        ticket={t}
+                        {...ticketProps}
+                        busy={busy === t.id}
+                        fresh={fresh.has(t.id)}
+                        message={messages[t.id] ?? null}
+                      />
+                    ))}
+                  {counts[l.id] === 0 ? <p className={styles.empty}>No orders</p> : null}
+                  {l.id === "pending" && scheduled.length > 0 ? (
+                    <details className={styles.scheduled}>
+                      <summary>Scheduled later ({scheduled.length})</summary>
+                      <ul>
+                        {scheduled.map((t) => (
+                          <li key={t.id} aria-label={`Order ${t.number}${t.customer ? `, ${t.customer}` : ""}`}>
+                            <strong>{t.label}</strong>
+                            <span>{t.customer ?? `Order ${t.number}`}</span>
+                            <span>Starts {t.release_at ? clock(Date.parse(t.release_at)) : "later"}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
+                </div>
+              </section>
+            ))}
+          </main>
+        </>
+      ) : (
+        <main className={styles.list}>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Ticket</th>
+                <th scope="col">Items</th>
+                <th scope="col">Status</th>
+                <th scope="col">Time</th>
+                <th scope="col">
+                  <span className={styles.srOnly}>Action</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((t) => (
+                <KdsListRow
+                  key={t.id}
+                  ticket={t}
+                  {...ticketProps}
+                  busy={busy === t.id}
+                  fresh={fresh.has(t.id)}
+                  message={messages[t.id] ?? null}
+                />
+              ))}
+            </tbody>
+          </table>
+          {groups.length === 0 ? <p className={styles.empty}>No orders</p> : null}
+        </main>
+      )}
+
+      {historyOpen ? (
+        <div className={styles.history} role="dialog" aria-modal="true" aria-label="Served history">
+          <header>
+            <h2>Served history</h2>
+            <button
+              type="button"
+              className={styles.iconButton}
+              aria-label="Close"
+              onClick={() => setHistoryOpen(false)}
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+          </header>
+          <ul>
+            {(board?.recall ?? []).map((r) => (
+              <li key={r.id}>
+                <span className={styles.historyNumber}>{r.label}</span>
+                <span>{r.customer ?? `Order ${r.number}`}</span>
+                <span className={styles.historyStatus} data-status={r.status}>
+                  {r.status === "completed" ? "Served" : r.status === "cancelled" ? "Cancelled" : "Ready"}
+                </span>
+                <span className={styles.meta}>{r.at ? clock(Date.parse(r.at)) : ""}</span>
+              </li>
+            ))}
+            {board?.recall.length ? null : <li className={styles.empty}>Nothing served in the last 30 minutes.</li>}
+          </ul>
+        </div>
+      ) : null}
+
+      {toast ? (
+        <div className={styles.toast} role="status">
+          {toast}
+        </div>
+      ) : null}
+      <div className={styles.srOnly} aria-live="polite">
+        {announce}
+      </div>
+    </div>
+  );
+}

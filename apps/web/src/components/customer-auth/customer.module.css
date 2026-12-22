@@ -1,0 +1,262 @@
+/* Customer account pages (M1.8). Layout only; colours come from the storefront theme. */
+
+.page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--ui-bg);
+}
+
+.card {
+  width: min(420px, 100%);
+  display: grid;
+  gap: 20px;
+  padding: 32px 28px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  box-shadow: var(--ui-shadow-pop);
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+}
+
+.title {
+  margin: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 800;
+}
+
+/* 24px between fields: room for an error line under an input without moving anything. */
+.form {
+  display: grid;
+  gap: 24px;
+}
+/* First and last name side by side; stacked on narrow screens. */
+.nameRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.links {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--ui-text-muted);
+}
+
+.links a {
+  color: var(--ui-accent-ink);
+}
+
+.detail {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+}
+
+.detail dt {
+  color: var(--ui-text-muted);
+}
+
+.detail dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+/* Recent orders on the account page (FR-C-48). */
+.orders {
+  display: grid;
+  gap: 8px;
+}
+.orders h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+.orders ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  list-style: none;
+  overflow: hidden;
+}
+.orders li + li {
+  border-top: 1px solid var(--ui-border);
+}
+.orders a {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  color: inherit;
+  text-decoration: none;
+}
+.orders a:hover {
+  background: var(--ui-surface-subtle);
+}
+.orders a > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.orders small {
+  overflow: hidden;
+  color: var(--ui-text-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orderMeta {
+  flex: none;
+  text-align: right;
+  font-weight: 700;
+}
+.orderMeta small[data-status="cancelled"] {
+  color: var(--ui-bad-ink);
+}
+.ordersEmpty {
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: 14px;
+}
+.ordersEmpty a {
+  color: var(--ui-accent-ink);
+}
+
+/* Points on the account page (ADR-079): a balance, one sentence, the latest changes. */
+.points {
+  display: grid;
+  gap: 8px;
+}
+.points h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+.pointsCard {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+}
+.pointsBalance {
+  margin: 0;
+  font-size: 15px;
+}
+.pointsBalance strong {
+  font-size: 24px;
+  font-weight: 800;
+}
+.pointsNote {
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.pointsList {
+  display: grid;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pointsList li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ui-border);
+  font-size: 14px;
+}
+.pointsList li > span:first-child {
+  display: grid;
+  gap: 1px;
+}
+.pointsList small {
+  color: var(--ui-text-muted);
+  font-size: 12.5px;
+}
+.pointsList [data-sign] {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pointsList [data-sign="plus"] {
+  color: var(--ui-good-ink);
+}
+
+/* "Continue with Google" (ADR-055): Google's neutral button style, on the theme's surface. */
+.google {
+  width: 100%;
+  min-height: var(--ui-control-h-lg, 44px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 16px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ui-btn-fg);
+  background: var(--ui-btn-bg);
+  border: 1px solid var(--ui-control-border);
+  border-radius: var(--ui-control-radius);
+  box-shadow: var(--ui-control-shadow);
+  cursor: pointer;
+}
+
+.google:hover {
+  background: var(--ui-btn-hover-bg);
+}
+
+.google:focus-visible {
+  outline: 2px solid var(--ui-focus-color);
+  outline-offset: 2px;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--ui-border);
+}
+
+/* The terms and privacy notice under the sign-up form (M3.8, ADR-077). */
+.agree {
+  margin: 0;
+  color: var(--sf-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.agree a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* The sign-in dialog (SignIn.tsx): the form, then the links. */
+.dialogBody {
+  display: grid;
+  gap: 16px;
+}

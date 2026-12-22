@@ -1,0 +1,580 @@
+/* Order confirmation and tracking (FR-C-30, FR-C-32; UI_UX §5.8), drawn like
+   the checkout: the Kitchen frame without the cart column, the storefront
+   theme, white section cards with icon badges on the left (status, pickup,
+   your order), and a sticky side card with the order number, the totals, the
+   payment and the cancel button. One column below 1180px. Storefront tokens only. */
+
+.page {
+  position: relative;
+  display: grid;
+  align-items: start;
+  gap: 20px;
+  width: min(1180px, 100%);
+  margin: 0 auto;
+  padding: 24px 32px 48px;
+  color: var(--sf-text);
+}
+.primary {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* "Thank you": a quiet green card on arrival from checkout. */
+.thanks {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 24px;
+  border: 1px solid var(--sf-border);
+  border-radius: 16px;
+  background: var(--sf-bg);
+  box-shadow: var(--sf-shadow-card);
+}
+.thanksIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--sf-positive);
+  color: var(--sf-on-brand);
+}
+.thanksIcon svg {
+  width: 26px;
+  height: 26px;
+}
+.thanks h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 30px;
+  letter-spacing: -0.4px;
+}
+.thanks p {
+  margin: 2px 0 0;
+  color: var(--sf-text-subdued);
+  font-size: 14.5px;
+}
+
+/* --- Section cards, as on the checkout ----------------------------------- */
+.card {
+  min-width: 0;
+  border: 1px solid var(--sf-border);
+  border-radius: 16px;
+  background: var(--sf-bg);
+  box-shadow: var(--sf-shadow-card);
+}
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  padding: 14px 20px 14px 24px;
+  border-bottom: 1px solid var(--sf-border);
+}
+.cardHead h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 24px;
+  letter-spacing: -0.2px;
+}
+.badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--sf-selected);
+  color: var(--sf-on-selected);
+}
+.badge[data-tone="good"] {
+  background: var(--sf-positive);
+  color: var(--sf-on-brand);
+}
+.badge[data-tone="bad"] {
+  background: var(--sf-danger);
+  color: var(--sf-on-brand);
+}
+.badge svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 2.2;
+}
+.cardBody {
+  display: grid;
+  gap: 16px;
+  padding: 20px 24px 24px;
+}
+
+/* "Live": the page refetches every 15 s while the order is open. */
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--sf-positive-tint);
+  color: var(--sf-positive-ink);
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.liveDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sf-positive);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+/* Progress: five dots on one line, done in green, the current one ringed. */
+.progress {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.progress li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: var(--sf-text-muted);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+/* The line to the previous step. */
+.progress li + li::before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  right: 50%;
+  left: -50%;
+  height: 3px;
+  margin: 0 18px;
+  border-radius: 3px;
+  background: var(--sf-border);
+}
+.progress li[data-state="done"]::before,
+.progress li[data-state="current"]::before {
+  background: var(--sf-positive);
+}
+.dot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--sf-border-strong);
+  border-radius: 50%;
+  background: var(--sf-bg);
+  color: var(--sf-on-brand);
+}
+.dot svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 3;
+}
+.progress li[data-state="done"] {
+  color: var(--sf-text);
+}
+.progress li[data-state="done"] .dot {
+  border-color: var(--sf-positive);
+  background: var(--sf-positive);
+}
+.progress li[data-state="current"] {
+  color: var(--sf-text);
+  font-weight: 800;
+}
+.progress li[data-state="current"] .dot {
+  border-color: var(--sf-positive);
+  box-shadow: 0 0 0 4px var(--sf-positive-tint);
+}
+.progress li[data-state="current"] .dot::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--sf-positive);
+}
+.cancelled {
+  margin: 0;
+  color: var(--sf-text-subdued);
+  font-size: 15px;
+}
+/* Pay now, not paid yet (ADR-074): the time to pay and the one red action. */
+.awaiting {
+  display: grid;
+  gap: 16px;
+}
+.awaiting p {
+  margin: 0;
+  color: var(--sf-text-subdued);
+  font-size: 15px;
+}
+.payLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 24px;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font-size: 16px;
+  font-weight: 800;
+  text-decoration: none;
+  transition: background 150ms ease;
+}
+.payLink:hover {
+  background: var(--sf-brand-hover);
+}
+.payLink:focus-visible {
+  outline: 2px solid var(--sf-brand);
+  outline-offset: 3px;
+}
+.payLink svg {
+  width: 18px;
+  height: 18px;
+}
+.collectBy {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--sf-warning-tint);
+  font-size: 14px;
+}
+
+/* Pickup: the checkout's grey facts box (owner request, 2026-12-21). */
+.facts {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: var(--sf-bg-subtle);
+}
+.fact {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 4px 16px;
+}
+.fact dt {
+  color: var(--sf-text-subdued);
+  font-size: 15px;
+  line-height: 22px;
+}
+.fact dd {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+}
+.factNote {
+  color: var(--sf-text-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* Your order: plain lines, as at checkout (quantity, name and options, price). */
+.items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.item {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 0;
+}
+.item + .item,
+.more .item:first-child {
+  border-top: 1px solid var(--sf-border);
+}
+.itemQty {
+  color: var(--sf-text-subdued);
+  font-size: 14.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.itemText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.itemName,
+.itemPrice {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.itemPrice {
+  font-variant-numeric: tabular-nums;
+}
+.itemOptions {
+  color: var(--sf-text-subdued);
+  font-size: 13px;
+  line-height: 18px;
+}
+.more summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  color: var(--sf-primary-text);
+  font-size: 14px;
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+}
+.more summary::-webkit-details-marker {
+  display: none;
+}
+.more summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: 4px;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.more[open] summary {
+  display: none;
+}
+.more summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.more summary:focus-visible {
+  outline: 2px solid var(--sf-brand);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sf-bg-subtle);
+  color: var(--sf-text-subdued);
+  font-size: 13.5px;
+}
+
+/* --- Side card: number, money, payment and cancel ------------------------ */
+.side {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.sideCard {
+  display: grid;
+  gap: 20px;
+  padding: 24px;
+  border: 1px solid var(--sf-border);
+  border-radius: 16px;
+  background: var(--sf-bg);
+  box-shadow: var(--sf-shadow-card);
+}
+.number {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--sf-border);
+}
+.numberLabel {
+  color: var(--sf-text-subdued);
+  font-size: 13px;
+  font-weight: 700;
+}
+.numberValue {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 40px;
+  letter-spacing: -0.8px;
+  font-variant-numeric: tabular-nums;
+}
+.totals {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  color: var(--sf-text-subdued);
+  font-size: 14.5px;
+}
+.totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.totals dd {
+  margin: 0;
+  color: var(--sf-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.totals [data-kind="savings"] dd {
+  color: var(--sf-positive-ink);
+}
+.totals [data-kind="total"] {
+  align-items: baseline;
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sf-border);
+  color: var(--sf-text);
+  font-size: 16px;
+  font-weight: 800;
+}
+.totals [data-kind="total"] dd {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+.pay {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-primary-tint);
+  color: var(--sf-primary-text);
+  font-size: 15px;
+  font-weight: 800;
+  text-align: center;
+}
+.pay[data-cancelled] {
+  background: var(--sf-bg-subtle);
+  color: var(--sf-text-subdued);
+}
+.cancelForm {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+.cancelButton {
+  width: 100%;
+  height: 48px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-bg);
+  box-shadow: inset 0 0 0 1px var(--sf-border-strong);
+  color: var(--sf-danger);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: box-shadow 150ms ease;
+}
+.cancelButton:hover {
+  box-shadow: inset 0 0 0 1.5px var(--sf-brand);
+}
+.fine {
+  color: var(--sf-text-subdued);
+  font-size: 12.5px;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-chip);
+  color: var(--sf-text);
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: box-shadow 150ms ease;
+}
+.back:hover {
+  box-shadow: inset 0 0 0 1.5px var(--sf-brand);
+}
+.back svg {
+  width: 18px;
+  height: 18px;
+}
+.back:focus-visible,
+.cancelButton:focus-visible {
+  outline: 2px solid var(--sf-brand);
+  outline-offset: 2px;
+}
+.ref {
+  margin: 0;
+  color: var(--sf-text-muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+/* Wide: the side card beside the sections, sticky. */
+@media (min-width: 1180px) {
+  .page {
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 340px);
+    gap: 48px;
+  }
+  .side {
+    position: sticky;
+    top: 8px;
+  }
+}
+@media (max-width: 1179px) {
+  .page {
+    width: min(760px, 100%);
+  }
+}
+@media (max-width: 760px) {
+  .page {
+    gap: 16px;
+    padding: 16px 12px 96px;
+  }
+  .thanks {
+    padding: 16px;
+  }
+  .thanks h1 {
+    font-size: 21px;
+    line-height: 26px;
+  }
+  .cardHead {
+    gap: 12px;
+    min-height: 64px;
+    padding: 12px 12px 12px 16px;
+  }
+  .cardBody {
+    padding: 16px;
+  }
+  .fact {
+    grid-template-columns: 1fr;
+  }
+  .facts {
+    padding: 16px;
+  }
+  .progress li {
+    font-size: 11.5px;
+  }
+  .sideCard {
+    padding: 18px 16px;
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .liveDot {
+    animation: none;
+  }
+  .cancelButton,
+  .back {
+    transition: none;
+  }
+}

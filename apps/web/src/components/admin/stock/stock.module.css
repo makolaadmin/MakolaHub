@@ -1,0 +1,229 @@
+/* Stock in Admin (M3.7, ADR-080): the products page's card, tabs like Promotions, a plain
+   table with the quantity first, and one side panel per item. */
+
+.tabBar {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--a-border);
+}
+
+.tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--a-muted);
+  font: 600 14px/20px var(--ui-font);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--a-text);
+}
+
+.tab[aria-selected="true"],
+.tab[aria-current="page"] {
+  color: var(--a-text);
+  font-weight: 700;
+}
+
+.tab[aria-selected="true"]::after,
+.tab[aria-current="page"]::after {
+  position: absolute;
+  right: 12px;
+  bottom: -1px;
+  left: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--a-text);
+  content: "";
+}
+
+.tab:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--a-text);
+  outline-offset: -4px;
+}
+
+.tabCount {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--a-chip);
+  color: var(--a-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.scroll table td {
+  vertical-align: middle;
+}
+
+.rows tbody tr {
+  cursor: pointer;
+}
+
+.name {
+  display: block;
+  font-weight: 700;
+}
+
+.sub {
+  display: block;
+  color: var(--a-muted);
+  font-size: 13px;
+}
+
+.qty {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.plus {
+  color: var(--a-positive-ink);
+}
+
+.emptyBody {
+  max-width: 52ch;
+  margin: 0;
+  color: var(--a-muted);
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+  border-top: 1px solid var(--a-border);
+}
+
+/* Panel */
+.onHand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.onHand strong {
+  font-size: 32px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.onHand span {
+  color: var(--a-muted);
+  font-size: 14px;
+}
+
+.difference {
+  margin: 0;
+  color: var(--a-muted);
+  font-size: 13px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.history {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--a-border);
+  font-size: 14px;
+}
+
+.history li:first-child {
+  border-top: 0;
+}
+
+.history small {
+  grid-column: 1 / -1;
+  color: var(--a-muted);
+  font-size: 12px;
+}
+
+.historyEmpty {
+  margin: 0;
+  color: var(--a-muted);
+  font-size: 14px;
+}
+
+/* The item name is the row's keyboard target; the whole row also opens it by click. */
+.rowLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rowLink:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.inlineLink {
+  color: var(--a-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Phones: secondary columns fold under the item's name. */
+.phone {
+  display: none;
+}
+
+@media (width <= 640px) {
+  .wide {
+    display: none;
+  }
+
+  .phone {
+    display: block;
+  }
+}

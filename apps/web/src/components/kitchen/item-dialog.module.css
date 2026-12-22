@@ -1,0 +1,489 @@
+/* The dish dialog (UI_UX §5.8). Kitchen only; the cashier register keeps the
+   shared Dialog. Photo beside the details on wide screens, a sheet on phones; the
+   footer with the quantity and the Add button never scrolls away. */
+
+/* Beef Stew's size is the largest (owner request, 2026-12-21): 760px wide, 380px tall,
+   taller only when a dish's choices need it. */
+.dialog {
+  width: min(760px, calc(100vw - 48px));
+  max-width: none;
+  max-height: min(720px, calc(100dvh - 48px));
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  box-shadow: var(--sf-shadow-dialog);
+  overflow: hidden;
+}
+.dialog:not([data-photo]) {
+  width: min(600px, calc(100vw - 48px));
+}
+.dialog:not([data-photo])[data-size="compact"] {
+  width: min(480px, calc(100vw - 48px));
+}
+.dialog[open] {
+  display: flex;
+  animation: itemIn 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dialog::backdrop {
+  background: var(--sf-overlay);
+}
+.dialog[open]::backdrop {
+  animation: backdropIn 120ms ease-out;
+}
+:global(html):has(.dialog[open]) {
+  overflow: hidden;
+}
+
+.sheet {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.dialog[data-photo] .sheet {
+  min-height: min(380px, calc(100dvh - 48px));
+}
+.dialog:not([data-photo]) .sheet {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.photo {
+  background: var(--sf-chip);
+}
+.photo img,
+.inlinePhoto img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.inlinePhoto {
+  display: none;
+}
+
+.close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--sf-border);
+  border-radius: 50%;
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  box-shadow: var(--sf-shadow-seg);
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    transform 150ms ease;
+}
+.close:hover {
+  background: var(--sf-bg-subtle);
+}
+.close:active {
+  transform: scale(0.94);
+}
+.close:focus-visible {
+  outline: 2px solid var(--sf-selected);
+  outline-offset: 2px;
+}
+.close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 28px 28px 24px;
+}
+
+.head {
+  padding-right: 48px;
+}
+.title {
+  margin: 0;
+  font-family: var(--kitchen-font, inherit);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+/* One line, smaller (owner request, 2026-12-21); the full text is in the title tooltip. */
+.description {
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: var(--sf-text-subdued);
+  font-size: 13px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The offer on the chosen size (ADR-079), green like every saving. */
+.offer {
+  display: inline-block;
+  margin: 10px 0 0;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--sf-positive-tint);
+  color: var(--sf-positive-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.notice {
+  margin: 20px 0 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--sf-warning-tint);
+  color: var(--sf-warning);
+  font-size: 14px;
+}
+
+/* A choice group (owner request, 2026-12-21: clean, simple and powerful): the name and a
+   quiet state, then cards side by side (sizes, short single choices) or rows. The
+   selection is a dark outline and tick, never a tint: red stays for Add to Order. */
+.section {
+  min-width: 0;
+  margin: 26px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+}
+.section[data-nudged] {
+  animation: nudge 600ms ease;
+}
+.legend {
+  float: left;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 0 0 12px;
+}
+.legendName {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+.status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sf-text-subdued);
+}
+.status[data-status="required"] {
+  color: var(--sf-primary-text);
+}
+.status[data-status="done"] {
+  color: var(--sf-positive);
+}
+.status svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.6;
+  animation: tick-in 220ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.legendHint {
+  color: var(--sf-text-subdued);
+  font-variant-numeric: tabular-nums;
+}
+@keyframes tick-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+/* Choices as simple as checkout's Order timing (owner request, 2026-12-21): a native
+   radio or checkbox, the name, and the price beside it. No cards, borders or ticks.
+   Short single choices (sizes) share a row; longer lists stack. */
+/* One row (owner request): a single choice never wraps; four long ones scroll sideways. */
+.cards {
+  clear: both;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cards > * {
+  flex: none;
+}
+.choices {
+  clear: both;
+  display: grid;
+  gap: 6px;
+}
+.card,
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  font-size: 15px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.card input,
+.choice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--sf-brand);
+  cursor: pointer;
+}
+.card:has(input:disabled),
+.choice:has(input:disabled) {
+  color: var(--sf-text-muted);
+  cursor: not-allowed;
+}
+.cardName,
+.choiceLabel {
+  min-width: 0;
+}
+.cardAside,
+.choiceAside {
+  flex: none;
+  margin-left: -2px;
+  color: var(--sf-text-subdued);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.mark {
+  display: none;
+}
+
+/* The footer stays put while the choices scroll. */
+.foot {
+  padding: 14px 28px 20px;
+  border-top: 1px solid var(--sf-border);
+  background: var(--sf-bg);
+}
+.error {
+  margin: 0 0 10px;
+  color: var(--sf-danger);
+  font-size: 14px;
+  font-weight: 600;
+}
+.footRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.stepper {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 52px;
+  padding: 4px;
+  border: 1px solid var(--sf-border);
+  border-radius: var(--ui-control-radius);
+}
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--sf-text);
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+.stepper button:hover:not(:disabled) {
+  background: var(--sf-bg-subtle);
+}
+.stepper button:disabled {
+  color: var(--sf-text-subtle);
+  cursor: not-allowed;
+}
+.stepper button:focus-visible {
+  outline: 2px solid var(--sf-selected);
+  outline-offset: 0;
+}
+.stepper svg {
+  width: 18px;
+  height: 18px;
+}
+.stepper output {
+  min-width: 32px;
+  font-size: 17px;
+  font-weight: 700;
+  text-align: center;
+}
+.add {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  height: 52px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    transform 120ms ease;
+  white-space: nowrap;
+}
+.add:hover {
+  background: var(--sf-brand-hover);
+}
+.add:active {
+  transform: scale(0.98);
+}
+.add:focus-visible {
+  outline: 2px solid var(--sf-selected);
+  outline-offset: 2px;
+}
+.add[data-missing] {
+  justify-content: center;
+  background: var(--sf-selected);
+  color: var(--sf-on-selected);
+}
+.add[aria-busy] {
+  cursor: progress;
+  opacity: 0.85;
+}
+.addTotal {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Narrow windows: one column, the photo scrolls with the details. */
+@media (max-width: 760px) {
+  .dialog[data-photo] {
+    width: min(600px, calc(100vw - 32px));
+  }
+  .sheet,
+  .dialog[data-photo] .sheet {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .photo {
+    display: none;
+  }
+  .inlinePhoto {
+    display: block;
+    aspect-ratio: 16 / 10;
+    max-height: 40dvh;
+    margin: -28px -28px 22px;
+    background: var(--sf-chip);
+  }
+}
+
+/* Phones: a sheet that rises from the bottom. */
+@media (max-width: 640px) {
+  .dialog,
+  .dialog[data-photo],
+  .dialog:not([data-photo]) {
+    width: 100%;
+    max-height: calc(100dvh - 24px);
+    margin: auto 0 0;
+    border-radius: 18px 18px 0 0;
+  }
+  .dialog[open] {
+    animation-name: sheetIn;
+    animation-duration: 200ms;
+  }
+  .scroll {
+    padding: 20px 18px 20px;
+  }
+  .inlinePhoto {
+    margin: -20px -18px 18px;
+  }
+  .title {
+    font-size: 23px;
+  }
+  .close {
+    top: 12px;
+    right: 12px;
+  }
+  .foot {
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+  .add {
+    padding: 0 18px;
+  }
+}
+
+@keyframes itemIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+}
+@keyframes sheetIn {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes backdropIn {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes nudge {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+    transform: none;
+  }
+  20% {
+    box-shadow: 0 0 0 6px var(--sf-primary-tint);
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    box-shadow: 0 0 0 6px var(--sf-primary-tint);
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog[open],
+  .dialog[open]::backdrop,
+  .section[data-nudged] {
+    animation: none;
+  }
+  .mark svg,
+  .card,
+  .status svg {
+    animation: none;
+  }
+}

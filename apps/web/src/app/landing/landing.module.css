@@ -1,0 +1,1212 @@
+/* Landing page (UI_UX §2, ADR-049): the storefront palette (storefront.css) with
+   the landing layer (brand.css). Bright white surfaces, Makola red, rounded
+   pills and cards. No colour literals here: tokens only. */
+
+.container {
+  width: min(var(--lp-max), calc(100% - 64px));
+  margin-inline: auto;
+}
+
+/* Utility bar */
+.topline {
+  background: var(--lp-topbar-bg);
+  color: var(--lp-topbar-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.toplineInner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 40px;
+}
+.topline a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+.topline a:hover {
+  text-decoration: underline;
+}
+.topline svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.openStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--lp-open);
+  transition: box-shadow 0.25s;
+}
+.openStatus.isClosed .dot {
+  background: var(--lp-closed);
+}
+.openStatus.isSoon .dot {
+  background: var(--lp-soon);
+}
+.openStatus:hover .dot,
+.openStatus:focus-visible .dot {
+  box-shadow: 0 0 0 4px var(--lp-glass);
+}
+
+/* Header: two rows (UI_UX §2.7). The header runs wider than the page content,
+   so the brand sits apart at the left edge. Row 1: logo, search, account, cart.
+   Row 2: Shop by category, links, the pickup note. */
+.wide {
+  width: min(1600px, calc(100% - clamp(32px, 5vw, 96px)));
+  margin-inline: auto;
+}
+.header {
+  background: var(--sf-bg);
+}
+.head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "logo search actions";
+  align-items: center;
+  column-gap: clamp(24px, 4vw, 64px);
+  min-height: 80px;
+}
+.logo {
+  grid-area: logo;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.logoMark {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  border-radius: 12px;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+}
+.logoName {
+  display: flex;
+  flex-direction: column;
+  font-size: 21px;
+  font-weight: 800;
+  color: var(--sf-text);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.logoName small {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--sf-text-subdued);
+  margin-top: 3px;
+}
+.search {
+  grid-area: search;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 720px;
+  height: 48px;
+  background: var(--sf-chip);
+  border: 2px solid transparent;
+  border-radius: 9999px;
+  /* The grey stops inside the border, so the button meets the pill's edge. */
+  background-clip: padding-box;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+}
+/* Focus is shown by the red border alone: no glow around the field. */
+.search:focus-within {
+  border-color: var(--sf-brand);
+  background: var(--sf-bg);
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  padding: 0 22px;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--sf-text);
+}
+.search input::placeholder {
+  color: var(--sf-text-muted);
+}
+/* The button fills the pill's inner height, so its curve meets the pill's end
+   and no sliver of grey shows around it. */
+.search button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+}
+.search button:hover {
+  background: var(--sf-brand-hover);
+}
+.search svg {
+  width: 18px;
+  height: 18px;
+}
+.headActions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Dropdowns (Shop by category, Account) */
+.dropdown {
+  position: relative;
+}
+.panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  z-index: 50;
+  background: var(--sf-bg);
+  border: 1px solid var(--sf-border);
+  border-radius: 16px;
+  box-shadow: var(--sf-shadow-pop);
+  animation: panelIn 0.16s ease-out;
+}
+.panel[hidden] {
+  display: none;
+}
+@keyframes panelIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.panelFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--sf-border);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sf-primary-text);
+  border-radius: 0 0 16px 16px;
+}
+.panelFoot:hover {
+  background: var(--sf-bg-subtle);
+}
+.panelFoot svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* Account */
+.accountTrigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 12px 0 4px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: transparent;
+  color: var(--sf-text);
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.accountTrigger:hover,
+.accountTrigger[aria-expanded="true"] {
+  background: var(--sf-chip);
+}
+.accountIcon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--sf-chip);
+}
+.accountTrigger:hover .accountIcon,
+.accountTrigger[aria-expanded="true"] .accountIcon {
+  background: var(--sf-bg);
+}
+.accountIcon svg {
+  width: 20px;
+  height: 20px;
+}
+.accountText {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.accountText small {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sf-text-subdued);
+}
+.accountTrigger > svg,
+.categoryTrigger > svg:last-child {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.2s;
+}
+.accountTrigger[aria-expanded="true"] > svg,
+.categoryTrigger[aria-expanded="true"] > svg:last-child {
+  transform: rotate(180deg);
+}
+.accountPanel {
+  right: 0;
+  width: 300px;
+}
+.accountTitle {
+  margin: 0;
+  padding: 20px 20px 4px;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--sf-text);
+}
+.accountBody {
+  margin: 0;
+  padding: 0 20px 16px;
+  font-size: 14px;
+  color: var(--sf-text-subdued);
+}
+.accountActions {
+  display: grid;
+  gap: 8px;
+  padding: 0 20px 20px;
+}
+.accountPrimary,
+.accountSecondary {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  border-radius: var(--ui-control-radius);
+  font-size: 15px;
+  font-weight: 800;
+}
+.accountPrimary {
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+}
+.accountPrimary:hover {
+  background: var(--sf-brand-hover);
+}
+.accountSecondary {
+  width: 100%;
+  border: 1px solid var(--sf-border-strong);
+  background: transparent;
+  color: var(--sf-text);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+/* Signed in: the icon becomes the customer's initial. */
+.accountIcon[data-signed-in] {
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font-size: 17px;
+  font-weight: 800;
+}
+.accountTrigger:hover .accountIcon[data-signed-in],
+.accountTrigger[aria-expanded="true"] .accountIcon[data-signed-in] {
+  background: var(--sf-brand-hover);
+}
+.accountSecondary:hover {
+  background: var(--sf-chip);
+}
+
+/* Row 1 sits above row 2, which slides up beneath it when tucked. */
+.headRow {
+  position: relative;
+  z-index: 2;
+  background: var(--sf-bg);
+}
+
+/* Row 2 */
+.navRow {
+  --nav-row-h: 58px;
+  position: relative;
+  z-index: 1;
+  border-top: 1px solid var(--sf-border);
+  border-bottom: 1px solid var(--sf-border);
+  background: var(--sf-bg);
+  transition:
+    margin-top 0.35s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.25s ease,
+    visibility 0s;
+}
+.navInner {
+  display: flex;
+  align-items: center;
+  gap: clamp(20px, 3vw, 40px);
+  min-height: 56px;
+}
+.categoryTrigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.categoryTrigger:hover,
+.categoryTrigger[aria-expanded="true"] {
+  background: var(--sf-brand-hover);
+}
+.categoryTrigger > svg:first-child {
+  width: 18px;
+  height: 18px;
+}
+/* Browse: a short list under the button. */
+.browsePanel {
+  left: 0;
+  width: 240px;
+  padding: 6px;
+}
+.browseList {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.browseList a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--sf-text);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.browseList svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--sf-text-subdued);
+  transition: color 0.15s ease;
+}
+.browseList a:hover,
+.browseList a:focus-visible {
+  background: var(--sf-primary-tint);
+  color: var(--sf-primary-text);
+}
+.browseList a:hover svg,
+.browseList a:focus-visible svg {
+  color: var(--sf-primary-text);
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.nav::-webkit-scrollbar {
+  display: none;
+}
+.nav a {
+  position: relative;
+  padding: 8px 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--sf-text);
+  transition: color 0.2s;
+}
+.nav a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--sf-brand);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.2s;
+}
+.nav a:hover {
+  color: var(--sf-primary-text);
+}
+.nav a:hover::after {
+  transform: scaleX(1);
+}
+.pickup {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 9999px;
+  background: var(--sf-primary-tint);
+  color: var(--sf-text);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pickup strong {
+  color: var(--sf-primary-text);
+  font-weight: 800;
+}
+.pickup:hover {
+  text-decoration: underline;
+}
+.pickup svg {
+  width: 16px;
+  height: 16px;
+  color: var(--sf-primary-text);
+}
+
+/* Sticky header */
+.headerSlot {
+  position: relative;
+}
+.siteHeader {
+  position: relative;
+  z-index: 40;
+  width: 100%;
+  background: var(--sf-bg);
+  transition: box-shadow 0.3s;
+}
+.siteHeader.isFixed {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  box-shadow: var(--sf-shadow-pop);
+}
+.head,
+.logoMark,
+.logoName,
+.search {
+  transition:
+    min-height 0.3s ease,
+    width 0.3s ease,
+    height 0.3s ease,
+    font-size 0.3s ease,
+    padding 0.3s ease;
+}
+.logoName small {
+  max-height: 1.2em;
+  overflow: hidden;
+  transition:
+    max-height 0.3s ease,
+    opacity 0.25s ease,
+    margin 0.3s ease;
+}
+.siteHeader.isCondensed .head {
+  min-height: 64px;
+}
+.siteHeader.isCondensed .logoMark {
+  width: 38px;
+  height: 38px;
+  font-size: 22px;
+}
+.siteHeader.isCondensed .logoName {
+  font-size: 18px;
+}
+.siteHeader.isCondensed .logoName small {
+  max-height: 0;
+  opacity: 0;
+  margin-top: 0;
+}
+.siteHeader.isCondensed .search {
+  height: 42px;
+}
+/* The second row glides away under the first on the way down and returns on the
+   way up. Only the header moves, so the page itself never reflows. */
+.siteHeader.isTucked .navRow {
+  margin-top: calc(-1 * var(--nav-row-h));
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    margin-top 0.35s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.25s ease,
+    visibility 0s linear 0.35s;
+}
+
+/* Scroll reveal (UI_UX §2.8; ScrollReveal.tsx). The hidden state exists only
+   once the script has marked what is already on screen. */
+.revealReady [data-reveal="up"] {
+  transition:
+    opacity 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) var(--reveal-delay, 0ms),
+    transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) var(--reveal-delay, 0ms);
+}
+.revealReady [data-reveal="up"]:not([data-shown]) {
+  opacity: 0;
+  transform: translateY(28px);
+}
+.revealReady [data-reveal="stagger"]:not([data-shown]) > * {
+  opacity: 0;
+}
+.revealReady [data-reveal="stagger"][data-shown] > * {
+  animation: revealRise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.revealReady [data-reveal="stagger"][data-shown] > :nth-child(2) {
+  animation-delay: 70ms;
+}
+.revealReady [data-reveal="stagger"][data-shown] > :nth-child(3) {
+  animation-delay: 140ms;
+}
+.revealReady [data-reveal="stagger"][data-shown] > :nth-child(4) {
+  animation-delay: 210ms;
+}
+.revealReady [data-reveal="stagger"][data-shown] > :nth-child(5) {
+  animation-delay: 280ms;
+}
+.revealReady [data-reveal="stagger"][data-shown] > :nth-child(6) {
+  animation-delay: 350ms;
+}
+.revealReady [data-reveal="stagger"][data-shown] > :nth-child(7) {
+  animation-delay: 420ms;
+}
+.revealReady [data-reveal="stagger"][data-shown] > :nth-child(n + 8) {
+  animation-delay: 490ms;
+}
+@keyframes revealRise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+@media (max-width: 1000px) {
+  .siteHeader.isCondensed .head {
+    min-height: 0;
+    padding-block: 10px;
+  }
+  .siteHeader.isTucked .search {
+    display: none;
+  }
+}
+
+/* Hero */
+.hero {
+  position: relative;
+  min-height: clamp(420px, 58vh, 580px);
+  background: var(--lp-hero-bg);
+  color: var(--lp-hero-text);
+  overflow: hidden;
+  display: flex;
+  isolation: isolate;
+}
+/* The poster image sits behind the video: it is the first paint, and it stays
+   if the video cannot play (UI_UX §2.3). The video encodes have the blur baked
+   in; a CSS blur on playing video made scrolling stutter (UI_UX §2.6), so the
+   filter applies only to the static poster and the raw fallback file. */
+.heroVideo,
+.heroPoster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  transform: scale(1.06);
+}
+.heroPoster,
+.heroVideo.isRawVideo {
+  filter: blur(3px) brightness(0.9) saturate(1.1);
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: linear-gradient(90deg, var(--lp-scrim-strong) 0%, var(--lp-scrim-mid) 50%, var(--lp-scrim-soft) 100%);
+}
+.heroContent {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  width: min(var(--lp-max), calc(100% - 64px));
+  margin-inline: auto;
+  padding-block: 48px;
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--sf-on-brand);
+  background: var(--sf-brand);
+  margin-bottom: 22px;
+}
+.hero h1 {
+  color: var(--lp-hero-text);
+  font-size: clamp(2.5rem, 5.2vw, 4.4rem);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  max-width: 15ch;
+  text-wrap: balance;
+}
+.hero h1 span {
+  display: block;
+  color: var(--lp-hero-accent);
+}
+.hero p {
+  max-width: 30em;
+  margin: 20px 0 0;
+  font-size: clamp(1.0625rem, 1.5vw, 1.25rem);
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--lp-hero-muted);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 30px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 30px;
+  border: 2px solid transparent;
+  border-radius: var(--ui-control-radius);
+  font-size: 16px;
+  font-weight: 800;
+  transition:
+    background 0.2s,
+    color 0.2s,
+    border-color 0.2s,
+    transform 0.2s;
+}
+.btn:hover {
+  transform: translateY(-1px);
+}
+.btnPrimary {
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+}
+.btnPrimary:hover {
+  background: var(--sf-brand-hover);
+}
+.btnSecondary {
+  background: var(--sf-bg);
+  color: var(--sf-text);
+}
+.btnSecondary:hover {
+  background: var(--sf-chip);
+}
+
+/* Sections */
+.section {
+  padding: 96px 0;
+}
+.sectionHead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 36px;
+}
+.sectionHead h2 {
+  font-size: clamp(1.75rem, 3vw, 2.4rem);
+  line-height: 1.1;
+  color: var(--sf-text);
+}
+.sectionHead p {
+  margin: 10px 0 0;
+  max-width: 36em;
+  font-size: 17px;
+  color: var(--sf-text-subdued);
+}
+.viewLink {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-chip);
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--sf-text);
+  transition: background 0.2s;
+}
+.viewLink:hover {
+  background: var(--sf-chip-hover);
+}
+
+/* Categories */
+.categories {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 20px;
+}
+.category {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 50%;
+  aspect-ratio: 1;
+  background: var(--lp-way-kitchen);
+  box-shadow:
+    0 0 0 4px var(--sf-bg),
+    0 0 0 6px var(--sf-border);
+  transition: box-shadow 0.25s;
+}
+.category:hover .frame {
+  box-shadow:
+    0 0 0 4px var(--sf-bg),
+    0 0 0 7px var(--sf-brand);
+}
+.category[data-division="store"]:hover .frame {
+  box-shadow:
+    0 0 0 4px var(--sf-bg),
+    0 0 0 7px var(--sf-positive);
+}
+.category img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.category:hover img {
+  transform: scale(1.06);
+}
+.categoryLabel {
+  display: block;
+  margin-top: 14px;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--sf-text);
+}
+/* Products */
+.featured {
+  background: var(--lp-section-warm);
+}
+.filters {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+.filter {
+  height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-bg);
+  box-shadow: inset 0 0 0 1px var(--sf-border);
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--sf-text);
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+.filter:hover {
+  background: var(--sf-chip);
+}
+.filter.active {
+  background: var(--sf-selected);
+  color: var(--sf-on-selected);
+  box-shadow: none;
+}
+.products {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+}
+.productSlot {
+  display: flex;
+}
+.productSlot > * {
+  flex: 1;
+}
+.productSlot[hidden] {
+  display: none;
+}
+.empty {
+  margin: 0;
+  color: var(--sf-text-subdued);
+  font-size: 16px;
+  padding: 32px 0;
+}
+.empty[hidden] {
+  display: none;
+}
+
+/* Market banner */
+.marketWrap {
+  padding: 96px 0;
+  background: var(--sf-bg);
+}
+.marketBanner {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-radius: 24px;
+  overflow: hidden;
+  background: var(--sf-banner-bg);
+}
+.marketCopy {
+  padding: clamp(36px, 5vw, 72px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  color: var(--sf-text-subdued);
+}
+.marketCopy .eyebrow {
+  margin-bottom: 18px;
+}
+.marketCopy h2 {
+  color: var(--sf-text);
+  font-size: clamp(2rem, 3.4vw, 2.8rem);
+  line-height: 1.08;
+  max-width: 15ch;
+  text-wrap: balance;
+}
+.marketCopy p {
+  max-width: 30em;
+  margin: 18px 0 28px;
+  font-size: 17px;
+  line-height: 1.6;
+}
+.marketImage {
+  position: relative;
+  min-height: 380px;
+}
+.marketImage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Footer */
+.footer {
+  background: var(--lp-footer-bg);
+  color: var(--lp-footer-text);
+  padding: 64px 0 28px;
+}
+.footerMain {
+  display: grid;
+  grid-template-columns: 1.5fr 1.2fr 1.2fr 0.8fr;
+  gap: 48px;
+  padding-bottom: 48px;
+  scroll-margin-top: 0;
+}
+.footerBrand {
+  max-width: 360px;
+}
+.footer .logoName {
+  color: var(--lp-footer-text);
+}
+.footer .logoName small {
+  color: var(--lp-footer-muted);
+}
+.footerBrand p {
+  margin: 18px 0 0;
+  line-height: 1.6;
+  color: var(--lp-footer-muted);
+}
+.footerCol h3 {
+  margin: 0 0 18px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lp-footer-accent);
+}
+.footerList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 14px;
+  color: var(--lp-footer-text);
+  line-height: 1.5;
+}
+.footerList a {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.footerList a:hover {
+  color: var(--lp-footer-accent);
+}
+.footerList svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 3px;
+  color: var(--lp-footer-accent);
+}
+.hours {
+  margin: 0;
+  display: grid;
+  gap: 14px;
+}
+.hours dt {
+  color: var(--lp-footer-muted);
+  font-size: 14px;
+  margin-bottom: 2px;
+}
+.hours dd {
+  margin: 0;
+  font-weight: 700;
+  color: var(--lp-footer-text);
+}
+.footerLinks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-weight: 600;
+}
+.footerLinks a:hover {
+  color: var(--lp-footer-accent);
+}
+.copyright {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--lp-footer-line);
+  padding-top: 22px;
+  font-size: 13px;
+  color: var(--lp-footer-muted);
+}
+
+/* Tablet */
+@media (max-width: 1000px) {
+  .container {
+    width: calc(100% - 48px);
+  }
+  .wide {
+    width: calc(100% - 48px);
+  }
+  .head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "logo actions" "search search";
+    gap: 12px 16px;
+    min-height: 0;
+    padding: 12px 0;
+  }
+  .search {
+    max-width: none;
+  }
+  .headActions {
+    gap: 4px;
+  }
+  .accountText,
+  .accountTrigger > svg {
+    display: none;
+  }
+  .accountTrigger {
+    padding: 0 4px;
+  }
+  .navRow {
+    --nav-row-h: 54px;
+  }
+  .navInner {
+    gap: 20px;
+    min-height: 52px;
+  }
+  .nav {
+    gap: 22px;
+  }
+  .pickup {
+    display: none;
+  }
+  .categories {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 28px 20px;
+  }
+  .products {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .section,
+  .marketWrap {
+    padding: 56px 0;
+  }
+  .marketBanner {
+    grid-template-columns: 1fr;
+  }
+  .marketImage {
+    grid-row: 1;
+    min-height: 0;
+    height: 300px;
+  }
+  .footerMain {
+    grid-template-columns: 1fr 1fr;
+    gap: 40px 32px;
+  }
+  .footerBrand {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+}
+
+/* Phone */
+@media (max-width: 560px) {
+  .container,
+  .wide {
+    width: calc(100% - 32px);
+  }
+  .categoryTrigger {
+    height: 38px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+  .logo {
+    min-width: 0;
+  }
+  .logoName {
+    min-width: 0;
+    font-size: 17px;
+  }
+  .accountIcon {
+    width: 38px;
+    height: 38px;
+  }
+  /* The account panel spans the header instead of hanging off its button. */
+  .head {
+    position: relative;
+  }
+  .accountMenu {
+    position: static;
+  }
+  .accountPanel {
+    left: 0;
+    right: 0;
+    top: 66px;
+    width: auto;
+  }
+  .toplineInner {
+    min-height: 38px;
+    gap: 12px;
+  }
+  .footerMain {
+    grid-template-columns: 1fr;
+  }
+  .logoMark {
+    width: 38px;
+    height: 38px;
+  }
+  .logoName {
+    font-size: 18px;
+  }
+  .hero {
+    min-height: 460px;
+  }
+  .hero::after {
+    background: linear-gradient(0deg, var(--lp-scrim-strong) 0%, var(--lp-scrim-mid) 70%, var(--lp-scrim-soft) 100%);
+  }
+  .heroContent {
+    justify-content: flex-end;
+    width: calc(100% - 32px);
+    padding-block: 40px 32px;
+  }
+  .hero p {
+    font-size: 16px;
+  }
+  .actions {
+    width: 100%;
+  }
+  .actions .btn {
+    flex: 1;
+    padding: 0 18px;
+  }
+  .sectionHead {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .categories {
+    gap: 24px 14px;
+  }
+  .categoryLabel {
+    font-size: 14px;
+  }
+  .filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin-inline: -16px;
+    padding: 2px 16px 6px;
+    scrollbar-width: none;
+  }
+  .filters::-webkit-scrollbar {
+    display: none;
+  }
+  .filter {
+    white-space: nowrap;
+  }
+  .products {
+    gap: 12px;
+  }
+  .marketCopy {
+    padding: 32px 22px;
+  }
+}
+
+/* The sign-in modal's body (owner request, 2026-12-21). */
+/* Privacy notice and terms in the footer's bottom line (M3.8, ADR-077). */
+.legal {
+  display: inline-flex;
+  gap: 16px;
+}
+.legal a {
+  color: inherit;
+  text-decoration: underline;
+}

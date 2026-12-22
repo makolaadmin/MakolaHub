@@ -1,0 +1,365 @@
+import { useId, type ReactNode } from "react";
+import { ChevronUp, Flame, Search, ShoppingCart, Trash2, X } from "lucide-react";
+import { Badge } from "../components/Display";
+import { Money, QuantityStepper } from "../components/Display";
+import { Button, IconButton } from "../components/Button";
+import { cx } from "../lib/cx";
+import styles from "./pos.module.css";
+
+/* Makola Flat POS shell components (UI_UX §3.3–3.4, §3.7). They need the
+   `.theme-pos` tokens on an ancestor. */
+
+export function PosLogo({ sublabel = "POS" }: { sublabel?: string }) {
+  return (
+    <div className={styles.logo}>
+      <span className={styles.wordmark}>
+        Makola
+        <Flame className={styles.flame} aria-hidden="true" />
+      </span>{" "}
+      <span className={styles.sublabel}>{sublabel}</span>
+    </div>
+  );
+}
+
+export interface RailProps {
+  /** Accessible name of the navigation, e.g. "Menu categories". */
+  label: string;
+  /** Above the list: the logo and the division filter. */
+  header?: ReactNode;
+  footer?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}
+
+export function Rail({ label, header, footer, children, className }: RailProps) {
+  return (
+    <nav aria-label={label} className={cx(styles.rail, className)}>
+      {header ? <div className={styles.railHeader}>{header}</div> : null}
+      <ul className={styles.railList}>{children}</ul>
+      {footer ? <div className={styles.railFooter}>{footer}</div> : null}
+    </nav>
+  );
+}
+
+export interface RailItemProps {
+  icon: ReactNode;
+  label: string;
+  /** The selected category: a slate fill, announced with aria-pressed. */
+  pressed?: boolean;
+  onClick?: () => void;
+}
+
+export function RailItem({ icon, label, pressed = false, onClick }: RailItemProps) {
+  return (
+    <li>
+      <button type="button" aria-pressed={pressed} onClick={onClick} className={styles.railItem}>
+        <span className={styles.railIcon} aria-hidden="true">
+          {icon}
+        </span>
+        <span className={styles.railLabel}>{label}</span>
+      </button>
+    </li>
+  );
+}
+
+export function RailHeading({ children }: { children: ReactNode }) {
+  return (
+    <li className={styles.railHeading} aria-hidden="true">
+      {children}
+    </li>
+  );
+}
+
+export interface RailUserProps {
+  name: string;
+  role: string;
+  onClick?: () => void;
+}
+
+export function RailUser({ name, role, onClick }: RailUserProps) {
+  const initials = name
+    .split(/\s+/)
+    .map((part) => part[0] ?? "")
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+  const body = (
+    <>
+      <span className={styles.avatar} aria-hidden="true">
+        {initials}
+      </span>
+      <span className={styles.userText}>
+        <span className={styles.userName}>{name}</span>
+        <span className={styles.userRole}>{role}</span>
+      </span>
+    </>
+  );
+  // Only a user block that opens the account menu is a control (UI_UX §3.3).
+  if (!onClick) return <div className={styles.user}>{body}</div>;
+  return (
+    <button type="button" className={styles.user} onClick={onClick} aria-haspopup="menu">
+      {body}
+      <ChevronUp className={styles.userChevron} aria-hidden="true" />
+    </button>
+  );
+}
+
+export function TopBar({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx(styles.topBar, className)}>{children}</div>;
+}
+
+export interface SearchFieldProps {
+  label: string;
+  placeholder?: string;
+  value: string;
+  onChange: (value: string) => void;
+}
+
+export function SearchField({ label, placeholder, value, onChange }: SearchFieldProps) {
+  return (
+    <div role="search" className={styles.search}>
+      <Search className={styles.searchIcon} aria-hidden="true" />
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={placeholder}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={styles.searchInput}
+      />
+      {value ? <IconButton label="Clear search" icon={<X />} onClick={() => onChange("")} /> : null}
+    </div>
+  );
+}
+
+export interface ProductTileProps {
+  name: string;
+  priceCents: number;
+  compareAtCents?: number;
+  fromPrice?: boolean;
+  /** A photo element (next/image in apps), or nothing for the category icon. */
+  photo?: ReactNode;
+  placeholderIcon?: ReactNode;
+  popular?: boolean;
+  soldOut?: boolean;
+  /** Division badge when the register shows every division (ADR-023). */
+  division?: string;
+  /** The offer on this dish, e.g. "Grill night" (ADR-079): a green badge on the photo. */
+  offer?: string;
+  onSelect?: () => void;
+}
+
+export function ProductTile({
+  name,
+  priceCents,
+  compareAtCents,
+  fromPrice = false,
+  photo,
+  placeholderIcon,
+  popular = false,
+  soldOut = false,
+  division,
+  offer,
+  onSelect,
+}: ProductTileProps) {
+  return (
+    <button
+      type="button"
+      className={styles.tile}
+      aria-disabled={soldOut || undefined}
+      onClick={soldOut ? undefined : onSelect}
+    >
+      <span className={styles.photo}>
+        {photo ?? (
+          <span className={styles.photoIcon} aria-hidden="true">
+            {placeholderIcon}
+          </span>
+        )}
+        {popular ? <span className={cx(styles.tileBadge, styles.popular)}>Popular</span> : null}
+        {soldOut ? <span className={cx(styles.tileBadge, styles.soldOut)}>Sold out</span> : null}
+        {division ? <span className={cx(styles.tileBadge, styles.division)}>{division}</span> : null}
+        {offer && !soldOut && !division ? (
+          <span className={cx(styles.tileBadge, styles.offer)} title={offer}>
+            {offer}
+          </span>
+        ) : null}
+      </span>
+      <span className={styles.band}>
+        <span className={styles.tileName}>{name}</span>
+        <span className={styles.tilePrice}>
+          <Money cents={priceCents} from={fromPrice} />
+          {compareAtCents ? <Money cents={compareAtCents} struck /> : null}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+export interface CartPanelProps {
+  count: number;
+  onClear?: () => void;
+  /** Cart lines (CartLine) or an empty state. */
+  children?: ReactNode;
+  footer?: ReactNode;
+  className?: string;
+  /** Defaults to "Order Cart (count)"; checkout shows "Your Order". */
+  title?: ReactNode;
+}
+
+export function CartPanel({ count, onClear, children, footer, className, title }: CartPanelProps) {
+  const titleId = useId();
+  return (
+    <section aria-labelledby={titleId} className={cx(styles.cart, className)}>
+      <header className={styles.cartHead}>
+        <h2 id={titleId} className={styles.cartTitle}>
+          {title ?? `Order Cart (${count})`}
+        </h2>
+        {onClear && count > 0 ? (
+          <Button size="sm" variant="danger" onClick={onClear}>
+            Clear
+          </Button>
+        ) : null}
+      </header>
+      <div className={styles.cartBody}>
+        {count > 0 ? (
+          <ul className={styles.lines}>{children}</ul>
+        ) : (
+          <div className={styles.cartEmpty}>
+            <ShoppingCart aria-hidden="true" />
+            <p>Tap a dish to start the order.</p>
+          </div>
+        )}
+      </div>
+      {footer ? <div className={styles.cartFoot}>{footer}</div> : null}
+    </section>
+  );
+}
+
+export interface CartLineProps {
+  name: string;
+  options?: string;
+  note?: string;
+  division?: string;
+  priceCents: number;
+  compareAtCents?: number;
+  quantity: number;
+  /** Without the two handlers the line is read-only (checkout): "2×" instead of the stepper. */
+  onQuantityChange?: (quantity: number) => void;
+  onRemove?: () => void;
+  onEdit?: () => void;
+  /** Struck through with the reason, e.g. "Sold out". */
+  unavailableReason?: string;
+}
+
+export function CartLine({
+  name,
+  options,
+  note,
+  division,
+  priceCents,
+  compareAtCents,
+  quantity,
+  onQuantityChange,
+  onRemove,
+  onEdit,
+  unavailableReason,
+}: CartLineProps) {
+  return (
+    <li className={cx(styles.line, unavailableReason && styles.unavailable, !onRemove && styles.lineFixed)}>
+      {onRemove ? null : <span className={styles.lineQty}>{quantity}×</span>}
+      <div className={styles.lineMain}>
+        <span className={styles.lineNameRow}>
+          {onEdit ? (
+            <button type="button" className={styles.lineName} onClick={onEdit}>
+              {name}
+            </button>
+          ) : (
+            <span className={styles.lineName}>{name}</span>
+          )}
+          {division ? <Badge tone="neutral">{division}</Badge> : null}
+        </span>
+        {options ? <span className={styles.lineMeta}>{options}</span> : null}
+        {note ? <span className={styles.lineNote}>“{note}”</span> : null}
+        {unavailableReason ? <span className={styles.lineReason}>{unavailableReason}</span> : null}
+      </div>
+      <span className={styles.linePrice}>
+        <Money cents={priceCents} />
+        {compareAtCents ? <Money cents={compareAtCents} struck /> : null}
+      </span>
+      {onQuantityChange ? (
+        <QuantityStepper value={quantity} onChange={onQuantityChange} label={`Quantity of ${name}`} />
+      ) : null}
+      {onRemove ? (
+        <IconButton label={`Remove ${name}`} icon={<Trash2 />} size="sm" onClick={onRemove} className={styles.trash} />
+      ) : null}
+    </li>
+  );
+}
+
+export interface TotalsRow {
+  label: string;
+  cents: number;
+  /** "savings" shows the amount in a green chip. */
+  kind?: "savings" | "total";
+}
+
+export function TotalsBox({ rows }: { rows: ReadonlyArray<TotalsRow> }) {
+  return (
+    <dl className={styles.totals}>
+      {rows.map((row) => (
+        <div key={row.label} className={cx(styles.totalsRow, row.kind === "total" && styles.totalsTotal)}>
+          <dt>{row.label}</dt>
+          <dd>
+            {row.kind === "savings" ? (
+              <span className={styles.savings}>
+                −<Money cents={row.cents} />
+              </span>
+            ) : (
+              <Money cents={row.cents} />
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export interface ActionButtonProps {
+  label: string;
+  totalCents?: number;
+  pending?: boolean;
+  pendingLabel?: string;
+  disabled?: boolean;
+  onClick?: () => void;
+  /** "submit" with `form` submits a form elsewhere on the page (checkout). */
+  type?: "button" | "submit";
+  form?: string;
+}
+
+/** The POS's one red forward action (Checkout, Place Order), 62px tall (UI_UX §3.4). */
+export function ActionButton({
+  label,
+  totalCents,
+  pending,
+  pendingLabel,
+  disabled,
+  onClick,
+  type = "button",
+  form,
+}: ActionButtonProps) {
+  return (
+    <Button
+      type={type}
+      form={form}
+      variant="action"
+      fullWidth
+      className={styles.actionButton}
+      pending={pending}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span>{pending && pendingLabel ? pendingLabel : label}</span>
+      {totalCents !== undefined && !pending ? <Money cents={totalCents} className={styles.actionTotal} /> : null}
+    </Button>
+  );
+}

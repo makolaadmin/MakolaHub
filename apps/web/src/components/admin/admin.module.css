@@ -1,0 +1,1757 @@
+/* Makola Admin frame and catalogue screens (UI_UX §4, ADR-043). Tokens only. */
+
+.frame {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  grid-template-rows: 64px minmax(0, 1fr);
+  min-height: 100vh;
+  background: var(--a-bg);
+  color: var(--a-text);
+}
+
+/* Top bar */
+.topBar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--a-border);
+  background: var(--a-bg);
+}
+.menuButton {
+  display: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--a-text);
+  cursor: pointer;
+}
+.menuButton:hover {
+  background: var(--a-chip);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 248px;
+  flex: none;
+  color: var(--a-text);
+  text-decoration: none;
+}
+.mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--a-primary);
+  color: var(--a-on-primary);
+  font-size: 20px;
+  font-weight: 800;
+}
+.brandText {
+  display: grid;
+}
+.brandName {
+  font-size: 20px;
+  line-height: 22px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  color: var(--a-primary);
+}
+.brandCaps {
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.search {
+  position: relative;
+  flex: 1;
+  max-width: 640px;
+}
+.search svg {
+  position: absolute;
+  top: 10px;
+  left: 14px;
+  width: 20px;
+  height: 20px;
+  color: var(--a-muted);
+}
+.search input {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px 0 42px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 10px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font: 500 14px/20px var(--ui-font);
+}
+.search input:hover {
+  border-color: var(--a-primary);
+}
+.search input:focus-visible {
+  border-color: var(--a-primary);
+  outline: 0;
+  box-shadow: inset 0 0 0 1px var(--a-primary);
+}
+/* App switcher and account menu, at the right end. */
+/* The Kitchen / Store switch (ADR-060): a slim segmented control, the
+   checkout's Pickup / Delivery pattern on admin tokens. */
+.divisionSwitch {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--a-chip);
+}
+.divisionSwitch a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  color: var(--a-muted);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.divisionSwitch a:hover {
+  color: var(--a-text);
+}
+.divisionSwitch a[aria-current] {
+  background: var(--a-bg);
+  color: var(--a-text);
+  box-shadow: var(--a-shadow-card);
+}
+.divisionSwitch a:focus-visible {
+  outline: 2px solid var(--a-primary);
+  outline-offset: 2px;
+}
+.topEnd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.account {
+  display: contents;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--a-chip);
+  font-weight: 700;
+  transition: box-shadow 150ms ease;
+}
+/* The account circle stays a circle (owner request, 2026-12-21): the menu's button
+   is round and clear, and hover or an open menu draws a red ring around it. */
+.accountMenu > button {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+.accountMenu > button:hover,
+.accountMenu > button[aria-expanded="true"] {
+  background: transparent;
+}
+.accountMenu > button:hover .avatar,
+.accountMenu > button[aria-expanded="true"] .avatar {
+  box-shadow: 0 0 0 2px var(--a-primary);
+}
+.accountMenu > button:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+/* Rail */
+.rail {
+  position: sticky;
+  top: 64px;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 64px);
+  padding: 12px;
+  overflow-y: auto;
+  border-right: 1px solid var(--a-border);
+  background: var(--a-bg);
+  scrollbar-width: thin;
+}
+.railList,
+.railNested {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.railNested {
+  margin: 2px 0 6px;
+}
+.railItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--a-text);
+  font: 500 14px/20px var(--ui-font);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.railItem > svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+/* Modules inside a group: indented under its label, without their own icon. */
+.railNested .railItem {
+  padding-left: 44px;
+}
+.railNested .railItem > svg {
+  display: none;
+}
+.railItem:hover {
+  background: var(--a-subtle);
+}
+.railItem:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: -2px;
+}
+.railItem[aria-current="page"] {
+  background: var(--a-primary-tint);
+  color: var(--a-primary-text);
+  font-weight: 700;
+}
+/* Not built yet: listed so staff see where it will be, but not a link. */
+.railItem[aria-disabled="true"] {
+  color: var(--a-muted);
+  cursor: default;
+}
+.railItem[aria-disabled="true"]:hover {
+  background: transparent;
+}
+.railItem[data-current-group] {
+  font-weight: 700;
+}
+.railLabel {
+  flex: 1;
+  min-width: 0;
+}
+.chevron {
+  width: 16px !important;
+  height: 16px !important;
+  color: var(--a-muted);
+  transition: transform 0.15s;
+}
+.railItem[aria-expanded="false"] .chevron {
+  transform: rotate(-90deg);
+}
+.soon {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: var(--a-chip);
+  color: var(--a-muted);
+  font-size: 10.5px;
+  line-height: 16px;
+  font-weight: 700;
+}
+.railFoot {
+  display: grid;
+  gap: 2px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--a-border);
+}
+.railFoot .railItem {
+  color: var(--a-muted);
+}
+.railFoot .railItem > svg {
+  width: 20px;
+  height: 20px;
+}
+.overlay {
+  display: none;
+}
+
+/* Content */
+.content {
+  min-width: 0;
+  padding: 20px 24px 40px;
+}
+/* The storefront's grey page behind white cards (owner request, 2026-12-21). The
+   page asks for it with its wrapper (AdminShell canvas, ADR-071). */
+.content:has(> .canvasPage) {
+  padding-top: 28px;
+  background: var(--a-subtle);
+}
+.canvasPage,
+.plainPage {
+  min-width: 0;
+}
+
+/* Products list, in the storefront style: a header line, then one white card
+   holding the filters, the search and the rows. */
+.productsPage {
+  display: grid;
+  gap: 20px;
+  max-width: 1280px;
+}
+.productsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+.productsTitle {
+  margin: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+}
+.productsCount {
+  margin: 2px 0 0;
+  color: var(--a-muted);
+}
+.viewOnly {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--ui-control-radius);
+  background: var(--a-chip);
+  color: var(--a-muted);
+  font-weight: 700;
+}
+.viewOnly svg {
+  width: 16px;
+  height: 16px;
+}
+.productsCard {
+  overflow: hidden;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+  box-shadow: var(--a-shadow-card);
+}
+/* Filter bar: a wide search, then Category and Status selects and Clear. */
+.productsCard .toolbar {
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 14px 16px;
+}
+.productsCard .filterSearch input {
+  height: 38px;
+}
+.productsCard .filterSearch svg {
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+}
+.productsCard .filterSearch {
+  flex: 1;
+  width: auto;
+  margin-left: 0;
+}
+.filterSelect {
+  position: relative;
+  flex: none;
+}
+.filterSelect select,
+.statusSelect select {
+  appearance: none;
+  cursor: pointer;
+  font: inherit;
+}
+.filterSelect select {
+  height: 38px;
+  min-width: 170px;
+  padding: 0 34px 0 12px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 10px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font-weight: 500;
+}
+/* No red on the filter selects (owner request, 2026-12-21): hover leaves them as
+   they are; keyboard focus still shows, as a dark neutral ring. */
+.filterSelect select:focus-visible {
+  border-color: var(--a-text);
+  outline: 0;
+  box-shadow: inset 0 0 0 1px var(--a-text);
+}
+.filterSelect svg,
+.statusSelect svg {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.filterClear {
+  flex: none;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: none;
+  color: var(--a-primary-text);
+  font: 700 14px/20px var(--ui-font);
+  cursor: pointer;
+}
+.filterClear:hover:not(:disabled) {
+  background: var(--a-primary-tint);
+}
+.filterClear:focus-visible {
+  outline: 2px solid var(--a-primary);
+  outline-offset: 2px;
+}
+.filterClear:disabled {
+  color: var(--a-faint);
+  cursor: default;
+}
+
+.filterButton {
+  flex: none;
+  height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: var(--a-chip);
+  color: var(--a-text);
+  font: 600 14px/20px var(--ui-font);
+  cursor: pointer;
+}
+/* No red on Clear (owner request, 2026-12-21). */
+.filterButton:hover:not(:disabled) {
+  background: var(--a-border);
+}
+.filterButton:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+.filterButton:disabled {
+  color: var(--a-faint);
+  cursor: default;
+}
+.tableFoot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--a-border);
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* Table cells */
+.muted {
+  color: var(--a-muted);
+}
+.statusCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* Inline status: a small pill coloured like the status badges. */
+.statusSelect {
+  position: relative;
+  display: inline-block;
+}
+/* A regular dropdown, like the filter selects but row-sized: white, grey border,
+   plain text (owner request, 2026-12-21: no tinted backgrounds, no red hover). */
+.statusSelect select {
+  min-width: 112px;
+  height: 32px;
+  padding: 0 30px 0 10px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 8px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.statusSelect svg {
+  right: 10px;
+  width: 14px;
+  height: 14px;
+  color: var(--a-muted);
+}
+.statusSelect select:focus-visible {
+  border-color: var(--a-text);
+  outline: 0;
+  box-shadow: inset 0 0 0 1px var(--a-text);
+}
+/* Featured: a 36×20 switch. */
+.toggle {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border-radius: 9999px;
+  background: var(--a-switch-off);
+  appearance: none;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+.toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--a-bg);
+  box-shadow: var(--a-thumb-shadow);
+  transition: transform 150ms ease;
+}
+.toggle:checked {
+  background: var(--a-positive);
+  box-shadow: none;
+}
+.toggle:checked::after {
+  transform: translateX(16px);
+}
+.toggle:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+.toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+/* Selection and the bulk bar */
+.productsCard .table th.checkCell,
+.productsCard .table td.checkCell {
+  width: 40px;
+  padding-right: 0;
+}
+.check {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--a-primary);
+  cursor: pointer;
+  vertical-align: middle;
+}
+.check:focus-visible {
+  outline: 2px solid var(--a-primary);
+  outline-offset: 2px;
+}
+/* A picked row is a neutral grey, one step darker than hover (owner request,
+   2026-12-21: no pink); hover does not undo it. */
+.productsCard .table tbody tr[data-chosen],
+.productsCard .table tbody tr[data-chosen]:hover {
+  background: var(--a-chip);
+}
+/* The selection bar lies over the filter bar in the same slot, so the table
+   never moves when rows are picked; it fades and settles in (owner request,
+   2026-12-21). */
+.barSlot {
+  position: relative;
+}
+.bulkBar {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--a-border);
+  background: var(--a-subtle);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease,
+    visibility 0s linear 180ms;
+}
+.bulkBar[data-open] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease,
+    visibility 0s;
+}
+.barSlot .toolbar {
+  transition: opacity 180ms ease;
+}
+.barSlot:has(.bulkBar[data-open]) .toolbar {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bulkBar,
+  .bulkBar[data-open],
+  .barSlot .toolbar {
+    transition: none;
+  }
+}
+.bulkCount {
+  margin-right: 8px;
+  font-weight: 600;
+}
+.bulkActions {
+  display: inline-flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
+.bulkButton {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: var(--a-bg);
+  box-shadow: inset 0 0 0 1px var(--a-border-strong);
+  color: var(--a-text);
+  font: 600 13px/18px var(--ui-font);
+  cursor: pointer;
+}
+.bulkButton:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1.5px var(--a-primary);
+}
+.bulkButton:focus-visible {
+  outline: 2px solid var(--a-primary);
+  outline-offset: 2px;
+}
+.bulkDanger {
+  color: var(--a-danger);
+}
+.productsCard .table th.imageCell,
+.productsCard .table td.imageCell {
+  width: 56px;
+  padding-right: 4px;
+}
+.productsCard .table th.actionsHead,
+.productsCard .table td.actionsCell {
+  width: 80px;
+  padding-right: 16px;
+  text-align: right;
+}
+.productsCard .table th {
+  background: var(--a-bg);
+  font-weight: 600;
+}
+.productsCard .table td {
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+.productsCard .table th:first-child,
+.productsCard .table td:first-child {
+  padding-left: 16px;
+}
+.productsCard .table th:last-child,
+.productsCard .table td:last-child {
+  padding-right: 12px;
+}
+.productsCard .table tbody tr:hover {
+  background: var(--a-subtle);
+}
+.productsCard .table tbody tr:hover .productName {
+  color: var(--a-primary-text);
+}
+/* Round photos (owner request, 2026-12-21); sizes as the reference admin's table. */
+.productsCard .thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+.pageHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 24px;
+}
+.sticky {
+  position: sticky;
+  top: 64px;
+  z-index: 20;
+  margin: -20px -24px 20px;
+  padding: 16px 24px 12px;
+  border-bottom: 1px solid var(--a-border);
+  background: var(--a-bg);
+}
+.pageTitleBlock {
+  min-width: 0;
+}
+.pageTitle {
+  margin: 0;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+}
+.pageActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Products table */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--a-border);
+}
+.filterSearch {
+  position: relative;
+  margin-left: auto;
+  width: min(280px, 100%);
+}
+.filterSearch svg {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  width: 20px;
+  height: 20px;
+  color: var(--a-muted);
+}
+.filterSearch input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px 0 40px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 10px;
+  background: var(--a-bg);
+  font: 500 14px/20px var(--ui-font);
+}
+.filterSearch input:hover {
+  border-color: var(--a-primary);
+}
+.filterSearch input:focus-visible {
+  border-color: var(--a-primary);
+  outline: 0;
+  box-shadow: inset 0 0 0 1px var(--a-primary);
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.table th {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--a-border);
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--a-border);
+  vertical-align: middle;
+}
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.table tbody tr {
+  cursor: pointer;
+}
+.table tbody tr:hover {
+  background: var(--a-subtle);
+}
+.table th:first-child,
+.table td:first-child {
+  padding-left: 16px;
+}
+.table th:last-child,
+.table td:last-child {
+  width: 56px;
+  padding-right: 8px;
+  text-align: right;
+}
+.numeric {
+  text-align: right !important;
+}
+.product {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.thumb {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--a-chip);
+  color: var(--a-muted);
+}
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.thumb svg {
+  width: 20px;
+  height: 20px;
+}
+.productText {
+  display: grid;
+  min-width: 0;
+}
+.productName {
+  overflow: hidden;
+  color: var(--a-text);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.productName:hover {
+  color: var(--a-primary-hover);
+}
+.productName:focus-visible {
+  outline: 2px solid var(--a-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.productSub {
+  overflow: hidden;
+  max-width: 320px;
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.channels {
+  display: flex;
+  gap: 6px;
+  color: var(--a-muted);
+}
+.channels svg {
+  width: 18px;
+  height: 18px;
+}
+.channels [data-off] {
+  opacity: 0.3;
+}
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 56px 20px;
+  text-align: center;
+}
+.emptyIcon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--a-chip);
+}
+.emptyIcon svg {
+  width: 20px;
+  height: 20px;
+}
+.emptyTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.flash {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--a-positive-tint);
+  color: var(--a-positive-ink);
+  font-weight: 700;
+}
+.flash svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.productsPage .flash {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.flashError {
+  background: var(--a-danger-tint);
+  color: var(--a-danger);
+}
+
+/* Product editor */
+/* Product editor, in the products list's style (owner request, 2026-12-21): the
+   grey canvas, white r12 cards, white outlined fields with brand red on hover. */
+.editorPage {
+  --ui-field-bg: var(--a-bg);
+  --ui-field-border: var(--a-border-strong);
+  --ui-field-radius: 10px;
+  --ui-field-h: 38px;
+  /* Bold only for real headings (owner request, 2026-12-21): card titles stay bold;
+     labels are medium and switch text regular. */
+  --ui-label-font: 500 14px/20px var(--ui-font);
+  --ui-switch-label-weight: 400;
+
+  max-width: 1280px;
+}
+.editorPage :is(input, select, textarea):not([type="checkbox"], [type="file"], [type="hidden"]):hover:not(:disabled) {
+  border-color: var(--a-primary);
+}
+/* Status and Featured match the products table (owner request, 2026-12-21): no
+   red on hover; keyboard focus is a dark neutral ring. */
+.editorPage .plainSelect,
+.plainSwitches {
+  --ui-focus-color: var(--a-text);
+}
+.editorPage .plainSelect select:hover:not(:disabled) {
+  border-color: var(--ui-field-border);
+}
+.canvasPage .sticky {
+  margin-top: -28px;
+  padding-top: 20px;
+  border-bottom: 0;
+  background: var(--a-subtle);
+}
+.editorPage .pageTitle {
+  font-size: 22px;
+  line-height: 28px;
+}
+.card {
+  border-color: var(--a-border);
+  border-radius: 12px;
+  box-shadow: var(--a-shadow-card);
+}
+.card h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+.column {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.fields {
+  display: grid;
+  gap: 16px;
+}
+.sizes {
+  display: grid;
+  gap: 8px;
+}
+.sizeRow {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 150px 40px;
+  gap: 8px;
+  align-items: end;
+}
+/* A size's own photo (0034): a 38px square at the start of its row. */
+.sizePhoto {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  border: 1px dashed var(--a-border-strong);
+  border-radius: 10px;
+  background: var(--a-subtle);
+  color: var(--a-muted);
+  cursor: pointer;
+}
+.sizePhoto[data-has-image] {
+  border-style: solid;
+  border-color: var(--a-border);
+}
+.sizePhoto:hover {
+  border-color: var(--a-faint);
+}
+.sizePhoto:focus-within {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+.sizePhoto svg {
+  width: 18px;
+  height: 18px;
+}
+.sizePhoto img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sizePhoto input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sizeRow[data-single] {
+  grid-template-columns: 200px;
+}
+/* Photo: a square tile at the top of the side column (owner request, 2026-12-21),
+   like the product's card on the menu; drop or click to add, hover to replace. */
+.photo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  overflow: hidden;
+  border: 1.5px dashed var(--a-border-strong);
+  border-radius: 12px;
+  background: var(--a-subtle);
+  color: var(--a-muted);
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+.photo[data-has-image] {
+  border-style: solid;
+  border-color: var(--a-border);
+}
+.photo:hover,
+.photo[data-drag] {
+  border-color: var(--a-faint);
+  background: var(--a-chip);
+}
+.photo:focus-within {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+.photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.photoPrompt {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 16px;
+  text-align: center;
+}
+.photoIcon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: var(--a-bg);
+  color: var(--a-text);
+  box-shadow: var(--a-shadow-card);
+}
+.photoIcon svg {
+  width: 22px;
+  height: 22px;
+}
+.photoTitle {
+  color: var(--a-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+.photoHint {
+  font-size: 12px;
+}
+.photoChange {
+  position: absolute;
+  inset: auto 10px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--a-shadow-pop);
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease;
+  pointer-events: none;
+}
+.photoChange svg {
+  width: 16px;
+  height: 16px;
+}
+.photo:hover .photoChange,
+.photo:focus-within .photoChange {
+  opacity: 1;
+  transform: none;
+}
+@media (hover: none) {
+  .photoChange {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .photo,
+  .photoChange {
+    transition: none;
+  }
+}
+.fieldError {
+  margin: 0;
+  color: var(--a-danger);
+  font-size: 12px;
+  font-weight: 600;
+}
+.switches {
+  display: grid;
+}
+/* ≤1100px: narrower side column */
+@media (max-width: 1100px) {
+  .editor {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+}
+
+/* ≤1023px: icon rail; editors one column */
+@media (max-width: 1023px) {
+  .frame {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+  .brand {
+    width: auto;
+  }
+  .railLabel,
+  .chevron,
+  .soon {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .railItem,
+  .railNested .railItem {
+    justify-content: center;
+    padding: 0;
+  }
+  .railNested .railItem > svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+  }
+  .editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ≤767px: the rail becomes a drawer */
+@media (max-width: 767px) {
+  .content:has(> .canvasPage) {
+    padding-top: 16px;
+  }
+  .productsTitle {
+    font-size: 20px;
+    line-height: 26px;
+  }
+  .productsCard .toolbar {
+    padding: 12px 14px;
+  }
+  /* Search on its own line; the two selects share the next, Clear after them. */
+  .productsCard .toolbar {
+    flex-wrap: wrap;
+  }
+  .productsCard .filterSearch {
+    flex: 1 1 100%;
+  }
+  .filterSelect {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .filterSelect select {
+    width: 100%;
+    min-width: 0;
+  }
+  .productsCard .thumb {
+    width: 36px;
+    height: 36px;
+  }
+  .productsCard .table td {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .productsCard .table th:first-child,
+  .productsCard .table td:first-child {
+    padding-left: 14px;
+  }
+  .frame {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .menuButton {
+    display: grid;
+  }
+  .search {
+    display: none;
+  }
+  .rail {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 60;
+    width: min(280px, 84vw);
+    height: 100dvh;
+    border-radius: 0 16px 16px 0;
+    box-shadow: var(--a-shadow-pop);
+    transform: translateX(-100%);
+    transition: transform 0.2s;
+  }
+  .rail[data-open] {
+    transform: none;
+  }
+  .railLabel,
+  .chevron,
+  .soon {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+  .railItem {
+    justify-content: flex-start;
+    padding: 0 10px;
+  }
+  .railNested .railItem {
+    padding-left: 44px;
+  }
+  .railNested .railItem > svg {
+    display: none;
+  }
+  .overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: block;
+    background: var(--a-overlay);
+  }
+  .content {
+    padding: 16px 16px 32px;
+  }
+  .sticky {
+    margin: -16px -16px 16px;
+    padding: 12px 16px;
+  }
+  .hideSmall {
+    display: none;
+  }
+}
+
+/* Phones: the status tabs already say the status; names get the room. */
+@media (max-width: 560px) {
+  .hideNarrow {
+    display: none;
+  }
+  /* Phones: names get the room; selection is a desktop task. */
+  .productsCard .table th.checkCell,
+  .productsCard .table td.checkCell {
+    display: none;
+  }
+  .productsCard .table th.imageCell,
+  .productsCard .table td.imageCell {
+    width: 52px;
+  }
+  .productsCard .table th.actionsHead,
+  .productsCard .table td.actionsCell {
+    width: 48px;
+    padding-right: 6px;
+  }
+  .productsCard .table th.actionsHead {
+    font-size: 0;
+  }
+  .filterSearch {
+    width: 100%;
+  }
+}
+
+@media (max-width: 400px) {
+  .brandName {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail,
+  .chevron {
+    transition: none;
+  }
+}
+
+/* Loading skeleton */
+.skeleton {
+  display: grid;
+  gap: 16px;
+  padding: 20px 24px;
+}
+.skeleton span {
+  display: block;
+  border-radius: 12px;
+  background: var(--a-subtle);
+}
+
+/* "All orders" on an order page: a quiet text link back to the list. */
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: var(--ui-control-radius);
+  color: var(--a-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.backLink:hover {
+  background: var(--a-chip);
+}
+.backLink:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+/* Pop-up confirmations, as on the Kitchen page (owner request, 2026-12-21): one
+   card at the bottom centre that rises in and fades out. */
+.flashRegion {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 90;
+  display: grid;
+  width: min(380px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.flashCard {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 10px 12px 14px;
+  border: 1px solid var(--a-border);
+  border-radius: 14px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  box-shadow: var(--a-shadow-pop);
+  pointer-events: auto;
+  animation: admin-flash-in 220ms ease-out both;
+}
+.flashCard[data-leaving] {
+  animation: admin-flash-out 180ms ease-in both;
+  pointer-events: none;
+}
+@keyframes admin-flash-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes admin-flash-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.flashIcon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--a-positive);
+}
+.flashCard[data-tone="bad"] .flashIcon {
+  color: var(--a-danger);
+}
+.flashMessage {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.flashClose {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--a-muted);
+  cursor: pointer;
+}
+.flashClose:hover {
+  background: var(--a-chip);
+  color: var(--a-text);
+}
+.flashClose:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 1px;
+}
+.flashClose svg {
+  width: 16px;
+  height: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flashCard,
+  .flashCard[data-leaving] {
+    animation-duration: 1ms;
+  }
+}
+
+/* Organize in the main column: Category, Prep time and Tax side by side. */
+.organize {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+@media (max-width: 720px) {
+  .organize {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Options & extras (ADR-067): the table and the group dialog. */
+.optionGroupName {
+  font-weight: 600;
+}
+.optionSummary {
+  display: block;
+  max-width: 420px;
+  overflow: hidden;
+  color: var(--a-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.optionForm {
+  /* White fields and a neutral focus ring, as in the product editor; no red. */
+  --ui-field-bg: var(--a-bg);
+  --ui-field-border: var(--a-border-strong);
+  --ui-field-radius: 10px;
+  --ui-focus-color: var(--a-text);
+  --ui-label-font: 500 14px/20px var(--ui-font);
+  --ui-switch-label-weight: 400;
+
+  display: grid;
+  gap: 18px;
+}
+.optionRule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+}
+
+.optionUpTo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--a-text);
+  font-size: 14px;
+}
+.optionUpTo input {
+  width: 72px;
+}
+.optionRows {
+  display: grid;
+  gap: 8px;
+}
+.optionCols,
+.optionRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 104px 40px 28px;
+  align-items: center;
+  gap: 8px;
+}
+.optionCols {
+  color: var(--a-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.optionRemove {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--a-muted);
+  cursor: pointer;
+}
+.optionRemove:hover {
+  background: var(--a-chip);
+  color: var(--a-text);
+}
+.optionRemove svg {
+  width: 16px;
+  height: 16px;
+}
+.optionAdd {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: var(--a-chip);
+  color: var(--a-text);
+  font: 500 14px/20px var(--ui-font);
+  cursor: pointer;
+}
+.optionAdd:hover {
+  background: var(--a-border);
+}
+.optionAdd svg {
+  width: 16px;
+  height: 16px;
+}
+.optionRemove:focus-visible,
+.optionAdd:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+/* The product editor's Options & extras card: tick the groups this dish offers. */
+.cardLink {
+  color: var(--a-text);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cardLink:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.optionEmpty {
+  margin: 0;
+  color: var(--a-muted);
+  font-size: 14px;
+}
+.optionPick {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.optionPickRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--a-border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.optionPickRow[data-on] {
+  border-color: var(--a-text);
+}
+.optionPickText {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.optionPickName {
+  font-size: 14px;
+  font-weight: 500;
+}
+.optionPickMeta {
+  overflow: hidden;
+  color: var(--a-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Categories (ADR-068): order arrows, the icon beside the name, and the icon picker. */
+.orderHead,
+.orderCell {
+  width: 76px;
+  white-space: nowrap;
+}
+.orderButton {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--a-muted);
+  cursor: pointer;
+}
+.orderButton:hover:not(:disabled) {
+  background: var(--a-chip);
+  color: var(--a-text);
+}
+.orderButton:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.orderButton:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 1px;
+}
+.orderButton svg {
+  width: 16px;
+  height: 16px;
+}
+.categoryCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.categoryIcon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--a-chip);
+  color: var(--a-text);
+}
+.categoryIcon svg {
+  width: 18px;
+  height: 18px;
+}
+.iconPicker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.iconPicker > legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font: 500 14px/20px var(--ui-font);
+}
+.iconGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 8px;
+}
+.iconChoice {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  border: 1px solid var(--a-border);
+  border-radius: 10px;
+  color: var(--a-muted);
+  cursor: pointer;
+}
+.iconChoice:hover {
+  border-color: var(--a-border-strong);
+  color: var(--a-text);
+}
+.iconChoice:has(input:checked) {
+  border-color: var(--a-text);
+  box-shadow: inset 0 0 0 1px var(--a-text);
+  color: var(--a-text);
+}
+.iconChoice:has(input:focus-visible) {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+.iconChoice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.iconChoice svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* The category as the menu's sidebar will show it, under the name field. */
+.categoryPreview {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--a-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* The Stock card's one-line explanation (M3.7, ADR-080). */
+.stockHint {
+  margin: 8px 0 0;
+  color: var(--a-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}

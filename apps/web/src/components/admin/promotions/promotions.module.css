@@ -1,0 +1,418 @@
+/* Promotions and Rewards in Admin (M3.5, ADR-079): the products page's card, tabs like
+   Reports, plain tables, and side panels for editing. */
+
+/* Tabs */
+.tabBar {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--a-border);
+}
+
+.tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--a-muted);
+  font: 600 14px/20px var(--ui-font);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--a-text);
+}
+
+.tab[aria-selected="true"] {
+  color: var(--a-text);
+  font-weight: 700;
+}
+
+.tab[aria-selected="true"]::after {
+  position: absolute;
+  right: 12px;
+  bottom: -1px;
+  left: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--a-text);
+  content: "";
+}
+
+.tab:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--a-text);
+  outline-offset: -4px;
+}
+
+.tabCount {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--a-chip);
+  color: var(--a-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Tables */
+.scroll {
+  overflow-x: auto;
+}
+
+.scroll table td {
+  vertical-align: middle;
+}
+
+.scroll tbody tr {
+  cursor: pointer;
+}
+
+.name {
+  display: block;
+  font-weight: 700;
+}
+
+.code {
+  font-family: var(--ui-font-mono, ui-monospace, monospace);
+  letter-spacing: 0.04em;
+}
+
+.sub {
+  display: block;
+  max-width: 36ch;
+  overflow: hidden;
+  color: var(--a-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bannerCell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bannerThumb {
+  display: block;
+  flex: none;
+  width: 96px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--a-selected);
+}
+
+.bannerThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.emptyBody {
+  max-width: 52ch;
+  margin: 0;
+  color: var(--a-muted);
+}
+
+/* Panels */
+.savingRow {
+  display: grid;
+  gap: 12px;
+}
+
+.dateRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (width <= 520px) {
+  .dateRow {
+    grid-template-columns: 1fr;
+  }
+}
+
+.codeInput {
+  font-family: var(--ui-font-mono, ui-monospace, monospace);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.pick {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pickLegend {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0;
+  font-weight: 600;
+}
+
+.pickCount {
+  color: var(--a-muted);
+  font-weight: 500;
+}
+
+.pickSearch {
+  position: relative;
+  display: block;
+}
+
+.pickSearch svg {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  width: 16px;
+  height: 16px;
+  color: var(--a-muted);
+  transform: translateY(-50%);
+}
+
+.pickSearch input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px 0 32px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: var(--ui-control-radius);
+  background: var(--a-bg);
+  color: var(--a-text);
+  font: inherit;
+}
+
+.pickList {
+  display: grid;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--a-border);
+  border-radius: 8px;
+}
+
+.pickItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+
+.pickItem + .pickItem {
+  border-top: 1px solid var(--a-border);
+}
+
+.pickItem:hover {
+  background: var(--a-subtle);
+}
+
+.pickItem input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--a-text);
+}
+
+.pickEmpty {
+  margin: 0;
+  padding: 12px;
+  color: var(--a-muted);
+}
+
+/* The banner as the menu shows it: 16:5, the photo under a shade, white text. */
+.previewFrame {
+  display: block;
+  min-width: 0;
+}
+
+.preview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  aspect-ratio: 16 / 5;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--a-selected);
+  color: var(--a-on-selected);
+}
+
+.preview img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.preview[data-photo]::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    var(--photo-scrim-strong) 0%,
+    var(--photo-scrim-mid) 55%,
+    var(--photo-scrim-soft) 100%
+  );
+  content: "";
+}
+
+.preview[data-photo] {
+  color: var(--a-on-primary);
+}
+
+.previewCopy {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  max-width: 70%;
+  padding: 0 16px;
+  font-size: 12px;
+}
+
+.previewCopy strong {
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.previewCopy em {
+  margin-top: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font-style: normal;
+  font-weight: 700;
+}
+
+.photoRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--ui-control-radius);
+  box-shadow: inset 0 0 0 1px var(--a-border-strong);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.upload:hover {
+  background: var(--a-subtle);
+}
+
+.upload:focus-within {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+.upload svg {
+  width: 16px;
+  height: 16px;
+}
+
+.removePhoto {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--a-danger);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.photoHint {
+  flex-basis: 100%;
+  color: var(--a-muted);
+  font-size: 13px;
+}
+
+/* Rewards */
+.rewards {
+  display: grid;
+  gap: 20px;
+  max-width: 760px;
+  padding: 20px;
+}
+
+.rewardFields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (width <= 720px) {
+  .rewardFields {
+    grid-template-columns: 1fr;
+  }
+}
+
+.rewardSentence {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--a-positive-tint);
+  color: var(--a-text);
+  line-height: 1.5;
+}
+
+.rewardSentence svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  color: var(--a-positive-ink);
+}
+
+.rewardStats {
+  display: flex;
+  gap: 32px;
+  margin: 0;
+}
+
+.rewardStats dt {
+  color: var(--a-muted);
+  font-size: 13px;
+}
+
+.rewardStats dd {
+  margin: 2px 0 0;
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.rewardActions {
+  display: flex;
+  justify-content: flex-end;
+}

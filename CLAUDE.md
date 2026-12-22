@@ -1,0 +1,22 @@
+# Makola Platform: rules for every session
+
+- Read `docs/PROJECT_MASTER.md` first. After that, read only the docs the task needs. `docs/IMPLEMENTATION_ROADMAP.md` shows the current milestone.
+- `../makola` and `../makolalandingpage` are **read-only references**:
+  - Never modify, move, rename, import or link them.
+  - Never add them to the workspace.
+  - Never copy their source code. Reproduce designs from `docs/UI_UX_DESIGN_SYSTEM.md`.
+  - Media assets may be copied, but only as specified in ADR-018.
+- Next.js 16 differs from older versions (`proxy.ts`, not `middleware.ts`). Check the docs in `node_modules/next/dist/docs/` for the installed version before using an API.
+- Schema changes go through new files in `supabase/migrations/` only. Never edit an applied migration. Run `pnpm db:snapshot` after migrating.
+- Never put a price, availability or stock column on `products` (ADR-005). Every price question needs a division (and, for availability, stock and overrides, an outlet: ADR-024).
+- Orders are created only through `api.place_order`. Never trust client prices, totals, permissions or division.
+- Never hard-code hostnames. Use `getAppUrl()` and the app registry in `@makola/config`.
+- Never expose `SUPABASE_SECRET_KEY`. Use it only through `packages/database/src/admin.ts`. Devices (KDS, Local Bridge, POS terminals) never receive it: they use the publishable key plus their own device token.
+- Customer and staff audiences never share a host. Staff pages live only on `admin.` and `pos.`; `kitchen.` and `store.` are customer-only (ADR-040, ADR-042). Session cookies are always HttpOnly; never put a session token in a URL or `localStorage`.
+- The KDS and the bridge are views and printers, not ordering channels: they never create or edit orders. Realtime messages are data-free signals; clients refetch by group id (ADR-028, ADR-038).
+- Print jobs are created only inside the order transaction, through `route_print_jobs` with a `dedupe_key`. Never auto-reprint a job in the `unknown` state (ADR-030).
+- Do not write Local Bridge code (`apps/bridge`) until ADR-029 is approved and the hardware spike (M3b.1) passes.
+- Never claim offline operation. Outages follow the manual fallback (ADR-039).
+- Major decisions get a new ADR in `docs/DECISIONS.md`. Keep the docs in sync with the code in the same change.
+- Do not mark a milestone done until its acceptance criteria are verified.
+- The landing visual baselines in `e2e/reference/` are screenshots of the reference page. Never regenerate them from this app (`--update-snapshots` without `MAKOLA_VISUAL_TARGET`); see `e2e/README.md`.

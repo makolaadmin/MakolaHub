@@ -1,0 +1,114 @@
+# Deploys to staging and production (ARCHITECTURE §9, DOMAIN §7, roadmap M1.9).
+#
+# Runs only after the CI workflow has passed for a push to `staging` or `main`.
+# Order: database migrations → Supabase auth settings → app → smoke test. So the
+# schema is always ahead of the app, and migrations must stay backward compatible
+# with the app version still serving (expand → migrate → contract).
+#
+# Production uses the GitHub environment `production`, which must have required
+# reviewers: the job waits for that manual approval before it touches anything.
+# Setup, secrets and variables: docs/DOMAIN_AND_ENVIRONMENT_SETUP.md §7.7.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [staging, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # One deployment per environment at a time; never cancel one half-way.
+  group: deploy-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
+    env:
+      TARGET: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
+      # Environment variables (not secrets): the project ref and the root domain.
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      MAKOLA_ROOT_DOMAIN: ${{ vars.MAKOLA_ROOT_DOMAIN }}
+      # Secrets of the environment.
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_CLI: vercel@69.6.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: npm install --global "$VERCEL_CLI"
+
+      - name: Check the environment is configured
+        run: |
+          for name in SUPABASE_PROJECT_REF MAKOLA_ROOT_DOMAIN SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ -z "${!name}" ]; then echo "::error::$name is not set for the $TARGET environment"; exit 1; fi
+          done
+          # `supabase config push` would otherwise send the local settings (localtest.me
+          # URLs, no email confirmation) to the hosted project.
+          if ! grep -Eq "^\s*\"project_id\": \"$SUPABASE_PROJECT_REF\"" supabase/config.jsonc; then
+            echo "::error::supabase/config.jsonc has no active remotes block for $SUPABASE_PROJECT_REF"; exit 1
+          fi
+          pnpm exec supabase config validate --output-format text
+
+      - name: Pending migrations
+        run: pnpm exec supabase db push --remote="$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD" --dry-run
+      # Production restores come from Supabase's own backups (daily backups and PITR on
+      # the paid plan, DOMAIN §5.1). No database dump is written here: it would copy
+      # customer data into CI artifacts.
+      - name: Apply migrations
+        run: pnpm exec supabase db push --remote="$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD" --yes
+
+      - name: Auth settings and email templates (diff, then push)
+        run: |
+          pnpm exec supabase config diff --remote="$SUPABASE_PROJECT_REF"
+          pnpm exec supabase config push --remote="$SUPABASE_PROJECT_REF" --yes
+
+      - name: Build the app with the environment's settings
+        run: |
+          if [ "$TARGET" = production ]; then
+            vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+            vercel build --prod --token="$VERCEL_TOKEN"
+          else
+            vercel pull --yes --environment=preview --git-branch=staging --token="$VERCEL_TOKEN"
+            vercel build --token="$VERCEL_TOKEN"
+          fi
+
+      - name: Deploy
+        run: |
+          if [ "$TARGET" = production ]; then
+            vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+          else
+            url=$(vercel deploy --prebuilt --token="$VERCEL_TOKEN")
+            for host in "" kitchen. store. admin. pos.; do
+              vercel alias set "$url" "${host}${MAKOLA_ROOT_DOMAIN}" --token="$VERCEL_TOKEN"
+            done
+          fi
+
+      - name: Smoke test (host routing, launch gate, headers)
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          MAKOLA_E2E_ROOT="$MAKOLA_ROOT_DOMAIN" MAKOLA_E2E_SCHEME=https pnpm exec playwright test --project=hosts
+          node scripts/check-uptime.mjs --root "$MAKOLA_ROOT_DOMAIN"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: smoke-results-${{ env.TARGET }}
+          path: test-results/
+          retention-days: 7

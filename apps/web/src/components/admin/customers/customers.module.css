@@ -1,0 +1,284 @@
+/* Admin → Customers (M3.2, ADR-072): the products table's card and the order
+   page's two columns, so the module reads like the rest of Admin. */
+
+.tableScroll {
+  overflow-x: auto;
+  border-radius: 0 0 12px 12px;
+}
+.customersTable {
+  min-width: 860px;
+  font-size: 14px;
+}
+.customersTable td {
+  height: 52px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.customersTable tbody tr {
+  cursor: pointer;
+}
+.name {
+  color: var(--a-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+.customersTable tbody tr:hover .name {
+  color: var(--a-primary-text);
+}
+.name:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.muted {
+  color: var(--a-muted);
+}
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+.customersTable th.num {
+  text-align: right;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.clip {
+  display: block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--a-border);
+}
+.pager a[aria-disabled="true"] {
+  pointer-events: none;
+  opacity: 0.45;
+}
+
+/* The customer page */
+.detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  gap: 16px;
+}
+.detail > [role="alert"] {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.main,
+.side {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.facts {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.fact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  min-width: 0;
+  font-weight: 600;
+}
+.fact svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--a-muted);
+}
+.fact a {
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.factMuted {
+  font-weight: 400;
+  color: var(--a-muted);
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.stats div {
+  display: grid;
+  gap: 2px;
+}
+.stats dt {
+  font-size: 13px;
+  color: var(--a-muted);
+}
+.stats dd {
+  margin: 0;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 800;
+}
+.stats dd[data-warn] {
+  color: var(--a-danger);
+}
+.blockState {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.blockState p {
+  margin: 0;
+}
+.reason {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--a-danger-tint);
+  color: var(--a-text);
+}
+.reason small {
+  display: block;
+  margin-top: 4px;
+  color: var(--a-muted);
+}
+.hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--a-muted);
+}
+.ordersMini {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.ordersMini th {
+  padding: 0 12px 8px 0;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--a-muted);
+}
+.ordersMini td {
+  padding: 10px 12px 10px 0;
+  border-top: 1px solid var(--a-border);
+  vertical-align: middle;
+}
+.ordersMini th:last-child,
+.ordersMini td:last-child {
+  padding-right: 0;
+}
+.ordersMini a {
+  color: var(--a-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+.ordersMini a:hover {
+  color: var(--a-primary-text);
+}
+.ordersScroll {
+  overflow-x: auto;
+}
+.notes {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.notes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--a-border);
+}
+.notes li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.noteText {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.noteText small {
+  display: block;
+  margin-top: 4px;
+  color: var(--a-muted);
+}
+.noteForm {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+.noteForm > div {
+  display: flex;
+  justify-content: flex-end;
+}
+.empty {
+  margin: 0;
+  color: var(--a-muted);
+}
+
+@media (max-width: 960px) {
+  .detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Edit contact (0049): the dialog's fields, stacked. */
+.contactForm {
+  display: grid;
+  gap: 12px;
+}
+
+/* Points (ADR-079) */
+.pointsBalance {
+  margin: 0;
+}
+.pointsBalance strong {
+  font-size: 24px;
+  font-weight: 800;
+}
+.pointsBalance small {
+  color: var(--a-muted);
+}
+.pointsList {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pointsList li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--a-border);
+}
+.pointsList li > span:first-child {
+  display: grid;
+  gap: 1px;
+}
+.pointsList small {
+  color: var(--a-muted);
+  font-size: 12.5px;
+}
+.pointsList [data-sign] {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pointsList [data-sign="plus"] {
+  color: var(--a-positive-ink);
+}

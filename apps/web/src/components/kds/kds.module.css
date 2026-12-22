@@ -1,0 +1,843 @@
+/* Kitchen display (UI_UX §4.8, ADR-059): deliberately simple. The POS rail grey
+   board, lighter column panels with a count badge, white cards with the items in
+   one bordered box and small buttons. Read at 2 m: labels ≥ 20px, items ≥ 17px,
+   meta ≥ 13px, buttons ≥ 44px. Text on the grey uses --rail-muted (§7.1). */
+
+.kds {
+  position: relative;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--rail);
+  color: var(--text);
+  font-family: var(--ui-font);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Kiosk mode: no pull-to-refresh, long-press callout or text selection. */
+.kds[data-kiosk] {
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.kioskReturn {
+  min-height: 44px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--on-sel);
+  background: var(--sel);
+  border: 0;
+  cursor: pointer;
+}
+
+.kioskReturn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -4px;
+}
+
+/* ── Top bar ─────────────────────────────────────────────────────────────── */
+.topBar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 60px;
+  padding: 8px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-right: auto;
+}
+
+.mark {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 800;
+  border-radius: 8px;
+  background: var(--sel);
+  color: var(--on-sel);
+}
+
+.title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viewSwitch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+
+.viewSwitch button {
+  min-height: 36px;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.viewSwitch button[aria-pressed="true"] {
+  background: var(--sel);
+  color: var(--on-sel);
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync,
+.tool {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  border-radius: 8px;
+}
+
+.sync {
+  color: var(--good);
+}
+
+.sync[data-state="degraded"] {
+  color: var(--warn);
+}
+
+.sync[data-state="offline"] {
+  color: var(--bad);
+}
+
+.tool {
+  background: var(--panel);
+  border: 1px solid var(--btn-line);
+  cursor: pointer;
+}
+
+.tool[aria-pressed="true"] {
+  background: var(--field);
+  color: var(--muted);
+}
+
+.clock {
+  padding-left: 8px;
+  font-size: 18px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.viewSwitch button:focus-visible,
+.tool:focus-visible,
+.action:focus-visible,
+.tab:focus-visible,
+.startButton:focus-visible,
+.iconButton:focus-visible,
+.scheduled summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* ── Connection bars ─────────────────────────────────────────────────────── */
+.degraded,
+.offline {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.degraded {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-bottom: 1px solid var(--warn-line);
+}
+
+.offline {
+  min-height: 44px;
+  font-size: 16px;
+  font-weight: 700;
+  background: var(--bad-soft);
+  color: var(--bad);
+  border-bottom: 1px solid var(--bad-line);
+}
+
+/* ── Board ───────────────────────────────────────────────────────────────── */
+.tabs {
+  display: none;
+}
+
+.lanes {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding: 14px;
+  min-height: 0;
+}
+
+/* Portrait: the three columns stack as rows. */
+.lanes[data-stacked] {
+  grid-template-columns: 1fr;
+  grid-auto-rows: max-content;
+}
+
+.lane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--rail-hover);
+}
+
+.laneTitle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text);
+}
+
+.count {
+  min-width: 28px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 8px;
+  font-size: 13px;
+  letter-spacing: 0;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.lane[data-lane="preparing"] .count {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: var(--warn-line);
+}
+
+.lane[data-lane="ready"] .count {
+  background: var(--good-soft);
+  color: var(--good);
+  border-color: var(--good-line);
+}
+
+.laneList {
+  flex: 1;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  grid-auto-rows: max-content;
+  gap: 12px;
+  max-height: calc(100dvh - 150px);
+}
+
+.lanes[data-stacked] .laneList {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  max-height: none;
+}
+
+.empty {
+  margin: 12px 0;
+  font-size: 14px;
+  color: var(--rail-muted);
+  text-align: center;
+}
+
+/* ── Tickets ─────────────────────────────────────────────────────────────── */
+.ticket {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 10px;
+  box-shadow: var(--cart-shadow);
+}
+
+.ticket[data-state="warn"] {
+  border-color: var(--warn-line);
+}
+
+.ticket[data-state="late"] {
+  border-color: var(--bad-line);
+}
+
+.ticket[data-fresh],
+.row[data-fresh] {
+  animation: pulse 2s ease-out 1;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  30% {
+    box-shadow: 0 0 0 4px var(--sel);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket[data-fresh],
+  .row[data-fresh] {
+    animation: none;
+    outline: 3px solid var(--sel);
+  }
+}
+
+.ticketHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.label {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.ago {
+  padding: 3px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  border-radius: 999px;
+  background: var(--field);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.ago[data-state="warn"] {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: var(--warn-line);
+}
+
+.ago[data-state="late"],
+.ago[data-state="cancelled"] {
+  background: var(--bad-soft);
+  color: var(--bad);
+  border-color: var(--bad-line);
+}
+
+.orderLine {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.customer {
+  font-weight: 600;
+}
+
+.meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.pay {
+  font-weight: 700;
+  color: var(--warn);
+}
+
+.pay[data-paid] {
+  color: var(--good);
+}
+
+.itemsBox {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+}
+
+.itemsBox[data-struck],
+.rowItems[data-struck] {
+  text-decoration: line-through;
+  color: var(--struck);
+}
+
+.items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.items li {
+  display: grid;
+  gap: 2px;
+}
+
+.itemLine {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.modifier {
+  padding-left: 18px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.other {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ticketMessage {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 8px;
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+/* An add-on (ADR-080): made with the order it joins. */
+.addonBand {
+  justify-self: start;
+  margin: 0;
+  padding: 3px 10px;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 999px;
+  background: var(--sel);
+  color: var(--on-sel);
+}
+
+.cancelBand {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 8px;
+  background: var(--bad);
+  color: var(--on-action);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.action {
+  min-height: 44px;
+  padding: 0 18px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: 8px;
+  border: 1px solid var(--sel);
+  background: var(--sel);
+  color: var(--on-sel);
+  cursor: pointer;
+}
+
+.action[data-tone="go"] {
+  background: var(--good);
+  border-color: var(--good);
+  color: var(--on-action);
+}
+
+.action[data-tone="plain"] {
+  background: var(--panel);
+  border-color: var(--btn-line);
+  color: var(--text);
+}
+
+.action[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Scheduled orders wait, folded, at the bottom of Pending. */
+.scheduled {
+  font-size: 14px;
+  color: var(--rail-muted);
+}
+
+.scheduled summary {
+  padding: 8px 4px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.scheduled ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.scheduled li {
+  display: flex;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+/* ── List view ───────────────────────────────────────────────────────────── */
+.list {
+  flex: 1;
+  padding: 14px;
+  overflow: auto;
+}
+
+.list table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.list th {
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  background: var(--field);
+  border-bottom: 1px solid var(--line);
+}
+
+.row td {
+  padding: 12px 14px;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.row td:first-child {
+  display: grid;
+  gap: 2px;
+}
+
+.row[data-state="warn"] td:first-child {
+  box-shadow: inset 4px 0 0 var(--warn);
+}
+
+.row[data-state="late"] td:first-child,
+.row[data-state="cancelled"] td:first-child {
+  box-shadow: inset 4px 0 0 var(--bad);
+}
+
+.rowItems {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.status {
+  padding: 3px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 999px;
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+
+.status[data-status="preparing"] {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: var(--warn-line);
+}
+
+.status[data-status="ready"] {
+  background: var(--good-soft);
+  color: var(--good);
+  border-color: var(--good-line);
+}
+
+.status[data-status="cancelled"] {
+  background: var(--bad-soft);
+  color: var(--bad);
+  border-color: var(--bad-line);
+}
+
+/* ── Start, pairing and disconnected screens ─────────────────────────────── */
+.cover {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--rail);
+}
+
+.coverCard {
+  width: min(520px, 100%);
+  display: grid;
+  gap: 20px;
+  justify-items: center;
+  padding: 40px 32px;
+  text-align: center;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--ui-radius-lg);
+  box-shadow: var(--cart-shadow);
+}
+
+.coverCard h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.coverCard p {
+  margin: 0;
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.startButton {
+  min-height: 60px;
+  min-width: 240px;
+  padding: 0 32px;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  border: 0;
+  border-radius: var(--ui-control-radius, 6px);
+  background: var(--action);
+  color: var(--on-action);
+  cursor: pointer;
+}
+
+.codeInput {
+  width: 100%;
+  min-height: 64px;
+  font: inherit;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--ui-control-radius, 6px);
+}
+
+.codeInput:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.pairForm {
+  width: 100%;
+  display: grid;
+  gap: 16px;
+}
+
+.pairError {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 16px;
+  font-weight: 600;
+  border-radius: 8px;
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+/* ── Served history, toast ───────────────────────────────────────────────── */
+.history {
+  position: absolute;
+  top: 68px;
+  right: 16px;
+  z-index: 10;
+  width: min(460px, calc(100% - 32px));
+  max-height: calc(100% - 84px);
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--ui-radius-lg);
+  box-shadow: var(--dialog-shadow);
+}
+
+.history header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.history h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.history ul {
+  list-style: none;
+  margin: 0;
+  padding: 8px 16px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.history li {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+
+.historyNumber {
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.historyStatus {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--good);
+}
+
+.historyStatus[data-status="cancelled"] {
+  color: var(--bad);
+}
+
+.iconButton {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--btn-line);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 14px 20px;
+  font-size: 16px;
+  font-weight: 700;
+  border-radius: var(--ui-radius-lg);
+  background: var(--sel);
+  color: var(--on-sel);
+  box-shadow: var(--dialog-shadow);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Narrow landscape screens: the columns become tabs (UI_UX §4.8). */
+@media (max-width: 1100px) {
+  .tabs {
+    display: flex;
+    gap: 6px;
+    padding: 10px 14px 0;
+  }
+
+  .tab {
+    flex: 1;
+    min-height: 44px;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--btn-line);
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  .tab[aria-selected="true"] {
+    background: var(--sel);
+    color: var(--on-sel);
+    border-color: var(--sel);
+  }
+
+  .lanes:not([data-stacked]) {
+    grid-template-columns: 1fr;
+  }
+
+  .lanes:not([data-stacked]) .lane:not([data-active]) {
+    display: none;
+  }
+
+  .lanes:not([data-stacked]) .laneTitle {
+    display: none;
+  }
+
+  .title {
+    font-size: 16px;
+  }
+}

@@ -1,0 +1,161 @@
+/* Makola Admin: back office on admin. (UI_UX §4.1, ADR-043).
+   Raw tokens (--a-*) hold the reference admin's final values with the §7 contrast
+   fixes. The --ui-* layer maps them onto the contract every primitive reads
+   (UI_UX §6.1). Fonts: --font-figtree from next/font, set by the layout. */
+:where(.theme-admin) {
+  /* Text */
+  --a-text: #191919;
+  --a-muted: #606060;
+  --a-faint: #8a8a8a; /* decoration and disabled only, never text */
+  /* Surfaces */
+  --a-bg: #ffffff;
+  --a-subtle: #f7f7f7;
+  --a-chip: #f1f1f1;
+  --a-chip-hover: #e7e7e7;
+  --a-border: #e4e4e4;
+  --a-border-strong: #d6d6d6;
+  /* Brand */
+  /* The storefront's brand red (owner request, 2026-12-21: the admin matches the storefront). */
+  --a-primary: #b11111;
+  --a-primary-hover: #8e0e0e;
+  --a-primary-text: #a31010;
+  --a-primary-tint: #faeeee;
+  --a-on-primary: #ffffff;
+  /* Status (ink / tint) */
+  --a-positive: #00832d;
+  --a-positive-ink: #006b25;
+  --a-positive-tint: #e6f4ea;
+  --a-warning: #b54708;
+  --a-warning-tint: #fdf2e1;
+  --a-danger: #b42318;
+  --a-danger-tint: #fdecec;
+  --a-danger-hover: #991e14;
+  --a-info: #1d4ed8;
+  --a-info-tint: #e8efff;
+  --a-selected: #191919;
+  --a-on-selected: #ffffff;
+  --a-overlay: rgb(25 25 25 / 55%);
+  --a-shadow-pop: 0 4px 16px rgba(25, 25, 25, 0.16);
+  --a-shadow-seg: 0 1px 3px rgba(25, 25, 25, 0.15);
+  --a-thumb-shadow: 0 1px 2px rgb(0 0 0 / 25%);
+  /* Switch track when off: a plain grey, no outline (owner request, 2026-12-21). */
+  --a-switch-off: #c9c9c9;
+  --a-shadow-card: 0 1px 2px rgb(25 25 25 / 5%);
+  /* Charts (M3.4, ADR-078): series slot 1 of the validated data-viz palette, and its hover
+     step. Brand red stays for actions; text on charts uses the text tokens. */
+  --a-series-1: #257de0;
+  --a-series-1-hover: #5c9ce8;
+
+  /* --- Contract (UI_UX §6.1) --- */
+  --ui-font: var(--font-figtree), -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --ui-letter-spacing: -0.01px;
+  --ui-text: var(--a-text);
+  --ui-text-muted: var(--a-muted);
+  --ui-text-placeholder: var(--a-muted);
+  --ui-bg: var(--a-bg);
+  --ui-surface: var(--a-bg);
+  --ui-surface-subtle: var(--a-subtle);
+  --ui-surface-raised: var(--a-subtle);
+  --ui-border: var(--a-border);
+  --ui-border-strong: var(--a-border-strong);
+  --ui-decoration: var(--a-faint);
+  --ui-radius-sm: 8px;
+  --ui-radius-md: 12px;
+  --ui-radius-lg: 16px;
+  --ui-shadow-pop: var(--a-shadow-pop);
+  --ui-shadow-dialog: var(--a-shadow-pop);
+  --ui-shadow-segment: var(--a-shadow-seg);
+  --ui-shadow-thumb: var(--a-thumb-shadow);
+  --ui-overlay: var(--a-overlay);
+  /* Focus is brand red, as on the storefront. */
+  --ui-focus-color: var(--a-primary);
+
+  --ui-control-h: 40px;
+  --ui-control-h-sm: 32px;
+  --ui-control-h-lg: 48px;
+  /* One button radius across the project: 6px, the register chips' (owner request, 2026-12-20). */
+  --ui-control-radius: 6px;
+  --ui-control-pad: 16px;
+  --ui-control-font: 700 14px/20px var(--ui-font);
+  --ui-control-border: transparent;
+  --ui-control-shadow: none;
+  --ui-btn-bg: var(--a-chip);
+  --ui-btn-fg: var(--a-text);
+  --ui-btn-hover-bg: var(--a-chip-hover);
+  --ui-btn-hover-border: transparent;
+  --ui-primary-bg: var(--a-primary);
+  --ui-primary-fg: var(--a-on-primary);
+  --ui-primary-hover: var(--a-primary-hover);
+  --ui-action-bg: var(--a-primary);
+  --ui-action-fg: var(--a-on-primary);
+  --ui-action-hover: var(--a-primary-hover);
+  --ui-action-shadow: none;
+  --ui-danger-fg: var(--a-danger);
+  --ui-danger-bg: var(--a-chip);
+  --ui-danger-border: transparent;
+  --ui-danger-hover-bg: var(--a-danger-tint);
+  --ui-danger-solid-bg: var(--a-danger);
+  --ui-danger-solid-fg: var(--a-on-primary);
+  --ui-danger-solid-hover: var(--a-danger-hover);
+  --ui-danger-solid-border: var(--a-danger);
+  --ui-ghost-hover: var(--a-chip);
+  --ui-disabled-opacity: 0.5;
+  --ui-sel-bg: var(--a-selected);
+  --ui-sel-fg: var(--a-on-selected);
+
+  --ui-field-h: 40px;
+  --ui-field-bg: var(--a-subtle);
+  --ui-field-border: transparent;
+  --ui-field-radius: 8px;
+  --ui-field-font: 500 14px/20px var(--ui-font);
+  --ui-label-font: 700 14px/20px var(--ui-font);
+  --ui-label-color: var(--a-text);
+  --ui-field-disabled-bg: var(--a-chip);
+
+  --ui-chip-bg: var(--a-chip);
+  --ui-chip-hover: var(--a-chip-hover);
+  --ui-badge-h: 20px;
+  --ui-badge-radius: 9999px;
+  --ui-badge-font: 700 12px/18px var(--ui-font);
+  --ui-badge-transform: none;
+
+  --ui-good: var(--a-positive);
+  --ui-good-ink: var(--a-positive-ink);
+  --ui-good-soft: var(--a-positive-tint);
+  --ui-good-line: var(--a-positive-tint);
+  --ui-warn-ink: var(--a-warning);
+  --ui-warn-soft: var(--a-warning-tint);
+  --ui-warn-line: var(--a-warning-tint);
+  --ui-bad-ink: var(--a-danger);
+  --ui-bad-soft: var(--a-danger-tint);
+  --ui-bad-line: var(--a-danger-tint);
+  --ui-info-ink: var(--a-info);
+  --ui-info-soft: var(--a-info-tint);
+  --ui-info-line: var(--a-info-tint);
+  --ui-accent-ink: var(--a-primary-text);
+  --ui-accent-soft: var(--a-primary-tint);
+  --ui-neutral-ink: var(--a-text);
+  --ui-neutral-soft: var(--a-chip);
+
+  --ui-toast-bg: var(--a-text);
+  --ui-toast-fg: var(--a-bg);
+  --ui-switch-off: var(--a-switch-off);
+  --ui-switch-ring: transparent;
+  --ui-switch-on: var(--a-positive);
+  --ui-switch-thumb: var(--a-bg);
+
+  /* POS-only contract values, reset so a nested theme never inherits them. */
+  --ui-off-bg: initial;
+  --ui-off-fg: initial;
+  --ui-field-focus-ring: initial;
+  --ui-toast-icon: initial;
+
+  color-scheme: light;
+  font-family: var(--ui-font);
+  letter-spacing: var(--ui-letter-spacing);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--ui-text);
+  background: var(--ui-bg);
+}

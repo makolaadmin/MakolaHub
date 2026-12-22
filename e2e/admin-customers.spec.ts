@@ -1,0 +1,186 @@
+import { expect, test, type Page } from "@playwright/test";
+import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
+import { origin } from "./env";
+
+/**
+ * Admin → Customers (M3.2, ADR-072). The Kitchen manager (`kmanager`, two-step
+ * verification) finds a customer, writes and removes a staff note, and blocks online
+ * orders: the storefront's checkout then refuses that email, and unblocking lets it
+ * through again. Kitchen staff see the module read-only. Test rows are removed after.
+ */
+
+test.describe.configure({ mode: "serial" });
+
+const STAMP = Date.now().toString(36);
+const EMAIL = `e2e-cust-${STAMP}@example.test`;
+const NAME = `Efua Test ${STAMP}`;
+let manager: Page;
+let customerId: string;
+
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(90_000);
+  await resetThrottling();
+  customerId = (
+    await sql(
+      `insert into public.customers (full_name, email, phone_e164, created_via)
+       values ($1, $2, '+17135550199', 'guest_checkout') returning id`,
+      [NAME, EMAIL],
+    )
+  ).rows[0].id;
+  await sql(
+    "delete from auth.mfa_factors where user_id = (select auth_user_id from public.staff_members where username = 'kmanager')",
+  );
+  manager = await browser.newPage();
+  await signInStaff(manager, "admin", "kmanager", "/customers");
+  await expect(manager).toHaveURL(/\/mfa/);
+  await manager.getByRole("button", { name: "Set up authenticator app" }).click();
+  const secret = (await manager
+    .locator("span", { hasText: /^[A-Z2-7]{16,}$/ })
+    .first()
+    .textContent())!.trim();
+  await manager.getByLabel("Authenticator code").fill(totp(secret));
+  await manager.getByRole("button", { name: "Verify" }).click();
+  await expect(manager).toHaveURL(`${origin("admin")}/customers`);
+});
+
+test.afterAll(async () => {
+  await manager?.close();
+  await sql(
+    "delete from public.customer_notes where customer_id in (select id from public.customers where email like 'e2e-cust-%')",
+  );
+  await sql(
+    `delete from public.customers c where c.email like 'e2e-cust-%'
+       and not exists (select 1 from public.orders o where o.customer_id = c.id)`,
+  );
+  await sql(
+    "delete from auth.mfa_factors where user_id = (select auth_user_id from public.staff_members where username = 'kmanager')",
+  );
+});
+
+test("the manager finds a customer by email and opens them", async () => {
+  await expect(manager.getByRole("heading", { name: "Customers", level: 1 })).toBeVisible();
+  await manager.getByLabel("Search customers").fill(EMAIL);
+  await expect(manager).toHaveURL(/\?q=e2e-cust-/);
+  const table = manager.getByRole("table", { name: "Customers" });
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(table).toContainText("(713) 555-0199");
+  await expect(table).toContainText("Guest");
+  await table.getByRole("link", { name: NAME }).click();
+  await expect(manager).toHaveURL(`${origin("admin")}/customers/${customerId}`);
+  await expect(manager.getByRole("heading", { name: NAME, level: 1 })).toBeVisible();
+  await expect(manager.getByText("No orders here yet.")).toBeVisible();
+});
+
+test("the Type filter keeps the search and shows only that type", async () => {
+  await manager.goto(`${origin("admin")}/customers?q=${encodeURIComponent(EMAIL)}`);
+  const table = manager.getByRole("table", { name: "Customers" });
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await manager.getByLabel("Type").selectOption("account");
+  await expect(manager).toHaveURL(/type=account/);
+  await expect(manager).toHaveURL(/q=e2e-cust-/);
+  await expect(manager.getByRole("heading", { name: "No customers match" })).toBeVisible();
+  await manager.getByLabel("Type").selectOption("guest");
+  await expect(manager).toHaveURL(/type=guest/);
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(table).toContainText(NAME);
+});
+
+test("a staff note is shared, signed and removable", async () => {
+  await manager.goto(`${origin("admin")}/customers/${customerId}`);
+  await manager.getByLabel("Add a note").fill("Allergic to peanuts");
+  await manager.getByRole("button", { name: "Add note" }).click();
+  const notes = manager.getByRole("region", { name: "Staff notes" });
+  await expect(notes.getByText("Allergic to peanuts")).toBeVisible();
+  await expect(notes).toContainText("Akosua Manager");
+  await expect(manager.getByLabel("Add a note")).toHaveValue("");
+  expect(
+    (
+      await sql(
+        "select count(*)::int as n from public.audit_logs where action = 'customer.note_added' and entity_id = $1",
+        [customerId],
+      )
+    ).rows[0].n,
+  ).toBe(1);
+
+  await notes.getByRole("button", { name: "Remove note" }).click();
+  await manager.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await expect(notes.getByText("No notes. Customers never see them.")).toBeVisible();
+});
+
+test("blocking stops online checkout with that email; unblocking lets it through", async ({ page }) => {
+  await manager.goto(`${origin("admin")}/customers/${customerId}`);
+  await manager.getByRole("button", { name: "Block online orders" }).click();
+  const dialog = manager.getByRole("dialog", { name: "Block online orders?" });
+  await expect(dialog.getByRole("button", { name: "Block" })).toBeDisabled();
+  await dialog.getByLabel("Reason").fill("Three orders not collected");
+  await dialog.getByRole("button", { name: "Block" }).click();
+  await expect(manager.getByText("Blocked online")).toBeVisible();
+  await expect(manager.getByText("Three orders not collected")).toBeVisible();
+  await expect(manager.getByText(/by Akosua Manager/)).toBeVisible();
+
+  // The storefront: a guest checkout with the blocked email is refused, nothing placed.
+  await page.goto(`${origin("kitchen")}/#drinks`);
+  await expect(page.getByRole("navigation", { name: "Menu" }).getByRole("button", { name: "Drinks" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
+  await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: /^Checkout/ }).click();
+  await expect(page).toHaveURL(`${origin("kitchen")}/checkout`);
+  await page.getByLabel("First name").fill("Efua");
+  await page.getByLabel("Last name").fill("Test");
+  await page.getByLabel("Phone").fill("(713) 555-0199");
+  await page.getByLabel("Email").fill(EMAIL.toUpperCase());
+  await page.getByRole("button", { name: /^Place Order/ }).click();
+  await expect(
+    page.getByText("We can't take online orders for these details. Please order at the counter."),
+  ).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page).toHaveURL(`${origin("kitchen")}/checkout`);
+
+  // The Blocked filter lists them; unblocking puts them back.
+  await manager.goto(`${origin("admin")}/customers?filter=blocked`);
+  await expect(manager.getByRole("table", { name: "Customers" }).getByRole("link", { name: NAME })).toBeVisible();
+  await manager.goto(`${origin("admin")}/customers/${customerId}`);
+  await manager.getByRole("button", { name: "Unblock" }).click();
+  await manager.getByRole("dialog").getByRole("button", { name: "Unblock" }).click();
+  await expect(manager.getByRole("button", { name: "Block online orders" })).toBeVisible();
+
+  await page.getByRole("button", { name: /^Place Order/ }).click();
+  await expect(page).toHaveURL(/\/orders\/MK-\d{6}-\d+\?placed=1$/, { timeout: 20_000 });
+});
+
+test("Kitchen staff see customers read-only", async ({ page }) => {
+  await signInStaff(page, "admin", "kstaff", "/customers");
+  await expect(page.getByRole("heading", { name: "Customers", level: 1 })).toBeVisible();
+  await expect(page.getByText("View only")).toBeVisible();
+  await page.goto(`${origin("admin")}/customers/${customerId}`);
+  await expect(page.getByRole("heading", { name: NAME, level: 1 })).toBeVisible();
+  await expect(page.getByText("View only. A manager blocks customers and writes notes.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Block online orders" })).toHaveCount(0);
+  await expect(page.getByLabel("Add a note")).toHaveCount(0);
+});
+
+test("the manager corrects a guest's contact; a bad phone is refused (M3.8)", async () => {
+  await manager.goto(`${origin("admin")}/customers/${customerId}`);
+  await manager.getByRole("button", { name: "Edit contact" }).click();
+  const dialog = manager.getByRole("dialog", { name: "Edit contact" });
+  await dialog.getByLabel("Phone").fill("12");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Enter a valid phone number.");
+  await dialog.getByLabel("Name").fill(`${NAME} Mensah`);
+  await dialog.getByLabel("Phone").fill("(713) 555-0142");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(manager.getByRole("heading", { name: `${NAME} Mensah`, level: 1 })).toBeVisible();
+  const row = await sql("select full_name, phone_e164, email from public.customers where id = $1", [customerId]);
+  expect(row.rows[0]).toEqual({ full_name: `${NAME} Mensah`, phone_e164: "+17135550142", email: EMAIL });
+  // The audit names the fields that changed, never their values.
+  const audit = await sql(
+    "select after from public.audit_logs where action = 'customer.contact_updated' and entity_id = $1",
+    [customerId],
+  );
+  expect(audit.rows.map((r) => r.after)).toEqual([{ fields: ["name", "phone"] }]);
+});

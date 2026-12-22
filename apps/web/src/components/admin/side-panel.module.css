@@ -1,0 +1,148 @@
+/* The Admin side panel (owner request, 2026-12-21), as on Kitchen displays: a 440px
+   white card on the right over a dark backdrop; on narrow screens it takes the edge. */
+/* The panel and its backdrop start below the 64px top bar and cover the sidebar and
+   the page: the sidebar dims with the page, only the top bar stays light (owner
+   request, 2026-12-22; before, the sidebar stayed light too). */
+.layer {
+  position: fixed;
+  top: 64px;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+}
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--a-overlay);
+  animation: scrim-in 200ms ease;
+}
+.panel {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  flex-direction: column;
+  width: min(460px, calc(100vw - 48px));
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+  box-shadow: var(--a-shadow-pop);
+  color: var(--a-text);
+  animation: panel-in 200ms ease;
+
+  /* White fields, medium labels, regular switch text, a neutral focus ring: no red. */
+  --ui-field-bg: var(--a-bg);
+  --ui-field-border: var(--a-border-strong);
+  --ui-field-radius: 10px;
+  --ui-focus-color: var(--a-text);
+  --ui-label-font: 500 14px/20px var(--ui-font);
+  --ui-switch-label-weight: 400;
+}
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+.panel:focus {
+  outline: none;
+}
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 20px 16px 24px;
+  border-bottom: 1px solid var(--a-border);
+}
+.title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 26px;
+}
+.description {
+  margin: 4px 0 0;
+  color: var(--a-muted);
+  font-size: 13px;
+}
+.close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--a-text);
+  cursor: pointer;
+}
+.close:hover {
+  background: var(--a-chip);
+}
+.close:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+.close svg {
+  width: 20px;
+  height: 20px;
+}
+.body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  gap: 22px;
+  padding: 20px 24px 24px;
+  overflow: auto;
+}
+.foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 24px;
+  border-top: 1px solid var(--a-border);
+}
+.section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--a-border);
+}
+.section:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.sectionHead {
+  margin: 0;
+  color: var(--a-muted);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+@media (max-width: 640px) {
+  .panel {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    border-radius: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scrim,
+  .panel {
+    animation: none;
+  }
+}

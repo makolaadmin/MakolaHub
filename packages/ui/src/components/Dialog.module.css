@@ -1,0 +1,119 @@
+.dialog {
+  width: min(760px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow-dialog);
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.wide {
+  width: min(900px, calc(100vw - 32px));
+}
+
+/* Confirmations: a question and two small buttons need no more than this. */
+.small {
+  width: min(400px, calc(100vw - 32px));
+}
+.small .footer {
+  padding: 12px 20px 16px;
+  border-top: 0;
+}
+
+.dialog::backdrop {
+  background: var(--ui-overlay);
+}
+
+.surface {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 48px);
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 24px 24px 16px;
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.headText {
+  min-width: 0;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 800;
+}
+
+.warning {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--ui-warn-ink);
+}
+
+.description {
+  margin: 6px 0 0;
+  line-height: 1.5;
+  color: var(--ui-text-muted);
+}
+
+.body {
+  padding: 20px 24px 24px;
+  overflow: auto;
+}
+
+.footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 16px 24px;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+}
+
+@media (max-width: 760px) {
+  .dialog,
+  .wide {
+    width: 100vw;
+    max-height: 100dvh;
+    height: 100dvh;
+    border-radius: 0;
+  }
+
+  .surface {
+    max-height: 100dvh;
+    height: 100%;
+  }
+
+  /* A confirmation stays a centred card on phones, not a full screen. */
+  .small {
+    width: calc(100vw - 32px);
+    height: fit-content;
+    max-height: calc(100dvh - 48px);
+    border-radius: var(--ui-radius-lg);
+  }
+  .small .surface {
+    height: auto;
+  }
+
+  .body {
+    flex: 1;
+  }
+}

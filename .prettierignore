@@ -1,0 +1,13 @@
+# Prose and reference material are formatted by hand.
+docs/
+*.md
+# Generated or binary-adjacent output
+pnpm-lock.yaml
+supabase/snapshot/
+supabase/.temp/
+e2e/reference/
+apps/web/public/
+**/.next/
+**/next-env.d.ts
+playwright-report/
+test-results/

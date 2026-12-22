@@ -1,0 +1,305 @@
+/* Global cart button and panel (ADR-049). Storefront tokens only. */
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 8px 0 16px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font: 700 15px/20px var(--ui-font);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.trigger:hover {
+  background: var(--sf-brand-hover);
+}
+.trigger:focus-visible {
+  outline: 3px solid var(--sf-text);
+  outline-offset: 2px;
+}
+.count {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9999px;
+  background: var(--sf-bg);
+  color: var(--sf-primary-text);
+  font-size: 14px;
+}
+
+/* The rich trigger (landing header, UI_UX §2.7): a red circle with a
+   shopping cart and a count badge. */
+.rich {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.rich:hover {
+  background: var(--sf-brand-hover);
+  box-shadow: var(--sf-shadow-float);
+}
+.rich:focus-visible {
+  outline: 3px solid var(--sf-text);
+  outline-offset: 2px;
+}
+.richIcon {
+  width: 23px;
+  height: 23px;
+  /* The cart's wheels sit low: nudge it so it looks centred in the circle. */
+  transform: translate(-1px, 1px);
+}
+.badge {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background: var(--sf-text);
+  color: var(--sf-bg);
+  box-shadow: 0 0 0 2px var(--sf-bg);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  animation: badgePop 0.3s cubic-bezier(0.2, 0.8, 0.2, 1.4);
+}
+@keyframes badgePop {
+  from {
+    transform: scale(0.4);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .badge {
+    animation: none;
+  }
+}
+
+.panel {
+  margin: 0 0 0 auto;
+  width: min(440px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 0;
+  border: 0;
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  box-shadow: var(--sf-shadow-pop);
+}
+.panel::backdrop {
+  background: var(--sf-overlay);
+}
+.panelInner {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100%;
+  padding: 20px;
+  font-family: var(--ui-font);
+}
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.panelHead h2 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 800;
+}
+.close {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--sf-chip);
+  color: var(--sf-text);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.close:hover {
+  background: var(--sf-chip-hover);
+}
+.shared {
+  margin: 0;
+  color: var(--sf-text-subdued);
+  font-size: 14px;
+}
+.error,
+.notice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.error {
+  background: var(--sf-danger-tint);
+  color: var(--sf-danger);
+}
+.notice {
+  background: var(--sf-warning-tint);
+  color: var(--sf-warning);
+}
+.empty {
+  margin-top: 24px;
+  padding: 28px 20px;
+  border-radius: 16px;
+  background: var(--sf-banner-bg);
+  text-align: center;
+}
+.empty p {
+  margin: 0 0 6px;
+}
+.empty p:first-child {
+  font-size: 18px;
+  font-weight: 800;
+}
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.group {
+  padding: 16px;
+  border: 1px solid var(--sf-border);
+  border-radius: 16px;
+}
+.groupTitle {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 2px 12px;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 800;
+  background: var(--sf-primary-tint);
+  color: var(--sf-primary-text);
+}
+.groupTitle[data-division="store"] {
+  background: var(--sf-positive-tint);
+  color: var(--sf-positive-ink);
+}
+.lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.line {
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  gap: 12px;
+  align-items: start;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--sf-border);
+}
+.thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--sf-chip);
+}
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lineBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.lineName {
+  color: var(--sf-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+.lineName:hover {
+  text-decoration: underline;
+}
+.lineMeta {
+  color: var(--sf-text-subdued);
+  font-size: 13px;
+}
+.linePrice {
+  font-weight: 800;
+}
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  padding: 2px;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-chip);
+}
+.stepper button {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  font-weight: 800;
+  cursor: pointer;
+}
+.stepper button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.groupFoot {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 12px;
+  font-size: 16px;
+}
+.checkoutNote {
+  margin: 8px 0;
+  color: var(--sf-text-subdued);
+  font-size: 13px;
+}
+.continue {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-text);
+  color: var(--sf-bg);
+  font-weight: 700;
+  text-decoration: none;
+}
+.continue:hover {
+  background: var(--sf-text-subdued);
+}
+.clear {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  color: var(--sf-danger);
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}

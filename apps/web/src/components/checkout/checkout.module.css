@@ -1,0 +1,938 @@
+/* Kitchen checkout (UI_UX §5.8), in the Kitchen frame's centre panel with the
+   storefront theme. On the left, the Pickup / Delivery switch and four numbered
+   sections (Pickup, Guest checkout, Payment, Your order); on the right a small
+   sticky card with the totals and the one red action (Place Order). Below
+   1180px it is one column and the order button is docked at the bottom of the
+   screen. Storefront tokens only. */
+
+.page {
+  /* Contains the visually hidden labels: placed against the page, they would make the whole frame scroll. */
+  position: relative;
+  display: grid;
+  align-items: start;
+  gap: 20px;
+  width: min(1180px, 100%);
+  margin: 0 auto;
+  padding: 24px 32px 48px;
+  color: var(--sf-text);
+}
+.primary {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+.alert {
+  scroll-margin: 24px;
+}
+
+/* --- Sections ------------------------------------------------------------ */
+.steps {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.step {
+  min-width: 0;
+  border: 1px solid var(--sf-border);
+  border-radius: 16px;
+  background: var(--sf-bg);
+  box-shadow: var(--sf-shadow-card);
+}
+/* One header row: number, title, and an action at the right end. */
+.stepHead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  padding: 14px 20px 14px 24px;
+  border-bottom: 1px solid var(--sf-border);
+}
+.stepHead h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 24px;
+  letter-spacing: -0.2px;
+}
+.stepAction {
+  flex: none;
+}
+/* Guest checkout: Sign in at the right end of the header. */
+.signIn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-bg);
+  box-shadow: inset 0 0 0 1px var(--sf-border-strong);
+  color: var(--sf-text);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: box-shadow 150ms ease;
+}
+.signIn:hover {
+  box-shadow: inset 0 0 0 1.5px var(--sf-brand);
+}
+.signIn svg {
+  width: 16px;
+  height: 16px;
+}
+.signedAs {
+  color: var(--sf-text-subdued);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--sf-selected);
+  color: var(--sf-on-selected);
+  font-size: 14px;
+  font-weight: 800;
+  transition: background 200ms ease;
+}
+.badge[data-done] {
+  background: var(--sf-positive);
+  color: var(--sf-on-brand);
+}
+.badge svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 2.2;
+}
+.stepBody {
+  display: grid;
+  gap: 20px;
+  padding: 20px 24px 24px;
+}
+/* Pickup facts: a grey box of label / value rows (owner request, 2026-12-21). */
+.facts {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: var(--sf-bg-subtle);
+}
+.fact {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 4px 16px;
+}
+.fact dt {
+  color: var(--sf-text-subdued);
+  font-size: 15px;
+  line-height: 22px;
+}
+.fact dd {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+}
+.factNote {
+  color: var(--sf-text-muted);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.factLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sf-primary-text);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.factLink:focus-visible {
+  outline: 2px solid var(--sf-brand);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+/* Order timing: one line of plain radios under a hairline; it anchors the
+   pickup-time popover. */
+.when {
+  position: relative;
+  padding-top: 18px;
+  border-top: 1px solid var(--sf-border);
+}
+.timing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+}
+.timingLabel {
+  font-size: 16px;
+  font-weight: 700;
+}
+.radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.radio input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--sf-brand);
+  cursor: pointer;
+}
+.radio input:focus-visible {
+  outline: 2px solid var(--sf-brand);
+  outline-offset: 2px;
+}
+.radio:has(input:disabled) {
+  color: var(--sf-text-muted);
+  cursor: not-allowed;
+}
+@media (max-width: 560px) {
+  .fact {
+    grid-template-columns: 1fr;
+  }
+  .timing {
+    gap: 8px 24px;
+  }
+  .timingLabel {
+    flex: 1 1 100%;
+  }
+  .facts {
+    padding: 16px;
+  }
+}
+.whenError {
+  margin: -8px 0 0;
+  color: var(--sf-danger);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+/* Narrow tiles: the icon sits above the text. */
+@container (max-width: 400px) {
+  .option {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px;
+  }
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 16px;
+}
+
+/* --- Pickup / Delivery: one slim segmented switch ------------------------- */
+.fulfil {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-self: start;
+  gap: 4px;
+  width: min(100%, 340px);
+  min-width: 0;
+  margin: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: calc(var(--ui-control-radius) + 4px);
+  background: var(--sf-chip);
+}
+.segment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: var(--ui-control-radius);
+  color: var(--sf-text-subdued);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+}
+.segment input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.segment svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.segment:has(input:checked) {
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  font-weight: 800;
+  box-shadow: var(--sf-shadow-seg);
+}
+.segment:has(input:disabled) {
+  color: var(--sf-text-muted);
+  cursor: not-allowed;
+}
+.segment:hover:not(:has(input:disabled, input:checked)) {
+  box-shadow: inset 0 0 0 1.5px var(--sf-brand);
+}
+.segment:has(input:focus-visible) {
+  outline: 2px solid var(--sf-brand);
+  outline-offset: 2px;
+}
+.soon {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--sf-bg);
+  color: var(--sf-text-subdued);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 16px;
+}
+
+/* --- Your order (the last section) --------------------------------------- */
+.edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-chip);
+  color: var(--sf-text);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 150ms ease;
+}
+.edit:hover {
+  background: var(--sf-chip-hover);
+  box-shadow: inset 0 0 0 1.5px var(--sf-brand);
+}
+.edit svg {
+  width: 15px;
+  height: 15px;
+}
+.items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Your order: plain lines (quantity, name and options, price). */
+.item {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 0;
+}
+.itemQty {
+  color: var(--sf-text-subdued);
+  font-size: 14.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.item + .item {
+  border-top: 1px solid var(--sf-border);
+}
+.itemText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.itemName {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.itemOptions {
+  color: var(--sf-text-subdued);
+  font-size: 13px;
+  line-height: 18px;
+}
+.itemPrice {
+  display: grid;
+  justify-items: end;
+  font-size: 14.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* An offer on the line (ADR-079): its name in green, the price before it struck through. */
+.itemOffer {
+  color: var(--sf-positive-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.itemWas {
+  color: var(--sf-text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.showAll {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  margin-top: -8px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--sf-primary-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.showAll svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 150ms ease;
+}
+.showAll[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.showAll:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.showAll:focus-visible {
+  outline: 2px solid var(--sf-brand);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.payNote {
+  margin: -10px 0 0;
+  color: var(--sf-text-muted);
+  font-size: 13px;
+}
+.radio .soon {
+  margin-left: 2px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: var(--sf-chip);
+  color: var(--sf-text-subdued);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+}
+.addNote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px dashed var(--sf-border-strong);
+  border-radius: var(--ui-control-radius);
+  background: none;
+  color: var(--sf-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease;
+}
+.addNote:hover {
+  border-color: var(--sf-brand);
+  background: var(--sf-bg-subtle);
+}
+.addNote svg {
+  width: 18px;
+  height: 18px;
+  color: var(--sf-text-subdued);
+}
+.storeNote {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sf-bg-subtle);
+  color: var(--sf-text-subdued);
+  font-size: 13px;
+  font-weight: 600;
+}
+.storeNote svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+/* --- The side card: the money and the one red action --------------------- */
+.summary {
+  display: grid;
+  gap: 22px;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--sf-border);
+  border-radius: 16px;
+  background: var(--sf-bg);
+  box-shadow: var(--sf-shadow-card);
+}
+/* Optional and quiet: a dashed row like "Add a note" (ADR-079). */
+.coupon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px dashed var(--sf-border-strong);
+  border-radius: var(--ui-control-radius);
+  background: none;
+  color: var(--sf-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.coupon svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--sf-text-subdued);
+}
+.coupon .soon {
+  margin-left: auto;
+  background: var(--sf-chip);
+}
+.coupon:disabled {
+  color: var(--sf-text-muted);
+  cursor: not-allowed;
+}
+.coupon:disabled svg {
+  color: var(--sf-text-muted);
+}
+/* The one extra an order can use (ADR-079): a code, or points. */
+.extras {
+  display: grid;
+  gap: 10px;
+}
+.codeRow {
+  display: flex;
+  gap: 8px;
+}
+.codeRow > :first-child {
+  flex: 1;
+  min-width: 0;
+  text-transform: uppercase;
+}
+.applyCode,
+.removeExtra {
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--sf-border-strong);
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.applyCode:hover:not(:disabled),
+.removeExtra:hover:not(:disabled) {
+  background: var(--sf-bg-subtle);
+}
+.applyCode:disabled,
+.removeExtra:disabled {
+  color: var(--sf-text-muted);
+  cursor: not-allowed;
+}
+.applied {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 6px 0 14px;
+  border: 1px solid var(--sf-positive-tint);
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-positive-tint);
+  color: var(--sf-positive-ink);
+  font-size: 14px;
+}
+.applied svg,
+.reward svg,
+.rewardHint svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.applied .removeExtra {
+  min-height: 36px;
+  margin-left: auto;
+  padding: 0 12px;
+  border-color: transparent;
+  background: none;
+  color: var(--sf-text);
+  text-decoration: underline;
+}
+.reward {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 14px;
+  border: 1px solid var(--sf-border);
+  border-radius: var(--ui-control-radius);
+  color: var(--sf-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.reward:has(input:checked) {
+  border-color: var(--sf-positive-ink);
+  background: var(--sf-positive-tint);
+}
+.reward input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--sf-positive-ink);
+}
+.reward svg {
+  color: var(--sf-positive-ink);
+}
+.rewardText {
+  display: grid;
+  gap: 2px;
+}
+.rewardText small {
+  color: var(--sf-text-subdued);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.rewardHint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--sf-text-subdued);
+  font-size: 13px;
+}
+.extraNote {
+  margin: 0;
+  font-size: 13px;
+}
+.extraNote[data-tone="bad"] {
+  color: var(--sf-danger);
+}
+.extraNote[data-tone="info"] {
+  color: var(--sf-text-subdued);
+}
+.totals {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  color: var(--sf-text-subdued);
+  font-size: 14.5px;
+}
+.totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.totals dd {
+  margin: 0;
+  color: var(--sf-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.totals [data-kind="savings"] dd {
+  color: var(--sf-positive-ink);
+}
+.totals [data-kind="total"] {
+  align-items: baseline;
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sf-border);
+  color: var(--sf-text);
+  font-size: 16px;
+  font-weight: 800;
+}
+.totals [data-kind="total"] dd {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+/* Hover and focus outlines are brand red across the checkout (owner request). */
+.fields input:hover:not(:focus, [aria-invalid="true"]) {
+  border-color: var(--sf-brand);
+}
+
+/* The one red action, shaped like the dish dialog's "Add to Order". */
+.place {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 56px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    transform 120ms ease;
+}
+.place:hover:not(:disabled) {
+  background: var(--sf-brand-hover);
+}
+.place:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.place:focus-visible {
+  outline: 2px solid var(--sf-brand);
+  outline-offset: 3px;
+}
+.place:disabled {
+  background: var(--sf-chip);
+  color: var(--sf-text-muted);
+  cursor: not-allowed;
+}
+.place[aria-busy] {
+  justify-content: center;
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  cursor: progress;
+}
+.placeTotal {
+  font-variant-numeric: tabular-nums;
+}
+.spin {
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid currentcolor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 700ms linear infinite;
+}
+.edit:focus-visible,
+.signIn:focus-visible,
+.addNote:focus-visible,
+.emptyLink:focus-visible {
+  outline: 2px solid var(--sf-brand);
+  outline-offset: 2px;
+}
+
+/* Docked order bar: narrow screens only, hidden while the summary's own button shows. */
+.dock {
+  display: none;
+}
+
+/* Wide: the card beside the sections, well apart, sticky in the centre panel. */
+@media (min-width: 1180px) {
+  .page {
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 340px);
+    gap: 48px;
+  }
+  .summary {
+    position: sticky;
+    top: 8px;
+    /* Starts level with the Pickup card (the switch's 48px plus the 16px gap
+       under it), then rides up as the page scrolls until it sticks. */
+    margin-top: 64px;
+  }
+}
+
+@media (max-width: 1179px) {
+  .page {
+    width: min(760px, 100%);
+    padding-bottom: 112px;
+  }
+  .dock {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 35;
+    display: block;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--sf-bg);
+    box-shadow: var(--sf-shadow-dock);
+    transition:
+      transform 200ms ease,
+      visibility 200ms;
+  }
+  .dock[data-hidden] {
+    visibility: hidden;
+    transform: translateY(110%);
+  }
+  .dock .place {
+    max-width: 560px;
+    margin: 0 auto;
+  }
+}
+/* Between the phone layout and 1100px the sidebar stays on the left. */
+@media (min-width: 761px) and (max-width: 1179px) {
+  .dock {
+    left: 216px;
+  }
+}
+
+@media (max-width: 760px) {
+  .page {
+    gap: 16px;
+  }
+  .stepHead {
+    gap: 12px;
+    min-height: 64px;
+    padding: 12px 12px 12px 16px;
+  }
+  .stepBody {
+    gap: 16px;
+    padding: 16px;
+  }
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The open state drops under the address, beside the pin's column. */
+  .spot {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .spotText {
+    flex-basis: calc(100% - 54px);
+  }
+  .openState {
+    margin-left: 54px;
+  }
+  .fulfil {
+    width: 100%;
+  }
+  .summary {
+    padding: 18px 16px;
+  }
+  /* Above the phone tab bar. */
+  .dock {
+    bottom: calc(60px + env(safe-area-inset-bottom));
+    padding-bottom: 12px;
+  }
+}
+
+/* --- Nothing to check out ------------------------------------------------ */
+.emptyPage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 48px 24px;
+}
+.emptyCard {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: min(440px, 100%);
+  padding: 40px 32px;
+  border: 1px solid var(--sf-border);
+  border-radius: 16px;
+  background: var(--sf-bg);
+  box-shadow: var(--sf-shadow-card);
+  text-align: center;
+}
+.emptyIcon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--sf-primary-tint);
+  color: var(--sf-brand);
+}
+.emptyIcon svg {
+  width: 28px;
+  height: 28px;
+}
+.emptyCard h1 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 28px;
+}
+.emptyCard p {
+  margin: 0;
+  color: var(--sf-text-subdued);
+  font-size: 15px;
+}
+.emptyLink {
+  display: inline-flex;
+  align-items: center;
+  height: 48px;
+  margin-top: 8px;
+  padding: 0 28px;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.emptyLink:hover {
+  background: var(--sf-brand-hover);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge,
+  .option,
+  .optionIcon,
+  .optionCheck,
+  .optionCheck svg,
+  .place,
+  .dock {
+    transition: none;
+  }
+}
+
+/* The terms and privacy notice under the order button (M3.8, ADR-077). */
+.agree {
+  margin: 0;
+  color: var(--sf-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+.agree a {
+  color: inherit;
+  text-decoration: underline;
+}

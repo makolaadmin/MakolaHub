@@ -1,0 +1,49 @@
+# Uptime and DNS hygiene (ARCHITECTURE §9, DOMAIN §7.3, roadmap M1.9).
+#
+# Every 15 minutes: /api/health on the five hosts of each root in the repository
+# variable MAKOLA_UPTIME_ROOTS (for example "makolamarketplace.com
+# staging.makolamarketplace.com"). Daily: the DNS hygiene check for
+# MAKOLA_DNS_ROOT. Both do nothing until the variables are set.
+#
+# A failed run is reported by GitHub to the workflow's owner. Scheduled runs can be
+# delayed by several minutes, so this is a baseline, not a pager: an external monitor
+# is recommended at launch (DOMAIN §7.7).
+name: Uptime
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    name: Health of every host
+    if: vars.MAKOLA_UPTIME_ROOTS != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/check-uptime.mjs
+        env:
+          MAKOLA_UPTIME_ROOTS: ${{ vars.MAKOLA_UPTIME_ROOTS }}
+
+  dns:
+    name: DNS hygiene
+    if: vars.MAKOLA_DNS_ROOT != '' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '17 6 * * *')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/check-dns.mjs --root "$MAKOLA_DNS_ROOT" --staging ${{ vars.MAKOLA_DNS_EXPECT_LIVE == 'true' && '--expect-live' || '' }}
+        env:
+          MAKOLA_DNS_ROOT: ${{ vars.MAKOLA_DNS_ROOT }}

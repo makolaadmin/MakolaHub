@@ -1,0 +1,164 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test, type Page } from "@playwright/test";
+import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
+import { origin } from "./env";
+
+/**
+ * Kitchen products in Makola Admin (M2.2: FR-M-01, FR-M-02, FR-M-07). Uses the
+ * demo `gmanager` (Kitchen and Store manager, MFA), which only this spec and
+ * kds.spec (its own project, run after this one) sign in
+ * as, so its authenticator can be reset here without racing the auth tests.
+ */
+
+const PHOTO = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../supabase/seed/images/product-images/products/00000000-0000-4000-8000-0000000b0004/00000000-0000-4000-8000-0000000a1004.webp",
+);
+
+test.describe.configure({ mode: "serial" });
+
+let page: Page;
+const name = `Kelewele ${Date.now().toString(36)}`;
+
+test.beforeAll(async ({ browser }) => {
+  await resetThrottling();
+  await sql(
+    "delete from auth.mfa_factors where user_id = (select auth_user_id from public.staff_members where username = 'gmanager')",
+  );
+  page = await browser.newPage();
+  await signInStaff(page, "admin", "gmanager", "/kitchen/products");
+  await expect(page).toHaveURL(/\/mfa/);
+  await page.getByRole("button", { name: "Set up authenticator app" }).click();
+  const secret = (await page
+    .locator("span", { hasText: /^[A-Z2-7]{16,}$/ })
+    .first()
+    .textContent())!.trim();
+  await page.getByLabel("Authenticator code").fill(totp(secret));
+  await page.getByRole("button", { name: "Verify" }).click();
+  // Verification returns to the page asked for at sign-in.
+  await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`);
+});
+
+test.afterAll(async () => {
+  await page.close();
+});
+
+test("the products table lists the Kitchen menu", async () => {
+  await expect(page.getByRole("heading", { level: 1, name: "Products" })).toBeVisible();
+  const table = page.getByRole("table", { name: "Kitchen products" });
+  await expect(table.getByRole("link", { name: "Jollof Rice", exact: true })).toBeVisible();
+  await expect(table).not.toContainText("Evasda Tom Brown"); // a Store product
+  // Retried: text typed before hydration does not reach the filter.
+  await expect(async () => {
+    // Cleared first: text typed before hydration stays in the field, and typing the
+    // same text again would not reach the filter.
+    const search = page.getByRole("searchbox", { name: "Search products" }).last();
+    await search.fill("");
+    await search.fill("goat");
+    await expect(table.getByRole("row")).toHaveCount(3, { timeout: 1_000 }); // header + 2 goat dishes
+  }).toPass();
+});
+
+test("a new product with a photo is created and appears on the Kitchen menu", async ({ browser }) => {
+  await page.goto(`${origin("admin")}/kitchen/products`);
+  await page.getByRole("button", { name: "New product" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill(name);
+  await page.getByRole("textbox", { name: "Price" }).fill("6.50");
+  await page.getByLabel("Category").selectOption({ label: "Sides" });
+  await page.locator(`input[type=file][name=photo]`).setInputFiles(PHOTO);
+  await page.getByRole("button", { name: "Create product" }).click();
+
+  // A save returns to the table, which names what was created.
+  await expect(page).toHaveURL(/\/kitchen\/products\?created=[0-9a-f-]{36}$/);
+  await expect(page.getByRole("status")).toHaveText(`“${name}” was created.`);
+  await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("$6.50");
+
+  const menu = await browser.newPage();
+  await menu.goto(`${origin("kitchen")}/#sides`);
+  await expect(menu.getByRole("region", { name: "Dishes" })).toContainText(name);
+  await expect(menu.getByRole("region", { name: "Dishes" })).toContainText("$6.50");
+  await menu.close();
+});
+
+test("editing the price saves and shows in the table", async () => {
+  await page.getByRole("link", { name, exact: true }).click();
+  await page.getByRole("textbox", { name: "Price" }).fill("7.25");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveURL(/\/kitchen\/products\?saved=[0-9a-f-]{36}$/);
+  await expect(page.getByRole("status")).toHaveText(`“${name}” was saved.`);
+  await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("$7.25");
+});
+
+test("archiving moves it to the Archived tab", async () => {
+  await page.goto(`${origin("admin")}/kitchen/products?q=${encodeURIComponent(name)}`);
+  await page.getByRole("button", { name: `Actions for ${name}` }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect(page.getByRole("table", { name: "Kitchen products" })).toHaveCount(0);
+  await page.getByLabel("Status", { exact: true }).selectOption("archived");
+  await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("Archived");
+});
+
+test("Options & extras: a manager creates a group with extra prices, then archives it", async () => {
+  const group = `Sauces ${Date.now().toString(36)}`;
+  await page.goto(`${origin("admin")}/kitchen/options`);
+  await expect(page.getByRole("heading", { level: 1, name: "Options & extras" })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "New group" });
+  // Retried: a click before hydration is lost.
+  await expect(async () => {
+    await page.getByRole("button", { name: "New group" }).click();
+    await expect(dialog).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await dialog.getByPlaceholder("e.g. Extras").fill(group);
+  await dialog.getByRole("radio", { name: "Several" }).check({ force: true });
+  await dialog.getByLabel("Option name").nth(0).fill("Shito");
+  await dialog.getByLabel("Option name").nth(1).fill("Green pepper");
+  await dialog.getByLabel("Extra price for Shito").fill("1.50");
+  await dialog.getByRole("button", { name: "Create group" }).click();
+  const row = page.getByRole("row").filter({ hasText: group });
+  await expect(row).toContainText("Shito +$1.50, Green pepper");
+  await expect(row).toContainText("Up to 2");
+
+  await row.getByRole("button", { name: `Actions for ${group}` }).click();
+  await page.getByRole("menuitem", { name: /^Archive/ }).click();
+  await page
+    .getByRole("dialog", { name: `Archive ${group}?` })
+    .getByRole("button", { name: "Archive" })
+    .click();
+  await expect(row).toHaveCount(0);
+});
+
+test("Categories: a manager creates one, moves it up, and archives it", async () => {
+  const category = `Small chops ${Date.now().toString(36)}`;
+  await page.goto(`${origin("admin")}/kitchen/categories`);
+  const dialog = page.getByRole("dialog", { name: "New category" });
+  await expect(async () => {
+    await page.getByRole("button", { name: "New category" }).click();
+    await expect(dialog).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await dialog.getByPlaceholder("e.g. Small chops").fill(category);
+  await dialog.getByRole("radio", { name: "croissant" }).check({ force: true });
+  await dialog.getByRole("button", { name: "Create category" }).click();
+  const rows = page.getByRole("table", { name: "Categories" }).getByRole("row");
+  const row = rows.filter({ hasText: category });
+  await expect(row).toBeVisible();
+  // New categories go last; moving it up swaps it with the one above.
+  await expect(rows.last()).toContainText(category);
+  await row.getByRole("button", { name: `Move ${category} up` }).click();
+  await expect(rows.nth(-2)).toContainText(category);
+
+  await row.getByRole("button", { name: `Actions for ${category}` }).click();
+  await page.getByRole("menuitem", { name: /^Archive/ }).click();
+  await page
+    .getByRole("dialog", { name: `Archive ${category}?` })
+    .getByRole("button", { name: "Archive" })
+    .click();
+  await expect(row).toHaveCount(0);
+});
+
+test("staff without catalogue rights cannot open the editor", async ({ browser }) => {
+  const other = await browser.newPage();
+  await signInStaff(other, "admin", "kstaff", "/kitchen/products/new");
+  await expect(other.getByText(/not authorized|don't have access|403/i).first()).toBeVisible();
+  await other.close();
+});

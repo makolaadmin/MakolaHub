@@ -1,0 +1,389 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import {
+  BellRing,
+  ChevronDown,
+  ClipboardList,
+  EyeOff,
+  MoreVertical,
+  Search,
+  StickyNote,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { Badge, Menu, Money } from "@makola/ui";
+import type { OrderRow } from "@/lib/admin/orders";
+import { hideTicket, restoreTicket } from "@/lib/admin/device-actions";
+import { moveGroup, startGroupNow } from "@/lib/admin/order-actions";
+import { DateFilter } from "./DateFilter";
+import { CHANNEL, STATUS, TABS, itemSummary, nextStep, type Tab } from "./order-status";
+import adminStyles from "../admin.module.css";
+import styles from "./orders.module.css";
+
+interface Props {
+  rows: OrderRow[];
+  timeZone: string;
+  date: string;
+  today: string;
+  /** Kitchen-screen state of open tickets, only for staff who may hide them (ADR-063). */
+  screens: Record<string, { hideable: boolean; hidden: boolean }>;
+}
+
+const SOUND_KEY = "makola.orders.sound";
+/** Rows shown at first, and added by Show more. */
+const PAGE = 50;
+
+// The sound preference is a UI setting only, kept in this browser.
+const soundListeners = new Set<() => void>();
+const soundStore = {
+  subscribe(listener: () => void) {
+    soundListeners.add(listener);
+    return () => soundListeners.delete(listener);
+  },
+  get: () => window.localStorage.getItem(SOUND_KEY) === "on",
+  set(on: boolean) {
+    window.localStorage.setItem(SOUND_KEY, on ? "on" : "off");
+    soundListeners.forEach((l) => l());
+  },
+};
+
+/** A short two-note chime from Web Audio: no file to load, nothing to block. */
+function chime() {
+  try {
+    const audio = new AudioContext();
+    [660, 880].forEach((frequency, index) => {
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, audio.currentTime + index * 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.25, audio.currentTime + index * 0.18 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + index * 0.18 + 0.3);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(audio.currentTime + index * 0.18);
+      osc.stop(audio.currentTime + index * 0.18 + 0.32);
+    });
+  } catch {
+    // No audio (autoplay policy, no device): the banner still shows.
+  }
+}
+
+/** The Kitchen's order list (FR-S-01): every channel, by status, date, channel and search; new-order alert. */
+export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
+  const router = useRouter();
+  const [tab, setTab] = useState<Tab>(() => (rows.some((r) => r.status === "pending") ? "new" : "active"));
+  const [channel, setChannel] = useState("all");
+  const [query, setQuery] = useState("");
+  const [shown, setShown] = useState(PAGE);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+  const sound = useSyncExternalStore(soundStore.subscribe, soundStore.get, () => false);
+  // New-order alert: pending groups that were not there when the page opened (or since "Show").
+  const pendingNow = rows.filter((r) => r.status === "pending");
+  const [baseline, setBaseline] = useState(() => new Set(pendingNow.map((r) => r.id)));
+  // A different day was opened: what it lists is not new, so the alert starts again
+  // from that day's list (adjusting state during render, as React recommends).
+  const [baselineDate, setBaselineDate] = useState(date);
+  if (baselineDate !== date) {
+    setBaselineDate(date);
+    setBaseline(new Set(pendingNow.map((r) => r.id)));
+  }
+  const freshRows = baselineDate === date ? pendingNow.filter((r) => !baseline.has(r.id)) : [];
+  const freshKey = freshRows.map((r) => r.id).join(",");
+  const chimed = useRef("");
+  useEffect(() => {
+    if (freshKey && freshKey !== chimed.current && sound) chime();
+    chimed.current = freshKey;
+  }, [freshKey, sound]);
+
+  useEffect(() => {
+    const open = rows.filter((r) => r.status === "pending").length;
+    document.title = open ? `(${open}) Orders · Makola Admin` : "Orders · Makola Admin";
+  }, [rows]);
+
+  const day = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "numeric", minute: "2-digit" });
+  const inTab = (r: OrderRow, t: Tab) => {
+    const statuses = TABS.find((x) => x.key === t)?.statuses;
+    return !statuses || statuses.includes(r.status);
+  };
+  const term = query.trim().toLowerCase();
+  const matches = (r: OrderRow) =>
+    (channel === "all" || r.channel === channel) &&
+    (!term ||
+      r.display_number.toLowerCase().includes(term) ||
+      r.label.toLowerCase().includes(term) ||
+      r.order_ref.toLowerCase().includes(term) ||
+      (r.contact_name ?? "").toLowerCase().includes(term));
+  const visible = rows.filter((r) => inTab(r, tab) && matches(r));
+  const filtered = Boolean(term) || channel !== "all" || tab !== "all" || date !== today;
+  /** Clear: every status, every channel, no search, today. */
+  const clear = () => {
+    setQuery("");
+    setChannel("all");
+    setTab("all");
+    setShown(PAGE);
+    if (date !== today) router.push("/kitchen/orders");
+  };
+
+  /** Takes a ticket off the kitchen screens, or puts it back; the order is unchanged. */
+  const toggleScreens = (row: OrderRow, hide: boolean) => {
+    setBusy(row.id);
+    startTransition(async () => {
+      const result = hide ? await hideTicket(row.id) : await restoreTicket(row.id);
+      setError(result.ok ? null : (result.error ?? null));
+      setBusy(null);
+      router.refresh();
+    });
+  };
+
+  const advance = (row: OrderRow) => {
+    const step = nextStep(row.status, row.method);
+    if (!step) return;
+    setBusy(row.id);
+    startTransition(async () => {
+      const result =
+        step.kind === "release"
+          ? await startGroupNow(row.id, row.version)
+          : await moveGroup(row.id, step.to, row.version);
+      setError(result.ok ? null : (result.error ?? null));
+      setBusy(null);
+      router.refresh();
+    });
+  };
+
+  return (
+    <>
+      {freshRows.length ? (
+        <div className={styles.alert} role="alert">
+          <BellRing aria-hidden="true" />
+          <span>
+            {freshRows.length === 1
+              ? `New order ${freshRows[0]!.label}`
+              : `${freshRows.length} new orders: ${freshRows.map((r) => r.label).join(", ")}`}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setBaseline(new Set(pendingNow.map((r) => r.id)));
+              setTab("new");
+              setShown(PAGE);
+            }}
+          >
+            Show
+          </button>
+        </div>
+      ) : null}
+      {error ? (
+        <p className={`${adminStyles.flash} ${adminStyles.flashError}`} role="alert">
+          {error}
+        </p>
+      ) : null}
+      {/* The products table's card, filter bar and table (owner request, 2026-12-21):
+          one fact per column, as little text as possible. */}
+      <section className={`${adminStyles.productsCard} ${styles.ordersCard}`} aria-label="Order list">
+        <div className={adminStyles.toolbar} role="search" aria-label="Filter orders">
+          <label className={adminStyles.filterSearch}>
+            <Search aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search number or name…"
+              aria-label="Search orders"
+            />
+          </label>
+          <span className={adminStyles.filterSelect}>
+            <select
+              value={tab}
+              aria-label="Status"
+              onChange={(event) => {
+                setTab(event.target.value as Tab);
+                setShown(PAGE);
+              }}
+            >
+              {TABS.map((t) => (
+                <option key={t.key} value={t.key}>
+                  {t.key === "all" ? "All statuses" : t.label} (
+                  {rows.filter((r) => inTab(r, t.key) && matches(r)).length})
+                </option>
+              ))}
+            </select>
+            <ChevronDown aria-hidden="true" />
+          </span>
+          <DateFilter
+            value={date}
+            today={today}
+            onChange={(value) => router.push(value !== today ? `/kitchen/orders?date=${value}` : "/kitchen/orders")}
+          />
+          <span className={adminStyles.filterSelect}>
+            <select value={channel} onChange={(event) => setChannel(event.target.value)} aria-label="Channel">
+              <option value="all">All channels</option>
+              <option value="online">Online</option>
+              <option value="pos">POS</option>
+              <option value="phone">Phone</option>
+            </select>
+            <ChevronDown aria-hidden="true" />
+          </span>
+          <button type="button" className={adminStyles.filterButton} onClick={clear} disabled={!filtered}>
+            Clear
+          </button>
+          <button
+            type="button"
+            className={styles.soundButton}
+            aria-pressed={sound}
+            aria-label="New-order sound"
+            title={sound ? "Sound on" : "Sound off"}
+            onClick={() => {
+              soundStore.set(!sound);
+              if (!sound) chime();
+            }}
+          >
+            {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+          </button>
+        </div>
+
+        {visible.length === 0 ? (
+          <div className={adminStyles.empty}>
+            <span className={adminStyles.emptyIcon} aria-hidden="true">
+              <ClipboardList />
+            </span>
+            <h2 className={adminStyles.emptyTitle}>
+              {rows.length ? "No orders here" : date === today ? "No orders yet today" : "No orders that day"}
+            </h2>
+          </div>
+        ) : (
+          <div className={styles.tableScroll}>
+            <table className={`${adminStyles.table} ${styles.ordersTable}`} aria-label="Orders">
+              <thead>
+                <tr>
+                  <th scope="col">Order</th>
+                  <th scope="col">Customer</th>
+                  <th scope="col">Items</th>
+                  <th scope="col">Pickup</th>
+                  <th scope="col">Channel</th>
+                  <th scope="col" className={styles.num}>
+                    Total
+                  </th>
+                  <th scope="col">Payment</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className={styles.actionHead}>
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.slice(0, shown).map((row) => {
+                  const step = nextStep(row.status, row.method);
+                  const href = `/kitchen/orders/${row.id}`;
+                  const items = itemSummary(row.items);
+                  return (
+                    <tr
+                      key={row.id}
+                      data-status={row.status}
+                      data-fresh={row.status === "pending" && !baseline.has(row.id) ? "" : undefined}
+                      onClick={(event) => {
+                        if ((event.target as HTMLElement).closest("a, button")) return;
+                        router.push(href);
+                      }}
+                    >
+                      <td>
+                        <Link className={styles.orderNumber} href={href}>
+                          {row.label}
+                        </Link>
+                        {row.other_groups ? (
+                          <span className={styles.mixed} title="Also has items from another division">
+                            Mixed
+                          </span>
+                        ) : null}
+                      </td>
+                      <td>
+                        <span className={styles.customer}>
+                          {row.contact_name ?? "Walk-in"}
+                          {row.customer_note ? (
+                            <span className={styles.noteMark} title={`Note: ${row.customer_note}`}>
+                              <StickyNote aria-hidden="true" />
+                              <span className="sr-only">Note: {row.customer_note}</span>
+                            </span>
+                          ) : null}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={styles.itemsCell} title={items}>
+                          {items}
+                        </span>
+                      </td>
+                      <td className={styles.nowrap}>
+                        {row.scheduled_for ? day.format(new Date(row.scheduled_for)) : "ASAP"}
+                      </td>
+                      <td className={styles.muted}>{CHANNEL[row.channel] ?? row.channel}</td>
+                      <td className={styles.num}>
+                        <Money cents={row.total_cents} />
+                      </td>
+                      <td>
+                        {row.status === "cancelled" ? (
+                          <span className={styles.muted}>—</span>
+                        ) : (
+                          <Badge tone={row.payment_status === "paid" ? "good" : "warn"}>
+                            {row.payment_status === "paid" ? "Paid" : "Unpaid"}
+                          </Badge>
+                        )}
+                      </td>
+                      <td>
+                        <span className={styles.statusCell}>
+                          <Badge tone={STATUS[row.status].tone}>{STATUS[row.status].label}</Badge>
+                          {screens[row.id]?.hidden ? (
+                            <span className={styles.hiddenMark} title="Hidden from kitchen screens">
+                              <EyeOff aria-hidden="true" />
+                              <span className="sr-only">Hidden from kitchen screens</span>
+                            </span>
+                          ) : null}
+                        </span>
+                      </td>
+                      <td className={styles.actionCell} onClick={(event) => event.stopPropagation()}>
+                        <Menu
+                          label={`Actions for order ${row.label}`}
+                          iconOnly
+                          trigger={<MoreVertical size={16} />}
+                          items={[
+                            ...(step
+                              ? [
+                                  {
+                                    label: busy === row.id ? `${step.label}…` : step.label,
+                                    disabled: busy === row.id,
+                                    onSelect: () => advance(row),
+                                  },
+                                ]
+                              : []),
+                            ...(screens[row.id]?.hidden
+                              ? [{ label: "Show on kitchen screens", onSelect: () => toggleScreens(row, false) }]
+                              : screens[row.id]?.hideable
+                                ? [{ label: "Hide from kitchen screens", onSelect: () => toggleScreens(row, true) }]
+                                : []),
+                            { label: "Open order", onSelect: () => router.push(href) },
+                          ]}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {visible.length > shown ? (
+              <div className={styles.more}>
+                <span className={styles.muted}>
+                  {shown} of {visible.length}
+                </span>
+                <button type="button" className={adminStyles.filterButton} onClick={() => setShown((n) => n + PAGE)}>
+                  Show more
+                </button>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}

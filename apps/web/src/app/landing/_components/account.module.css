@@ -1,0 +1,185 @@
+/* Makola account pages on the main site (ADR-051; UI_UX §2.9). Tokens only. */
+.frame {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--lp-section-warm);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px clamp(16px, 3vw, 48px);
+  background: var(--sf-bg);
+  border-bottom: 1px solid var(--sf-border);
+}
+.brand {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--sf-text);
+}
+.mark {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font-size: 22px;
+  line-height: 1;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-chip);
+  color: var(--sf-text);
+  font-size: 14px;
+  font-weight: 700;
+  transition: background-color 0.2s;
+}
+.back:hover {
+  background: var(--sf-chip-hover);
+}
+.back svg {
+  width: 16px;
+  height: 16px;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+/* Photo panel */
+.visual {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  min-height: 560px;
+  background: var(--lp-hero-bg);
+  color: var(--lp-hero-text);
+}
+.visual img {
+  z-index: -2;
+  object-fit: cover;
+}
+.visual::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(0deg, var(--lp-scrim-strong) 0%, var(--lp-scrim-mid) 55%, var(--lp-scrim-soft) 100%);
+}
+.visualCopy {
+  padding: clamp(32px, 5vw, 64px);
+  max-width: 560px;
+}
+.eyebrow {
+  display: inline-flex;
+  margin: 0 0 16px;
+  padding: 6px 14px;
+  border-radius: 9999px;
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font-size: 13px;
+  font-weight: 800;
+}
+.visualCopy h2 {
+  margin: 0 0 24px;
+  font-size: clamp(2rem, 3.2vw, 2.8rem);
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.visualCopy ul {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.visualCopy li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--lp-hero-muted);
+}
+.visualCopy li span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--lp-glass);
+  color: var(--lp-hero-accent);
+}
+.visualCopy li svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* The account card (customer-auth AuthCard) sits centred in the pane. */
+.pane {
+  display: grid;
+  place-items: center;
+  padding: clamp(24px, 5vw, 64px) 16px;
+}
+.pane > main {
+  min-height: 0;
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  animation: paneIn 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes paneIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@media (max-width: 900px) {
+  .split {
+    grid-template-columns: 1fr;
+  }
+  .visual {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .brand {
+    font-size: 16px;
+  }
+  /* Icon only on phones; the label stays for screen readers. */
+  .back {
+    width: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  .backLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

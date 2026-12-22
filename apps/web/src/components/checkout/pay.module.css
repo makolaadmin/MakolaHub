@@ -1,0 +1,59 @@
+/* The Pay page (ADR-074): checkout's layout (checkout.module.css) plus the time to
+   pay, Stripe's form and a quiet way back to the order. Storefront tokens only. */
+
+.due {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--sf-bg-subtle);
+  color: var(--sf-text-subdued);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.due svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Holds its height while Stripe's frame loads, so nothing jumps. */
+.element {
+  min-height: 220px;
+  opacity: 0.4;
+  transition: opacity 200ms ease;
+}
+.element[data-ready] {
+  min-height: 0;
+  opacity: 1;
+}
+
+.secure {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--sf-text-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+.secure svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+}
+
+.later {
+  justify-self: center;
+  color: var(--sf-text-subdued);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.later:hover {
+  color: var(--sf-text);
+}

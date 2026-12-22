@@ -1,0 +1,59 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { scrubBreadcrumb, scrubEvent, scrubUrl, sentryOptions } from "./sentry-options";
+
+describe("Sentry scrubbing", () => {
+  it("removes query strings, fragments and opaque path tokens from URLs", () => {
+    expect(scrubUrl("https://kitchen.makolamarketplace.com/auth/confirm?token_hash=abc&type=recovery")).toBe(
+      "https://kitchen.makolamarketplace.com/auth/confirm?[Filtered]",
+    );
+    expect(scrubUrl("https://kitchen.makolamarketplace.com/orders/track/4f9c0a7d2b8e1f3a6c5d4e7f8a9b0c1d")).toBe(
+      "https://kitchen.makolamarketplace.com/orders/track/[Filtered]",
+    );
+    expect(scrubUrl("/sign-in#secret")).toBe("/sign-in?[Filtered]");
+    expect(scrubUrl("/kitchen/orders")).toBe("/kitchen/orders");
+  });
+
+  it("drops request material and the user, and masks email addresses", () => {
+    const event = scrubEvent({
+      message: "No account for ama@example.com",
+      request: {
+        url: "https://store.makolamarketplace.com/account?email=ama@example.com",
+        query_string: "email=ama@example.com",
+        cookies: { "mk-cust": "session" },
+        headers: { cookie: "mk-cust=session", authorization: "Bearer x" },
+        data: { password: "hunter22" },
+      },
+      user: { email: "ama@example.com", ip_address: "203.0.113.9" },
+      exception: { values: [{ value: "Failed for ama@example.com" }] },
+      breadcrumbs: [{ message: "fetch", data: { url: "/auth/handoff?secret=00ff", body: "secret=00ff" } }],
+    });
+    expect(event).toEqual({
+      message: "No account for [email]",
+      request: { url: "https://store.makolamarketplace.com/account?[Filtered]" },
+      exception: { values: [{ value: "Failed for [email]" }] },
+      breadcrumbs: [{ message: "fetch", data: { url: "/auth/handoff?[Filtered]" } }],
+    });
+    expect(JSON.stringify(event)).not.toMatch(/ama@|hunter22|session|00ff|203\.0\.113/);
+  });
+
+  it("scrubs navigation breadcrumbs", () => {
+    expect(scrubBreadcrumb({ data: { from: "/auth/confirm?token_hash=1", to: "/account" } })).toEqual({
+      data: { from: "/auth/confirm?[Filtered]", to: "/account" },
+    });
+  });
+});
+
+describe("Sentry options", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("stays off without a DSN and in development", () => {
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+    vi.stubEnv("NEXT_PUBLIC_MAKOLA_APP_ENV", "production");
+    expect(sentryOptions().enabled).toBe(false);
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "https://key@o1.ingest.sentry.io/1");
+    vi.stubEnv("NEXT_PUBLIC_MAKOLA_APP_ENV", "development");
+    expect(sentryOptions().enabled).toBe(false);
+    vi.stubEnv("NEXT_PUBLIC_MAKOLA_APP_ENV", "preview");
+    expect(sentryOptions()).toMatchObject({ enabled: true, environment: "preview", sendDefaultPii: false });
+  });
+});

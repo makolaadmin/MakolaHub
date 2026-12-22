@@ -1,0 +1,228 @@
+/* Badges (admin status pills; POS status tags) */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ui-badge-h);
+  padding: 0 8px;
+  border-radius: var(--ui-badge-radius);
+  background: var(--_soft);
+  color: var(--_ink);
+  font: var(--ui-badge-font);
+  letter-spacing: 0.3px;
+  text-transform: var(--ui-badge-transform);
+  white-space: nowrap;
+}
+
+.neutral {
+  --_ink: var(--ui-neutral-ink);
+  --_soft: var(--ui-neutral-soft);
+}
+
+.good {
+  --_ink: var(--ui-good-ink);
+  --_soft: var(--ui-good-soft);
+}
+
+.warn {
+  --_ink: var(--ui-warn-ink);
+  --_soft: var(--ui-warn-soft);
+}
+
+.bad {
+  --_ink: var(--ui-bad-ink);
+  --_soft: var(--ui-bad-soft);
+  box-shadow: inset 0 0 0 1px var(--ui-bad-line);
+}
+
+.info {
+  --_ink: var(--ui-info-ink);
+  --_soft: var(--ui-info-soft);
+}
+
+.accent {
+  --_ink: var(--ui-accent-ink);
+  --_soft: var(--ui-accent-soft);
+}
+
+/* Panels */
+.panel {
+  padding: 20px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+}
+
+.flush {
+  padding: 0;
+  overflow: hidden;
+}
+
+.flush .panelHead {
+  padding: 20px 20px 0;
+}
+
+.panelHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+.panelDescription {
+  margin: 2px 0 0;
+  color: var(--ui-text-muted);
+}
+
+.panelActions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Tables */
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.caption {
+  padding: 0 12px 8px;
+  text-align: left;
+  font-weight: 700;
+}
+
+.table :where(th) {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ui-border);
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.table :where(td) {
+  padding: 12px;
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.table :where(tbody tr:last-child td) {
+  border-bottom: 0;
+}
+
+.table :where(tbody tr:hover) {
+  background: var(--ui-surface-subtle);
+}
+
+/* Money */
+.money {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.struck {
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.from {
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* Quantity stepper (UI_UX §3.4 cart line, §5.8 item dialog) */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border: 1px solid var(--ui-control-border);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-chip-bg);
+}
+
+.stepButton {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: transparent;
+  color: var(--ui-text);
+  cursor: pointer;
+}
+
+/* An invisible extension keeps a 44px target on the compact stepper. */
+.stepButton::after {
+  content: "";
+  position: absolute;
+  inset: -8px -4px;
+}
+
+.stepButton :where(svg) {
+  width: 14px;
+  height: 14px;
+}
+
+.stepButton:hover:not(:disabled) {
+  background: var(--ui-chip-hover);
+}
+
+.stepButton:focus-visible {
+  outline: 2px solid var(--ui-focus-color);
+  outline-offset: 1px;
+}
+
+.stepButton:disabled {
+  color: var(--ui-decoration);
+  cursor: not-allowed;
+}
+
+.count {
+  min-width: 28px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.stepperLg {
+  height: 52px;
+}
+
+.stepperLg .stepButton {
+  width: 48px;
+}
+
+.stepperLg .stepButton::after {
+  inset: 0;
+}
+
+.stepperLg .stepButton :where(svg) {
+  width: 18px;
+  height: 18px;
+}
+
+.stepperLg .count {
+  min-width: 36px;
+  font-size: 16px;
+}

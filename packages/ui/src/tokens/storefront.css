@@ -1,0 +1,170 @@
+/* Makola Storefront: the Kitchen customer site, later the Store (UI_UX §5.1,
+   ADR-041). Raw tokens (--sf-*) reproduce the reference storefront with the two
+   §7 contrast fixes. The --ui-* layer is the primitives' contract (UI_UX §6.1).
+   Fonts: --font-figtree from next/font, set by the layout. */
+:where(.theme-storefront) {
+  --sf-brand: #b11111; /* Q-25 */
+  --sf-brand-hover: #8e0e0e;
+  --sf-on-brand: #ffffff;
+  --sf-primary-text: #a31010;
+  --sf-primary-tint: #faeeee;
+  --sf-text: #191919;
+  --sf-text-subdued: #606060;
+  --sf-text-muted: #707070;
+  --sf-text-subtle: #767676;
+  --sf-bg: #ffffff;
+  --sf-bg-subtle: #f7f7f7;
+  --sf-chip: #f1f1f1;
+  --sf-chip-hover: #e7e7e7;
+  --sf-border: #e4e4e4;
+  --sf-border-strong: #d6d6d6;
+  --sf-positive: #00832d;
+  --sf-positive-ink: #006b25;
+  --sf-positive-tint: #e6f4ea;
+  --sf-warning: #b54708;
+  --sf-warning-tint: #fdf2e1;
+  --sf-info: #1d4ed8;
+  --sf-info-tint: #e8efff;
+  --sf-danger: #b42318;
+  --sf-danger-tint: #fdecec;
+  --sf-danger-hover: #991e14;
+  --sf-selected: #191919;
+  --sf-on-selected: #ffffff;
+  --sf-overlay: rgb(25 25 25 / 55%);
+  --sf-banner-bg: #fff3e8;
+  --sf-footer-text: #494949;
+  --sf-heart: #a31010;
+  --sf-on-photo: rgb(255 255 255 / 92%);
+  --sf-shadow-float: 0 2px 8px rgba(25, 25, 25, 0.2);
+  --sf-shadow-pop: 0 4px 16px rgba(25, 25, 25, 0.16);
+  --sf-shadow-dialog: 0 24px 64px rgb(25 25 25 / 28%);
+  --sf-shadow-seg: 0 1px 3px rgba(25, 25, 25, 0.15);
+  --sf-thumb-shadow: 0 1px 2px rgb(0 0 0 / 25%);
+  /* Checkout (UI_UX §5.8): resting cards, the pickup-time popover, and the order bar docked at the bottom on phones. */
+  --sf-shadow-card: 0 1px 2px rgb(25 25 25 / 5%);
+  --sf-shadow-dock: 0 -6px 24px rgb(25 25 25 / 10%);
+  --sf-shadow-popover: 0 14px 36px rgb(25 25 25 / 14%), 0 2px 6px rgb(25 25 25 / 6%);
+
+  /* --- Contract (UI_UX §6.1) --- */
+  --ui-font: var(--font-figtree), -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --ui-letter-spacing: -0.01px;
+  --ui-text: var(--sf-text);
+  --ui-text-muted: var(--sf-text-subdued);
+  --ui-text-placeholder: var(--sf-text-muted);
+  --ui-bg: var(--sf-bg);
+  --ui-surface: var(--sf-bg);
+  --ui-surface-subtle: var(--sf-bg-subtle);
+  --ui-surface-raised: var(--sf-bg-subtle);
+  --ui-border: var(--sf-border);
+  --ui-border-strong: var(--sf-border-strong);
+  --ui-decoration: var(--sf-text-subtle);
+  --ui-radius-sm: 8px;
+  --ui-radius-md: 12px;
+  --ui-radius-lg: 16px;
+  --ui-shadow-pop: var(--sf-shadow-pop);
+  --ui-shadow-dialog: var(--sf-shadow-pop);
+  --ui-shadow-segment: var(--sf-shadow-seg);
+  --ui-shadow-thumb: var(--sf-thumb-shadow);
+  --ui-overlay: var(--sf-overlay);
+  /* Focus is brand red on the customer sites (owner request, 2026-12-20). */
+  --ui-focus-color: var(--sf-brand);
+
+  --ui-control-h: 40px;
+  --ui-control-h-sm: 32px;
+  --ui-control-h-lg: 48px;
+  /* One button radius across the project: 6px, the register chips' (owner request, 2026-12-20). */
+  --ui-control-radius: 6px;
+  --ui-control-pad: 16px;
+  --ui-control-font: 700 14px/20px var(--ui-font);
+  --ui-control-border: transparent;
+  --ui-control-shadow: none;
+  --ui-btn-bg: var(--sf-chip);
+  --ui-btn-fg: var(--sf-text);
+  --ui-btn-hover-bg: var(--sf-chip-hover);
+  --ui-btn-hover-border: transparent;
+  --ui-primary-bg: var(--sf-brand);
+  --ui-primary-fg: var(--sf-on-brand);
+  --ui-primary-hover: var(--sf-brand-hover);
+  --ui-action-bg: var(--sf-brand);
+  --ui-action-fg: var(--sf-on-brand);
+  --ui-action-hover: var(--sf-brand-hover);
+  --ui-action-shadow: none;
+  --ui-danger-fg: var(--sf-danger);
+  /* Invalid fields use the storefront red, not the POS one. */
+  --ui-bad-ink: var(--sf-danger);
+  --ui-danger-bg: var(--sf-chip);
+  --ui-danger-border: transparent;
+  --ui-danger-hover-bg: var(--sf-danger-tint);
+  --ui-danger-solid-bg: var(--sf-danger);
+  --ui-danger-solid-fg: var(--sf-on-brand);
+  --ui-danger-solid-hover: var(--sf-danger-hover);
+  --ui-danger-solid-border: var(--sf-danger);
+  --ui-ghost-hover: var(--sf-chip);
+  --ui-disabled-opacity: 0.5;
+  --ui-sel-bg: var(--sf-selected);
+  --ui-sel-fg: var(--sf-on-selected);
+
+  --ui-field-h: 46px;
+  --ui-field-bg: var(--sf-bg-subtle);
+  --ui-field-border: transparent;
+  --ui-field-radius: 8px;
+  --ui-field-font: 500 16px/22px var(--ui-font);
+  --ui-label-font: 700 14px/20px var(--ui-font);
+  --ui-label-color: var(--sf-text);
+  --ui-field-disabled-bg: var(--sf-chip);
+
+  --ui-chip-bg: var(--sf-chip);
+  --ui-chip-hover: var(--sf-chip-hover);
+  --ui-badge-h: 20px;
+  --ui-badge-radius: 9999px;
+  --ui-badge-font: 700 12px/18px var(--ui-font);
+  --ui-badge-transform: none;
+
+  --ui-good: var(--sf-positive);
+  --ui-good-ink: var(--sf-positive-ink);
+  --ui-good-soft: var(--sf-positive-tint);
+  --ui-good-line: var(--sf-positive-tint);
+  --ui-warn-ink: var(--sf-warning);
+  --ui-warn-soft: var(--sf-warning-tint);
+  --ui-warn-line: var(--sf-warning-tint);
+  --ui-bad-ink: var(--sf-danger);
+  --ui-bad-soft: var(--sf-danger-tint);
+  --ui-bad-line: var(--sf-danger-tint);
+  --ui-info-ink: var(--sf-info);
+  --ui-info-soft: var(--sf-info-tint);
+  --ui-info-line: var(--sf-info-tint);
+  --ui-accent-ink: var(--sf-primary-text);
+  --ui-accent-soft: var(--sf-primary-tint);
+  --ui-neutral-ink: var(--sf-text);
+  --ui-neutral-soft: var(--sf-chip);
+
+  --ui-toast-bg: var(--sf-text);
+  --ui-toast-fg: var(--sf-bg);
+  --ui-switch-off: var(--sf-border-strong);
+  --ui-switch-on: var(--sf-positive);
+  --ui-switch-thumb: var(--sf-bg);
+
+  /* POS-only contract values, reset so a nested theme never inherits them. */
+  --ui-off-bg: initial;
+  --ui-off-fg: initial;
+  --ui-field-focus-ring: initial;
+  --ui-toast-icon: initial;
+
+  color-scheme: light;
+  font-family: var(--ui-font);
+  letter-spacing: var(--ui-letter-spacing);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--ui-text);
+  background: var(--ui-bg);
+}
+
+/* Page-to-page cross-fade on the customer sites (UI_UX §2.8): a full page load
+   within one site fades instead of flashing white. Browsers without
+   cross-document view transitions just load the page. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}

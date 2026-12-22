@@ -1,0 +1,162 @@
+/* Admin → Devices (M2.6). Makola Admin tokens. */
+
+/* Bold only for real titles (owner request, 2026-12-22): field labels are medium. */
+.page {
+  --ui-label-font: 500 14px/20px var(--ui-font);
+  --ui-switch-label-weight: 400;
+
+  display: grid;
+  gap: 16px;
+  max-width: 1040px;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(150px, auto) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--a-border);
+}
+
+.row:first-child {
+  border-top: 0;
+}
+
+.main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--a-text);
+}
+
+.meta {
+  font-size: 13px;
+  color: var(--a-muted);
+}
+
+.fields {
+  display: grid;
+  gap: 14px;
+}
+
+.codeBox {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  text-align: center;
+}
+
+.codeBox p {
+  margin: 0;
+}
+
+.url {
+  font-weight: 500;
+  word-break: break-all;
+}
+
+.code {
+  margin: 8px 0;
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+  color: var(--a-text);
+}
+
+/* Kitchen displays style (owner request, 2026-12-21): one white card, rows with an
+   icon, the name, the status and a ⋮ menu; revoked devices folded underneath. */
+.card {
+  overflow: hidden;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+  box-shadow: var(--a-shadow-card);
+}
+.icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--a-chip);
+  color: var(--a-muted);
+}
+.state {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+}
+.state small {
+  font-size: 13px;
+  color: var(--a-muted);
+}
+.revoked {
+  border-top: 1px solid var(--a-border);
+}
+.revoked > summary {
+  padding: 12px 16px;
+  color: var(--a-text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.revoked > summary:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: -2px;
+}
+.revoked ul {
+  display: grid;
+  margin: 0;
+  padding: 0 16px 8px;
+  list-style: none;
+}
+.revoked li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+  border-top: 1px solid var(--a-border);
+  color: var(--a-muted);
+  font-size: 14px;
+}
+.revoked li small {
+  font-size: 12px;
+}
+.olderNote {
+  margin: 0;
+  padding: 0 16px 12px;
+  color: var(--a-muted);
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .state {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}
+
+/* Bold only for headings on this page (owner request, 2026-12-22): buttons, status
+   badges and the empty list's line are medium. */
+.page {
+  --ui-control-font: 500 14px/20px var(--ui-font);
+}
+.card h3,
+.state > :first-child {
+  font-weight: 500;
+}

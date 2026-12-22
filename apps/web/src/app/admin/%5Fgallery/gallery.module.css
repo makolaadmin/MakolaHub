@@ -1,0 +1,154 @@
+/* Gallery layout only: colours come from the theme tokens. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  min-height: 100vh;
+  padding: 24px;
+}
+
+.intro {
+  max-width: 900px;
+}
+
+.h1 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 800;
+}
+
+.lead {
+  margin: 6px 0 12px;
+  color: var(--ui-text-muted);
+}
+
+.toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.tocLink {
+  color: var(--ui-text);
+  font-weight: 700;
+}
+
+.tocLink:focus-visible {
+  outline: 2px solid var(--ui-focus-color);
+  outline-offset: 2px;
+}
+
+.theme {
+  padding: 24px;
+  border: 1px solid var(--ui-border);
+  border-radius: 16px;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 800;
+}
+
+.note {
+  margin: 4px 0 20px;
+  color: var(--ui-text-muted);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+}
+
+.demo {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface);
+}
+
+.h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+
+.muted {
+  margin: 0;
+  color: var(--ui-text-muted);
+}
+
+.register {
+  margin-top: 24px;
+}
+
+.registerGrid {
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr) minmax(320px, 380px);
+  height: 640px;
+  overflow: hidden;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-bg);
+}
+
+.railFilter {
+  padding: 0 8px;
+}
+
+.registerMain {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.menuPanel {
+  flex: 1;
+  min-height: 0;
+  margin: 6px 4px 14px 16px;
+  padding: 16px;
+  overflow-y: auto;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-surface);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px;
+}
+
+.registerCart {
+  margin: 14px 14px 14px 4px;
+}
+
+@media (max-width: 1100px) {
+  .registerGrid {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+}

@@ -1,0 +1,149 @@
+/* Buttons read only the --ui-* contract (UI_UX §6.1); each theme gives them its look:
+   admin and storefront pills, POS bordered r6 with one red action. */
+.button {
+  --_bg-base: var(--ui-btn-bg);
+  --_fg-base: var(--ui-btn-fg);
+  --_border-base: var(--ui-control-border);
+  --_hover-bg: var(--ui-btn-hover-bg);
+  --_hover-border: var(--ui-btn-hover-border);
+  --_shadow: var(--ui-control-shadow);
+  --_bg: var(--_bg-base);
+  --_fg: var(--_fg-base);
+  --_border: var(--_border-base);
+
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--ui-control-h);
+  padding: 0 var(--ui-control-pad);
+  border: 1px solid var(--_border);
+  border-radius: var(--ui-control-radius);
+  background: var(--_bg);
+  color: var(--_fg);
+  font: var(--ui-control-font);
+  letter-spacing: inherit;
+  box-shadow: var(--_shadow);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+
+.button:hover:not(:disabled, [aria-disabled="true"]) {
+  --_bg: var(--_hover-bg);
+  --_border: var(--_hover-border);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--ui-focus-color);
+  outline-offset: 2px;
+}
+
+.button:disabled,
+.button[aria-disabled="true"] {
+  --_bg: var(--ui-off-bg, var(--_bg-base));
+  --_fg: var(--ui-off-fg, var(--_fg-base));
+  --_border: var(--ui-off-bg, var(--_border-base));
+  opacity: var(--ui-disabled-opacity);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.primary {
+  --_bg-base: var(--ui-primary-bg);
+  --_fg-base: var(--ui-primary-fg);
+  --_border-base: var(--ui-primary-bg);
+  --_hover-bg: var(--ui-primary-hover);
+  --_hover-border: var(--ui-primary-hover);
+}
+
+.action {
+  --_bg-base: var(--ui-action-bg);
+  --_fg-base: var(--ui-action-fg);
+  --_border-base: var(--ui-action-bg);
+  --_hover-bg: var(--ui-action-hover);
+  --_hover-border: var(--ui-action-hover);
+  --_shadow: var(--ui-action-shadow);
+}
+
+.danger {
+  --_bg-base: var(--ui-danger-bg);
+  --_fg-base: var(--ui-danger-fg);
+  --_border-base: var(--ui-danger-border);
+  --_hover-bg: var(--ui-danger-hover-bg);
+  --_hover-border: var(--ui-danger-border);
+}
+
+.dangerSolid {
+  --_bg-base: var(--ui-danger-solid-bg);
+  --_fg-base: var(--ui-danger-solid-fg);
+  --_border-base: var(--ui-danger-solid-border);
+  --_hover-bg: var(--ui-danger-solid-hover);
+  --_hover-border: var(--ui-danger-solid-border);
+}
+
+.ghost {
+  --_bg-base: transparent;
+  --_border-base: transparent;
+  --_hover-bg: var(--ui-ghost-hover);
+  --_hover-border: transparent;
+  --_shadow: none;
+}
+
+.sm {
+  min-height: var(--ui-control-h-sm);
+  padding: 0 12px;
+}
+
+/* Compact controls keep a 44px touch target (UI_UX §7). */
+.sm::after,
+.iconSm::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.lg {
+  min-height: var(--ui-control-h-lg);
+  font-size: 16px;
+}
+
+.full {
+  width: 100%;
+}
+
+.icon {
+  display: inline-flex;
+}
+
+.icon :where(svg) {
+  width: 18px;
+  height: 18px;
+}
+
+.iconButton {
+  width: var(--ui-control-h);
+  min-width: var(--ui-control-h);
+  padding: 0;
+  border-radius: var(--ui-control-radius);
+}
+
+.iconButton .icon :where(svg) {
+  width: 20px;
+  height: 20px;
+}
+
+.iconSm {
+  width: var(--ui-control-h-sm);
+  min-width: var(--ui-control-h-sm);
+  min-height: var(--ui-control-h-sm);
+}
+
+.iconSm .icon :where(svg) {
+  width: 16px;
+  height: 16px;
+}

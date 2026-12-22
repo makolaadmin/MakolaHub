@@ -1,0 +1,307 @@
+import "server-only";
+import { cache } from "react";
+import { createEphemeralClient } from "@makola/auth/supabase";
+import { readSupabasePublicEnv } from "@makola/database";
+import { isDivisionCode, type DivisionCode } from "./paths";
+import { nowCents, wasCents } from "./pricing";
+
+/**
+ * The public online catalogue (ADR-049), read with the publishable key and no
+ * session, so RLS shows exactly what any visitor may see: active offerings that
+ * are available online at an online outlet, with their current price. Prices
+ * always come from here (per division, ADR-005), never from the browser.
+ */
+
+export interface CatalogueVariant {
+  readonly variantId: string;
+  readonly name: string;
+  readonly priceCents: number;
+  readonly compareAtCents: number | null;
+  /** The best offer on this size (ADR-079): its name, and what it takes off one unit. */
+  readonly offerLabel: string | null;
+  readonly offerCents: number;
+  readonly soldBy: "unit" | "weight" | "volume";
+  readonly unit: string;
+  readonly isDefault: boolean;
+  readonly isAvailable: boolean;
+  /** The size's own photo (0034); null shows the item's photo. */
+  readonly imageUrl: string | null;
+}
+
+export interface CatalogueItem {
+  readonly offeringId: string;
+  readonly productId: string;
+  readonly division: DivisionCode;
+  readonly slug: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly imageUrl: string | null;
+  readonly imageAlt: string;
+  readonly isFeatured: boolean;
+  readonly sortOrder: number;
+  readonly categoryIds: readonly string[];
+  readonly variants: readonly CatalogueVariant[];
+  /** False for items sold by weight, which are POS-only until scale integration (ADR-035). */
+  readonly orderableOnline: boolean;
+  /** The lowest price now (after offers), and the price struck through beside it. */
+  readonly fromPriceCents: number;
+  readonly fromWasCents: number | null;
+  /** The offer on the cheapest size, for the menu badge. */
+  readonly offerLabel: string | null;
+}
+
+export interface ModifierOption {
+  readonly id: string;
+  readonly name: string;
+  readonly priceDeltaCents: number;
+  readonly isDefault: boolean;
+  /** Switched off by staff (ADR-067): shown as sold out, not chosen. */
+  readonly isAvailable: boolean;
+}
+
+export interface ModifierGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly minSelect: number;
+  readonly maxSelect: number;
+  readonly options: readonly ModifierOption[];
+}
+
+export interface CatalogueCategory {
+  readonly id: string;
+  readonly division: DivisionCode;
+  readonly slug: string;
+  readonly name: string;
+  /** Lucide icon name (kebab case), e.g. "cooking-pot". */
+  readonly icon: string | null;
+  readonly sortOrder: number;
+}
+
+/** A banner on a division's menu (ADR-079): at most three, in order. */
+export interface MenuBanner {
+  readonly id: string;
+  readonly title: string;
+  readonly body: string | null;
+  readonly imageUrl: string | null;
+  /** The button, when its dish or category is still on the menu. */
+  readonly buttonLabel: string | null;
+  readonly offeringId: string | null;
+  readonly categorySlug: string | null;
+}
+
+function client() {
+  return createEphemeralClient().schema("public");
+}
+
+export function productImageUrl(path: string | null): string | null {
+  if (!path) return null;
+  const { url } = readSupabasePublicEnv();
+  return `${url}/storage/v1/object/public/product-images/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+async function loadItems(offeringIds?: readonly string[]): Promise<CatalogueItem[]> {
+  let query = client()
+    .from("sellable_items")
+    .select(
+      "offering_id, product_id, division_code, variant_id, variant_name, is_default_variant, sold_by, unit_of_measure, " +
+        "price_cents, compare_at_cents, is_available, image_path, category_ids, is_featured, sort_order, variant_sort_order, " +
+        "variant_image_path, offer_label, offer_unit_discount_cents",
+    )
+    .eq("available_online", true)
+    .order("sort_order")
+    .order("variant_sort_order");
+  if (offeringIds) query = query.in("offering_id", [...offeringIds]);
+  const { data: rows, error } = await query;
+  if (error) throw new Error(`catalogue: ${error.message}`);
+  const list = (rows ?? []) as unknown as Array<{
+    offering_id: string;
+    product_id: string;
+    division_code: string;
+    variant_id: string;
+    variant_name: string;
+    is_default_variant: boolean;
+    sold_by: CatalogueVariant["soldBy"];
+    unit_of_measure: string;
+    price_cents: number;
+    compare_at_cents: number | null;
+    offer_label: string | null;
+    offer_unit_discount_cents: number | null;
+    is_available: boolean;
+    image_path: string | null;
+    variant_image_path: string | null;
+    category_ids: string[];
+    is_featured: boolean;
+    sort_order: number;
+  }>;
+  if (list.length === 0) return [];
+
+  const productIds = [...new Set(list.map((r) => r.product_id))];
+  const [{ data: products, error: productError }, { data: images }] = await Promise.all([
+    client().from("products").select("id, slug, name, description").in("id", productIds),
+    client().from("product_images").select("storage_path, alt_text").in("product_id", productIds),
+  ]);
+  if (productError) throw new Error(`catalogue: ${productError.message}`);
+  const productById = new Map((products ?? []).map((p) => [p.id, p]));
+  const altByPath = new Map((images ?? []).map((i) => [i.storage_path, i.alt_text]));
+
+  // One row per outlet × variant: keep the first outlet's row for each variant.
+  const byOffering = new Map<string, { first: (typeof list)[number]; variants: Map<string, CatalogueVariant> }>();
+  for (const row of list) {
+    if (!isDivisionCode(row.division_code)) continue;
+    const entry = byOffering.get(row.offering_id) ?? { first: row, variants: new Map() };
+    if (!entry.variants.has(row.variant_id)) {
+      entry.variants.set(row.variant_id, {
+        variantId: row.variant_id,
+        name: row.variant_name,
+        priceCents: row.price_cents,
+        compareAtCents: row.compare_at_cents,
+        offerLabel: row.offer_label,
+        offerCents: row.offer_unit_discount_cents ?? 0,
+        soldBy: row.sold_by,
+        unit: row.unit_of_measure,
+        isDefault: row.is_default_variant,
+        isAvailable: row.is_available,
+        imageUrl: productImageUrl(row.variant_image_path),
+      });
+    }
+    byOffering.set(row.offering_id, entry);
+  }
+
+  const items: CatalogueItem[] = [];
+  for (const [offeringId, { first, variants }] of byOffering) {
+    const product = productById.get(first.product_id);
+    if (!product || !isDivisionCode(first.division_code)) continue;
+    const variantList = [...variants.values()];
+    const cheapest = variantList.reduce((a, b) => (nowCents(b) < nowCents(a) ? b : a));
+    items.push({
+      offeringId,
+      productId: first.product_id,
+      division: first.division_code,
+      slug: product.slug,
+      name: product.name,
+      description: product.description,
+      imageUrl: productImageUrl(first.image_path),
+      imageAlt: (first.image_path && altByPath.get(first.image_path)) || product.name,
+      isFeatured: first.is_featured,
+      sortOrder: first.sort_order,
+      categoryIds: first.category_ids ?? [],
+      variants: variantList,
+      orderableOnline: variantList.some((v) => v.soldBy === "unit"),
+      fromPriceCents: nowCents(cheapest),
+      fromWasCents: wasCents(cheapest),
+      offerLabel: cheapest.offerLabel ?? variantList.find((v) => v.offerLabel)?.offerLabel ?? null,
+    });
+  }
+  return items.sort(
+    (a, b) => Number(b.isFeatured) - Number(a.isFeatured) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
+  );
+}
+
+/** Every item sold online, both divisions, featured first. */
+export const listOnlineCatalogue = cache(async (): Promise<CatalogueItem[]> => loadItems());
+
+export const listDivisionCatalogue = cache(async (division: DivisionCode) =>
+  (await listOnlineCatalogue()).filter((item) => item.division === division),
+);
+
+/** Items for the given offerings (the cart). */
+export async function getOfferings(offeringIds: readonly string[]): Promise<CatalogueItem[]> {
+  return offeringIds.length === 0 ? [] : loadItems(offeringIds);
+}
+
+export const getProduct = cache(async (division: DivisionCode, slug: string) => {
+  const item = (await listDivisionCatalogue(division)).find((i) => i.slug === slug);
+  if (!item) return null;
+  return { item, modifierGroups: await getModifierGroups(item.offeringId) };
+});
+
+/** Visible categories of a division, in menu order. */
+export const listCategories = cache(async (division: DivisionCode): Promise<CatalogueCategory[]> => {
+  const { data, error } = await client()
+    .from("categories")
+    .select("id, slug, name, icon, sort_order, divisions!inner(code)")
+    .eq("divisions.code", division)
+    .eq("is_visible", true)
+    .is("archived_at", null)
+    .order("sort_order");
+  if (error) throw new Error(`catalogue: ${error.message}`);
+  return (data ?? []).map((c) => ({
+    id: c.id,
+    division,
+    slug: c.slug,
+    name: c.name,
+    icon: c.icon,
+    sortOrder: c.sort_order,
+  }));
+});
+
+/** The banners on a division's menu now (api.live_banners, readable by any visitor). */
+export async function listLiveBanners(division: DivisionCode): Promise<MenuBanner[]> {
+  const { data, error } = await createEphemeralClient().rpc("live_banners", { p_division_code: division });
+  if (error) throw new Error(`catalogue: ${error.message}`);
+  return ((data ?? []) as Array<Record<string, string | undefined>>).map((b) => ({
+    id: String(b.id),
+    title: String(b.title),
+    body: b.body ?? null,
+    imageUrl: productImageUrl(b.image_path ?? null),
+    buttonLabel: b.button_label ?? null,
+    offeringId: b.offering_id ?? null,
+    categorySlug: b.category_slug ?? null,
+  }));
+}
+
+/** Modifier groups of an offering, with their available options. */
+export async function getModifierGroups(offeringId: string): Promise<ModifierGroup[]> {
+  return (await getModifierGroupsFor([offeringId])).get(offeringId) ?? [];
+}
+
+/** Modifier groups of several offerings in three queries (a menu page). */
+export async function getModifierGroupsFor(offeringIds: readonly string[]): Promise<Map<string, ModifierGroup[]>> {
+  const result = new Map<string, ModifierGroup[]>();
+  if (offeringIds.length === 0) return result;
+  const { data: links, error } = await client()
+    .from("offering_modifier_groups")
+    .select("offering_id, group_id, sort_order, min_override, max_override")
+    .in("offering_id", [...offeringIds])
+    .order("sort_order");
+  if (error) throw new Error(`catalogue: ${error.message}`);
+  if (!links?.length) return result;
+  const groupIds = [...new Set(links.map((l) => l.group_id))];
+  const [{ data: groups }, { data: options }] = await Promise.all([
+    client()
+      .from("modifier_groups")
+      .select("id, name, min_select, max_select")
+      .in("id", groupIds)
+      .is("archived_at", null),
+    client()
+      .from("modifier_options")
+      .select("id, group_id, name, price_delta_cents, is_default, is_available, sort_order")
+      .in("group_id", groupIds)
+      .is("archived_at", null)
+      .order("sort_order"),
+  ]);
+  const groupById = new Map((groups ?? []).map((g) => [g.id, g]));
+  for (const link of links) {
+    const group = groupById.get(link.group_id);
+    if (!group) continue;
+    result.set(link.offering_id, [
+      ...(result.get(link.offering_id) ?? []),
+      {
+        id: group.id,
+        name: group.name,
+        minSelect: link.min_override ?? group.min_select,
+        maxSelect: link.max_override ?? group.max_select,
+        options: (options ?? [])
+          .filter((o) => o.group_id === group.id)
+          .map((o) => ({
+            id: o.id,
+            name: o.name,
+            priceDeltaCents: o.price_delta_cents,
+            isDefault: o.is_default && o.is_available,
+            isAvailable: o.is_available,
+          })),
+      },
+    ]);
+  }
+  return result;
+}

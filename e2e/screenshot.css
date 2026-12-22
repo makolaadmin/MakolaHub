@@ -1,0 +1,6 @@
+/* Applied only while a visual baseline is captured or compared (M1.6):
+   the hero video frame, and the poster behind it, are excluded. */
+video,
+[data-hero-poster] {
+  visibility: hidden !important;
+}

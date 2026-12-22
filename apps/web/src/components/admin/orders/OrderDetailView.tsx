@@ -1,0 +1,651 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { CalendarClock, Check, Phone, Undo2, UserRound, Wallet, X } from "lucide-react";
+import { Badge, Button, Dialog, Field, Input, Money, Panel, Textarea } from "@makola/ui";
+import type { OrderDetail, OrderPayments } from "@/lib/admin/orders";
+import {
+  changePickup,
+  moveGroup,
+  recordPayment,
+  refundOrder,
+  startGroupNow,
+  type ActionResult,
+} from "@/lib/admin/order-actions";
+import { CHANNEL, STATUS, canCancel, canUndoReady, nextStep } from "./order-status";
+import { PickupCalendar } from "./PickupCalendar";
+import adminStyles from "../admin.module.css";
+import styles from "./orders.module.css";
+
+const money = (cents: number) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+
+/** "+17135550142" → "(713) 555-0142"; other countries stay in E.164. */
+function displayPhone(e164: string): string {
+  const us = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(e164);
+  return us ? `(${us[1]}) ${us[2]}-${us[3]}` : e164;
+}
+
+type Open = null | "cancel" | "payment" | "refund";
+
+/** One Kitchen group (FR-S-02, FR-S-03, FR-S-07, FR-S-08); its outlet's view only (ADR-036). */
+export function OrderDetailView({
+  order,
+  payments,
+  pickupSlots,
+}: {
+  order: OrderDetail;
+  /** Null when the database did not return them (shown as before). */
+  payments: OrderPayments | null;
+  pickupSlots: string[];
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState<Open>(null);
+  const [result, setResult] = useState<ActionResult | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [reason, setReason] = useState("");
+  const [phone, setPhone] = useState(order.contact_phone ? displayPhone(order.contact_phone) : "");
+  const [editingPhone, setEditingPhone] = useState(false);
+  const [pickupOpen, setPickupOpen] = useState(false);
+  const [method, setMethod] = useState<"cash" | "card_present">("cash");
+  const [received, setReceived] = useState("");
+  const [refundReason, setRefundReason] = useState("");
+  const [refundCode, setRefundCode] = useState("");
+  const card = payments?.payments.findLast((p) => p.method === "card_online") ?? null;
+  const canRefund = Boolean(payments?.can_refund && payments.refundable_cents > 0);
+
+  const tz = order.timezone;
+  const time = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+  const dayTime = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const step = nextStep(order.status, order.method);
+  const status = STATUS[order.status];
+  const changeable = ["held", "pending", "accepted", "preparing"].includes(order.status) && order.can.fulfill;
+  const unpaid = order.payment_status !== "paid";
+  const handoverBlocked = order.status === "ready" && order.require_payment_before_handover && unpaid;
+
+  const run = (action: () => Promise<ActionResult>, after?: () => void) =>
+    startTransition(async () => {
+      const outcome = await action();
+      setResult(outcome);
+      if (outcome.ok) {
+        setOpen(null);
+        after?.();
+      }
+      router.refresh();
+    });
+
+  const primary = () => {
+    if (!step) return;
+    run(() =>
+      step.kind === "release" ? startGroupNow(order.id, order.version) : moveGroup(order.id, step.to, order.version),
+    );
+  };
+
+  const readyBy = order.scheduled_for
+    ? `Pickup ${dayTime.format(new Date(order.scheduled_for))}`
+    : order.ready_at
+      ? `Ready since ${time.format(new Date(order.ready_at))}`
+      : order.prep_estimate_minutes
+        ? `ASAP · about ${time.format(new Date(new Date(order.released_at ?? order.placed_at).getTime() + order.prep_estimate_minutes * 60_000))}`
+        : "ASAP";
+
+  return (
+    <div className={styles.detail}>
+      {result && !result.ok ? (
+        <p className={`${adminStyles.flash} ${adminStyles.flashError}`} role="alert">
+          {result.error}
+        </p>
+      ) : null}
+
+      <div className={styles.detailMain}>
+        <Panel className={adminStyles.card} title="Items" headingLevel={2}>
+          <ul className={styles.items}>
+            {order.items.map((item, index) => (
+              <li key={index}>
+                <span className={styles.qty}>{Number(item.quantity)}×</span>
+                <span className={styles.itemText}>
+                  <span className={styles.itemName}>{item.kitchen_name || item.name}</span>
+                  {[
+                    item.variant_name !== "Regular" ? item.variant_name : null,
+                    ...item.modifiers.map((m) => m.kitchen_name || m.option),
+                  ]
+                    .filter(Boolean)
+                    .map((option) => (
+                      <span key={option} className={styles.option}>
+                        {option}
+                      </span>
+                    ))}
+                  {item.notes ? <em className={styles.itemNote}>“{item.notes}”</em> : null}
+                </span>
+                <Money cents={item.line_subtotal_cents} />
+              </li>
+            ))}
+          </ul>
+          {order.customer_note ? (
+            <p className={styles.customerNote}>
+              <span className={styles.noteLabel}>Customer note</span>
+              {order.customer_note}
+            </p>
+          ) : null}
+          {order.addon_to ? (
+            <p className={styles.mixedNote}>
+              Add-on to order {order.addon_to}, added at the till. Make it with that order; it is paid on its own.
+            </p>
+          ) : null}
+          {order.other_items ? (
+            <p className={styles.mixedNote}>
+              Also in this order: {order.other_items} {order.other_items === 1 ? "item" : "items"} from another
+              division, picked up separately.
+            </p>
+          ) : null}
+          <dl className={styles.totals}>
+            <dt>Subtotal</dt>
+            <dd>{money(order.subtotal_cents)}</dd>
+            {order.discount_cents ? (
+              <>
+                <dt>Savings</dt>
+                <dd>−{money(order.discount_cents)}</dd>
+              </>
+            ) : null}
+            <dt>Tax</dt>
+            <dd>{money(order.tax_cents)}</dd>
+            <dt className={styles.total}>{order.other_items ? "Kitchen total" : "Total"}</dt>
+            <dd className={styles.total}>{money(order.total_cents)}</dd>
+          </dl>
+        </Panel>
+
+        <Panel className={adminStyles.card} title="History" headingLevel={2}>
+          <ol className={styles.timeline}>
+            {order.events.map((event, index) => (
+              <li key={index}>
+                <time dateTime={event.at}>{time.format(new Date(event.at))}</time>
+                <span>
+                  {eventText(event)}
+                  <small>
+                    {event.actor}
+                    {event.note && !QUIET_NOTES.has(event.type) ? ` · ${event.note}` : ""}
+                  </small>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </Panel>
+      </div>
+
+      <aside className={styles.detailSide}>
+        <Panel className={adminStyles.card}>
+          <div className={styles.statusBlock}>
+            <Badge tone={status.tone}>{status.label}</Badge>
+            <span className={styles.statusMeta}>
+              {CHANNEL[order.channel] ?? order.channel} · placed {time.format(new Date(order.placed_at))}
+            </span>
+          </div>
+          {order.status === "cancelled" && order.cancel_reason ? (
+            <p className={styles.cancelReason}>Reason: {order.cancel_reason}</p>
+          ) : null}
+          {handoverBlocked ? (
+            <p className={styles.blocked}>
+              {order.can_take_payment
+                ? "Take the payment before handing this order over."
+                : "Unpaid. The payment must be recorded at the POS before handover."}
+            </p>
+          ) : null}
+          <div className={styles.actions}>
+            {step && order.can.fulfill ? (
+              <Button variant="action" fullWidth pending={pending} disabled={handoverBlocked} onClick={primary}>
+                {step.label}
+              </Button>
+            ) : null}
+            {canUndoReady(order.status, order.ready_at) && order.can.fulfill ? (
+              <Button
+                fullWidth
+                icon={<Undo2 aria-hidden="true" />}
+                disabled={pending}
+                onClick={() => run(() => moveGroup(order.id, "preparing", order.version))}
+              >
+                Undo ready
+              </Button>
+            ) : null}
+            {canCancel(order.status, order.can) ? (
+              <Button fullWidth variant="danger" disabled={pending} onClick={() => setOpen("cancel")}>
+                Cancel order
+              </Button>
+            ) : null}
+          </div>
+        </Panel>
+
+        <Panel className={adminStyles.card} title="Customer" headingLevel={2}>
+          <p className={styles.fact}>
+            <UserRound aria-hidden="true" />
+            <span>{order.contact_name ?? "Walk-in customer"}</span>
+          </p>
+          {/* The phone is edited right here: the icon opens the field (owner request, 2026-12-21). */}
+          {editingPhone ? (
+            <form
+              className={styles.phoneEdit}
+              onSubmit={(event) => {
+                event.preventDefault();
+                const original = order.contact_phone ? displayPhone(order.contact_phone) : "";
+                if (!phone.trim() || phone === original) return setEditingPhone(false);
+                run(
+                  () => changePickup(order.id, order.version, null, phone),
+                  () => setEditingPhone(false),
+                );
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setPhone(order.contact_phone ? displayPhone(order.contact_phone) : "");
+                  setEditingPhone(false);
+                }
+              }}
+            >
+              <Phone aria-hidden="true" />
+              <input
+                type="tel"
+                autoFocus
+                className={styles.phoneInput}
+                value={phone}
+                placeholder="(713) 555-0199"
+                aria-label="Contact phone"
+                onChange={(event) => setPhone(event.target.value)}
+              />
+              <button type="submit" className={styles.phoneAction} aria-label="Save phone" disabled={pending}>
+                <Check aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className={styles.phoneAction}
+                aria-label="Cancel"
+                onClick={() => {
+                  setPhone(order.contact_phone ? displayPhone(order.contact_phone) : "");
+                  setEditingPhone(false);
+                }}
+              >
+                <X aria-hidden="true" />
+              </button>
+            </form>
+          ) : (
+            <p className={styles.fact}>
+              {changeable ? (
+                <button
+                  type="button"
+                  className={styles.phoneIcon}
+                  aria-label={order.contact_phone ? "Edit phone" : "Add a phone number"}
+                  title={order.contact_phone ? "Edit phone" : "Add a phone number"}
+                  onClick={() => setEditingPhone(true)}
+                >
+                  <Phone aria-hidden="true" />
+                </button>
+              ) : (
+                <Phone aria-hidden="true" />
+              )}
+              {order.contact_phone ? (
+                <a href={`tel:${order.contact_phone}`}>{displayPhone(order.contact_phone)}</a>
+              ) : (
+                <span className={styles.muted}>No phone number</span>
+              )}
+            </p>
+          )}
+        </Panel>
+
+        <Panel
+          className={adminStyles.card}
+          title="Pickup"
+          headingLevel={2}
+          actions={
+            changeable ? (
+              <span className={styles.pickupAnchor}>
+                <Button
+                  size="sm"
+                  data-pickup-toggle=""
+                  aria-expanded={pickupOpen}
+                  onClick={() => setPickupOpen((o) => !o)}
+                >
+                  Change
+                </Button>
+                {pickupOpen ? (
+                  <PickupCalendar
+                    slots={pickupSlots}
+                    timeZone={order.timezone}
+                    current={order.scheduled_for}
+                    pending={pending}
+                    onClose={() => setPickupOpen(false)}
+                    onSave={(iso) =>
+                      run(
+                        () => changePickup(order.id, order.version, iso, null),
+                        () => setPickupOpen(false),
+                      )
+                    }
+                  />
+                ) : null}
+              </span>
+            ) : null
+          }
+        >
+          <p className={styles.fact}>
+            <CalendarClock aria-hidden="true" />
+            <span>{readyBy}</span>
+          </p>
+          {order.collect_by ? (
+            <p className={styles.collectBy}>
+              Collect by {time.format(new Date(order.collect_by))}. After that it is cancelled as not collected.
+            </p>
+          ) : null}
+        </Panel>
+
+        <Panel
+          className={adminStyles.card}
+          title="Payment"
+          headingLevel={2}
+          actions={
+            order.can_take_payment ? (
+              <Button size="sm" variant="primary" onClick={() => setOpen("payment")}>
+                Take payment
+              </Button>
+            ) : canRefund ? (
+              <Button size="sm" onClick={() => setOpen("refund")}>
+                Refund
+              </Button>
+            ) : null
+          }
+        >
+          <p className={styles.fact}>
+            <Wallet aria-hidden="true" />
+            <span>
+              {payments?.pay_online && card
+                ? onlineText(payments.payment_status, card)
+                : order.payment_status === "paid"
+                  ? "Paid"
+                  : order.status === "cancelled"
+                    ? "Nothing to pay"
+                    : order.amount_due_cents !== null
+                      ? `Unpaid · ${money(order.amount_due_cents)} due at pickup`
+                      : order.other_items
+                        ? "Unpaid · this order includes items from another division, so the POS takes the payment"
+                        : "Unpaid · pay at pickup"}
+            </span>
+            {card?.livemode === false ? <Badge tone="info">Test</Badge> : null}
+          </p>
+          {payments?.refunds.length ? (
+            <ul className={styles.refunds} aria-label="Refunds">
+              {payments.refunds.map((r) => (
+                <li key={r.id} data-stuck={r.stuck || undefined}>
+                  <span className={styles.refundLine}>
+                    <span>
+                      Refund {money(r.amount_cents)} · {REFUND_KIND[r.kind]}
+                    </span>
+                    <Badge tone={REFUND_STATUS[r.status].tone}>{REFUND_STATUS[r.status].label}</Badge>
+                  </span>
+                  <small>
+                    {[r.requested_by, r.kind === "staff" ? r.reason : null, dayTime.format(new Date(r.created_at))]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
+                  {r.stuck ? (
+                    <small className={styles.refundProblem}>
+                      {r.status === "failed"
+                        ? `Stripe refused it: ${r.failure_message ?? "no reason given"}. Refund the customer another way.`
+                        : `Not sent yet after ${r.attempts ?? 0} tries (${r.last_error ?? "no answer"}). It keeps retrying.`}
+                    </small>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {payments?.disputes.length ? (
+            <ul className={styles.refunds} aria-label="Chargebacks">
+              {payments.disputes.map((d) => (
+                <li key={d.id} data-stuck={!CLOSED_DISPUTES.has(d.status) || undefined}>
+                  <span className={styles.refundLine}>
+                    <span>Chargeback {money(d.amount_cents)}</span>
+                    <Badge tone={CLOSED_DISPUTES.has(d.status) ? "neutral" : "bad"}>
+                      {d.status.replace(/_/g, " ")}
+                    </Badge>
+                  </span>
+                  <small>
+                    {[d.reason?.replace(/_/g, " "), dayTime.format(new Date(d.opened_at))].filter(Boolean).join(" · ")}
+                    {CLOSED_DISPUTES.has(d.status) ? "" : " · Answer it in the Stripe Dashboard."}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Panel>
+      </aside>
+
+      <Dialog
+        open={open === "cancel"}
+        onClose={() => setOpen(null)}
+        title={`Cancel order ${order.label}?`}
+        description="The customer sees it as cancelled. Tracked stock goes back."
+        dismissOnBackdrop={!reason}
+        footer={
+          <>
+            <Button onClick={() => setOpen(null)}>Keep order</Button>
+            <Button
+              variant="danger"
+              pending={pending}
+              disabled={!reason.trim()}
+              onClick={() =>
+                run(
+                  () => moveGroup(order.id, "cancelled", order.version, reason),
+                  () => setReason(""),
+                )
+              }
+            >
+              Cancel order
+            </Button>
+          </>
+        }
+      >
+        <Field label="Reason" required hint="Shown in the order's history.">
+          <Textarea value={reason} maxLength={300} rows={3} onChange={(event) => setReason(event.target.value)} />
+        </Field>
+      </Dialog>
+
+      <Dialog
+        open={open === "refund"}
+        onClose={() => setOpen(null)}
+        title={`Refund ${money(payments?.refundable_cents ?? 0)}?`}
+        description="Everything not yet refunded goes back to the customer's card. It cannot be undone."
+        dismissOnBackdrop={!refundReason && !refundCode}
+        footer={
+          <>
+            <Button onClick={() => setOpen(null)}>Keep payment</Button>
+            <Button
+              variant="danger"
+              pending={pending}
+              disabled={refundReason.trim().length < 3 || !/^\d{6}$/.test(refundCode)}
+              onClick={() =>
+                run(
+                  () => refundOrder(order.order_id, refundReason, refundCode),
+                  () => {
+                    setRefundReason("");
+                    setRefundCode("");
+                  },
+                )
+              }
+            >
+              Refund
+            </Button>
+          </>
+        }
+      >
+        <div className={styles.dialogFields}>
+          <Field label="Reason" required hint="Recorded with the refund.">
+            <Textarea
+              value={refundReason}
+              maxLength={300}
+              rows={3}
+              onChange={(event) => setRefundReason(event.target.value)}
+            />
+          </Field>
+          <Field label="Authenticator code" required hint="From your authenticator app.">
+            <Input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={refundCode}
+              onChange={(event) => setRefundCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+            />
+          </Field>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={open === "payment"}
+        onClose={() => setOpen(null)}
+        title={`Take payment · ${money(order.amount_due_cents ?? 0)}`}
+        footer={
+          <>
+            <Button onClick={() => setOpen(null)}>Close</Button>
+            <Button
+              variant="action"
+              pending={pending}
+              onClick={() =>
+                run(() =>
+                  recordPayment(
+                    order.order_id,
+                    method,
+                    order.amount_due_cents ?? 0,
+                    method === "cash" ? Math.round(Number(received || "0") * 100) : undefined,
+                  ),
+                )
+              }
+            >
+              Record payment
+            </Button>
+          </>
+        }
+      >
+        <div className={styles.dialogFields}>
+          <div className={styles.methods} role="radiogroup" aria-label="Payment method">
+            {(["cash", "card_present"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={method === m}
+                className={styles.method}
+                onClick={() => setMethod(m)}
+              >
+                {m === "cash" ? "Cash" : "Card at the counter"}
+              </button>
+            ))}
+          </div>
+          {method === "cash" ? (
+            <Field
+              label="Cash received"
+              hint={
+                Number(received) * 100 >= (order.amount_due_cents ?? 0)
+                  ? `Change: ${money(Math.round(Number(received) * 100) - (order.amount_due_cents ?? 0))}`
+                  : undefined
+              }
+            >
+              <Input
+                inputMode="decimal"
+                prefix="$"
+                value={received}
+                onChange={(event) => setReceived(event.target.value.replace(/[^0-9.]/g, ""))}
+              />
+            </Field>
+          ) : null}
+        </div>
+      </Dialog>
+    </div>
+  );
+}
+
+/** Events whose note is already in their text. */
+const QUIET_NOTES = new Set([
+  "details_changed",
+  "payment_recorded",
+  "payment_received",
+  "refund_requested",
+  "refund_recorded",
+]);
+
+const REFUND_KIND: Record<OrderPayments["refunds"][number]["kind"], string> = {
+  late_payment: "paid after the order closed",
+  staff: "by staff",
+  provider: "from Stripe",
+};
+
+const REFUND_STATUS: Record<
+  OrderPayments["refunds"][number]["status"],
+  { label: string; tone: "neutral" | "good" | "warn" | "bad" | "info" }
+> = {
+  requested: { label: "Queued", tone: "info" },
+  sent: { label: "Sent", tone: "info" },
+  succeeded: { label: "Refunded", tone: "good" },
+  failed: { label: "Failed", tone: "bad" },
+  canceled: { label: "Cancelled", tone: "neutral" },
+};
+
+const CLOSED_DISPUTES = new Set(["won", "lost", "warning_closed", "prevented"]);
+
+const BRANDS: Record<string, string> = {
+  visa: "Visa",
+  mastercard: "Mastercard",
+  amex: "American Express",
+  discover: "Discover",
+  diners: "Diners Club",
+  jcb: "JCB",
+  unionpay: "UnionPay",
+};
+const WALLETS: Record<string, string> = { apple_pay: "Apple Pay", google_pay: "Google Pay", link: "Link" };
+
+/** "Paid online · Apple Pay · Visa •••• 4242", or where an online payment stands. */
+function onlineText(status: string, card: OrderPayments["payments"][number]): string {
+  const how = [
+    card.wallet ? (WALLETS[card.wallet] ?? card.wallet) : null,
+    card.card_brand
+      ? `${BRANDS[card.card_brand] ?? card.card_brand}${card.card_last4 ? ` •••• ${card.card_last4}` : ""}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const amount = money(card.amount_cents);
+  if (card.status === "succeeded") {
+    const head =
+      status === "refunded" ? "Refunded" : status === "partially_refunded" ? "Partly refunded" : "Paid online";
+    return [`${head} · ${amount}`, how].filter(Boolean).join(" · ");
+  }
+  if (card.status === "pending") {
+    return card.provider_state === "processing" ? `Payment processing · ${amount}` : `Waiting for payment · ${amount}`;
+  }
+  return "Online payment not completed";
+}
+
+function eventText(event: OrderDetail["events"][number]): string {
+  if (event.type === "placed") return "Order placed";
+  if (event.type === "group_created") return event.to === "held" ? "Scheduled" : "Sent to the Kitchen";
+  if (event.type === "released") return "Released to the Kitchen";
+  if (event.type === "undone") return "Ready undone";
+  if (event.type === "details_changed") return event.note ?? "Details changed";
+  if (event.type === "payment_recorded") {
+    return event.note === "card_online"
+      ? "Paid online"
+      : event.note === "cash"
+        ? "Payment recorded · cash"
+        : event.note === "card_present"
+          ? "Payment recorded · card"
+          : "Payment recorded";
+  }
+  if (event.type === "payment_received") return "Paid online · scheduled";
+  if (event.type === "refund_requested") return `Refund ${event.note ?? ""} queued`.replace("  ", " ");
+  if (event.type === "refund_recorded") return `Refund ${event.note ?? ""}`;
+  if (event.type === "dispute_opened") return "Chargeback opened";
+  if (event.type === "status_changed" && event.to) {
+    return STATUS[event.to as keyof typeof STATUS]?.label ?? event.to;
+  }
+  return event.type.replace(/_/g, " ");
+}
