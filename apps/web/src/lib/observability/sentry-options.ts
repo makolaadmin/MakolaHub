@@ -85,6 +85,12 @@ export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
     if (value.value) value.value = scrubText(value.value);
   }
   for (const crumb of event.breadcrumbs ?? []) scrubBreadcrumb(crumb);
+  // The SDK adds the request path (which can hold a guest tracking token) under
+  // contexts, and callers can attach anything to extra and tags: none of it is sent.
+  const extras = event as { contexts?: unknown; extra?: unknown; tags?: unknown };
+  delete extras.contexts;
+  delete extras.extra;
+  delete extras.tags;
   return event;
 }
 
@@ -95,7 +101,7 @@ export function sentryOptions() {
     dsn,
     enabled: Boolean(dsn) && environment !== "development",
     environment,
-    release: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA || undefined,
+    release: process.env.MAKOLA_BUILD_SHA || undefined,
     sendDefaultPii: false,
     // Errors only for now; performance tracing is a later, separate decision.
     tracesSampleRate: 0,

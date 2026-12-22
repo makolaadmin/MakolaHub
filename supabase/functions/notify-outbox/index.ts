@@ -5,9 +5,18 @@
 //
 // Environment (Edge Function secrets; never in the repository for real values):
 //   NOTIFY_CRON_SECRET          the shared secret pg_cron sends (Vault: notify_outbox_secret)
-//   SMTP_HOST, SMTP_PORT, SMTP_SECURE ("true" for port 465), SMTP_USER, SMTP_PASS, SMTP_FROM
+//   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM
+//   SMTP_SECURE                 optional: "true" for TLS from the first byte, "false" for
+//                               STARTTLS. Unset: true on ports 465 and 2465.
 //   KITCHEN_SITE_URL            e.g. https://kitchen.example.com, for the order link
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by the runtime.
+//
+// Hosted Edge Functions cannot open ports 25 and 587 (Supabase limits), so the SMTP
+// port is 465 (or the provider's alternative such as 2465 or 2525).
+//
+// A POST with the body {"verify": true} sends nothing: it signs in to the SMTP server
+// and answers {"smtp": "ok"} or 502 with the reason. The Deploy workflow calls it after
+// every deployment (scripts/deploy-notifications.mjs).
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import nodemailer from "npm:nodemailer@6.9.16";
@@ -34,12 +43,29 @@ Deno.serve(async (request) => {
     db: { schema: "api" },
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const port = Number(env("SMTP_PORT") || 465);
   const transport = nodemailer.createTransport({
     host: env("SMTP_HOST"),
-    port: Number(env("SMTP_PORT") || 465),
-    secure: env("SMTP_SECURE") === "true",
+    port,
+    secure: env("SMTP_SECURE") ? env("SMTP_SECURE") === "true" : port === 465 || port === 2465,
     auth: env("SMTP_USER") ? { user: env("SMTP_USER"), pass: env("SMTP_PASS") } : undefined,
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 30_000,
   });
+
+  const body = await request.json().catch(() => null);
+  if (body && typeof body === "object" && (body as { verify?: unknown }).verify === true) {
+    try {
+      await transport.verify();
+      return Response.json({ smtp: "ok" });
+    } catch (cause) {
+      return Response.json(
+        { smtp: "failed", error: cause instanceof Error ? cause.message : String(cause) },
+        { status: 502 },
+      );
+    }
+  }
 
   const { data, error } = await db.rpc("claim_notifications", { p_limit: 20 });
   if (error) return Response.json({ error: error.message }, { status: 500 });

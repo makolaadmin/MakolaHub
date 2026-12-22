@@ -1,19 +1,6 @@
--- Tax rates, inventory locations and a small demo catalogue for development
--- (DATABASE_DESIGN §17). Production gets tax rates and inventory locations at M1.9;
--- the demo catalogue is never loaded there.
+-- A small demo catalogue for development and staging (DATABASE_DESIGN §17). It is
+-- never loaded in production: tax rates and stock locations are in 01_business.sql.
 begin;
-
--- Placeholder tax rates (Q-04): unconfirmed until the accountant signs off.
-insert into public.tax_rates (location_id, tax_category_id, rate_bps, effective, is_confirmed, note)
-select '00000000-0000-4000-8000-000000000001', tc.id,
-       case tc.code when 'prepared_food' then 825 when 'general_merchandise' then 825 else 0 end,
-       tstzrange('2026-01-01', null), false, 'Placeholder pending accountant confirmation (Q-04)'
-from public.tax_categories tc;
-
--- One default stock location per outlet.
-insert into public.inventory_locations (id, division_location_id, code, name, is_default) values
-  ('00000000-0000-4000-8000-0000000001c1', '00000000-0000-4000-8000-00000000a0c1', 'kitchen_store', 'Kitchen stores', true),
-  ('00000000-0000-4000-8000-0000000001c2', '00000000-0000-4000-8000-00000000a0c2', 'shelf', 'Store shelf', true);
 
 -- ---------------------------------------------------------------------------
 -- Demo catalogue

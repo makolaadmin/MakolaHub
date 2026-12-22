@@ -159,3 +159,11 @@
     animation: none;
   }
 }
+
+/* The error page's "Try again" is a button with the primary link's look. */
+.retry {
+  border: 0;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}

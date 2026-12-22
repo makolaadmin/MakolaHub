@@ -62,7 +62,8 @@ test("staff hosts may post forms only to the staff applications; customer hosts 
   const staff = (await request.get(`${origin("admin")}/sign-in`)).headers()["content-security-policy"];
   expect(staff).toContain(`form-action 'self' ${origin("admin")} ${origin("pos")}`);
   const customer = (await request.get(`${origin("kitchen")}/sign-in`)).headers()["content-security-policy"];
-  expect(customer).toMatch(/form-action 'self'(;| https:\/\/[^;]*;)/);
+  // With Continue with Google on, the Supabase origin (http locally) and Google follow 'self'.
+  expect(customer).toMatch(/form-action 'self'(;| https?:\/\/[^;]*;)/);
   expect(customer).not.toContain(origin("admin"));
 });
 

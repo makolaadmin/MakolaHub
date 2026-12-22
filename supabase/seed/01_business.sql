@@ -1,7 +1,10 @@
--- Business structure for local development (DATABASE_DESIGN §17).
--- Production receives the same rows once, at M1.9, after Q-08 (address) and
--- Q-14 (Store on the POS at P1) are answered. Fixed ids keep tests and local
--- links stable across resets.
+-- The business: settings, the location, the two divisions and their outlets, opening
+-- hours, the prep station, tax rates and stock locations (DATABASE_DESIGN §17).
+-- Local development and staging load it as a seed. Production loads this one file
+-- once, by hand, at the Kitchen launch (DOMAIN_AND_ENVIRONMENT_SETUP §7); no order can
+-- be placed without these rows. Fixed ids keep tests and local links stable. Run
+-- twice, it fails on the first row and changes nothing.
+begin;
 
 insert into public.platform_settings (brand_name, support_email)
 values ('Makola', null);
@@ -43,3 +46,20 @@ cross join generate_series(0, 6) as d(weekday);
 -- One default prep station for the Kitchen outlet (K1 uses only this one).
 insert into public.prep_stations (division_location_id, code, name, is_default, sort_order)
 values ('00000000-0000-4000-8000-00000000a0c1', 'main', 'Main kitchen', true, 0);
+
+-- Tax rates (Q-04, launch gate G-1): 8.25% on prepared food and general merchandise,
+-- none on exempt groceries. A placeholder until the accountant confirms it; there is
+-- no Admin screen for tax yet, so the confirmed rate is set with SQL (DOMAIN §7).
+-- Without a rate for an item's tax category, orders for it are refused.
+insert into public.tax_rates (location_id, tax_category_id, rate_bps, effective, is_confirmed, note)
+select '00000000-0000-4000-8000-000000000001', tc.id,
+       case tc.code when 'prepared_food' then 825 when 'general_merchandise' then 825 else 0 end,
+       tstzrange('2026-01-01', null), false, 'Placeholder pending accountant confirmation (Q-04)'
+from public.tax_categories tc;
+
+-- One default stock location per outlet.
+insert into public.inventory_locations (id, division_location_id, code, name, is_default) values
+  ('00000000-0000-4000-8000-0000000001c1', '00000000-0000-4000-8000-00000000a0c1', 'kitchen_store', 'Kitchen stores', true),
+  ('00000000-0000-4000-8000-0000000001c2', '00000000-0000-4000-8000-00000000a0c2', 'shelf', 'Store shelf', true);
+
+commit;

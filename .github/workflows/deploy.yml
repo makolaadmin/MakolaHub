@@ -1,52 +1,103 @@
 # Deploys to staging and production (ARCHITECTURE §9, DOMAIN §7, roadmap M1.9).
 #
-# Runs only after the CI workflow has passed for a push to `staging` or `main`.
-# Order: database migrations → Supabase auth settings → app → smoke test. So the
-# schema is always ahead of the app, and migrations must stay backward compatible
-# with the app version still serving (expand → migrate → contract).
+# Staging: runs by itself after the CI workflow has passed for a push to `staging`.
 #
-# Production uses the GitHub environment `production`, which must have required
-# reviewers: the job waits for that manual approval before it touches anything.
-# Setup, secrets and variables: docs/DOMAIN_AND_ENVIRONMENT_SETUP.md §7.7.
+# Production: never runs by itself. Start it by hand: Actions → Deploy → Run
+# workflow → branch `main` → type "deploy production". It deploys the commit `main`
+# points at, and only if CI has passed for that exact commit. (GitHub's "required
+# reviewers" need an Enterprise plan on a private repository, and a Free plan has no
+# environments there at all, so the gate is this manual start and works on any plan.)
+#
+# Order: migrations → order emails (function, its secrets, Vault) → Supabase auth
+# settings → app → smoke test. The schema is always ahead of the app, so migrations
+# must stay backward compatible with the app version still serving (expand →
+# migrate → contract).
+#
+# Repository secrets and variables (Settings → Secrets and variables → Actions;
+# the full table is in docs/DOMAIN_AND_ENVIRONMENT_SETUP.md §7):
+#   secrets    SUPABASE_ACCESS_TOKEN, VERCEL_TOKEN, SMTP_USER, SMTP_PASS,
+#              STAGING_NOTIFY_CRON_SECRET, PRODUCTION_NOTIFY_CRON_SECRET,
+#              STAGING_SUPABASE_DB_PASSWORD, PRODUCTION_SUPABASE_DB_PASSWORD (optional)
+#   variables  VERCEL_ORG_ID, VERCEL_PROJECT_ID, SMTP_HOST, SMTP_FROM_ADDRESS,
+#              SMTP_FROM_NAME (optional), NOTIFY_FROM_NAME (optional)
+# The Supabase project refs and the root domains come from the repository
+# (scripts/deploy-target.mjs), not from GitHub settings.
 name: Deploy
 
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-    branches: [staging, main]
+    branches: [staging]
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Deploys the main branch to PRODUCTION. Type: deploy production"
+        required: true
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   # One deployment per environment at a time; never cancel one half-way.
-  group: deploy-${{ github.event.workflow_run.head_branch }}
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && 'production' || 'staging' }}
   cancel-in-progress: false
 
 jobs:
   deploy:
-    name: Deploy ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    name: Deploy ${{ github.event_name == 'workflow_dispatch' && 'production' || 'staging' }}
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+       && github.event.workflow_run.head_branch == 'staging')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
     env:
-      TARGET: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
-      # Environment variables (not secrets): the project ref and the root domain.
-      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-      MAKOLA_ROOT_DOMAIN: ${{ vars.MAKOLA_ROOT_DOMAIN }}
-      # Secrets of the environment.
+      TARGET: ${{ github.event_name == 'workflow_dispatch' && 'production' || 'staging' }}
+      DEPLOY_SHA: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.workflow_run.head_sha }}
+      # Shared by both environments.
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      SMTP_HOST: ${{ vars.SMTP_HOST }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASS: ${{ secrets.SMTP_PASS }}
+      SMTP_FROM_ADDRESS: ${{ vars.SMTP_FROM_ADDRESS }}
+      SMTP_FROM_NAME: ${{ vars.SMTP_FROM_NAME || 'Makola' }}
+      NOTIFY_FROM_NAME: ${{ vars.NOTIFY_FROM_NAME || 'Makola Kitchen' }}
+      # The target's own secret, by name: a missing production secret never falls back
+      # to staging's. The database password is optional: with the access token alone
+      # the CLI makes itself a temporary login.
+      NOTIFY_CRON_SECRET: ${{ secrets[format('{0}_NOTIFY_CRON_SECRET', github.event_name == 'workflow_dispatch' && 'PRODUCTION' || 'STAGING')] }}
+      DB_PASSWORD_IF_SET: ${{ secrets[format('{0}_SUPABASE_DB_PASSWORD', github.event_name == 'workflow_dispatch' && 'PRODUCTION' || 'STAGING')] }}
+      # Baked into the build; /api/health reports it and the smoke test expects it.
+      MAKOLA_BUILD_SHA: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.workflow_run.head_sha }}
       VERCEL_CLI: vercel@69.6.0
     steps:
+      - name: Production is started by hand, on main, with the confirmation
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production deploys only from the main branch. Choose 'main' under 'Use workflow from'."; exit 1
+          fi
+          if [ "$CONFIRM" != "deploy production" ]; then
+            echo "::error::Type exactly: deploy production"; exit 1
+          fi
+          # The same commit must have passed CI (a push to main starts it).
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$DEPLOY_SHA&status=success&per_page=1" --jq '.total_count')
+          if [ "$passed" = "0" ] || [ -z "$passed" ]; then
+            echo "::error::CI has not passed for $DEPLOY_SHA. Wait for the CI run of this commit to finish green, then start Deploy again."; exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ env.DEPLOY_SHA }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -57,37 +108,49 @@ jobs:
 
       - name: Check the environment is configured
         run: |
-          for name in SUPABASE_PROJECT_REF MAKOLA_ROOT_DOMAIN SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
-            if [ -z "${!name}" ]; then echo "::error::$name is not set for the $TARGET environment"; exit 1; fi
+          # The project ref and root domain of this target, from the repository.
+          node scripts/deploy-target.mjs "$TARGET" >> "$GITHUB_ENV"
+          missing=0
+          for name in SUPABASE_ACCESS_TOKEN VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID NOTIFY_CRON_SECRET SMTP_HOST SMTP_USER SMTP_PASS SMTP_FROM_ADDRESS; do
+            if [ -z "${!name}" ]; then
+              label="$name"
+              if [ "$name" = NOTIFY_CRON_SECRET ]; then label="$(echo "$TARGET" | tr a-z A-Z)_NOTIFY_CRON_SECRET"; fi
+              echo "::error::$label is not set (GitHub → Settings → Secrets and variables → Actions)"; missing=1
+            fi
           done
-          # `supabase config push` would otherwise send the local settings (localtest.me
-          # URLs, no email confirmation) to the hosted project.
-          if ! grep -Eq "^\s*\"project_id\": \"$SUPABASE_PROJECT_REF\"" supabase/config.jsonc; then
-            echo "::error::supabase/config.jsonc has no active remotes block for $SUPABASE_PROJECT_REF"; exit 1
-          fi
-          pnpm exec supabase config validate --output-format text
+          if [ "$missing" = 1 ]; then exit 1; fi
+          # Given to the CLI only when it exists: an empty password would be tried as one.
+          if [ -n "$DB_PASSWORD_IF_SET" ]; then echo "SUPABASE_DB_PASSWORD=$DB_PASSWORD_IF_SET" >> "$GITHUB_ENV"; fi
+      - name: Check the Supabase settings file
+        # --resolve-env also checks the SMTP values the hosted auth settings read.
+        run: pnpm exec supabase config validate --resolve-env --output-format text
 
       - name: Pending migrations
-        run: pnpm exec supabase db push --remote="$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD" --dry-run
-      # Production restores come from Supabase's own backups (daily backups and PITR on
-      # the paid plan, DOMAIN §5.1). No database dump is written here: it would copy
-      # customer data into CI artifacts.
+        run: pnpm exec supabase db push --remote="$SUPABASE_PROJECT_REF" --dry-run
+      # Production restores come from Supabase's own backups (daily backups on the paid
+      # plan, DOMAIN §7). No database dump is written here: it would copy customer data
+      # into CI artifacts.
       - name: Apply migrations
-        run: pnpm exec supabase db push --remote="$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD" --yes
+        run: pnpm exec supabase db push --remote="$SUPABASE_PROJECT_REF" --yes
+
+      - name: Order emails (function secrets, function, Vault, SMTP sign-in check)
+        run: node scripts/deploy-notifications.mjs --remote "$SUPABASE_PROJECT_REF"
 
       - name: Auth settings and email templates (diff, then push)
         run: |
           pnpm exec supabase config diff --remote="$SUPABASE_PROJECT_REF"
           pnpm exec supabase config push --remote="$SUPABASE_PROJECT_REF" --yes
 
+      # Staging is the Vercel custom environment named "staging": its own variables and
+      # its five domains, which follow its latest deployment (DOMAIN §7).
       - name: Build the app with the environment's settings
         run: |
           if [ "$TARGET" = production ]; then
             vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
             vercel build --prod --token="$VERCEL_TOKEN"
           else
-            vercel pull --yes --environment=preview --git-branch=staging --token="$VERCEL_TOKEN"
-            vercel build --token="$VERCEL_TOKEN"
+            vercel pull --yes --environment=staging --token="$VERCEL_TOKEN"
+            vercel build --environment=staging --token="$VERCEL_TOKEN"
           fi
 
       - name: Deploy
@@ -95,17 +158,24 @@ jobs:
           if [ "$TARGET" = production ]; then
             vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
           else
-            url=$(vercel deploy --prebuilt --token="$VERCEL_TOKEN")
-            for host in "" kitchen. store. admin. pos.; do
-              vercel alias set "$url" "${host}${MAKOLA_ROOT_DOMAIN}" --token="$VERCEL_TOKEN"
-            done
+            vercel deploy --prebuilt --environment=staging --token="$VERCEL_TOKEN"
           fi
 
-      - name: Smoke test (host routing, launch gate, headers)
+      # Until makolamarketplace.com and www have moved to Vercel (the repository variable
+      # MAKOLA_DNS_EXPECT_LIVE is then set to true, DOMAIN §7), the root host still serves
+      # the old site: production is then checked on its four app hosts only.
+      - name: Smoke test (host routing, launch gate, headers, health)
+        env:
+          APEX_ON_VERCEL: ${{ vars.MAKOLA_DNS_EXPECT_LIVE }}
         run: |
-          pnpm exec playwright install --with-deps chromium
-          MAKOLA_E2E_ROOT="$MAKOLA_ROOT_DOMAIN" MAKOLA_E2E_SCHEME=https pnpm exec playwright test --project=hosts
-          node scripts/check-uptime.mjs --root "$MAKOLA_ROOT_DOMAIN"
+          if [ "$TARGET" = production ] && [ "$APEX_ON_VERCEL" != "true" ]; then
+            echo "::notice::The root domain is not on Vercel yet (MAKOLA_DNS_EXPECT_LIVE is not true): checking the four app hosts only."
+            node scripts/check-uptime.mjs --root "$MAKOLA_ROOT_DOMAIN" --expect-version "$DEPLOY_SHA" --skip-landing
+          else
+            pnpm exec playwright install --with-deps chromium
+            MAKOLA_E2E_ROOT="$MAKOLA_ROOT_DOMAIN" MAKOLA_E2E_SCHEME=https pnpm exec playwright test --project=hosts
+            node scripts/check-uptime.mjs --root "$MAKOLA_ROOT_DOMAIN" --expect-version "$DEPLOY_SHA"
+          fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

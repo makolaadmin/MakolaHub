@@ -4,14 +4,26 @@
  *
  *   node scripts/check-uptime.mjs --root makolamarketplace.com [--root staging.makolamarketplace.com]
  *
+ *   --skip-landing              leave the root host out: production before the apex
+ *                               domain has moved to this platform (DOMAIN §7)
+ *   --expect-version <commit>   also fail unless every host serves that commit (the
+ *                               Deploy workflow: the new deployment really is live)
+ *
  * Calls `/api/health` on the five hosts of each root over HTTPS and fails (exit 1)
- * unless every host answers 200 with `status: "ok"` and its own app id. The scheduled
+ * unless every host answers 200 with `status: "ok"`, its own app id and `jobs` not
+ * "late" (the every-minute database jobs have stopped, or order emails are stuck). The scheduled
  * workflow `.github/workflows/uptime.yml` runs it; it reads nothing but the health
  * response, which holds no personal data.
  */
 const roots = [];
 const args = process.argv.slice(2);
-for (let i = 0; i < args.length; i++) if (args[i] === "--root" && args[i + 1]) roots.push(args[++i]);
+let expectVersion = "";
+let skipLanding = false;
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--root" && args[i + 1]) roots.push(args[++i]);
+  else if (args[i] === "--expect-version" && args[i + 1]) expectVersion = args[++i].slice(0, 12);
+  else if (args[i] === "--skip-landing") skipLanding = true;
+}
 for (const value of (process.env.MAKOLA_UPTIME_ROOTS ?? "").split(/[\s,]+/)) if (value) roots.push(value);
 if (roots.length === 0) {
   console.log("check:uptime: no root configured (MAKOLA_UPTIME_ROOTS); nothing to check");
@@ -37,13 +49,20 @@ async function check(root, app, subdomain) {
     if (body.status !== "ok" || body.app !== app) {
       return { ok: false, line: `${url}: unexpected body ${JSON.stringify({ status: body.status, app: body.app })}` };
     }
+    if (body.jobs === "late") {
+      return { ok: false, line: `${url}: database jobs are late or order emails are stuck (jobs: "late")` };
+    }
+    if (expectVersion && body.version !== expectVersion) {
+      return { ok: false, line: `${url}: serves ${body.version}, expected ${expectVersion}` };
+    }
     return { ok: true, line: `${url}: ok, ${body.live ? "live" : "holding page"}, ${body.version} (${ms} ms)` };
   } catch (error) {
     return { ok: false, line: `${url}: ${error.name === "TimeoutError" ? "timed out after 10 s" : error.message}` };
   }
 }
 
-const results = await Promise.all(roots.flatMap((root) => apps.map(([app, sub]) => check(root, app, sub))));
+const checked = skipLanding ? apps.filter(([app]) => app !== "landing") : apps;
+const results = await Promise.all(roots.flatMap((root) => checked.map(([app, sub]) => check(root, app, sub))));
 for (const r of results) console.log(`  ${r.ok ? "ok  " : "FAIL"}  ${r.line}`);
 const failed = results.filter((r) => !r.ok).length;
 console.log(failed ? `check:uptime: ${failed} host(s) failing` : "check:uptime: ok");

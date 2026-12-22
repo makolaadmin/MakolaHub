@@ -51,6 +51,16 @@ test("another app's route tree is never reachable by path", async ({ page }) => 
   }
 });
 
+test("staging stays out of search engines on every host", async ({ page }) => {
+  const health = await page.request.get(`${origin(null)}/api/health`);
+  const { env } = (await health.json()) as { env: string };
+  test.skip(env !== "preview", "only staging (preview) is hidden as a whole");
+  for (const subdomain of [null, "kitchen", "store", "admin", "pos"]) {
+    const response = await page.goto(`${origin(subdomain)}/`);
+    expect(response?.headers()["x-robots-tag"], subdomain ?? "landing").toBe("noindex");
+  }
+});
+
 test("an app that is not live shows only its holding page, and its APIs answer 404", async ({ page }) => {
   const notLive: string[] = [];
   for (const subdomain of ["kitchen", "store", "admin", "pos"]) {

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { APP_IDS } from "./apps";
 import { checkSupabaseTarget, DEPLOYMENTS, parseLiveApps, type Deployment } from "./deployments";
@@ -136,5 +137,22 @@ describe("Supabase project guard", () => {
     expect(() => readServerEnv({ ...env, SUPABASE_PROJECT_REF: PROD_REF, MAKOLA_LIVE_APPS: "pos" })).toThrow(
       /must include landing/,
     );
+  });
+});
+
+describe("recorded project refs (scripts/set-project-refs.mjs)", () => {
+  // The Deploy workflow pushes auth settings to the project named in supabase/config.jsonc,
+  // while the app pins itself to DEPLOYMENTS: the two must name the same projects.
+  const config = readFileSync(new URL("../../../supabase/config.jsonc", import.meta.url), "utf8");
+  const remoteRef = (name: string) =>
+    new RegExp(`"${name}": \\{\\s*"project_id": "([a-z]{20})"`).exec(config)?.[1] ?? "(missing)";
+  const PLACEHOLDER = { staging: "stagingprojectrefxxx", production: "productionprojectref" } as const;
+
+  it.each(["staging", "production"] as const)("%s is the same in config.jsonc and DEPLOYMENTS", (name) => {
+    expect(remoteRef(name)).toBe(DEPLOYMENTS[name].supabaseProjectRef ?? PLACEHOLDER[name]);
+  });
+
+  it("staging and production are different projects", () => {
+    expect(remoteRef("staging")).not.toBe(remoteRef("production"));
   });
 });

@@ -37,8 +37,10 @@ test("one customer sign-in covers kitchen. and store.; staff hosts ignore it", a
   await page.goto(`${origin("store")}/account`);
   await expect(page).toHaveURL(`${origin("store")}/account`);
   await expect(page.getByText(email)).toBeVisible();
-  const me = await page.goto(`${origin("store")}/api/me`);
-  expect(await me?.json()).toMatchObject({ signedIn: true, email });
+  // Asked with the page's own cookies, not by opening the JSON as a page: Firefox under
+  // Playwright cannot hand back the body of a JSON document it navigated to.
+  const me = await page.request.get(`${origin("store")}/api/me`);
+  expect(await me.json()).toMatchObject({ signedIn: true, email });
   expect(await page.evaluate(() => document.cookie)).not.toContain("mk-cust");
 
   // Staff hosts never accept it.
@@ -51,8 +53,8 @@ test("one customer sign-in covers kitchen. and store.; staff hosts ignore it", a
   await page.goto(`${origin("store")}/account`);
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(`${origin("store")}/`);
-  const after = await page.goto(`${origin("kitchen")}/api/me`);
-  expect(await after?.json()).toEqual({ signedIn: false });
+  const after = await page.request.get(`${origin("kitchen")}/api/me`);
+  expect(await after.json()).toEqual({ signedIn: false });
 });
 
 test("staff cookies are host-only and HttpOnly; none reaches a customer host", async ({ page, context }) => {
@@ -83,8 +85,8 @@ test("a staff account cannot sign in on a customer site", async ({ page }) => {
   await page.getByLabel("Password").fill(DEV_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("The email or password is incorrect.")).toBeVisible();
-  const me = await page.goto(`${origin("kitchen")}/api/me`);
-  expect(await me?.json()).toEqual({ signedIn: false });
+  const me = await page.request.get(`${origin("kitchen")}/api/me`);
+  expect(await me.json()).toEqual({ signedIn: false });
 });
 
 test("the Makola account on the main site: sign up there, greeted in the header, signed in everywhere (ADR-051)", async ({
@@ -104,8 +106,8 @@ test("the Makola account on the main site: sign up there, greeted in the header,
   await expect(page.getByText("Your account works on Makola Kitchen and Makola Store.")).toBeVisible();
 
   // The same session on the Kitchen, with no second sign-in.
-  const kitchen = await page.goto(`${origin("kitchen")}/api/me`);
-  expect(await kitchen?.json()).toMatchObject({ signedIn: true, email });
+  const kitchen = await page.request.get(`${origin("kitchen")}/api/me`);
+  expect(await kitchen.json()).toMatchObject({ signedIn: true, email });
 
   // The cached landing page greets the customer once it has loaded.
   await page.goto(`${origin(null)}/`);
@@ -115,8 +117,8 @@ test("the Makola account on the main site: sign up there, greeted in the header,
   await page.locator("header").getByRole("button", { name: "Sign out" }).click();
   // Already on "/": wait for the signed-out header, not the URL.
   await expect(page.locator("header").getByRole("button", { name: "Sign in, Account", exact: true })).toBeVisible();
-  const after = await page.goto(`${origin("kitchen")}/api/me`);
-  expect(await after?.json()).toEqual({ signedIn: false });
+  const after = await page.request.get(`${origin("kitchen")}/api/me`);
+  expect(await after.json()).toEqual({ signedIn: false });
 });
 
 test("signing in on the main site returns to the market", async ({ page }) => {

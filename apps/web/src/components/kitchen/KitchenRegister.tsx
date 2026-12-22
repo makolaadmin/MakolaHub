@@ -18,6 +18,7 @@ import { KitchenTabBar } from "./KitchenTabBar";
 import { KitchenTopBar, type KitchenLinks } from "./KitchenTopBar";
 import { useFlash } from "./AddedFlash";
 import styles from "./kitchen.module.css";
+import { safeDecode } from "@/lib/safe-decode";
 
 interface Props {
   items: CatalogueItem[];
@@ -64,7 +65,7 @@ function Register({ items, categories, groups, banners, openSlug, status, links 
 
   // Category links from the landing page arrive as #<slug>.
   const hash = useSyncExternalStore(subscribeHash, readHash, serverHash);
-  const hashSlug = decodeURIComponent(hash.slice(1));
+  const hashSlug = safeDecode(hash.slice(1));
   const category = picked ?? categories.find((c) => c.slug === hashSlug)?.id ?? "all";
   const view = pickedView ?? (hashSlug === "favorites" ? "favorites" : "all");
 
@@ -72,7 +73,7 @@ function Register({ items, categories, groups, banners, openSlug, status, links 
   // search field, on Enter) and /#cart.
   useEffect(() => {
     const target = window.location.hash;
-    const searched = target.startsWith("#search=") ? decodeURIComponent(target.slice(8)) : null;
+    const searched = target.startsWith("#search=") ? safeDecode(target.slice(8)) : null;
     if (target !== "#search" && target !== "#cart" && searched === null) return;
     window.history.replaceState(null, "", "/");
     // After the first paint, like the focus: the typed text then filters the menu.

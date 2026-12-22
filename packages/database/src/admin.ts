@@ -46,6 +46,20 @@ function fail(operation: string, message: string): never {
   throw new Error(`${operation}: ${message}`);
 }
 
+/**
+ * True when the secret key is set and this project accepts it: one cheap call to a
+ * function only that key may run. /api/health reports it, so a missing or mistyped
+ * key, or another project's key, fails the deploy check instead of every sign-in.
+ */
+export async function secretKeyWorks(): Promise<boolean> {
+  try {
+    const { error } = await api().rpc("first_admin_needed").abortSignal(AbortSignal.timeout(4000));
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export interface StaffSignInStart {
   readonly attemptId: number | null;
   readonly allowed: boolean;

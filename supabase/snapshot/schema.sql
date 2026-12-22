@@ -1475,6 +1475,43 @@ $$;
 ALTER FUNCTION "api"."create_device"("p_kind" "public"."device_kind", "p_location_id" "uuid", "p_division_location_id" "uuid", "p_name" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."create_first_admin"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_username text := lower(btrim(coalesce(p_username, '')));
+begin
+  -- Two runs at once must not both pass the check below.
+  perform pg_advisory_xact_lock(hashtextextended('makola.first_admin', 0));
+  if exists (select 1 from public.staff_members where status <> 'invited') then
+    raise exception 'MAKOLA_FORBIDDEN: staff have signed in already; an admin invites new staff in Admin, Staff'
+      using errcode = 'P0001';
+  end if;
+  perform private.check_new_staff_fields(v_username, p_display_name, '[{"role_key": "platform_admin"}]'::jsonb);
+  if p_staff_member_id is null or not exists (
+    select 1 from auth.users u
+    where u.id = p_auth_user_id
+      and u.raw_app_meta_data ->> 'account_type' = 'staff'
+      and split_part(u.email, '@', 1) = p_staff_member_id::text
+      and split_part(u.email, '@', 2) like 'staff-login.%'
+  ) or exists (select 1 from public.staff_members where id = p_staff_member_id or auth_user_id = p_auth_user_id) then
+    raise exception 'MAKOLA_INVALID_INPUT: that sign-in account is not a new staff account' using errcode = 'P0001';
+  end if;
+
+  insert into public.staff_members (id, auth_user_id, username, display_name, status, must_change_password)
+  values (p_staff_member_id, p_auth_user_id, v_username, btrim(p_display_name), 'invited', true);
+  perform private.add_staff_role(p_staff_member_id, 'platform_admin', null, null);
+  perform private.audit('staff.first_admin_created', 'staff_member', p_staff_member_id, null,
+                        jsonb_build_object('username', v_username, 'display_name', btrim(p_display_name)));
+  return p_staff_member_id;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."create_first_admin"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1915,6 +1952,17 @@ $$;
 
 
 ALTER FUNCTION "api"."expire_card_payment"("p_payment_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."first_admin_needed"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select not exists (select 1 from public.staff_members where status <> 'invited');
+$$;
+
+
+ALTER FUNCTION "api"."first_admin_needed"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."get_order_by_token"("p_token" "text") RETURNS "jsonb"
@@ -8649,6 +8697,20 @@ $$;
 
 
 ALTER FUNCTION "private"."create_product"("p" "jsonb", "p_division_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."create_reward_program"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  insert into public.reward_programs (division_id) values (new.id) on conflict (division_id) do nothing;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."create_reward_program"() OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."offering_prices" (
@@ -15849,6 +15911,10 @@ CREATE INDEX "notification_outbox_order_idx" ON "public"."notification_outbox" U
 
 
 
+CREATE INDEX "notification_outbox_pending_idx" ON "public"."notification_outbox" USING "btree" ("send_after") WHERE ("status" = ANY (ARRAY['queued'::"public"."notification_status", 'sending'::"public"."notification_status"]));
+
+
+
 CREATE INDEX "offer_targets_category_idx" ON "public"."offer_targets" USING "btree" ("category_id");
 
 
@@ -16442,6 +16508,10 @@ CREATE OR REPLACE TRIGGER "division_offerings_track_stock" AFTER INSERT OR UPDAT
 
 
 CREATE OR REPLACE TRIGGER "divisions_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."divisions" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "divisions_reward_program" AFTER INSERT ON "public"."divisions" FOR EACH ROW EXECUTE FUNCTION "private"."create_reward_program"();
 
 
 
@@ -18402,6 +18472,11 @@ GRANT ALL ON FUNCTION "api"."create_device"("p_kind" "public"."device_kind", "p_
 
 
 
+REVOKE ALL ON FUNCTION "api"."create_first_admin"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."create_first_admin"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb") TO "authenticated";
 
@@ -18466,6 +18541,11 @@ GRANT ALL ON FUNCTION "api"."end_my_session_family"() TO "authenticated";
 
 REVOKE ALL ON FUNCTION "api"."expire_card_payment"("p_payment_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."expire_card_payment"("p_payment_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "api"."first_admin_needed"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."first_admin_needed"() TO "service_role";
 
 
 
@@ -19041,7 +19121,158 @@ GRANT ALL ON FUNCTION "public"."uuid_v7"() TO "authenticated";
 
 
 GRANT ALL ON TABLE "public"."orders" TO "service_role";
-GRANT SELECT ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("id") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("order_ref") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("location_id") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("business_date") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("daily_number") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("display_number") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("public_token_hash") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("customer_id") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("channel") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("origin_app") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("external_source") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("external_reference") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("pos_device_id") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("related_order_id") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("status") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("payment_status") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("contact_name") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("contact_email") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("contact_phone_e164") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("subtotal_cents") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("discount_cents") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("tax_cents") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("fee_cents") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("tip_cents") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("total_cents") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("currency") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("customer_note") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("placed_at") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("cancelled_at") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("cancelled_by") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("cancel_reason") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("created_at") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("updated_at") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("pay_online") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("paid_online_at") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("catalogue_version") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("owner_site_id") ON TABLE "public"."orders" TO "authenticated";
+
+
+
+GRANT SELECT("origin") ON TABLE "public"."orders" TO "authenticated";
 
 
 
@@ -19177,9 +19408,56 @@ REVOKE ALL ON FUNCTION "private"."create_product"("p" "jsonb", "p_division_id" "
 
 
 
+REVOKE ALL ON FUNCTION "private"."create_reward_program"() FROM PUBLIC;
+
+
+
 GRANT ALL ON TABLE "public"."offering_prices" TO "service_role";
-GRANT SELECT ON TABLE "public"."offering_prices" TO "anon";
-GRANT SELECT ON TABLE "public"."offering_prices" TO "authenticated";
+
+
+
+GRANT SELECT("id") ON TABLE "public"."offering_prices" TO "anon";
+GRANT SELECT("id") ON TABLE "public"."offering_prices" TO "authenticated";
+
+
+
+GRANT SELECT("offering_id") ON TABLE "public"."offering_prices" TO "anon";
+GRANT SELECT("offering_id") ON TABLE "public"."offering_prices" TO "authenticated";
+
+
+
+GRANT SELECT("variant_id") ON TABLE "public"."offering_prices" TO "anon";
+GRANT SELECT("variant_id") ON TABLE "public"."offering_prices" TO "authenticated";
+
+
+
+GRANT SELECT("location_id") ON TABLE "public"."offering_prices" TO "anon";
+GRANT SELECT("location_id") ON TABLE "public"."offering_prices" TO "authenticated";
+
+
+
+GRANT SELECT("price_cents") ON TABLE "public"."offering_prices" TO "anon";
+GRANT SELECT("price_cents") ON TABLE "public"."offering_prices" TO "authenticated";
+
+
+
+GRANT SELECT("compare_at_cents") ON TABLE "public"."offering_prices" TO "anon";
+GRANT SELECT("compare_at_cents") ON TABLE "public"."offering_prices" TO "authenticated";
+
+
+
+GRANT SELECT("currency") ON TABLE "public"."offering_prices" TO "anon";
+GRANT SELECT("currency") ON TABLE "public"."offering_prices" TO "authenticated";
+
+
+
+GRANT SELECT("effective") ON TABLE "public"."offering_prices" TO "anon";
+GRANT SELECT("effective") ON TABLE "public"."offering_prices" TO "authenticated";
+
+
+
+GRANT SELECT("created_at") ON TABLE "public"."offering_prices" TO "anon";
+GRANT SELECT("created_at") ON TABLE "public"."offering_prices" TO "authenticated";
 
 
 
@@ -19622,7 +19900,102 @@ GRANT ALL ON FUNCTION "private"."public_offerings"() TO "authenticated";
 
 
 GRANT ALL ON TABLE "public"."payments" TO "service_role";
-GRANT SELECT ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("id") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("order_id") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("method") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("status") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("amount_cents") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("currency") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("provider") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("provider_reference") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("collected_on_device_id") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("received_cents") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("change_cents") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("card_brand") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("card_last4") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("created_at") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("succeeded_at") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("updated_at") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("livemode") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("expires_at") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("provider_state") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("provider_state_at") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("failure_message") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("wallet") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("owner_site_id") ON TABLE "public"."payments" TO "authenticated";
+
+
+
+GRANT SELECT("origin") ON TABLE "public"."payments" TO "authenticated";
 
 
 
@@ -20151,7 +20524,54 @@ GRANT ALL ON TABLE "public"."offers" TO "service_role";
 
 
 GRANT ALL ON TABLE "public"."order_events" TO "service_role";
-GRANT SELECT ON TABLE "public"."order_events" TO "authenticated";
+
+
+
+GRANT SELECT("id") ON TABLE "public"."order_events" TO "authenticated";
+
+
+
+GRANT SELECT("order_id") ON TABLE "public"."order_events" TO "authenticated";
+
+
+
+GRANT SELECT("fulfillment_group_id") ON TABLE "public"."order_events" TO "authenticated";
+
+
+
+GRANT SELECT("event_type") ON TABLE "public"."order_events" TO "authenticated";
+
+
+
+GRANT SELECT("from_status") ON TABLE "public"."order_events" TO "authenticated";
+
+
+
+GRANT SELECT("to_status") ON TABLE "public"."order_events" TO "authenticated";
+
+
+
+GRANT SELECT("actor_kind") ON TABLE "public"."order_events" TO "authenticated";
+
+
+
+GRANT SELECT("device_id") ON TABLE "public"."order_events" TO "authenticated";
+
+
+
+GRANT SELECT("note") ON TABLE "public"."order_events" TO "authenticated";
+
+
+
+GRANT SELECT("created_at") ON TABLE "public"."order_events" TO "authenticated";
+
+
+
+GRANT SELECT("owner_site_id") ON TABLE "public"."order_events" TO "authenticated";
+
+
+
+GRANT SELECT("origin") ON TABLE "public"."order_events" TO "authenticated";
 
 
 

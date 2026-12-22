@@ -1,5 +1,6 @@
 import { readLiveApps, readPublicEnv } from "@makola/config";
 import { createEphemeralClient } from "@makola/auth/server";
+import { secretKeyWorks } from "@makola/database/admin";
 import { getCurrentApp } from "@/lib/current-app";
 
 /**
@@ -8,12 +9,25 @@ import { getCurrentApp } from "@/lib/current-app";
  * covers all five hosts (M1.9). It asks the database too (`api.health`, with the
  * publishable key): 503 when the database cannot answer; `"jobs": "late"` when the
  * every-minute jobs have stopped or emails are stuck, which the monitor's keyword
- * check alerts on. `version` is the deployed commit; nothing here is sensitive.
+ * check alerts on. `server` is "down" when the server's secret key is missing or
+ * refused: then nobody can sign in, although the menu still loads. `version` is the
+ * deployed commit; nothing here is sensitive.
  */
+
+// A key that worked is not asked about again for a minute: monitors call every host.
+let keyOkUntil = 0;
+async function serverKeyOk(): Promise<boolean> {
+  if (Date.now() < keyOkUntil) return true;
+  const ok = await secretKeyWorks();
+  if (ok) keyOkUntil = Date.now() + 60_000;
+  return ok;
+}
+
 export async function GET() {
   const app = await getCurrentApp();
   let database: "ok" | "down" = "down";
   let jobs: "ok" | "late" | "unknown" = "unknown";
+  const serverKey = serverKeyOk();
   try {
     const { data, error } = await createEphemeralClient().rpc("health").abortSignal(AbortSignal.timeout(4000));
     if (!error && data) {
@@ -24,17 +38,20 @@ export async function GET() {
   } catch {
     // Unreachable or timed out: reported as down.
   }
+  const server = (await serverKey) ? "ok" : "down";
+  const healthy = database === "ok" && server === "ok";
   return Response.json(
     {
-      status: database === "ok" ? "ok" : "down",
+      status: healthy ? "ok" : "down",
       app,
       live: readLiveApps().includes(app),
       env: readPublicEnv().appEnv,
       database,
+      server,
       jobs,
-      version: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? "local",
+      version: process.env.MAKOLA_BUILD_SHA?.slice(0, 12) || "local",
       time: new Date().toISOString(),
     },
-    { status: database === "ok" ? 200 : 503, headers: { "cache-control": "no-store" } },
+    { status: healthy ? 200 : 503, headers: { "cache-control": "no-store" } },
   );
 }

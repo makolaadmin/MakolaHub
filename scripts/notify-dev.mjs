@@ -2,7 +2,7 @@
 // Local setup for order emails (ADR-053). Reads NOTIFY_CRON_SECRET from
 // supabase/functions/.env and stores it, with the local function URL, in the database
 // Vault, so pg_cron's private.kick_notifications() can call the notify-outbox function.
-// Hosted projects set these two Vault secrets once by hand (docs/DEPLOYMENT.md).
+// Hosted projects get them from the Deploy workflow (scripts/deploy-notifications.mjs).
 // Usage: pnpm notify:dev   (DATABASE_URL overrides the local database URL).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

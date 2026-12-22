@@ -65,3 +65,22 @@ export function parseSecretKey(value: string | undefined, name: string): string 
   }
   return result.data;
 }
+
+/**
+ * Build-time check of a hosted environment (staging, production): the URL and both
+ * keys are present and of the right kind. It returns the problems and uses no value:
+ * only admin.ts reads the secret key.
+ */
+export function supabaseServerEnvProblems(source: Record<string, string | undefined>): string[] {
+  const found: string[] = [];
+  try {
+    parseSupabasePublicEnv(source);
+  } catch (error) {
+    if (error instanceof SupabaseEnvError) found.push(...error.problems);
+    else throw error;
+  }
+  const name = "SUPABASE_SECRET_KEY"; // check-secrets: allow (validated here, never read)
+  const secret = secretKey.safeParse(source[name] ?? "");
+  if (!secret.success) found.push(...secret.error.issues.map((issue) => `${name}: ${issue.message}`));
+  return found;
+}

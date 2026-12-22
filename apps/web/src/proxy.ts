@@ -63,7 +63,10 @@ export async function proxy(request: NextRequest) {
       for (const cookie of refreshed) response.cookies.set(cookie.name, cookie.value, cookie.options);
       response.headers.set("content-security-policy", csp);
       // Staff applications and holding pages stay out of search engines (SECURITY §7.6).
-      if (holding || getApp(decision.app).audience === "staff") response.headers.set("x-robots-tag", "noindex");
+      // So does all of staging: it is served on real domains, with test data.
+      if (holding || getApp(decision.app).audience === "staff" || env.appEnv === "preview") {
+        response.headers.set("x-robots-tag", "noindex");
+      }
       return response;
     }
   }

@@ -37,7 +37,11 @@ function pathOf(value: string): string {
 function one(raw: Record<string, unknown>): Violation {
   return {
     directive:
-      text(raw["effective-directive"] ?? raw.effectiveDirective ?? raw["violated-directive"]).slice(0, 40) || "-",
+      // Directive names are letters and dashes: anything else (a newline that would forge
+      // a log line) is dropped.
+      text(raw["effective-directive"] ?? raw.effectiveDirective ?? raw["violated-directive"])
+        .replace(/[^A-Za-z-]/g, "")
+        .slice(0, 40) || "-",
     blocked: originOf(text(raw["blocked-uri"] ?? raw.blockedURL)),
     page: pathOf(text(raw["document-uri"] ?? raw.documentURL)),
   };

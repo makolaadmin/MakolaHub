@@ -79,6 +79,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      create_first_admin: {
+        Args: { p_auth_user_id: string; p_display_name: string; p_staff_member_id: string; p_username: string };
+        Returns: string;
+      };
       create_staff_member: {
         Args: {
           p_auth_user_id: string;
@@ -107,6 +111,7 @@ export type Database = {
       division_orders: { Args: { p?: Json }; Returns: Json };
       end_my_session_family: { Args: Record<PropertyKey, never>; Returns: undefined };
       expire_card_payment: { Args: { p_payment_id: string }; Returns: Json };
+      first_admin_needed: { Args: Record<PropertyKey, never>; Returns: boolean };
       get_order_by_token: { Args: { p_token: string }; Returns: Json };
       grant_staff_permission: {
         Args: {

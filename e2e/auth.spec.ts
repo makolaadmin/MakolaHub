@@ -296,7 +296,7 @@ function googleOn(): boolean {
   for (const file of [".env.local", ".env"]) {
     if (!existsSync(file)) continue;
     const line = readFileSync(file, "utf8").match(/^MAKOLA_GOOGLE_SIGN_IN=(.*)$/m);
-    if (line) return line[1].trim().replace(/^["']|["']$/g, "") === "true";
+    if (line) return (line[1] ?? "").trim().replace(/^["']|["']$/g, "") === "true";
   }
   return false;
 }

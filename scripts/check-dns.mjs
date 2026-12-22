@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * DNS hygiene check (DOMAIN §7.3, roadmap M1.9, KNOWN_ISSUES R-12).
+ * DNS hygiene check (DOMAIN §7.7, roadmap M1.9, KNOWN_ISSUES R-12).
  *
  *   node scripts/check-dns.mjs --root makolamarketplace.com [--staging] [--expect-live]
  *
@@ -10,7 +10,7 @@
  * - with --expect-live: an app host is missing, does not point at Vercel, or is
  *   proxied by Cloudflare (Vercel records must be "DNS only").
  * Without --expect-live, missing hosts and the apex still pointing elsewhere are
- * reported as information (the state before the go-live steps in DOMAIN §7.6).
+ * reported as information (the state before the steps of DOMAIN §7.7 and §7.11).
  */
 import { Resolver } from "node:dns/promises";
 import { randomBytes } from "node:crypto";

@@ -17,6 +17,11 @@ playwright-report/
 blob-report/
 e2e/.cache/
 
+# hosting CLIs: `vercel pull` writes the environment's secrets into .vercel/
+.vercel/
+supabase/.temp/
+supabase/.branches/
+
 # local tooling
 .bridge-out/
 .DS_Store

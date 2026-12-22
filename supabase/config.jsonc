@@ -409,11 +409,13 @@
     // `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
     // `twitter`, `x`, `slack_oidc`, `spotify`, `workos`, `zoom`.
     "external": {
-      // Customer "Continue with Google" (ADR-055). Credentials come from the shell or
-      // supabase/.env (gitignored): SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID and _SECRET.
-      // The app shows the button only when MAKOLA_GOOGLE_SIGN_IN=true.
+      // Customer "Continue with Google" (ADR-055). Off until the credentials exist: an
+      // enabled provider without a client id fails `supabase config validate --resolve-env`
+      // and the hosted config push. To use it locally, set enabled to true and put
+      // SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID and _SECRET in the shell or supabase/.env
+      // (gitignored). The app shows the button only when MAKOLA_GOOGLE_SIGN_IN=true.
       "google": {
-        "enabled": true,
+        "enabled": false,
         "client_id": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)",
         "secret": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)",
         // Required for local sign-in with Google.
@@ -542,60 +544,111 @@
     },
   },
 
-  // Hosted projects (DOMAIN §5, roadmap M1.9). `supabase config push --remote=<ref>`
-  // applies the block whose project_id matches; anything not set here comes from
-  // the settings above (email templates, MFA). Project refs are not secrets (they
-  // are part of the API URL). This block stays commented out until the projects
-  // exist (supabase commands refuse a placeholder ref): then uncomment it, put the
-  // refs in project_id and in DEPLOYMENTS (packages/config/src/deployments.ts), and
-  // run `supabase config diff --remote=<ref>` before the first push.
-  // "remotes": {
-  //   "staging": {
-  //     "project_id": "<staging-ref>",
-  //     "auth": {
-  //       "site_url": "https://staging.makolamarketplace.com",
-  //       "additional_redirect_urls": [
-  //         "https://staging.makolamarketplace.com/auth/confirm",
-  //         "https://kitchen.staging.makolamarketplace.com/auth/confirm",
-  //         "https://store.staging.makolamarketplace.com/auth/confirm",
-  //         "https://staging.makolamarketplace.com/auth/callback",
-  //         "https://kitchen.staging.makolamarketplace.com/auth/callback",
-  //         "https://store.staging.makolamarketplace.com/auth/callback",
-  //       ],
-  //       "minimum_password_length": 8,
-  //       // Sign-ins and token refreshes reach Supabase from the app servers, so a
-  //       // per-IP limit is shared by every user (KNOWN_ISSUES R-38). Staff sign-in
-  //       // has its own throttle (private.login_attempts).
-  //       "rate_limit": { "sign_in_sign_ups": 300, "token_refresh": 3000, "token_verifications": 300 },
-  //       // Staff choose their first password through their own session, which this
-  //       // setting would block with an email code staff cannot receive (R-57, ADR-073).
-  //       "email": { "enable_confirmations": true, "secure_password_change": false },
-  //     },
-  //     // Business rows and the demo catalogue. Never the dev staff seed (03), whose
-  //     // password is public.
-  //     "db": { "seed": { "enabled": true, "sql_paths": ["./seed/01_business.sql", "./seed/02_catalogue.sql"] } },
-  //   },
-  //   "production": {
-  //     "project_id": "<production-ref>",
-  //     "auth": {
-  //       "site_url": "https://makolamarketplace.com",
-  //       "additional_redirect_urls": [
-  //         "https://makolamarketplace.com/auth/confirm",
-  //         "https://kitchen.makolamarketplace.com/auth/confirm",
-  //         "https://store.makolamarketplace.com/auth/confirm",
-  //         "https://makolamarketplace.com/auth/callback",
-  //         "https://kitchen.makolamarketplace.com/auth/callback",
-  //         "https://store.makolamarketplace.com/auth/callback",
-  //       ],
-  //       "minimum_password_length": 8,
-  //       "rate_limit": { "sign_in_sign_ups": 300, "token_refresh": 3000, "token_verifications": 300 },
-  //       // Staff choose their first password through their own session, which this
-  //       // setting would block with an email code staff cannot receive (R-57, ADR-073).
-  //       "email": { "enable_confirmations": true, "secure_password_change": false },
-  //     },
-  //     // Production business rows are loaded once, by hand, after Q-08 and Q-14
-  //     // (DOMAIN §7.6). The demo catalogue and dev staff never reach production.
-  //     "db": { "seed": { "enabled": false } },
-  //   },
-  // },
+  // Hosted projects (DOMAIN §7). `supabase config push --remote=<ref>` applies the
+  // block whose project_id matches; anything not set here comes from the settings
+  // above (Data API schemas, email templates, MFA). Project refs are not secrets (they
+  // are part of the API URL). The two project_id values are placeholders until the
+  // projects exist: set them, and DEPLOYMENTS in packages/config/src/deployments.ts,
+  // with `node scripts/set-project-refs.mjs --staging <ref> --production <ref>`.
+  // The Deploy workflow refuses to run for a ref that is not in this block.
+  "remotes": {
+    "staging": {
+      "project_id": "stagingprojectrefxxx",
+      "auth": {
+        "site_url": "https://staging.makolamarketplace.com",
+        "additional_redirect_urls": [
+          "https://staging.makolamarketplace.com/auth/confirm",
+          "https://kitchen.staging.makolamarketplace.com/auth/confirm",
+          "https://store.staging.makolamarketplace.com/auth/confirm",
+          "https://staging.makolamarketplace.com/auth/callback",
+          "https://kitchen.staging.makolamarketplace.com/auth/callback",
+          "https://store.staging.makolamarketplace.com/auth/callback",
+        ],
+        "minimum_password_length": 8,
+        // Sign-ins and token refreshes reach Supabase from the app servers, so a
+        // per-IP limit is shared by every user (KNOWN_ISSUES R-38). Staff sign-in
+        // has its own throttle (private.login_attempts). email_sent is per hour, for
+        // the whole project: confirmations and password resets.
+        "rate_limit": { "email_sent": 100, "sign_in_sign_ups": 300, "token_refresh": 3000, "token_verifications": 300 },
+        "email": {
+          "enable_confirmations": true,
+          // Staff choose their first password through their own session, which this
+          // setting would block with an email code staff cannot receive (R-57, ADR-073).
+          "secure_password_change": false,
+          // One auth email a minute to the same address (the local value is 1s, for tests).
+          "max_frequency": "1m0s",
+          // The same SMTP account as the order emails. The values come from the Deploy
+          // workflow's environment (GitHub secrets and variables); none is in this file.
+          "smtp": {
+            "enabled": true,
+            "host": "env(SMTP_HOST)",
+            // TLS from the first byte. A number, not env(): the CLI cannot load the file
+            // otherwise. The order-email function uses the same port (Supabase Edge
+            // Functions cannot open 25 or 587), so choose a provider that offers 465.
+            "port": 465,
+            "user": "env(SMTP_USER)",
+            "pass": "env(SMTP_PASS)",
+            "admin_email": "env(SMTP_FROM_ADDRESS)",
+            "sender_name": "env(SMTP_FROM_NAME)",
+          },
+        },
+        // Continue with Google stays off until its credentials exist (ADR-055): then set
+        // enabled to true here, the two SUPABASE_AUTH_EXTERNAL_GOOGLE_* values in the
+        // Deploy workflow, and MAKOLA_GOOGLE_SIGN_IN=true in Vercel.
+        "external": { "google": { "enabled": false } },
+      },
+      // The business rows and the demo catalogue. Never the dev staff seed (03), whose
+      // password is public.
+      "db": { "seed": { "enabled": true, "sql_paths": ["./seed/01_business.sql", "./seed/02_catalogue.sql"] } },
+    },
+    "production": {
+      "project_id": "productionprojectref",
+      "auth": {
+        "site_url": "https://makolamarketplace.com",
+        "additional_redirect_urls": [
+          "https://makolamarketplace.com/auth/confirm",
+          "https://kitchen.makolamarketplace.com/auth/confirm",
+          "https://store.makolamarketplace.com/auth/confirm",
+          "https://makolamarketplace.com/auth/callback",
+          "https://kitchen.makolamarketplace.com/auth/callback",
+          "https://store.makolamarketplace.com/auth/callback",
+        ],
+        "minimum_password_length": 8,
+        // Sign-ins and token refreshes reach Supabase from the app servers, so a
+        // per-IP limit is shared by every user (KNOWN_ISSUES R-38). Staff sign-in
+        // has its own throttle (private.login_attempts). email_sent is per hour, for
+        // the whole project: confirmations and password resets.
+        "rate_limit": { "email_sent": 100, "sign_in_sign_ups": 300, "token_refresh": 3000, "token_verifications": 300 },
+        "email": {
+          "enable_confirmations": true,
+          // Staff choose their first password through their own session, which this
+          // setting would block with an email code staff cannot receive (R-57, ADR-073).
+          "secure_password_change": false,
+          // One auth email a minute to the same address (the local value is 1s, for tests).
+          "max_frequency": "1m0s",
+          // The same SMTP account as the order emails. The values come from the Deploy
+          // workflow's environment (GitHub secrets and variables); none is in this file.
+          "smtp": {
+            "enabled": true,
+            "host": "env(SMTP_HOST)",
+            // TLS from the first byte. A number, not env(): the CLI cannot load the file
+            // otherwise. The order-email function uses the same port (Supabase Edge
+            // Functions cannot open 25 or 587), so choose a provider that offers 465.
+            "port": 465,
+            "user": "env(SMTP_USER)",
+            "pass": "env(SMTP_PASS)",
+            "admin_email": "env(SMTP_FROM_ADDRESS)",
+            "sender_name": "env(SMTP_FROM_NAME)",
+          },
+        },
+        // Continue with Google stays off until its credentials exist (ADR-055): then set
+        // enabled to true here, the two SUPABASE_AUTH_EXTERNAL_GOOGLE_* values in the
+        // Deploy workflow, and MAKOLA_GOOGLE_SIGN_IN=true in Vercel.
+        "external": { "google": { "enabled": false } },
+      },
+      // The business rows (seed/01_business.sql) are loaded once, by hand, at the Kitchen
+      // launch (DOMAIN §7). The demo catalogue and dev staff never reach production.
+      "db": { "seed": { "enabled": false } },
+    },
+  },
 }

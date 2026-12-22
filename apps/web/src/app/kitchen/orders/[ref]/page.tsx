@@ -6,6 +6,7 @@ import { loadCustomerOrder } from "@/lib/checkout/customer-order";
 import { stripeConfig, syncPaymentIntent } from "@/lib/payments/stripe";
 import { OrderView } from "@/components/checkout/OrderView";
 import { KitchenShell } from "@/components/kitchen/KitchenShell";
+import { safeDecode } from "@/lib/safe-decode";
 
 export const metadata: Metadata = {
   title: "Your order · Makola Kitchen",
@@ -19,7 +20,7 @@ export const metadata: Metadata = {
  */
 export default async function Page(props: PageProps<"/kitchen/orders/[ref]">) {
   const [{ ref: raw }, params] = await Promise.all([props.params, props.searchParams]);
-  const ref = decodeURIComponent(raw);
+  const ref = safeDecode(raw);
   if (!isOrderRef(ref)) notFound();
 
   let order = await loadCustomerOrder(ref);

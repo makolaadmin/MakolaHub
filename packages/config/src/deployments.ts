@@ -12,9 +12,22 @@ export interface Deployment {
   readonly supabaseProjectRef: string | null;
 }
 
+// Written by scripts/set-project-refs.mjs, together with the remotes block of
+// supabase/config.jsonc (a test keeps the two in step). null until the projects exist.
+const STAGING_PROJECT_REF: string | null = null;
+const PRODUCTION_PROJECT_REF: string | null = null;
+
 export const DEPLOYMENTS: { readonly staging: Deployment; readonly production: Deployment } = {
-  staging: { appEnv: "preview", rootDomain: "staging.makolamarketplace.com", supabaseProjectRef: null },
-  production: { appEnv: "production", rootDomain: "makolamarketplace.com", supabaseProjectRef: null },
+  staging: {
+    appEnv: "preview",
+    rootDomain: "staging.makolamarketplace.com",
+    supabaseProjectRef: STAGING_PROJECT_REF,
+  },
+  production: {
+    appEnv: "production",
+    rootDomain: "makolamarketplace.com",
+    supabaseProjectRef: PRODUCTION_PROJECT_REF,
+  },
 };
 
 const PROJECT_REF = /^[a-z]{20}$/;

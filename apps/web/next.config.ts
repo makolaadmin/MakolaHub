@@ -4,6 +4,7 @@ import { loadEnvConfig } from "@next/env";
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants";
 import { EnvError, readServerEnv } from "@makola/config";
+import { supabaseServerEnvProblems } from "@makola/database";
 import { readStripeConfig, type StripeEnv } from "./src/lib/payments/config";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -31,6 +32,16 @@ export default function config(phase: string): NextConfig {
       if (error instanceof EnvError) throw new Error(`${error.message}\nSee docs/DOMAIN_AND_ENVIRONMENT_SETUP.md §4.`);
       throw error;
     }
+    // A hosted build needs the Supabase URL and both keys: without the secret key every
+    // sign-in fails, and nothing else would say so until a customer tried.
+    if (process.env.MAKOLA_APP_ENV !== "development") {
+      const problems = supabaseServerEnvProblems(process.env);
+      if (problems.length > 0) {
+        throw new Error(
+          `Invalid Supabase configuration:\n${problems.map((p) => `  - ${p}`).join("\n")}\nSee docs/DOMAIN_AND_ENVIRONMENT_SETUP.md §4.`,
+        );
+      }
+    }
     // Card payment (ADR-074): keys that are set must be valid and in the allowed mode
     // (live only with MAKOLA_PAYMENTS_LIVE=true, which refuses test keys).
     const stripe = readStripeConfig(process.env as StripeEnv);
@@ -48,6 +59,9 @@ export default function config(phase: string): NextConfig {
     // Development hosts (DOMAIN §3.8): the dev server accepts its own subdomains.
     allowedDevOrigins: rootHost ? [rootHost, `*.${rootHost}`] : [],
     poweredByHeader: false,
+    // The deployed commit, for /api/health (the Deploy workflow sets MAKOLA_BUILD_SHA and
+    // its smoke test expects to see it; Vercel's own variable covers Git deployments).
+    env: { MAKOLA_BUILD_SHA: process.env.MAKOLA_BUILD_SHA ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "" },
     // The idle dev badge covers the admin avatar and the Kitchen's phone tab bar;
     // errors still show (development only).
     devIndicators: false,

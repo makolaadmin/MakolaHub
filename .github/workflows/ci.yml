@@ -1,6 +1,19 @@
-# Continuous integration (ARCHITECTURE §12, IMPLEMENTATION_ROADMAP M1.1 and M1.3).
-# No secrets are needed: the app runs against development settings and the
-# database job uses the local Supabase stack's built-in development keys.
+# Continuous integration (ARCHITECTURE §12). The Deploy workflow runs only for a
+# commit this workflow has passed.
+#
+# No secrets are needed: the app and the database jobs both use a local Supabase
+# stack started in the runner, with its built-in development keys and demo staff.
+#
+# What must pass before a deploy:
+#   database  every migration from scratch, pgTAP, lint, parallel orders, rate limits,
+#             generated types and the schema snapshot
+#   app       formatting, types, lint, unit tests, a production build, and the
+#             end-to-end tests of the launch scope against that build: host routing,
+#             the security headers, customer and staff sign-in, the menu and checkout,
+#             order management, Kitchen displays, the till, and the admin sections
+# Not here (run locally before a release, e2e/README.md): the hero video in Firefox,
+# WebKit, Chrome and Edge, the cookie checks in installed Chrome and Edge, and card
+# payments (they need Stripe test keys).
 name: CI
 
 on:
@@ -15,17 +28,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  MAKOLA_APP_ENV: development
-  NEXT_PUBLIC_MAKOLA_APP_ENV: development
-  NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN: localtest.me:3000
-  MAKOLA_TRUST_FORWARDED_HOST: "false"
-
 jobs:
   app:
     name: Checks, build and end-to-end tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -35,24 +42,49 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
+      # The local stack: every migration and the three seed files (demo staff included).
+      # Mailpit catches the sign-up and password emails the tests read. Order emails are
+      # not sent here (no edge runtime): the Deploy workflow checks them on each project.
+      - name: Start Supabase
+        run: pnpm exec supabase start -x vector,studio,imgproxy,edge-runtime,logflare
+      - name: Environment for the app (local Supabase keys)
+        run: |
+          grep -v -E "^(NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY|SUPABASE_SECRET_KEY)=" .env.example > .env.local
+          pnpm exec supabase status -o env > "$RUNNER_TEMP/supabase.env"
+          value() { grep "^$1=" "$RUNNER_TEMP/supabase.env" | head -n 1 | cut -d= -f2- | tr -d '"'; }
+          {
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$(value PUBLISHABLE_KEY)"
+            echo "SUPABASE_SECRET_KEY=$(value SECRET_KEY)"
+          } >> .env.local
+          rm "$RUNNER_TEMP/supabase.env"
+          grep -q '^NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_' .env.local
+          grep -q '^SUPABASE_SECRET_KEY=sb_secret_' .env.local
+
       # independence, secrets, formatting, types, lint, unit tests
       - run: pnpm check
       - run: pnpm build
 
       - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps chromium firefox webkit
-      # Visual baselines were captured from the reference page on Windows; font
-      # rendering differs on Linux, so the visual project runs locally until
-      # Linux baselines exist (e2e/README.md, KNOWN_ISSUES R-31). Branded Chrome
-      # and Edge are covered by the local run.
+        run: pnpm exec playwright install --with-deps chromium
+      # One worker: the staff tests share the demo accounts and their two-step sign-in.
+      # Visual baselines were captured from the reference page on Windows, so the visual
+      # project is not run here (e2e/README.md, KNOWN_ISSUES R-31).
       - name: End-to-end tests
-        run: pnpm exec playwright test --project=hosts --project=ui --project=behaviour --project=video-chromium --project=video-firefox --project=video-webkit
+        run: >-
+          pnpm exec playwright test --workers=1
+          --project=hosts --project=security --project=auth --project=behaviour
+          --project=admin --project=kds --project=pos
+          --project=settings --project=customers --project=staff --project=reports
+          --project=promotions --project=stock
+          --project=a11y --project=ui --project=video-chromium
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: playwright-results
           path: test-results/
           retention-days: 7
+      - if: always()
+        run: pnpm exec supabase stop --no-backup
 
   database:
     name: Database migrations and pgTAP

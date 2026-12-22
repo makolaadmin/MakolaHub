@@ -29,7 +29,7 @@ export function hostForApp(app: AppId, env: Pick<PublicEnv, "rootDomain">): stri
  *
  * Preview deployments (`*.vercel.app`) have no subdomains, so in the `preview`
  * environment only, an app chosen through the `mk_preview_app` cookie is accepted
- * (DOMAIN §7.5). This path never runs in production.
+ * (DOMAIN §2). This path never runs in production.
  */
 export function resolveApp(
   rawHost: string | null | undefined,

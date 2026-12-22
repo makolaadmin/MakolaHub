@@ -10,7 +10,7 @@
 // 2. Stores payments_sweep_url, payments_sweep_host and payments_sweep_secret in the
 //    database Vault. Inside Docker the database reaches the dev server as
 //    host.docker.internal; the Host header picks the Kitchen app (the proxy routes by host).
-// Hosted projects set the three Vault secrets once by hand (docs/DOMAIN_AND_ENVIRONMENT_SETUP.md §7.7).
+// Hosted projects set the three Vault secrets once by hand (docs/DOMAIN_AND_ENVIRONMENT_SETUP.md §7.13).
 // Usage: pnpm payments:dev   (DATABASE_URL overrides the local database URL). Restart pnpm dev afterwards.
 import { randomBytes } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";

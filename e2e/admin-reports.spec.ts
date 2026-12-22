@@ -125,6 +125,8 @@ test("By item lists the order's item and its export carries the same net sales",
 test("the report passes axe, on every tab", async () => {
   for (const tab of ["By day", "Payments", "Cancellations"]) {
     await manager.getByRole("tab", { name: tab }).click();
+    // With reduced motion nothing is mid-animation when axe reads the colours (as a11y.spec).
+    await manager.emulateMedia({ reducedMotion: "reduce" });
     const results = await new AxeBuilder({ page: manager })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();

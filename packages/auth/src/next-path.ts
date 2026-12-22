@@ -21,5 +21,8 @@ export function safeNextPath(raw: unknown): string | null {
     return null;
   }
   if (url.origin !== base) return null;
+  // Dot segments are removed by the parser, so "/.//evil.example" comes out as
+  // "//evil.example": check the result too, not only what came in.
+  if (url.pathname.startsWith("//")) return null;
   return `${url.pathname}${url.search}${url.hash}`;
 }

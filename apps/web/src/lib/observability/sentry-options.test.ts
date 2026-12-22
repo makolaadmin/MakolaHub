@@ -36,6 +36,17 @@ describe("Sentry scrubbing", () => {
     expect(JSON.stringify(event)).not.toMatch(/ama@|hunter22|session|00ff|203\.0\.113/);
   });
 
+  it("sends no contexts, extra or tags (the SDK puts the request path, which can hold a tracking token, there)", () => {
+    const event = scrubEvent({
+      contexts: { nextjs: { request_path: "/track/" + "a".repeat(64) } },
+      extra: { note: "x" },
+      tags: { t: "1" },
+    } as Parameters<typeof scrubEvent>[0]);
+    expect(event).not.toHaveProperty("contexts");
+    expect(event).not.toHaveProperty("extra");
+    expect(event).not.toHaveProperty("tags");
+  });
+
   it("scrubs navigation breadcrumbs", () => {
     expect(scrubBreadcrumb({ data: { from: "/auth/confirm?token_hash=1", to: "/account" } })).toEqual({
       data: { from: "/auth/confirm?[Filtered]", to: "/account" },

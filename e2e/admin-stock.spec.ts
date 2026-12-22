@@ -145,6 +145,8 @@ test("receiving 12 puts it back on the menu", async ({ page }) => {
   await expect(row).toContainText("In stock");
   await expect(panel.getByText("Received").first()).toBeVisible();
 
+  // With reduced motion nothing is mid-animation when axe reads the colours (as a11y.spec).
+  await manager.emulateMedia({ reducedMotion: "reduce" });
   const results = await new AxeBuilder({ page: manager }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(results.violations).toEqual([]);
 
@@ -191,6 +193,8 @@ test("the audit log is the admin's: it shows the receipt; the manager cannot ope
   const panel = admin.getByRole("dialog", { name: "Stock received" });
   await expect(panel.getByRole("region", { name: "What changed" })).toContainText("On hand");
 
+  // With reduced motion nothing is mid-animation when axe reads the colours (as a11y.spec).
+  await admin.emulateMedia({ reducedMotion: "reduce" });
   const results = await new AxeBuilder({ page: admin }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(results.violations).toEqual([]);
   await admin.context().close();

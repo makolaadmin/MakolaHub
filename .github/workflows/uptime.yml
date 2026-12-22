@@ -1,18 +1,23 @@
-# Uptime and DNS hygiene (ARCHITECTURE §9, DOMAIN §7.3, roadmap M1.9).
+# Uptime and DNS hygiene (ARCHITECTURE §9, DOMAIN §7.7 and §7.12, roadmap M1.9).
 #
-# Every 15 minutes: /api/health on the five hosts of each root in the repository
+# Every two hours: /api/health on the five hosts of each root in the repository
 # variable MAKOLA_UPTIME_ROOTS (for example "makolamarketplace.com
-# staging.makolamarketplace.com"). Daily: the DNS hygiene check for
-# MAKOLA_DNS_ROOT. Both do nothing until the variables are set.
+# staging.makolamarketplace.com"): each host answers as its own app, the database
+# and the server key work, and the every-minute jobs and order emails are not late.
+# Daily: the DNS hygiene check for MAKOLA_DNS_ROOT. Both do nothing until the
+# variables are set.
 #
-# A failed run is reported by GitHub to the workflow's owner. Scheduled runs can be
-# delayed by several minutes, so this is a baseline, not a pager: an external monitor
-# is recommended at launch (DOMAIN §7.7).
+# This is a second opinion, not the pager: the external monitor checks every five
+# minutes and sends the alerts (DOMAIN §7). It runs every two hours on purpose. Each
+# run is billed as a whole minute, and a private repository on a free GitHub plan has
+# about 2,000 minutes a month for everything: every 15 minutes would use 2,900 of them
+# and stop CI and deployments; every two hours uses about 400.
+# A failed run is reported by GitHub to the workflow's owner.
 name: Uptime
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "13 */2 * * *"
     - cron: "17 6 * * *"
   workflow_dispatch:
 

@@ -15,12 +15,15 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 1. The access matrix (SECURITY §4, §5)
 -- ---------------------------------------------------------------------------
+-- "Reads" means at least one column: division_locations, offering_prices, orders,
+-- order_events and payments are granted column by column (0058 hides the staff ids).
 select is(
   (select array_agg(c.relname::text order by c.relname)
    from pg_class c join pg_namespace n on n.oid = c.relnamespace
-   where n.nspname = 'public' and c.relkind in ('r', 'v', 'm') and has_table_privilege('anon', c.oid, 'SELECT')),
+   where n.nspname = 'public' and c.relkind in ('r', 'v', 'm') and has_any_column_privilege('anon', c.oid, 'SELECT')),
   array['categories', 'category_assignments', 'delivery_fee_tiers', 'division_location_hours',
-        'division_location_special_hours', 'division_offerings', 'divisions', 'kitchen_offering_settings',
+        'division_location_special_hours', 'division_locations', 'division_offerings', 'divisions',
+        'kitchen_offering_settings',
         'locations', 'modifier_groups', 'modifier_options', 'offering_locations', 'offering_modifier_groups',
         'offering_prices', 'outlet_availability', 'platform_settings', 'product_images', 'product_variants',
         'products', 'sellable_items', 'tax_categories', 'tax_rates'],
@@ -30,7 +33,7 @@ select is(
   (select array_agg(c.relname::text order by c.relname)
    from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind in ('r', 'v', 'm')
-     and has_table_privilege('authenticated', c.oid, 'SELECT') and not has_table_privilege('anon', c.oid, 'SELECT')),
+     and has_any_column_privilege('authenticated', c.oid, 'SELECT') and not has_any_column_privilege('anon', c.oid, 'SELECT')),
   array['approvals', 'audit_logs', 'customer_addresses', 'customers', 'fulfillment_groups', 'inventory_levels',
         'inventory_locations', 'inventory_movements', 'order_events', 'order_item_modifiers', 'order_items',
         'orders', 'payments', 'permissions', 'prep_stations', 'profiles', 'role_permissions', 'roles',
@@ -40,8 +43,8 @@ select is(
 select is(
   (select array_agg(c.relname::text order by c.relname)
    from pg_class c join pg_namespace n on n.oid = c.relnamespace
-   where n.nspname = 'public' and c.relkind in ('r', 'v', 'm') and not has_table_privilege('authenticated', c.oid, 'SELECT')),
-  array['allocation_reservations', 'customer_notes', 'devices', 'division_locations', 'kds_hidden_groups',
+   where n.nspname = 'public' and c.relkind in ('r', 'v', 'm') and not has_any_column_privilege('authenticated', c.oid, 'SELECT')),
+  array['allocation_reservations', 'customer_notes', 'devices', 'kds_hidden_groups',
         'kds_screens', 'kitchen_alert_recipients', 'notification_outbox', 'offer_targets', 'offers', 'order_savings',
         'payment_disputes', 'payment_events', 'promo_banners', 'promo_codes', 'refunds', 'review_flags',
         'reward_ledger', 'reward_programs', 'sites', 'stock_allocations'],
@@ -62,7 +65,8 @@ select is(
    where n.nspname = 'api' and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
      and not has_function_privilege('anon', p.oid, 'EXECUTE')),
   array['apply_payment_event', 'attach_payment_intent', 'card_payment', 'claim_notifications', 'claim_payment_work',
-        'complete_notification', 'customer_auth_begin', 'customer_auth_finish', 'expire_card_payment', 'pos_unlock',
+        'complete_notification', 'create_first_admin', 'customer_auth_begin', 'customer_auth_finish',
+        'expire_card_payment', 'first_admin_needed', 'pos_unlock',
         'record_refund_attempt', 'redeem_workspace_handoff', 'staff_password_changed', 'staff_session_join',
         'staff_session_start', 'staff_sign_in_begin', 'staff_sign_in_finish'],
   'these run only on the server, with the secret key');

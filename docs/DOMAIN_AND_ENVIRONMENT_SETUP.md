@@ -1,29 +1,24 @@
 # Domain and Environment Setup
 
-> Status: **Phase 0 specification, v2 (2026-12-19, after the architecture review).** Commands and file paths below describe the Phase 1 implementation (milestone M1.2 in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md)). Until M1.2 is marked done, treat them as the target, not as working instructions.
+> Status: **updated 2026-12-22 by the pre-deployment audit.** Sections 1 to 6 and 8 to 11 describe how the platform is set up. **Section 7 is the deployment guide**: one numbered path from "no accounts" to "live and checked".
 >
-> v2 changes:
-> - the staff host `admin.` (ADR-042);
-> - one customer sign-in for Kitchen and Store, with staff sessions kept separate (ADR-040, which supersedes ADR-004);
-> - device tokens need no server secret (ADR-027);
-> - KDS and Local Bridge network requirements (ADR-028, ADR-029);
-> - the development cookie check and the `localtest.me` fallback (R-30).
+> Nothing in section 7 has been run against the hosted accounts yet, because they do not exist yet. Every command was checked against the installed tools (Supabase CLI 3.7.0, Vercel CLI 69.6.0), and everything that can be tested without the accounts was tested locally (§7.14 lists what was not).
 >
-> **2026-12-20 (M1.8):** the check failed in Chrome, so development now runs on **`localtest.me`** (§3.8). Every development URL below uses it.
+> Development runs on **`localtest.me`** (§3.8). Every development URL below uses it.
 >
-> Related: [ARCHITECTURE.md §4 Hostname resolution](ARCHITECTURE.md#4-hostname-resolution-and-application-routing), [SECURITY_AND_PERMISSIONS.md §7 Sessions, cookies and CORS](SECURITY_AND_PERMISSIONS.md#7-sessions-cookies-and-cross-subdomain-security), [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md) ADR-003, ADR-010, ADR-040, ADR-042.
+> Related: [ARCHITECTURE.md §4 Hostname resolution](ARCHITECTURE.md#4-hostname-resolution-and-application-routing), [SECURITY_AND_PERMISSIONS.md §7 Sessions, cookies and CORS](SECURITY_AND_PERMISSIONS.md#7-sessions-cookies-and-cross-subdomain-security), [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md), [LAUNCH_READINESS.md](LAUNCH_READINESS.md), [DECISIONS.md](DECISIONS.md) ADR-003, ADR-010, ADR-040, ADR-042, ADR-048.
 
 ---
 
 ## 1. Application and domain map
 
-| App id | Purpose | Production | Local development | Status |
+| App id | Purpose | Production | Local development | At the Kitchen launch |
 |---|---|---|---|---|
-| `landing` | Public brand site (reproduction of the reference landing page) | `https://makolamarketplace.com` | `http://localtest.me:3000` | Phase 1 |
-| `kitchen` | Kitchen online ordering for **customers only** (reference storefront style, ADR-041) | `https://kitchen.makolamarketplace.com` | `http://kitchen.localtest.me:3000` | Phase 2–3 |
-| `store` | Store online shopping for **customers only** | `https://store.makolamarketplace.com` | `http://store.localtest.me:3000` | **Reserved**: shows a holding page until Phase 5 |
-| `admin` | Staff back office (Kitchen, later Store and platform), devices and printing; paired KDS displays at `/kds` | `https://admin.makolamarketplace.com` | `http://admin.localtest.me:3000` | Phase 2 onwards (ADR-042) |
-| `pos` | Unified cashier POS (Kitchen and Store products) | `https://pos.makolamarketplace.com` | `http://pos.localtest.me:3000` | Phase 2 (ordering foundation) |
+| `landing` | Public brand site and the Makola account pages | `https://makolamarketplace.com` | `http://localtest.me:3000` | Live |
+| `kitchen` | Kitchen online ordering for **customers only** | `https://kitchen.makolamarketplace.com` | `http://kitchen.localtest.me:3000` | Live |
+| `store` | Store online shopping for **customers only** | `https://store.makolamarketplace.com` | `http://store.localtest.me:3000` | **Holding page** until Phase 5 |
+| `admin` | Staff back office. Kitchen displays are managed at `/kitchen/displays`; a display screen itself opens `/kds` (pairing at `/kds/pair`) | `https://admin.makolamarketplace.com` | `http://admin.localtest.me:3000` | Live |
+| `pos` | The till (Kitchen and Store products). A till is paired at `/pair` | `https://pos.makolamarketplace.com` | `http://pos.localtest.me:3000` | Live |
 
 `www.makolamarketplace.com` permanently redirects (308) to `https://makolamarketplace.com`.
 
@@ -54,6 +49,8 @@ The **Local Bridge** (`apps/bridge`, proposed in ADR-029) is not a web host. It 
 8. Audience endpoints exist only on their own hosts:
    - `/api/me` (account-panel state) on the main site, `kitchen.` and `store.`;
    - `/api/session/realtime-token` on `admin.` and `pos.`.
+
+9. **Preview hosts.** Staging is the only shared test site (§7.8). For a one-off Vercel deployment on a `*.vercel.app` URL, which has no subdomains, the resolver accepts an `mk_preview_app` cookie set by visiting `/__preview/kitchen` (or `store`, `admin`, `pos`, `landing`), only when `MAKOLA_APP_ENV=preview` **and** the host ends in `.vercel.app`. This path never runs in production (a unit test asserts it). Every app then shares one origin, so customer and staff separation cannot be tested there; use staging for that.
 
 The host header is trusted only because the platform (Vercel in production, the Next.js dev server locally) only delivers requests for domains configured on the deployment. `X-Forwarded-Host` is **ignored** unless `MAKOLA_TRUST_FORWARDED_HOST=true`, which is set only behind a reverse proxy you control.
 
@@ -90,8 +87,6 @@ The table below is the earlier `*.localhost` check (2026-12-19). `*.localhost` s
 ### 3.3 First-time setup
 
 Environment files live at the **repository root** (`.env.local`, never committed). `apps/web/next.config.ts` loads them with `@next/env`, so every workspace shares one set. Restart `pnpm dev` after editing one: the dev server only watches env files inside `apps/web`.
-
-Until M1.3 adds Supabase, only the first three commands apply.
 
 ```bash
 cd makolaRev
@@ -202,32 +197,75 @@ The development bridge uses only `NEXT_PUBLIC_SUPABASE_URL`, the publishable key
 
 ---
 
-## 4. Environment variables
+## 4. Environment variables and secrets
 
-Every variable is declared once, with a schema, in `packages/config/src/env.ts`. Server-only variables are read only by modules that start with `import "server-only"`. **Nothing secret ever has the `NEXT_PUBLIC_` prefix.**
+Every app variable is declared once, with a schema, in `packages/config/src/env.ts` (the Supabase keys in `packages/database/src/env.ts`). Server-only variables are read only by modules that start with `import "server-only"`. **Nothing secret ever has the `NEXT_PUBLIC_` prefix.**
 
-| Variable | Scope | Example (dev) | Example (prod) | Purpose |
+This section is the one list of every value the platform needs: its name, where it goes, what staging and production hold, and where the value comes from. Section 7 tells you when to enter each one.
+
+### 4.1 The app: Vercel → project → Settings → Environment Variables
+
+Locally the same names live in `.env.local` at the repository root (§3.3). In Vercel, enter each value twice: once for the environment **Production** and once for the custom environment **staging** (§7.5).
+
+| Variable | Staging | Production | Required | Where the value comes from |
 |---|---|---|---|---|
-| `MAKOLA_APP_ENV` | server | `development` | `production` | `development` \| `preview` \| `production`. Drives URL scheme defaults, cookie `Secure`, guards |
-| `NEXT_PUBLIC_MAKOLA_APP_ENV` | public | `development` | `production` | Same value, for client code (banners, analytics off in dev) |
-| `NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN` | public | `localtest.me:3000` | `makolamarketplace.com` | Root host **including the port in dev**. App hosts are derived: `kitchen.` + root |
-| `NEXT_PUBLIC_MAKOLA_URL_SCHEME` | public | `http` | `https` | Defaults to `https` unless the env is `development` |
-| `MAKOLA_TRUST_FORWARDED_HOST` | server | `false` | `false` | `true` only behind a reverse proxy you control |
-| `MAKOLA_LIVE_APPS` | server | (unset: all) | (unset: `landing`), later `landing,kitchen,admin,pos` | Apps this deployment serves (ADR-048). Every page of another app shows its holding page; its APIs answer 404 except `/api/health`. Comma-separated app ids or `all` |
-| `NEXT_PUBLIC_SENTRY_DSN` | public | (unset) | `https://…@….ingest.sentry.io/…` | Error reporting (ADR-048). Unset, or in development: off, and no Sentry code is loaded. A DSN is an identifier, not a secret |
-| `NEXT_PUBLIC_SUPABASE_URL` | public | `http://127.0.0.1:55321` | `https://<new-ref>.supabase.co` | Supabase API |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | public | `sb_publishable_…` | `sb_publishable_…` | Browser-safe key; grants only what RLS allows |
-| `SUPABASE_SECRET_KEY` | **server secret** | `sb_secret_…` | `sb_secret_…` | Privileged key. Used only by `@makola/database/admin` (`packages/database/src/admin.ts`) for staff account creation and password resets (ADR-040), storage housekeeping and webhooks. Never given to devices, the bridge or the KDS |
-| `SUPABASE_PROJECT_REF` | server | — | `<new-ref>` | Required in production, where `NEXT_PUBLIC_SUPABASE_URL` must be `https://<ref>.supabase.co`. Once the refs are recorded in `DEPLOYMENTS` (`packages/config/src/deployments.ts`), production refuses any other project and every other environment refuses the production one |
-| `STRIPE_SECRET_KEY` | **server secret** | `sk_test_…` (or `rk_test_…`) | `sk_live_…` (after go-live approval, Q-02) | Online card payments (M3.6, ADR-074). Unset: Pay at pickup only. Test or live comes from the key; the publishable key must match |
-| `STRIPE_WEBHOOK_SECRET` | **server secret** | `whsec_…` (local: made up by `pnpm payments:dev`, used by `pnpm stripe:forward`) | `whsec_…` from the endpoint in Stripe | Webhook signature verification (`/api/webhooks/stripe`) |
-| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | public | `pk_test_…` | `pk_live_…` | Stripe.js on the Pay page |
-| `MAKOLA_PAYMENTS_LIVE` | server | `false` | `true` only with live keys | Live keys are refused without it; it refuses test keys (ADR-074) |
-| `PAYMENTS_SWEEP_SECRET` | **server secret** | (set by `pnpm payments:dev`) | 24+ random characters | The payments job's shared secret; the same value is the Vault secret `payments_sweep_secret` |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | public | (unset) | (unset until abuse appears) | Cloudflare Turnstile on customer sign-up and guest checkout (ADR-077). **Off unless both Turnstile keys are set**; with it off nothing from Cloudflare loads and the CSP does not allow it |
-| `TURNSTILE_SECRET_KEY` | **server secret** | (unset) | from the Turnstile widget | Verifies the Turnstile token on the server. Never `NEXT_PUBLIC_` |
+| `MAKOLA_APP_ENV` | `preview` | `production` | Yes | Typed as shown |
+| `NEXT_PUBLIC_MAKOLA_APP_ENV` | `preview` | `production` | Yes | The same value as `MAKOLA_APP_ENV` |
+| `NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN` | `staging.makolamarketplace.com` | `makolamarketplace.com` | Yes | Typed as shown. No `https://`, no port |
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://<staging-ref>.supabase.co` | `https://<production-ref>.supabase.co` | Yes | Supabase → the project → Project Settings → Data API → Project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | starts with `sb_publishable_` | starts with `sb_publishable_` | Yes | Supabase → the project → Project Settings → API Keys → Publishable key |
+| `SUPABASE_SECRET_KEY` | starts with `sb_secret_` | starts with `sb_secret_` | Yes. Tick **Sensitive** | Supabase → the project → Project Settings → API Keys → Secret keys. It bypasses every access rule: it goes in Vercel and nowhere else |
+| `SUPABASE_PROJECT_REF` | the staging ref | the production ref | Yes in production; set it on staging too | The 20 letters in the project URL |
+| `MAKOLA_LIVE_APPS` | leave unset (every app is served) | **the launch switch** (§7.9 to §7.11): unset = landing only; then `landing,admin,pos`; at launch `landing,kitchen,admin,pos` | No | Typed as shown. Comma-separated app ids, or `all`. An app that is not listed shows its holding page and its APIs answer 404, except `/api/health` |
+| `NEXT_PUBLIC_SENTRY_DSN` | optional | optional | No | Sentry → the project → Client Keys (DSN). Unset: no error reporting and no Sentry code is loaded |
 
-**No device secret.** Earlier drafts had a `POS_DEVICE_TOKEN_SECRET`; it has been removed. Device tokens (KDS displays, the Local Bridge and, if ADR-031 is approved, POS terminals) are random 256-bit values. Only their SHA-256 hash is stored in the database, and Postgres checks them (`private.require_device`, ADR-027). Nothing on the web server signs or verifies device tokens, so there is no key to leak.
+Leave these **unset** at the Kitchen launch. Each one turns on something that is not part of the launch:
+
+| Variable | What it would turn on | When |
+|---|---|---|
+| `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `PAYMENTS_SWEEP_SECRET`, `MAKOLA_PAYMENTS_LIVE` | Card payment at checkout (ADR-074). A build with only some of them set is refused | §7.13 |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile on customer sign-up and guest checkout (ADR-077) | §7.13 |
+| `MAKOLA_GOOGLE_SIGN_IN` | The "Continue with Google" button (ADR-055). It also needs Google credentials in Supabase Auth | §7.13 |
+| `NEXT_PUBLIC_MAKOLA_URL_SCHEME` | Nothing useful: it defaults to `https` outside development | Never on Vercel |
+| `MAKOLA_TRUST_FORWARDED_HOST` | Trusting the `X-Forwarded-Host` header. Vercel does not need it | Never on Vercel |
+| `MAKOLA_BUILD_SHA` | The commit shown by `/api/health`. The `Deploy` workflow sets it during the build | Never by hand |
+
+### 4.2 The pipeline: GitHub → repository → Settings → Secrets and variables → Actions
+
+These are **repository** secrets and variables (the tabs "Secrets" and "Variables"), not environment ones: GitHub environments are not used, so this works on every GitHub plan.
+
+| Name | Kind | Used for | Required | Where the value comes from |
+|---|---|---|---|---|
+| `SUPABASE_ACCESS_TOKEN` | Secret | Both | Yes | Supabase → your avatar → Account preferences → Access Tokens → Generate new token |
+| `VERCEL_TOKEN` | Secret | Both | Yes | Vercel → your avatar → Account Settings → Tokens → Create, scope: your team |
+| `VERCEL_ORG_ID` | Variable | Both | Yes | Vercel → team → Settings → General → Team ID (starts with `team_`) |
+| `VERCEL_PROJECT_ID` | Variable | Both | Yes | Vercel → project → Settings → General → Project ID (starts with `prj_`) |
+| `SMTP_HOST` | Variable | Both | Yes | The email provider's SMTP server, for example `smtp.resend.com` |
+| `SMTP_USER` | Secret | Both | Yes | The provider's SMTP user name (Resend: the word `resend`) |
+| `SMTP_PASS` | Secret | Both | Yes | The provider's SMTP password or API key |
+| `SMTP_FROM_ADDRESS` | Variable | Both | Yes | The address email is sent from, on the verified sending domain, for example `orders@mail.makolamarketplace.com` |
+| `STAGING_NOTIFY_CRON_SECRET` | Secret | Staging | Yes | You make it up: 43 random characters (the command is in §7.6) |
+| `PRODUCTION_NOTIFY_CRON_SECRET` | Secret | Production | Yes | The same command, run again: a different value |
+| `STAGING_SUPABASE_DB_PASSWORD`, `PRODUCTION_SUPABASE_DB_PASSWORD` | Secret | One each | No | The database password you chose when creating each project. Without it the CLI signs in with the access token; set it only if the "Apply migrations" step reports a login failure |
+| `SMTP_FROM_NAME` | Variable | Both | No (default `Makola`) | The sender name on sign-up and password emails |
+| `NOTIFY_FROM_NAME` | Variable | Both | No (default `Makola Kitchen`) | The sender name on order emails |
+| `MAKOLA_UPTIME_ROOTS` | Variable | Monitoring | No | Root domains the `Uptime` workflow checks, separated by spaces (§7.12) |
+| `MAKOLA_DNS_ROOT` | Variable | Monitoring | No | `makolamarketplace.com`: turns on the daily DNS check |
+| `MAKOLA_DNS_EXPECT_LIVE` | Variable | Monitoring and the production smoke test | No | `true` **only after** the root domain and `www` point at Vercel (§7.11) |
+
+The Supabase project refs and the two root domains are **not** GitHub settings: the pipeline reads them from the repository (`supabase/config.jsonc` and `packages/config/src/deployments.ts`), where `node scripts/set-project-refs.mjs` writes them (§7.6).
+
+### 4.3 Set by the pipeline itself
+
+Nobody types these. They are listed so you know they exist and where to look.
+
+| Where | Names | Set by |
+|---|---|---|
+| Supabase → Edge Functions → Secrets | `NOTIFY_CRON_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `KITCHEN_SITE_URL` | `scripts/deploy-notifications.mjs`, on every deployment, from the GitHub values above |
+| Supabase → Database → Vault | `notify_outbox_url`, `notify_outbox_secret` | The same script. The every-minute database job reads them to call the order-email function |
+| Supabase → Authentication (URLs, email confirmation, rate limits, SMTP, templates) and Data API (exposed schemas `public`, `api`) | the `remotes` block of `supabase/config.jsonc` | `supabase config push` in the `Deploy` workflow |
+
+**No device secret.** Device tokens (Kitchen displays, tills and, later, the Local Bridge) are random 256-bit values. Only their SHA-256 hash is stored in the database, and Postgres checks them (`private.require_device`, ADR-027). Nothing on the web server signs or verifies device tokens, so there is no key to leak.
 
 **Local Bridge configuration** is not part of the web app's environment. Each installed bridge holds only:
 - the environment's Supabase URL and publishable key, built into the signed installer for that release channel;
@@ -236,20 +274,28 @@ Every variable is declared once, with a schema, in `packages/config/src/env.ts`.
 
 See [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md §11](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#11-installation-and-configuration).
 
-Files:
+### 4.4 Files
 
 | File | Committed | Contents |
 |---|---|---|
-| `.env.example` | yes | Every variable, documented, with placeholders only |
+| `.env.example` | yes | Every app variable, documented, with placeholders only |
 | `.env.local` | **never** | Local development values (local Supabase keys) |
-| Vercel project env (Production / Preview / Development) | n/a | Real values, set in the Vercel dashboard or `vercel env` |
+| `supabase/functions/.env` | **never** | Local values for the order-email function (`supabase/functions/.env.example` is the template) |
+| `.vercel/` | **never** | Written by the Vercel CLI; `vercel pull` puts an environment's secrets in it |
 
-Guards (built in M1.1):
+### 4.5 What happens when a value is missing or wrong
 
-- Validation runs at build (`next.config.ts`, production builds) and at startup (`instrumentation.ts`). Missing or contradictory values abort with a readable list. Verified: a production build without `SUPABASE_PROJECT_REF` fails before compiling.
-- Environment pinning (`checkSupabaseTarget`, ADR-048): production needs its own root domain and project; a development or preview server refuses to start if `SUPABASE_PROJECT_REF` or the Supabase URL is the production project; staging must use the staging project once its ref is recorded.
-- A production build refuses `sk_test_` Stripe keys once `MAKOLA_PAYMENTS_LIVE=true`, and refuses `sk_live_` keys without it.
-- `pnpm check:secrets` (CI) fails if a `NEXT_PUBLIC_*` variable name contains `SECRET`, `SERVICE`, or `PRIVATE`, or if a server-only module is imported from a client component.
+| Missing or wrong | What happens |
+|---|---|
+| `MAKOLA_APP_ENV`, the root domain, a production build on another root, `http` in production, an unknown app in `MAKOLA_LIVE_APPS` | The build fails with "Invalid Makola environment configuration" and a list. Nothing is deployed |
+| `SUPABASE_PROJECT_REF` in production, or a URL for another project | The build fails. Once the refs are recorded in the repository, production refuses any other project and every other environment refuses the production one |
+| The Supabase URL, the publishable key or the secret key, on staging or production | The build fails with "Invalid Supabase configuration" (missing, or a key of the wrong kind) |
+| A well-formed secret key that belongs to another project | The build passes; `/api/health` then answers 503 with `"server":"down"`, and the `Deploy` workflow's smoke test fails |
+| Half of the Stripe keys, or test keys with `MAKOLA_PAYMENTS_LIVE=true` | The build fails |
+| A GitHub secret or variable from §4.2 | The `Deploy` workflow stops at "Check the environment is configured" and names it. Nothing has been changed yet |
+| The SMTP password, or a provider that does not accept port 465 | The `Deploy` workflow stops at "Order emails" with the SMTP server's own message. Migrations have been applied; the app has not been deployed |
+
+`pnpm check:secrets` (part of `pnpm check`, run by CI) fails if a credential is committed, if a `NEXT_PUBLIC_*` name contains `SECRET`, `SERVICE` or `PRIVATE`, or if code outside `packages/database/src/admin.ts` reads the secret key.
 
 ---
 
@@ -259,47 +305,38 @@ Guards (built in M1.1):
 
 | Environment | Supabase project | Notes |
 |---|---|---|
-| Local | Docker stack from `pnpm db:start` | Reset freely |
-| Preview / staging | **New** project `makola-platform-staging` | Seeded once with `01_business.sql` and `02_catalogue.sql` (test data). **Never** `03_dev_staff.sql`: its password is public |
-| Production | **New** project `makola-platform-prod` | Created at M1.9. Never shared with the reference app's existing project. Needs a paid plan: the free plan pauses inactive projects and has no daily backups or point-in-time recovery, which the deploy order relies on (Q-38) |
+| Local | Docker stack from `pnpm db:start` | Reset freely. Seeded with the business rows, the demo catalogue and the demo staff |
+| Staging | **New** project `makola-platform-staging` | Seeded once with `01_business.sql` and `02_catalogue.sql` (§7.8). **Never** `03_dev_staff.sql`: its password is public. Its first admin is made with `scripts/create-first-admin.mjs` |
+| Production | **New** project `makola-platform-prod` | Never shared with the reference app's existing project. On the Pro plan: the free plan pauses a project after a week without activity and keeps no backups. It receives `01_business.sql` only, once, by hand (§7.10) |
 
 The reference application's Supabase projects (including its production project) are **not** used by this platform. See [KNOWN_ISSUES_AND_RISKS.md](KNOWN_ISSUES_AND_RISKS.md) Q-01 about whether any data must be imported.
 
-### 5.2 Auth URL configuration
+**What a new project needs before anyone can order.** Migrations create the roles, permissions, tax categories, storage buckets and scheduled jobs. They create no business. Until `supabase/seed/01_business.sql` is loaded there is no location, no outlet, no opening hours (so everything is closed), no tax rate (so every order is refused with "no tax rate") and no stock location, and an admin has no outlet to manage. That file is the whole business; the demo catalogue is separate (`02_catalogue.sql`).
 
-Local (`supabase/config.jsonc`; Supabase CLI 3 writes JSONC instead of `config.toml`):
+### 5.2 Auth settings
 
-```jsonc
-"auth": {
-  "site_url": "http://localtest.me:3000",
-  "additional_redirect_urls": [
-    "http://localtest.me:3000/auth/confirm",
-    "http://kitchen.localtest.me:3000/auth/confirm",
-    "http://store.localtest.me:3000/auth/confirm",
-    "http://localtest.me:3000/auth/callback",
-    "http://kitchen.localtest.me:3000/auth/callback",
-    "http://store.localtest.me:3000/auth/callback"
-  ]
-}
-```
+Local settings are the top level of `supabase/config.jsonc` (Supabase CLI 3 uses JSONC instead of `config.toml`): the site URL `http://localtest.me:3000` and the customer `/auth/confirm` and `/auth/callback` URLs on `localtest.me`, `kitchen.localtest.me` and `store.localtest.me`.
 
-Production (Supabase dashboard → Authentication → URL Configuration):
+**The hosted settings live in the same file**, in the `remotes` block (`staging` and `production`). The `Deploy` workflow applies the block whose `project_id` matches, with `supabase config diff` and then `supabase config push` (ADR-048). The dashboard is not edited by hand.
 
-| Setting | Value |
-|---|---|
-| Site URL | `https://makolamarketplace.com` |
-| Redirect URLs | `https://makolamarketplace.com/auth/confirm`, `https://kitchen.makolamarketplace.com/auth/confirm`, `https://store.makolamarketplace.com/auth/confirm`, and the same three hosts with `/auth/callback` (Continue with Google, ADR-055) |
+| Setting | Staging | Production |
+|---|---|---|
+| Site URL | `https://staging.makolamarketplace.com` | `https://makolamarketplace.com` |
+| Redirect URLs | `/auth/confirm` and `/auth/callback` on the root, `kitchen.` and `store.` hosts of that environment: six exact URLs, no wildcards | the same six on the production hosts |
+| Confirm email | **On** (FR-C-40). It also protects guest order history: a guest's orders join an account only after the address is confirmed (R-56) | **On** |
+| Minimum password length | 8 | 8 |
+| Email | Custom SMTP (§5.4); 100 auth emails an hour for the whole project; at most one a minute to the same address | the same |
+| Rate limits per IP | sign-in and sign-up 300, token refresh 3,000, verifications 300, per five minutes: requests reach Supabase from the app servers, so the limit is shared (R-38) | the same |
+| Continue with Google | Off | Off |
+| Data API exposed schemas | `public`, `api` | `public`, `api` |
 
-List exact URLs, with no `**` wildcards, in production. Staging uses the same list on `*.staging.makolamarketplace.com`.
+The two `project_id` values are placeholders (`stagingprojectrefxxx`, `productionprojectref`) until the projects exist. `node scripts/set-project-refs.mjs` writes the real refs there and in `DEPLOYMENTS` (§7.6); a unit test fails if the two files disagree, and the `Deploy` workflow refuses to run while a placeholder remains.
 
-**These settings live in the repository**, in the `remotes` block of `supabase/config.jsonc` (staging and production): site URL, redirect URLs, email confirmation **on** (FR-C-40), minimum password length 8, the email templates, and higher auth rate limits (R-38). The `Deploy` workflow applies them with `supabase config diff` and `supabase config push` (ADR-048). The block is commented out until the projects exist, because the CLI refuses a placeholder ref. The dashboard is not edited by hand, except for SMTP (§5.4).
-
-Only the **customer** sites appear in the list (ADR-040):
-- **Staff accounts receive no auth emails.** Their login address is synthetic and non-deliverable, and managers reset passwords in the back office. So `admin.` and `pos.` need no redirect URL.
-- **The landing page has no sign-in.**
+Only the **customer** sites appear in the redirect list (ADR-040):
+- **Staff accounts receive no auth emails.** Their login address is synthetic and non-deliverable, and an admin resets passwords in the back office. So `admin.` and `pos.` need no redirect URL.
 - Fewer allowed redirect targets means fewer places an attacker can send an auth link.
 
-**Staff login domain.** `staff-login.makolamarketplace.com` exists only inside login addresses such as `{staff_member_id}@staff-login.makolamarketplace.com`. It must have **no DNS records**: no MX, A or CNAME. The outbound mailer is configured to drop any message to that domain, as a second guard.
+**Staff login domain.** `staff-login.makolamarketplace.com` exists only inside login addresses such as `{staff_member_id}@staff-login.makolamarketplace.com`. It must have **no DNS records**: no MX, A or CNAME. If it could receive mail, a password-reset email could be requested for a staff account.
 
 ### 5.3 Email links
 
@@ -312,14 +349,22 @@ Email templates (`supabase/templates/*.html`) use the token-hash flow so a link 
 `RedirectTo` is always `getAppUrl(<current customer app>, "/auth/confirm")`. The `/auth/confirm` route on the main site, `kitchen.` and `store.`:
 - verifies the token on the server (`verifyOtp`);
 - sets the shared customer cookie `mk-cust`;
-- redirects to a **same-host** path from the `next` parameter, which must be a relative path (absolute URLs are rejected).
+- redirects to a **same-host** path from the `next` parameter, which must be a relative path (absolute URLs, `//host` and paths that normalise to one are rejected).
 
-### 5.4 Sending auth email (staging and production)
+### 5.4 Sending email (staging and production)
 
-Supabase's built-in mailer is limited to a few messages an hour and is not for production. Staging and production send through a transactional email provider over SMTP (Q-39), configured per project:
-- The SMTP host, user and password are set in the Supabase dashboard (or in the `remotes` block with `env()` values from GitHub secrets, never in the file).
-- The sender is a subdomain such as `mail.makolamarketplace.com` or `notify.makolamarketplace.com`, so the provider's SPF and DKIM records do not touch the domain's Google Workspace mail.
-- Raise `rate_limit.email_sent` once SMTP works.
+The platform sends two kinds of email, through **one SMTP account** (Q-39):
+
+| Kind | Sent by | Examples |
+|---|---|---|
+| Account email | Supabase Auth | Confirm your account, reset your password |
+| Order email | The Edge Function `notify-outbox`, called every minute by a database job | Order confirmation, order ready, the missed-order alert to managers |
+
+Rules for the provider and the settings:
+- **It must accept SMTP on port 465** (TLS from the first byte). Supabase Edge Functions cannot open ports 25 and 587, and both senders use the same port, which is written in the `remotes` block. Resend offers 465 and Postmark does not (both checked 2026-12-22); for any other provider, look for port 465 on its SMTP page before choosing it.
+- The host, user, password and From address are GitHub secrets and variables (§4.2). The `Deploy` workflow gives them to Supabase Auth (`supabase config push`) and to the function (`supabase secrets set`), and then asks the function to sign in to the SMTP server. A wrong password stops the deployment with the server's message.
+- The sender is a subdomain such as `mail.makolamarketplace.com`, so the provider's SPF and DKIM records do not touch the domain's Google Workspace mail.
+- Supabase's built-in mailer (two messages an hour, team addresses only) is never used.
 
 **Finding (2026-12-20).** The domain's SPF record is `v=spf1 include:_spf.myjoyhosting.com ~all`. It does not list Google, although MX points to Google Workspace, and DMARC is `p=none`. That is outside this platform, but it means mail sent from Google accounts on this domain can fail SPF. Fix it, with the owner's IT contact, when the sending subdomain is added.
 
@@ -349,126 +394,516 @@ The full design and threat analysis is in [SECURITY_AND_PERMISSIONS.md §7](SECU
 
 ---
 
-## 7. Production deployment
+## 7. Deployment guide: from no accounts to live and checked
 
-### 7.1 Platform
+Follow the steps in order. Each step says where to click or what to type in PowerShell, which value to use, how to tell it worked, and what to do if it did not.
 
-**Vercel**, one project (`makola-platform`) with root directory `apps/web` (ADR-010). Node.js 24 runtime. The Vercel project's framework preset is Next.js and the install command is `pnpm install --frozen-lockfile` (both also in `apps/web/vercel.json`). Commercial use needs a paid Vercel plan (Q-38).
+**How to read it**
+- **[You]** marks a step only the owner can do: it needs your accounts, your payment details, DNS access or a secret. Everything else is done in the repository and can be done by whoever helps you.
+- Commands are for **PowerShell**, run in the repository folder (`makolaRev`).
+- `<staging-ref>` and `<production-ref>` are the two Supabase project refs you record in §7.3.
+- Never paste a real secret into a file in the repository, a chat or an email. Secrets go only into the dashboards named here.
 
-**Deploys come from GitHub Actions, not from Vercel's Git integration** (ADR-048). `apps/web/vercel.json` turns off Git deployments for `main` and `staging`. The `Deploy` workflow runs after CI passes, in this order: migrations, auth settings, `vercel build`, `vercel deploy --prebuilt`, then a smoke test (`hosts` checks and `check:uptime`). Production waits for a manual approval. Other branches still get Vercel previews (§7.5).
+**What is deployed, and how**
+- **Hosting:** Vercel serves the app (one project, five hostnames). Supabase holds the database, sign-in, product photos, the order-email function and the scheduled jobs. Cloudflare holds DNS only.
+- **Two environments:** staging (`*.staging.makolamarketplace.com`) and production (`makolamarketplace.com`), each with its own Supabase project. Everything goes to staging first.
+- **Deploys come from GitHub Actions**, never from your PC and never from Vercel's Git integration (ADR-048):
+  - A push to the `staging` branch runs **CI**; when CI is green, the **Deploy** workflow deploys staging by itself.
+  - A push to `main` runs **CI** only. **Production is deployed when you start it by hand**: Actions → Deploy → Run workflow → branch `main` → type `deploy production`. It deploys the commit `main` points at, and refuses unless CI passed for that exact commit.
+- **Order of a deployment:** database migrations → order emails (function, its secrets, the Vault) → Supabase auth settings → the app → a smoke test. If a step fails, the later ones do not run.
+- **The launch switch** is the Vercel variable `MAKOLA_LIVE_APPS` on production. Until you change it, production serves only the landing page and every other host shows a holding page.
 
-### 7.2 Domains on the Vercel project
+**The path**
 
-Add all of these to the single project (Project → Settings → Domains):
-
-| Domain | Configuration |
-|---|---|
-| `makolamarketplace.com` | Primary |
-| `www.makolamarketplace.com` | Redirect 308 → `makolamarketplace.com` |
-| `kitchen.makolamarketplace.com` | Production (holding page until the Kitchen launch, `MAKOLA_LIVE_APPS`) |
-| `store.makolamarketplace.com` | Production (holding page until Phase 5) |
-| `admin.makolamarketplace.com` | Production (ADR-042; holding page until the Kitchen launch) |
-| `pos.makolamarketplace.com` | Production (holding page until the Kitchen launch) |
-| `staging.`, `kitchen.staging.`, `store.staging.`, `admin.staging.`, `pos.staging.` | Added individually, not assigned to a branch: the `Deploy` workflow points them at each staging deployment with `vercel alias set` |
-
-### 7.3 DNS records
-
-At the DNS host for `makolamarketplace.com`. The current host is unknown (Q-07). The reference app's hosting plan used **Cloudflare in DNS-only mode (grey cloud)**, which is the recommendation here too (ADR-010). Values are Vercel's published defaults; confirm them in the Vercel domain screen at setup time, because Vercel may show project-specific targets. With Cloudflare, every record below must be **DNS only**. Proxied (orange cloud) records interfere with Vercel certificate issuance and caching.
-
-| Type | Name | Value | TTL |
-|---|---|---|---|
-| A | `@` | `76.76.21.21` | 3600 |
-| CNAME | `www` | `cname.vercel-dns.com.` | 3600 |
-| CNAME | `kitchen` | `cname.vercel-dns.com.` | 3600 |
-| CNAME | `store` | `cname.vercel-dns.com.` | 3600 |
-| CNAME | `admin` | `cname.vercel-dns.com.` | 3600 |
-| CNAME | `pos` | `cname.vercel-dns.com.` | 3600 |
-| CNAME | `staging`, `kitchen.staging`, `store.staging`, `admin.staging`, `pos.staging` | `cname.vercel-dns.com.` | 3600 |
-| TXT | as shown by Vercel | domain verification token | 3600 |
-
-Existing records (MX for email, other TXT records) must be kept. **Before changing DNS, export the current zone** (Cloudflare → DNS → Records → Export).
-
-**Current state (public DNS, checked 2026-12-20 with `pnpm check:dns`; Q-07 partly answered):**
-
-| Record | Today | Change at go-live |
+| Part | Steps | What you have at the end |
 |---|---|---|
-| Nameservers | Cloudflare (`bradley`, `phoenix`) | None: records are added in Cloudflare |
-| `@` and `www` | **Proxied** by Cloudflare (orange cloud) to a PHP site on Plesk hosting: the current live landing page. `www` → 301 to the apex | Replaced by the Vercel records, DNS only, **only when the owner approves the cut-over** (Q-37). Until then the new landing page is reachable on staging |
-| MX | Google Workspace (5 records), plus `_dc-mx.…` at priority 30 from the hosting provider | Kept unchanged |
-| TXT | Two `google-site-verification` records; SPF (see §5.4) | Kept; Vercel's verification TXT is added |
-| `_dmarc` | `p=none` | Kept |
-| `kitchen`, `store`, `admin`, `pos`, `staging.*` | No records | Added (CNAME, DNS only) |
-| `staff-login` | No records (correct) | Never added |
-| Wildcard, CAA | None | None needed |
+| §7.1 to §7.5 | Tools, GitHub, Supabase, email, Vercel | The accounts, with every value written down |
+| §7.6 | Repository and GitHub settings | CI green on `main` |
+| §7.7 | Cloudflare: staging and app records | Certificates for the staging hosts |
+| §7.8 | Staging | A working copy of everything, tested |
+| §7.9 | Production, behind the launch switch | Production deployed; customers still see the old site |
+| §7.10 | Production set-up | Your business, menu, staff, displays and till |
+| §7.11 | Launch | Kitchen ordering live; then the root domain moves |
+| §7.12 | Monitoring, backups, rollback | You know when it breaks and how to go back |
 
-So the four app subdomains and staging can be added without touching the live site or email. Only the apex and `www` move the current site, and they move last.
+Keep one private note (a password manager entry is ideal) with the values you collect. The steps call it **your note**.
 
-Wildcard records (`*.makolamarketplace.com`) are **not** used. Each app is added explicitly, so a typo'd subdomain gets no certificate and no response.
+### 7.1 Tools on your PC
 
-**Subdomain hygiene matters more since ADR-040.** The customer cookie is sent to every `*.makolamarketplace.com` host, so anyone who controls a subdomain could receive it. The rules:
+1. Open PowerShell in the repository folder and check the tools:
+
+   ```powershell
+   node --version    # v24 or later
+   pnpm --version    # 11 or later
+   git --version
+   pnpm install
+   ```
+
+   **Worked if:** `pnpm install` ends without an error. **If not:** install Node.js 24 LTS from nodejs.org, then `npm install --global pnpm@11`, and run it again.
+
+### 7.2 GitHub **[You]**
+
+2. Open the repository on GitHub → **Settings → Actions → General**. Under "Actions permissions" choose **Allow all actions and reusable workflows**. Save.
+
+   **Worked if:** the **Actions** tab lists the workflows CI, Deploy and Uptime.
+
+3. Know your allowance. A private repository on the Free plan has about 2,000 Actions minutes a month (3,000 on Pro). One release uses about 100 (CI on `staging`, the staging deploy, CI on `main`, the production deploy), and the `Uptime` workflow about 400 a month. If the allowance runs out, CI and deployments stop until the next month: **Settings → Billing and plans** shows the usage.
+
+   No GitHub environments, required reviewers or paid plan are needed: production is protected by the manual start (GitHub's "required reviewers" exist on private repositories only with an Enterprise plan).
+
+### 7.3 Supabase **[You]**
+
+4. Go to supabase.com and sign up. Create an **organization** named `Makola` on the **Pro** plan.
+
+   Why Pro: a Free project is paused after a week without activity and has no backups. Two projects on the smallest compute cost about $35 a month in one Pro organization (the plan's $10 compute credit covers one).
+
+5. Create the **production** project: **New project** → name `makola-platform-prod` → **Generate a password** and save it in your note → region **East US (North Virginia)** (`us-east-1`) → compute size Micro → Create.
+
+   The region matters: the app's server functions run in Vercel's Washington, D.C. region (`iad1`, set in `apps/web/vercel.json`), next to that Supabase region.
+
+6. Create the **staging** project the same way: name `makola-platform-staging`, its own generated password, the same region.
+
+7. For **each** project, copy four values into your note:
+
+   | Value | Where | Looks like |
+   |---|---|---|
+   | Project ref | Project Settings → General → Project ID | 20 lower-case letters |
+   | Project URL | Project Settings → Data API | `https://<ref>.supabase.co` |
+   | Publishable key | Project Settings → API Keys | `sb_publishable_…` |
+   | Secret key | Project Settings → API Keys → Secret keys (create one named `vercel` if the list is empty) | `sb_secret_…` |
+
+   **Do not** switch off "Legacy API keys" on that page: the order-email function uses the service key the platform gives it.
+
+8. Create the pipeline's token: your avatar → **Account preferences → Access Tokens → Generate new token**, name `github-deploy`. Copy it into your note as `SUPABASE_ACCESS_TOKEN`. It is shown once.
+
+9. Leave everything else in the Supabase dashboard alone: sign-in settings, URLs, SMTP, exposed schemas, the function and its secrets are all set by the `Deploy` workflow.
+
+   **Worked if:** your note holds two refs, two URLs, two publishable keys, two secret keys, two database passwords and one access token.
+
+### 7.4 Email provider **[You]**
+
+10. Choose a provider that sends over **SMTP on port 465** (§5.4). The steps below use **Resend**; another provider works the same way if it offers port 465.
+
+    At resend.com: sign up → **Domains → Add Domain** → `mail.makolamarketplace.com` → region **North Virginia (us-east-1)**. Resend shows DNS records to create (an MX and a TXT record on `send.mail`, and a TXT record on `resend._domainkey.mail`). Leave that page open: you add them in §7.7.
+
+11. **API Keys → Create API Key**, name `makola`, permission "Sending access", domain `mail.makolamarketplace.com`. Copy the key into your note.
+
+    | For | Value |
+    |---|---|
+    | `SMTP_HOST` | `smtp.resend.com` |
+    | `SMTP_USER` | `resend` |
+    | `SMTP_PASS` | the API key |
+    | `SMTP_FROM_ADDRESS` | `orders@mail.makolamarketplace.com` |
+
+    The free tier sends 100 emails a day: enough for staging, not for a busy day (each order sends one or two). Move to the paid tier before the launch.
+
+### 7.5 Vercel **[You]**
+
+12. Go to vercel.com and sign up. Create a **team** on the **Pro** plan. (The Hobby plan is for non-commercial use only and cannot have a custom environment.)
+
+13. Create the project from PowerShell. It is **not** connected to GitHub: the `Deploy` workflow uploads each build.
+
+    ```powershell
+    npx vercel@69.6.0 login
+    npx vercel@69.6.0 project create makola-platform
+    ```
+
+    If it asks for a scope, choose the team. **Worked if:** the project `makola-platform` appears in the Vercel dashboard.
+
+14. Project → **Settings → Build and Deployment**:
+
+    | Setting | Value |
+    |---|---|
+    | Framework Preset | Next.js |
+    | Root Directory | `apps/web` |
+    | Include files outside the root directory in the Build Step | Enabled |
+    | Node.js Version | 24.x |
+    | Build, Output and Install commands | leave the defaults (`apps/web/vercel.json` sets the install command and the function region) |
+
+15. Project → **Settings → Deployment Protection → Vercel Authentication**: **Disabled**. Otherwise every staging page asks for a Vercel login and the smoke test fails with 401. Staging is not open to search engines (every staging response carries `X-Robots-Tag: noindex`) and its staff pages still need a staff sign-in.
+
+16. Project → **Settings → Environments → Create Environment**: name **`staging`** (exactly, lower case). Do not attach a Git branch.
+
+17. Project → **Settings → Environment Variables**. Add each row of §4.1 **twice**: once with the environment **Production**, once with the environment **staging**.
+
+    | Variable | For `staging` | For `Production` |
+    |---|---|---|
+    | `MAKOLA_APP_ENV` | `preview` | `production` |
+    | `NEXT_PUBLIC_MAKOLA_APP_ENV` | `preview` | `production` |
+    | `NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN` | `staging.makolamarketplace.com` | `makolamarketplace.com` |
+    | `NEXT_PUBLIC_SUPABASE_URL` | the staging Project URL | the production Project URL |
+    | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | the staging publishable key | the production publishable key |
+    | `SUPABASE_SECRET_KEY` (tick **Sensitive**) | the staging secret key | the production secret key |
+    | `SUPABASE_PROJECT_REF` | `<staging-ref>` | `<production-ref>` |
+
+    Do **not** add `MAKOLA_LIVE_APPS` yet, and none of the "leave unset" variables of §4.1.
+
+    **Worked if:** the list shows 14 entries, seven for each environment. Mixing up the two columns is the mistake to avoid: the build refuses a production deployment that names the staging project, and the reverse, once §7.6 step 22 is done.
+
+18. Project → **Settings → Domains**. Add these five, and for each choose the environment **staging**:
+
+    `staging.makolamarketplace.com`, `kitchen.staging.makolamarketplace.com`, `store.staging.makolamarketplace.com`, `admin.staging.makolamarketplace.com`, `pos.staging.makolamarketplace.com`
+
+    Then add these four, environment **Production**:
+
+    `kitchen.makolamarketplace.com`, `store.makolamarketplace.com`, `admin.makolamarketplace.com`, `pos.makolamarketplace.com`
+
+    Do **not** add `makolamarketplace.com` or `www` yet: they serve your current site and move last (§7.11).
+
+    Each domain shows "Invalid Configuration" and the DNS record Vercel wants. That is expected until §7.7. **Copy the CNAME value Vercel shows** (it is specific to your project, for example `d1d4fc829fe7bc7c.vercel-dns-017.com`) into your note.
+
+19. Copy three more values into your note:
+
+    | Value | Where |
+    |---|---|
+    | `VERCEL_ORG_ID` | Team → Settings → General → Team ID |
+    | `VERCEL_PROJECT_ID` | Project → Settings → General → Project ID |
+    | `VERCEL_TOKEN` | Your avatar → Account Settings → Tokens → Create Token, scope: the team, no expiry or one year |
+
+20. Team → **Settings → Billing → Spend Management**: set a budget you are comfortable with (for example $50) and leave "Pause production deployments" **off**, so a traffic spike sends you an email and does not take the site down. Vercel notifies at 50%, 75% and 100%.
+
+### 7.6 Repository and GitHub settings
+
+21. **[You]** Make the two order-email secrets. Run this **twice** and keep both outputs in your note, one as `STAGING_NOTIFY_CRON_SECRET` and one as `PRODUCTION_NOTIFY_CRON_SECRET`:
+
+    ```powershell
+    node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+    ```
+
+22. Record the two project refs in the repository:
+
+    ```powershell
+    node scripts/set-project-refs.mjs --staging <staging-ref> --production <production-ref>
+    pnpm test
+    ```
+
+    It writes the refs into `supabase/config.jsonc` (so the auth settings go to the right project) and `packages/config/src/deployments.ts` (so each environment refuses the other's project). Refs are identifiers, not secrets.
+
+    **Worked if:** it prints both refs and `pnpm test` passes. **If not:** it says what is wrong with the value; a ref is exactly 20 lower-case letters.
+
+23. **[You]** GitHub → the repository → **Settings → Secrets and variables → Actions**. Add every "Yes" row of §4.2.
+
+    Tab **Secrets** → New repository secret:
+
+    `SUPABASE_ACCESS_TOKEN`, `VERCEL_TOKEN`, `SMTP_USER`, `SMTP_PASS`, `STAGING_NOTIFY_CRON_SECRET`, `PRODUCTION_NOTIFY_CRON_SECRET`
+
+    Tab **Variables** → New repository variable:
+
+    `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SMTP_HOST`, `SMTP_FROM_ADDRESS`
+
+    **Worked if:** six secrets and four variables are listed. A name typed wrongly is found by the first deployment, which names the missing one.
+
+24. **[You]** Commit and push to `main`. The new workflows must be on `main` before anything else: GitHub runs the `Deploy` workflow only from the default branch's copy.
+
+    ```powershell
+    git add -A
+    git status          # read the list: no .env file, no .vercel folder
+    git commit -m "Pre-deployment audit: pipeline, first admin, hardening"
+    git push origin main
+    ```
+
+    A push to `main` runs CI and deploys nothing.
+
+    **Worked if:** GitHub → Actions → **CI** shows a green run for this commit (about 30 to 45 minutes; both jobs, "Checks, build and end-to-end tests" and "Database migrations and pgTAP"). **If not:** open the failed job and read the first red step. Download the `playwright-results` artifact for a failed end-to-end test. Nothing can be deployed until CI is green: fix, commit and push again. This is the first time these tests run on GitHub's Linux machines, so a test that passes on your PC may need a fix here; do not skip it.
+
+### 7.7 Cloudflare: staging, app hosts and email **[You]**
+
+25. Cloudflare → `makolamarketplace.com` → **DNS → Records → Import and Export → Export**. Keep the file: it is your way back from any DNS mistake.
+
+26. Add the records. **Every record is "DNS only" (grey cloud), never "Proxied".** Vercel recommends connecting visitors directly, a proxied record gets in the way of Vercel's certificates, and behind Cloudflare's proxy every visitor would share Cloudflare's addresses, which breaks the sign-in limits.
+
+    | Type | Name | Target | Proxy |
+    |---|---|---|---|
+    | CNAME | `staging` | the CNAME value from step 18 | DNS only |
+    | CNAME | `kitchen.staging` | the same | DNS only |
+    | CNAME | `store.staging` | the same | DNS only |
+    | CNAME | `admin.staging` | the same | DNS only |
+    | CNAME | `pos.staging` | the same | DNS only |
+    | CNAME | `kitchen` | the same | DNS only |
+    | CNAME | `store` | the same | DNS only |
+    | CNAME | `admin` | the same | DNS only |
+    | CNAME | `pos` | the same | DNS only |
+    | MX, TXT, TXT | as the email provider shows (step 10) | as shown | DNS only |
+
+    Use the value Vercel shows for **your** project. Older guides say `cname.vercel-dns.com`; Vercel now gives each project its own target, and a copied value can leave a domain on "Invalid Configuration".
+
+    **Do not touch:** the existing `@` and `www` records (your current site), the MX records (Google Workspace), the existing TXT records (SPF, Google verification) and `_dmarc`. **Never create** any record named `staff-login` (§5.2), a wildcard (`*`) record, or an AAAA record for these names.
+
+27. Check it:
+
+    ```powershell
+    pnpm check:dns
+    ```
+
+    **Worked if:** it ends with `check:dns: ok`, Vercel → Domains shows "Valid Configuration" on all nine domains within a few minutes, and the email provider's domain page shows "Verified". **If not:** a record still proxied (orange cloud) is the usual cause; "certificate pending" for more than an hour usually means a CAA record that does not allow `letsencrypt.org`.
+
+**The zone today** (public DNS, checked 2026-12-20 with `pnpm check:dns`): nameservers at Cloudflare; `@` and `www` proxied (orange cloud) to the current live site, a PHP site on Plesk hosting; MX at Google Workspace, plus one hosting-provider MX at priority 30; two `google-site-verification` TXT records and the SPF record (§5.4); `_dmarc` at `p=none`; no records for `kitchen`, `store`, `admin`, `pos`, `staging` or `staff-login`; no wildcard and no CAA. So everything in step 26 is an addition: nothing that exists is changed until §7.11.
+
+**Certificates.** Vercel issues and renews a Let's Encrypt certificate for each domain once its record resolves, and redirects HTTP to HTTPS. Production sends `Strict-Transport-Security: max-age=63072000`. Add `includeSubDomains; preload` only after every `*.makolamarketplace.com` name, including any email or marketing one, is confirmed HTTPS-only (R-12).
+
+**Subdomain hygiene.** The customer session cookie is sent to every `*.makolamarketplace.com` host (ADR-040), so whoever controls a subdomain could receive it:
 - every DNS name under the domain points only at infrastructure Makola controls;
-- marketing pages, email-service tracking links and other third-party tools use a different domain;
+- marketing pages, email tracking links and other third-party tools use a different domain;
 - a CNAME is removed in the same change that retires the service it points to;
-- a quarterly review looks for dangling records (R-12);
+- no wildcard record: each app is added by name, so a mistyped subdomain gets no certificate and no response;
 - `staff-login` has no records at all (§5.2).
 
-`pnpm check:dns` (scripts/check-dns.mjs) checks the automatable part from public DNS: no wildcard, nothing on `staff-login`, a CAA record (if any) allowing Let's Encrypt, MX still present, and each app host pointing at Vercel and not proxied (`--expect-live`). The `Uptime` workflow runs it daily once the repository variable `MAKOLA_DNS_ROOT` is set.
+`pnpm check:dns` checks the automatable part from public DNS: no wildcard, nothing on `staff-login`, a CAA record (if any) allowing Let's Encrypt, MX still present, and each app host pointing at Vercel and not proxied.
 
-### 7.4 HTTPS and certificates
+### 7.8 Staging
 
-- Vercel issues and renews Let's Encrypt certificates for each domain automatically once DNS resolves. TLS terminates at Vercel's edge.
-- HTTP → HTTPS redirect is automatic on Vercel.
-- `Strict-Transport-Security: max-age=63072000` is sent by `next.config.ts` in production. Add `includeSubDomains; preload` only after every `*.makolamarketplace.com` host, including any email or marketing subdomains, is confirmed HTTPS-only (tracked as risk R-12).
+28. Create the `staging` branch from `main` and push it:
 
-### 7.5 Preview deployments
+    ```powershell
+    git switch -c staging
+    git push -u origin staging
+    ```
 
-Per-branch Vercel preview URLs (`makola-platform-git-<branch>.vercel.app`) do not have subdomains, so hostname routing cannot pick an app. Two mechanisms:
+    CI runs for `staging`; when it is green, **Deploy** starts by itself ("Deploy staging").
 
-1. **Staging** (primary): the `staging` branch is served at `*.staging.makolamarketplace.com` with `NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN=staging.makolamarketplace.com` and the staging Supabase project.
-2. **Ad-hoc previews**: when `MAKOLA_APP_ENV=preview` **and** the host ends in `.vercel.app`, the resolver accepts an `mk_preview_app` cookie set by visiting `/__preview/kitchen` (or `store`, `admin`, `pos`, `landing`). This code path is compiled out when `MAKOLA_APP_ENV=production` and is covered by a unit test asserting it cannot activate in production. On a preview host every app shares one origin, so customer/staff separation **cannot** be tested there; use staging for that.
+    **Worked if:** Actions → Deploy shows a green run, about 10 minutes after CI. Its last step, "Smoke test", opens the five staging hosts and checks that each serves the commit just deployed. **If a step fails:**
 
-### 7.6 Go-live order (M1.9 and the Kitchen launch)
+    | Failed step | Meaning | Do |
+    |---|---|---|
+    | Check the environment is configured | A GitHub secret or variable is missing (it names it), or the refs are not recorded | Step 23 or step 22, then re-run the workflow |
+    | Check the Supabase settings file | A value the auth settings read is malformed, usually `SMTP_FROM_ADDRESS` | Correct the variable, re-run |
+    | Pending migrations / Apply migrations | The access token is wrong or expired, or a migration failed on the hosted database | "Access token" errors: step 8. A login failure: add `STAGING_SUPABASE_DB_PASSWORD` (§4.2). A SQL error: stop and get it fixed; do not edit the database by hand |
+    | Order emails | It says which part: secrets, the function, the Vault, or "the SMTP server refused the sign-in" with the server's message | A refused sign-in: check `SMTP_USER`, `SMTP_PASS` and that the sending domain is verified (step 27). Re-run |
+    | Auth settings and email templates | Supabase rejected a setting; the diff printed just above shows what was being changed | Read the message; re-run once. If it repeats, stop and get it fixed |
+    | Build the app | "Invalid Makola environment configuration" or "Invalid Supabase configuration": a Vercel variable of step 17 is missing or in the wrong environment | Correct it in Vercel, re-run |
+    | Deploy | The Vercel token, team id or project id is wrong, or the `staging` environment does not exist | Steps 16 and 19 |
+    | Smoke test | The hosts do not answer as expected: DNS or certificates not ready (step 27), Vercel Authentication still on (step 15), or `"server":"down"` (the secret key in Vercel belongs to another project) | Fix, then re-run |
 
-**M1.9 (infrastructure; production stays behind the launch gate):**
-1. Provision the accounts and settings in §7.7.
-2. Push to `staging`. The `Deploy` workflow applies migrations and auth settings to the staging project, deploys, aliases the five staging names and runs the smoke test. Load the staging seed once (§7.7 step 9).
-3. On staging: `MAKOLA_E2E_ROOT=staging.makolamarketplace.com MAKOLA_E2E_SCHEME=https pnpm test:deployed`. Then the cookie check by hand: sign up as a test customer on `kitchen.staging…` (the confirmation email arrives through SMTP), confirm that `store.staging…` shows the signed-in account, and that `admin.staging…` and `pos.staging…` still ask for a staff sign-in. Check R-38 there: sign-ins from several devices are not rate-limited together.
-4. Merge to `main` and approve the production deployment. Production serves the landing page; every other host shows its holding page (`MAKOLA_LIVE_APPS` unset).
-5. Add the four app subdomains to Vercel and their CNAMEs (DNS only) in Cloudflare; wait for certificates; `pnpm check:dns`.
-6. Apex and `www`: only after the owner approves the cut-over (Q-37). Switch them to the Vercel records, DNS only, then run `pnpm check:dns -- --expect-live`.
+    To re-run: Actions → the failed Deploy run → **Re-run all jobs**. Every step is safe to repeat.
 
-**Kitchen launch (M3.9):**
-7. Load the production business rows once, after Q-08 and Q-14 (§7.7 step 10), and enter the real menu.
-8. Set `MAKOLA_LIVE_APPS=landing,kitchen,admin,pos` and redeploy. Repeat the smoke test and the cookie check on production.
-9. Pair the KDS displays at each location (`admin.makolamarketplace.com/kds`). If K1 includes printing, install and pair the Local Bridge and run the print checks in [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md §12.3](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#123-testing).
+29. Check Supabase received its settings. In the **staging** project:
 
-### 7.7 Provisioning checklist (owner, M1.9)
+    | Where | Must show |
+    |---|---|
+    | Authentication → Sign In / Providers → Email | "Confirm email" **on** |
+    | Authentication → Emails → SMTP Settings | Custom SMTP enabled, your host, port 465 |
+    | Authentication → URL Configuration | Site URL `https://staging.makolamarketplace.com` and six redirect URLs |
+    | Project Settings → Data API | Exposed schemas: `public`, `api` and nothing else |
+    | Edge Functions | `notify-outbox` |
+    | Integrations → Cron | 12 jobs |
+    | Realtime → Settings | "Allow public access" **on** (the default; Kitchen displays and tills listen on unguessable public channels) |
 
-These steps need the owner's accounts, payment details or DNS access. The repository side (workflows, settings, checks) is ready. Each step names what it unblocks.
+    If "Confirm email" is off or the SMTP settings are empty, stop: the push of the auth settings did not apply. Re-run the Deploy workflow and read the "Auth settings" step.
 
-| # | Step | Where | Result to record |
-|---|---|---|---|
-| 1 | Export the Cloudflare zone and keep the file | Cloudflare | A backup before any DNS change |
-| 2 | Push the repository to GitHub (private) | GitHub | CI runs for the first time (R-32) |
-| 3 | Create the GitHub environments `staging` and `production`. Give `production` required reviewers (the owner) and restrict it to `main` | GitHub → Settings → Environments | The manual approval (ADR-048) |
-| 4 | Create the Supabase projects `makola-platform-staging` and `makola-platform-prod` in a US region close to Houston. Production on a paid plan with point-in-time recovery (Q-38) | Supabase | Two project refs and two database passwords |
-| 5 | Record the refs: uncomment the `remotes` block in `supabase/config.jsonc` with them, and set `supabaseProjectRef` in `DEPLOYMENTS`; commit | Repository | `config push` and the environment guards target the right projects |
-| 6 | Create the Vercel project `makola-platform` (root `apps/web`, Node 24) on a paid team plan (Q-38). Add the eleven domains of §7.2 | Vercel | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` |
-| 7 | Set the Vercel environment variables: **Production**: `MAKOLA_APP_ENV` and `NEXT_PUBLIC_MAKOLA_APP_ENV` = `production`, `NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN=makolamarketplace.com`, the production Supabase URL, publishable key, secret key and `SUPABASE_PROJECT_REF`; `MAKOLA_LIVE_APPS` unset. **Preview, branch `staging`**: `preview`, `staging.makolamarketplace.com`, the staging project's values. Optional on both: `NEXT_PUBLIC_SENTRY_DSN` | Vercel → Settings → Environment Variables | Builds pass the environment guard |
-| 8 | GitHub environment values. Variables: `SUPABASE_PROJECT_REF`, `MAKOLA_ROOT_DOMAIN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`. Secrets: `SUPABASE_ACCESS_TOKEN` (a token for a user who can manage only these projects), `SUPABASE_DB_PASSWORD`, `VERCEL_TOKEN` (scoped to the team) | GitHub → each environment | The `Deploy` workflow can run |
-| 9 | Staging seed, once: `pnpm supabase db push --remote=<staging-ref> --include-seed` (business rows and demo catalogue only, from the `remotes` block) | Terminal | Staging has outlets and a menu to test with |
-| 10 | Production business rows, once, at the Kitchen launch after Q-08 and Q-14: run `supabase/seed/01_business.sql` (with the confirmed address) through the SQL editor or `psql`, and record it in the launch log | Supabase | Production has its location, divisions and outlets |
-| 11 | SMTP for auth email (Q-39): provider account, sending subdomain with SPF and DKIM, SMTP settings on both projects | Provider, Cloudflare, Supabase | Customer confirmation and reset emails |
-| 12 | Sentry project (optional, recommended): copy the DSN into the Vercel variables | Sentry | Error reports (scrubbed, ADR-048) |
-| 13 | Repository variables for monitoring: `MAKOLA_UPTIME_ROOTS` (`makolamarketplace.com staging.makolamarketplace.com`), `MAKOLA_DNS_ROOT` (`makolamarketplace.com`), and `MAKOLA_DNS_EXPECT_LIVE=true` after the apex moves. **And the external uptime monitor (owner decision 2026-12-21, Q-38):** a free UptimeRobot or Better Stack account with keyword monitors on the `/api/health` URLs, set up as in [LAUNCH_READINESS §2](LAUNCH_READINESS.md#2-uptime-monitor-q-38) | GitHub → Settings → Variables; the monitor's dashboard | The `Uptime` workflow runs; alerts by text and email |
-| 14 | Online card payments, when Q-02 is answered (ADR-074): in Stripe, add the endpoint `https://kitchen.<root>/api/webhooks/stripe` with the events `payment_intent.*`, `charge.succeeded`, `charge.updated`, `charge.refund.updated`, `refund.*` and `charge.dispute.*`; set `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `PAYMENTS_SWEEP_SECRET` (and `MAKOLA_PAYMENTS_LIVE=true` with live keys) in Vercel; in the Supabase SQL editor create the Vault secrets `payments_sweep_url` (`https://kitchen.<root>/api/payments/sweep`) and `payments_sweep_secret` (the same value); then turn on Admin → Ordering → Card payment | Stripe, Vercel, Supabase, Admin | Pay now at checkout |
-| 15 | Bot protection, only if fake sign-ups or guest orders appear (ADR-077): add a Turnstile widget for the `kitchen.` and `store.` hosts and set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in Vercel ([LAUNCH_READINESS §7](LAUNCH_READINESS.md#7-bot-protection-turnstile)) | Cloudflare, Vercel | Turnstile on sign-up and guest checkout |
+30. Load the staging data, once. Supabase → the **staging** project → **SQL Editor** → New query. Open `supabase/seed/01_business.sql` in your editor, copy all of it, paste, **Run**. Then the same with `supabase/seed/02_catalogue.sql` (the demo menu).
 
-**Data API schemas.** The hosted API exposes only `public` and `api` (`api.schemas` in `supabase/config.jsonc`; `graphql_public` was removed in M3.8). The `Deploy` workflow's `supabase config push` applies it; check once in Supabase → Settings → Data API that *Exposed schemas* lists exactly those two.
+    **Worked if:** both say "Success. No rows returned", and `https://kitchen.staging.makolamarketplace.com` shows the demo dishes (without photos: the demo photos are only loaded locally). Running a file twice fails on its first row and changes nothing. **Never run `03_dev_staff.sql` on a hosted project.**
 
-Locally: put test keys in `.env.local`, run `pnpm payments:dev` (Vault secrets, `PAYMENTS_SWEEP_SECRET` and a local `STRIPE_WEBHOOK_SECRET`), restart `pnpm dev`, and run `pnpm stripe:forward` in a second terminal to deliver Stripe's test events (no Stripe CLI needed).
+31. Create the staging admin:
 
-No step puts a secret in the repository. Project refs, root domains and the Sentry DSN are identifiers, not secrets.
+    ```powershell
+    node scripts/create-first-admin.mjs --url https://<staging-ref>.supabase.co --root staging.makolamarketplace.com --username <your-username> --name "<Your Name>"
+    ```
+
+    It asks for the **staging secret key** (typing is hidden; it is not stored). It prints a temporary password **once**.
+
+    **Worked if:** it prints "The first admin is ready." **If not:** "the key was refused" means the key of another project; "the project is not ready" means the migrations have not been applied (step 28).
+
+32. Sign in at `https://admin.staging.makolamarketplace.com/sign-in` with that username and temporary password. You are asked to **choose your own password**, then to **set up the authenticator app** (scan the QR code with Google Authenticator, Microsoft Authenticator or 1Password and type the six digits). Keep the authenticator: every later sign-in asks for a code.
+
+33. Test staging the way a customer and the staff will use it. Use a private browser window for the customer part, so a production sign-in never mixes with staging (both use cookies on `makolamarketplace.com`).
+
+    | Check | How | Must happen |
+    |---|---|---|
+    | Hosts and headers | `pnpm exec playwright install chromium` once, then `$env:MAKOLA_E2E_ROOT="staging.makolamarketplace.com"; $env:MAKOLA_E2E_SCHEME="https"; pnpm test:deployed; Remove-Item Env:MAKOLA_E2E_ROOT, Env:MAKOLA_E2E_SCHEME` | Every test passes |
+    | Health | `node scripts/check-uptime.mjs --root staging.makolamarketplace.com` | Five lines starting `ok` |
+    | Customer account | On `kitchen.staging…` choose Sign up, with a real address of yours | A confirmation email arrives within a minute, from your sending address; its link signs you in |
+    | One sign-in for both sites | Open `store.staging…` | You are signed in there too |
+    | Staff are separate | Open `admin.staging…` and `pos.staging…` in the same window | Both ask for a staff sign-in |
+    | Order email | Place a pickup order on `kitchen.staging…` | The email "Your Makola order … is in" within about a minute |
+    | Order management | Admin → Orders | The order is there; accept it |
+    | Kitchen display | Admin → Devices → Kitchen displays → Add display; on another screen open `https://admin.staging.makolamarketplace.com/kds/pair` and type the code | The order appears on the board; mark it ready: the email "Order … is ready for pickup" arrives |
+    | Till | Admin → Devices → Printers and devices → Add POS till; on the till's browser open `https://pos.staging.makolamarketplace.com/pair`, type the code, sign in, sell one item | The ticket appears on the display |
+    | Staff | Admin → Staff → Invite staff | A temporary password is shown; that person can sign in |
+
+    Do not go on until every row works. Staging is where mistakes are free.
+
+### 7.9 Production, behind the launch switch
+
+34. Bring `main` up to date and push. If you changed nothing on `staging` since step 28, `main` already holds the same commit and CI is already green for it: go to step 35.
+
+    ```powershell
+    git switch main
+    git merge --ff-only staging
+    git push origin main
+    ```
+
+    Wait for CI to be green for this commit on `main`.
+
+35. **[You]** Deploy production: GitHub → **Actions → Deploy → Run workflow** → "Use workflow from": **main** → in the box type **`deploy production`** → **Run workflow**.
+
+    **Worked if:** the run "Deploy production" is green. Until the root domain moves (§7.11) its smoke test checks the four app hosts only, and says so in a notice. **If not:** the table of step 28 applies, with the production values. "CI has not passed for …" means CI for this commit is still running or failed: wait or fix, then start Deploy again. "Type exactly: deploy production" means a typing slip.
+
+36. Check Supabase as in step 29, in the **production** project (Site URL `https://makolamarketplace.com`).
+
+37. Look at production:
+
+    | Open | Must show |
+    |---|---|
+    | `https://kitchen.makolamarketplace.com`, `https://admin.makolamarketplace.com`, `https://pos.makolamarketplace.com`, `https://store.makolamarketplace.com` | The holding page ("… is opening soon") |
+    | `https://admin.makolamarketplace.com/api/health` | `"status":"ok"`, `"env":"production"`, `"live":false`, `"database":"ok"`, `"server":"ok"` |
+    | `https://makolamarketplace.com` | Still your **current** site: nothing has changed for customers |
+
+### 7.10 Production set-up **[You]**
+
+38. Load the business, once. Supabase → the **production** project → SQL Editor: paste all of `supabase/seed/01_business.sql` and **Run**. **Only this file.** It creates the location (9051 West Bellfort Ave, Houston), the Kitchen and Store divisions and outlets, opening hours (Monday to Saturday 9:00 to 21:00, Sunday 11:00 to 21:00), the Kitchen's prep station, the tax rates and the stock locations.
+
+    **Worked if:** "Success. No rows returned", and this query returns `1, 2, 2, 14, 4, 2`:
+
+    ```sql
+    select (select count(*) from public.locations), (select count(*) from public.divisions),
+           (select count(*) from public.division_locations), (select count(*) from public.division_location_hours),
+           (select count(*) from public.tax_rates), (select count(*) from public.inventory_locations);
+    ```
+
+39. Set the **confirmed tax rate** (launch gate G-1). The file loads 8.25% on prepared food and general merchandise and 0% on exempt groceries, marked unconfirmed. There is no Admin screen for tax yet. When your accountant has confirmed the rate, run this in the production SQL Editor, with the rate in hundredths of a percent (8.25% is `825`) and the accountant's name:
+
+    ```sql
+    update public.tax_rates
+    set rate_bps = 825, is_confirmed = true, note = 'Confirmed by <accountant>, <date>'
+    where tax_category_id in (select id from public.tax_categories where code in ('prepared_food', 'general_merchandise'));
+
+    update public.tax_rates
+    set is_confirmed = true, note = 'Confirmed by <accountant>, <date>'
+    where tax_category_id in (select id from public.tax_categories where code in ('grocery_exempt', 'non_taxable'));
+
+    select c.code, r.rate_bps, r.is_confirmed from public.tax_rates r join public.tax_categories c on c.id = r.tax_category_id;
+    ```
+
+    **Worked if:** the last query shows four rows, all confirmed, with the rates your accountant gave. Do this before the first real order: the server applies whatever rate is stored. To change a rate after orders exist, ask for a migration; do not edit it by hand.
+
+40. Open the staff hosts, and only them. Vercel → project → Settings → Environment Variables → add, environment **Production**: `MAKOLA_LIVE_APPS` = `landing,admin,pos`. Then deploy production again (step 35): a variable takes effect at the next deployment.
+
+    **Worked if:** `https://admin.makolamarketplace.com` shows the staff sign-in, and `https://kitchen.makolamarketplace.com` still shows the holding page.
+
+41. Create the production admin: the command of step 31 with the production values.
+
+    ```powershell
+    node scripts/create-first-admin.mjs --url https://<production-ref>.supabase.co --root makolamarketplace.com --username <your-username> --name "<Your Name>"
+    ```
+
+    Sign in at `https://admin.makolamarketplace.com/sign-in`, choose your password, set up the authenticator app.
+
+    This command works only until a staff member has signed in and chosen a password; from then on every account is made in Admin → Staff. If the temporary password is lost before the first sign-in, run it again with another username and deactivate the unused account in Admin → Staff afterwards.
+
+42. Set up the business in Admin ([ADMIN_QUICKSTART.md](ADMIN_QUICKSTART.md) describes each screen):
+
+    | What | Where | Notes |
+    |---|---|---|
+    | Address, phone, opening hours, holidays | Location → Business | Correct anything the file loaded that is not right (Q-08) |
+    | Ordering rules | Location → Ordering | Prep time, cut-off, accepting orders by hand or automatically, guest checkout. Leave **Card payment** off |
+    | The menu | Catalogue → Categories, Options & extras, Products | Every product needs a price, a category and a tax category. Keep the original photo files: Supabase's database backups do not include photos |
+    | Staff | Administration → Staff → Invite staff | Each person gets a temporary password to change at first sign-in. Managers set up the authenticator app (G-6) |
+    | Kitchen displays | Devices → Kitchen displays → Add display; on the screen open `https://admin.makolamarketplace.com/kds/pair` | Then **Settings** there: who gets the missed-order email |
+    | The till | Devices → Printers and devices → Add POS till; on the till open `https://pos.makolamarketplace.com/pair` | The till sells only from a paired device |
+
+43. Prove the staff side works before customers can order: at the till, sell one real item. It must appear on the Kitchen display; mark it ready and handed over; find it under Admin → Orders and in Reports. Then check the tax on that order against step 39.
+
+### 7.11 Launch **[You]**
+
+44. Before the day: the open launch gates in [LAUNCH_READINESS.md §1](LAUNCH_READINESS.md#1-launch-gates-where-each-one-stands) (tax, privacy notice and terms text, backup drill, outage rehearsal), the email provider on its paid tier (step 11), and [LAUNCH_DAY.md](LAUNCH_DAY.md) read through.
+
+45. Open the Kitchen: Vercel → Environment Variables → Production → change `MAKOLA_LIVE_APPS` to **`landing,kitchen,admin,pos`**. Deploy production (step 35).
+
+    **Worked if:** `https://kitchen.makolamarketplace.com` shows your menu, and `https://store.makolamarketplace.com` still shows its holding page. Place a real order from your phone: confirmation email, the order on the Kitchen display, ready email, handed over. That order is the acceptance test of the launch (M3.9).
+
+    **To close the Kitchen again quickly:** Admin → Location → Ordering → **Pause online ordering** (immediate; the till keeps selling). To take the whole site back to the holding page, set `MAKOLA_LIVE_APPS` back to `landing,admin,pos` and deploy production.
+
+46. Move the root domain and `www` to the new landing page. This is the only step that changes what your current customers see, so it is last, and you choose the day (Q-37). The Kitchen can run on `kitchen.makolamarketplace.com` for as long as you like before it.
+
+    1. The day before: in Cloudflare, set the TTL of the `@` and `www` records to 1 minute.
+    2. Vercel → Domains → add `makolamarketplace.com` (environment Production) and `www.makolamarketplace.com` (redirect to `makolamarketplace.com`). Vercel shows an **A record** value for the root (for example `76.76.21.21` or `216.198.79.1`: use the one shown) and the CNAME for `www`.
+    3. Cloudflare: change `@` to that A record and `www` to that CNAME, both **DNS only**. Delete nothing else.
+    4. Check, then tell the monitors:
+
+       ```powershell
+       pnpm check:dns --expect-live
+       node scripts/check-uptime.mjs --root makolamarketplace.com
+       ```
+
+       GitHub → Settings → Secrets and variables → Actions → Variables: add `MAKOLA_DNS_EXPECT_LIVE` = `true`. From then on the production smoke test also checks the root host.
+
+    **Worked if:** both commands end with `ok`, `https://makolamarketplace.com` shows the new landing page and `https://www.makolamarketplace.com` redirects to it, and a test email to your Google Workspace address still arrives. **To go back:** restore the two old records from the export of step 25 (the old site returns within minutes) and remove the variable.
+
+### 7.12 Monitoring, backups and rollback
+
+47. **Uptime monitor [You]** (Q-38). The external monitor is what wakes you up; set it up as in [LAUNCH_READINESS.md §2](LAUNCH_READINESS.md#2-uptime-monitor-q-38). In short: an UptimeRobot account (its free plan allows business use), one **keyword** monitor per host on `https://<host>/api/health`, every five minutes, alert when the keyword `"status":"ok"` is missing, to your phone and email. Add one more on any host that alerts when the keyword `"jobs":"late"` **is present**: it means the scheduled database jobs have stopped or order emails are stuck.
+
+    What `/api/health` says:
+
+    | Field | Meaning when it is not "ok" |
+    |---|---|
+    | `database` | The database did not answer. The whole site is down (503) |
+    | `server` | The server's secret key is missing or refused: nobody can sign in (503) |
+    | `jobs` | `late`: a job that runs every minute has not succeeded for five minutes, or an email has waited 15 minutes |
+    | `live` | `false` is normal for an app behind the launch switch |
+    | `version` | The deployed commit |
+
+48. **The repository's own check.** GitHub → Settings → Secrets and variables → Actions → Variables:
+
+    | Variable | Value |
+    |---|---|
+    | `MAKOLA_UPTIME_ROOTS` | `staging.makolamarketplace.com` now; after step 46, `makolamarketplace.com staging.makolamarketplace.com` |
+    | `MAKOLA_DNS_ROOT` | `makolamarketplace.com` |
+
+    The `Uptime` workflow then checks every host every two hours and DNS every morning, and GitHub emails you when a run fails. It is a second opinion, not the pager.
+
+49. **Error reports (optional).** Create a Sentry project, add its DSN as `NEXT_PUBLIC_SENTRY_DSN` in Vercel (both environments) and deploy. Reports are scrubbed of URLs' query strings, cookies, request bodies and personal data before they leave.
+
+50. **Backups.** On the Pro plan Supabase keeps a daily backup of each database for seven days: the project → Database → Backups. Product photos are not in it (keep your originals). Do the restore drill on **staging** before the launch and every quarter ([LAUNCH_READINESS.md §3](LAUNCH_READINESS.md#3-backup-and-restore-drill-g-3)). Point-in-time recovery (about $100 a month) can be added later if a day's orders become too much to lose.
+
+51. **Rolling back the app.** A deployment that misbehaves is replaced by the previous one in about a minute: Vercel → project → **Deployments** → the last good Production deployment → **⋯ → Instant Rollback**. Vercel then stops moving the production domains to new deployments by itself: after the fix is deployed, open that new deployment → **⋯ → Promote to Production**.
+
+    The database is not rolled back with it. That is why every migration must keep the previous app version working, and why each release goes to staging first.
+
+52. **Rolling back the database.** Prefer a new migration that corrects the problem, deployed the usual way. Restoring a backup (Database → Backups → Restore) is for lost or damaged data only: it returns the whole database to that moment, so every order placed since is lost, and it takes the site down while it runs. Before a restore: pause online ordering, note the orders taken since the backup, and re-enter them afterwards as after an outage ([LAUNCH_READINESS.md §6](LAUNCH_READINESS.md#6-internet-outage-the-manual-fallback-g-10-adr-039)).
+
+53. **Every later release.**
+
+    ```powershell
+    git switch staging
+    # ...the change, committed...
+    git push origin staging          # CI, then staging deploys by itself
+    # check the change on staging
+    git switch main
+    git merge --ff-only staging
+    git push origin main             # CI only
+    ```
+
+    Then Actions → Deploy → Run workflow → `main` → `deploy production`.
+
+    Quarterly: `pnpm check:dns`, look for DNS names that no longer point at anything you run (R-12), and rotate the Vercel and Supabase tokens (make the new one, replace the GitHub secret, delete the old one).
+
+### 7.13 Later switches
+
+Each of these is off at the Kitchen launch and has its own short procedure.
+
+| Feature | To turn it on |
+|---|---|
+| **Card payment** (ADR-074, Q-02) | In Stripe add the endpoint `https://kitchen.makolamarketplace.com/api/webhooks/stripe` with the events `payment_intent.*`, `charge.succeeded`, `charge.updated`, `charge.refund.updated`, `refund.*` and `charge.dispute.*`. In Vercel set `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `PAYMENTS_SWEEP_SECRET` (a value made as in step 21) and, with live keys, `MAKOLA_PAYMENTS_LIVE=true`. In the Supabase SQL Editor create the Vault secrets `payments_sweep_url` (`https://kitchen.makolamarketplace.com/api/payments/sweep`) and `payments_sweep_secret` (the same value as `PAYMENTS_SWEEP_SECRET`) with `select vault.create_secret('<value>', '<name>');`. Deploy, then Admin → Location → Ordering → Card payment. Test on staging with test keys first |
+| **Bot protection** (ADR-077) | Only if fake sign-ups or guest orders appear: a Cloudflare Turnstile widget for the `kitchen.` and `store.` hosts, then `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in Vercel, and deploy ([LAUNCH_READINESS.md §7](LAUNCH_READINESS.md#7-bot-protection-turnstile)). The faster switch is Admin → Location → Ordering → guest checkout off |
+| **Continue with Google** (ADR-055) | Google OAuth credentials; in both `remotes` blocks of `supabase/config.jsonc` set `external.google.enabled` to `true` and give the `Deploy` workflow `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET`; `MAKOLA_GOOGLE_SIGN_IN=true` in Vercel. This needs a small change to the workflow: ask for it |
+| **The Store** | Phase 5. Until then `store.` is not in `MAKOLA_LIVE_APPS` |
+| **Printing** | Phase 3b, after ADR-029 and the hardware test (§9) |
+
+### 7.14 What has and has not been verified (2026-12-22)
+
+| Verified locally | Not verified: needs the hosted accounts |
+|---|---|
+| Every migration applies to an empty database; the test suites pass on it | The first `supabase db push` to a hosted project (extensions and scheduled jobs are the standard hosted ones) |
+| The first-admin command on an empty database: temporary password, forced change, authenticator, first invitation | The same against a hosted project's Auth API |
+| `01_business.sql` loads on an empty database; a second run changes nothing | `supabase config push` of the `remotes` block (the file validates, including the SMTP values) |
+| Order emails end to end on the local stack: order → queue → every-minute job → function → SMTP; the function's SMTP sign-in check; the deploy step's Vault part and value checks | The function's deployment and secrets on a hosted project, and SMTP on port 465 from the hosted Edge runtime |
+| The flags of every CLI command in the workflows, against the installed versions | The Vercel custom environment `staging`, its domains and the manual production start on GitHub |
+| A build with production settings: it refuses a missing project ref or key; the launch switch shows holding pages; unknown hosts get 404 | CI on GitHub's Linux machines (the first run is step 24) |
+| The end-to-end tests, against the dev server and against a production build | Real DNS, certificates and cookies on `makolamarketplace.com` (the staging checks of step 33) |
+
+The first staging deployment (step 28) is where the right-hand column gets proven, one step at a time, with nothing at stake.
 
 ---
 
@@ -514,14 +949,19 @@ The full specification is in [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md §4](LOCAL_
 | KDS shows "Offline" or "Reconnecting" | The tablet lost Wi-Fi or the internet, or WSS to Supabase is blocked | Check the location network (§9). Actions stay disabled until a fresh snapshot loads |
 | KDS on a LAN tablet will not pair or stay awake | The tablet is using HTTP on a non-localhost host | Use the tunnel option (§3.7) |
 | Bridge status page says "cloud unreachable" | Outbound 443 blocked, TLS inspection, or a wrong clock | Check §9; see the bridge log in `C:\ProgramData\Makola\Bridge\logs` |
-| Auth email link opens the landing page or says "redirect URL not allowed" | Redirect URL missing from `supabase/config.jsonc` (local) or the dashboard list (prod) | Add the exact `/auth/confirm` URL for that host (§5.2); restart `pnpm db:start` locally |
+| Auth email link opens the landing page or says "redirect URL not allowed" | Redirect URL missing from `supabase/config.jsonc`: the top level (local) or the `remotes` block (staging, production) | Add the exact `/auth/confirm` URL for that host (§5.2); locally restart the stack (`pnpm db:stop`, `pnpm db:start`); for a hosted project, deploy |
 | Auth emails never arrive locally | Local Supabase does not send real email | Open Mailpit at http://127.0.0.1:55324 |
 | Server Action fails with "Invalid Server Actions request" | Request `Origin` does not match the host, often from a proxy rewriting `Host` | Behind a trusted proxy set `MAKOLA_TRUST_FORWARDED_HOST=true` and make sure the proxy sends `X-Forwarded-Host` |
 | Session cookie not set in production | Cookie marked `Secure` on HTTP, or domain not yet on HTTPS | Wait for the certificate; never disable `Secure` in production |
-| A host shows "… is opening soon" or "… is not open yet" | Expected: the app is not in `MAKOLA_LIVE_APPS` for this deployment (ADR-048) | Add it to the variable and redeploy, only at its launch |
-| Build fails with "Invalid Makola environment configuration" | The environment guard (§4): a missing `SUPABASE_PROJECT_REF`, a URL for another project, or a production build on another root | Fix the Vercel variables for that environment |
-| `Deploy` fails at "Check the environment is configured" | A GitHub environment variable or secret is missing, or the `remotes` block for that ref is still commented out | §7.7 steps 5 and 8 |
-| Certificate pending on Vercel | DNS not propagated, or a CAA record blocks Let's Encrypt | Check `dig kitchen.makolamarketplace.com`; allow `letsencrypt.org` in CAA |
+| A host shows "… is opening soon" or "… is not open yet" | Expected: the app is not in `MAKOLA_LIVE_APPS` for this deployment (ADR-048) | Add it to the variable and deploy, only at its launch (§7.10, §7.11) |
+| Build fails with "Invalid Makola environment configuration" | The environment guard (§4): a missing `SUPABASE_PROJECT_REF`, a URL for another project, or a production build on another root | Fix the Vercel variables for that environment (§4.1, §4.5) |
+| `Deploy` fails at "Check the environment is configured" | A GitHub secret or variable is missing (the message names it), or the Supabase project refs are not recorded in the repository | §7.6 steps 22 and 23 |
+| A staging page asks for a Vercel login | Vercel Authentication is on for the project | §7.5 step 15 |
+| Order emails do not arrive; `/api/health` says `"jobs":"late"` | The order-email function, its secrets or the two Vault secrets are missing, or the SMTP account refuses the sign-in | Re-run the `Deploy` workflow and read its "Order emails" step; Supabase → Edge Functions → `notify-outbox` → Logs |
+| `/api/health` answers 503 with `"server":"down"` | `SUPABASE_SECRET_KEY` in Vercel is missing, mistyped or another project's | Correct it for that environment (§4.1) and deploy |
+| A staff member is told the username or password is incorrect although it is right | Five wrong tries in 15 minutes lock that username for 15 minutes | Wait 15 minutes. An admin can reset the password in Admin → Staff |
+| The only admin lost the authenticator app | No other admin can help | Supabase → Authentication → Users → that staff user → remove the MFA factor. The next sign-in asks to set up the authenticator again |
+| Certificate pending on Vercel | DNS not propagated, or a CAA record blocks Let's Encrypt | `pnpm check:dns`; set the record to DNS only; allow `letsencrypt.org` in CAA |
 | `pnpm db:start` fails | Docker Desktop not running, or ports 55320–55329 taken | Start Docker; `pnpm db:stop`; check `netstat -ano \| findstr 553`. Stop only this project's stack: another project's `supabase_*` containers are not ours |
 
 ## 11. Location hostnames and the Local Operations Server (ADR-044; approved, built after K1)

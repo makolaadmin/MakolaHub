@@ -11,3 +11,5 @@ apps/web/public/
 **/next-env.d.ts
 playwright-report/
 test-results/
+# Editor and agent tooling settings (written by the tools themselves)
+.claude/

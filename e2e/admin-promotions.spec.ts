@@ -96,6 +96,8 @@ test("the manager makes a $5 promo code and a menu banner", async () => {
   await expect(bannerPanel).toBeHidden();
   await expect(manager.getByRole("row").filter({ hasText: BANNER })).toBeVisible();
 
+  // With reduced motion nothing is mid-animation when axe reads the colours (as a11y.spec).
+  await manager.emulateMedia({ reducedMotion: "reduce" });
   const results = await new AxeBuilder({ page: manager }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(results.violations).toEqual([]);
 });
@@ -125,6 +127,8 @@ test("the menu shows the banner and the offer, and checkout takes the code", asy
   await expect(page.getByText(`${CODE} applied`)).toBeVisible();
   await expect(page.getByText(`Code ${CODE}`)).toBeVisible();
 
+  // With reduced motion nothing is mid-animation when axe reads the colours (as a11y.spec).
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(results.violations).toEqual([]);
 });

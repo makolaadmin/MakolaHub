@@ -1,7 +1,13 @@
 // @makola/database: generated types and connection settings. The secret-key client
 // lives in the separate `@makola/database/admin` entry point (server only).
 export type { Database, Json } from "./types.gen";
-export { parseSupabasePublicEnv, readSupabasePublicEnv, SupabaseEnvError, type SupabasePublicEnv } from "./env";
+export {
+  parseSupabasePublicEnv,
+  readSupabasePublicEnv,
+  supabaseServerEnvProblems,
+  SupabaseEnvError,
+  type SupabasePublicEnv,
+} from "./env";
 
 import type { Database } from "./types.gen";
 
