@@ -1232,7 +1232,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 - **Tills are `pos_terminal` devices.** A till is bound to the location, not to an outlet, and has the capability `pos.station`. Any computer, laptop or tablet can be one. A manager adds it in Admin → Devices (**Add POS till**) and pairs it at `pos./pair` with the one-time code (ADR-056 rules). The token sits in the `mk-device` cookie of the pos host: HttpOnly, `SameSite=Strict`, `Path=/`, 400 days. The till pairing page refuses a Kitchen-display code, and the KDS pairing page refuses a till code. The code is used up either way.
 - **The cashier's permissions, not the till's.** `private.pos_terminal(location)` checks the token: a till, active, of this location, with the previous hash accepted during the rotation grace. It records the till in the setting `makola.pos_terminal_id`, **not** `makola.device_id`, so `private.has_permission` keeps answering for the signed-in cashier. A till grants nothing by itself. A trigger stamps `orders.pos_device_id` (channels pos and phone) and `payments.collected_on_device_id`. Order events record the cashier as the actor, with the till as the device.
 - **Where a till is required.** Placing a pos or phone order (`private.order_context`), and recording a counter payment unless the person is fulfillment staff at every outlet of the order, so the Kitchen's Take payment in Admin keeps working. The rule applies where `locations.require_registered_pos_terminal` is true (the default). The errors are `MAKOLA_DEVICE_UNAUTHORIZED` (no till, unknown, or another location's) and `MAKOLA_DEVICE_REVOKED`. On such an error the register shows "This device is not a till" or "This till was disconnected".
-- **Kitchen and Store from the start (Q-14).** The Store outlet is `pos_enabled`, but the Store site stays closed until Phase 5. Store items are handed over at the counter (`counter_handover`, completed at once). A phone order cannot contain them. A mixed sale is **one** order with one group per division (`1089-K`, `1089-S`). Each cashier sees only the outlets they may sell for, and the server refuses a crafted line for any other outlet.
+- **Kitchen and Store from the start (Q-14).** The Store outlet is `pos_enabled`, but the Store site stays closed until Phase 5. Store items are handed over at the counter (`counter_handover`, completed at once). A phone order cannot contain them *(since ADR-094 it can, as a pickup)*. A mixed sale is **one** order with one group per division (`1089-K`, `1089-S`). Each cashier sees only the outlets they may sell for, and the server refuses a crafted line for any other outlet.
 - **The idle lock is enforced by the database.**
   - `private.staff_sessions.pos_active_at` records the last activity. After `private.pos_idle_minutes()` (10) without activity, every POS read and write raises `MAKOLA_POS_LOCKED`.
   - The register reports activity with `api.pos_touch`, at most once a minute, and locks itself with `api.pos_lock`.
@@ -1293,7 +1293,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 **Decision.**
 1. **Groups by job.** Dashboard and Orders at the top; Catalogue (Products, Categories, Modifiers); Customers; Inventory; Finance; Devices (Kitchen displays, Printers and devices; the "POS terminals · Soon" item was removed on 2026-12-22, since tills are added on Printers and devices; *one Devices link since ADR-091*); Location (Opening hours, Pickup settings); Facilities (Assets, Maintenance); Administration (Settings, Notifications, Staff, Roles and permissions, Approvals, Audit log). The Business, Point of sale and Resources groups are gone. A group of one is a top-level link (`components/admin/admin-nav.ts`).
-2. **Division switch.** A Kitchen / Store segmented control in the Admin top bar decides which division Orders and Catalogue show. It appears only for staff who manage more than one division (`admin.kitchen`, `admin.store`). The division comes from the path, else the division last used, by the switch or by opening one of its pages (kept in the page, and in a plain preference cookie for the next load: `mk-admin-division`; not a session, holds only `kitchen` or `store`), else the first. A division without the page yet shows the module as "Soon". The switch is navigation only: each division's pages keep `requireWorkspace` and the database checks every row.
+2. **Division switch.** A Kitchen / Store segmented control in the Admin top bar decides which division Orders and Catalogue show. *(Removed 2026-12-23: each page makes the choice itself, ADR-093.)* It appears only for staff who manage more than one division (`admin.kitchen`, `admin.store`). The division comes from the path, else the division last used, by the switch or by opening one of its pages (kept in the page, and in a plain preference cookie for the next load: `mk-admin-division`; not a session, holds only `kitchen` or `store`), else the first. A division without the page yet shows the module as "Soon". The switch is navigation only: each division's pages keep `requireWorkspace` and the database checks every row.
 3. **Landing by role.** Sign-in lands on the first application the caller's **roles** open (Admin before POS). Access that comes only from an individual grant (`staff_permission_grants`) shows in the app switcher but never decides the landing, so a cashier with a receiving grant still lands on the register. `api.my_workspaces()` returns `via_role` per instance (migration 0027); the default workspace still wins when set.
 4. **Continue, not Choose an app.** "Continue" on the sign-in page (already signed in) and on the two-step page (already verified) runs the same landing (`continueToLanding`). Choose an app stays a fallback, linked only from the 403 page.
 5. **Receiving is its own permission.** `inventory.receive` (record deliveries against purchase orders; not sensitive, no MFA) is split from `inventory.adjust` (corrections, write-offs, count results; MFA). Division managers and platform admins hold both. A cashier can be granted `admin.access` + `inventory.receive` for one division and location, with a reason and an expiry, without an authenticator.
@@ -1649,7 +1649,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 - **Shared money is split with one rule.** `private.split_cents(total, weights)` divides cents by weight with the largest remainder, ties going to the earlier weight, so the parts always add back to the whole.
   - **Payments.** Each completed group gets a share of what was paid on its order, split by group total. "What was paid" counts succeeded, refunded or partly refunded payments, not the pay-at-pickup placeholder, and is capped at the order total. The group's share is then split across the order's payments by amount. What no payment covers shows as **Not paid**.
   - **Refunds.** Refunds settled in the range (`settled_at`) are split across the order's groups by group total, the same way. A refund on a completed sale is subtracted in **After refunds**. A refund on a cancelled order is shown apart, because it was never a sale.
-- **The page.** Admin → Finance → Reports (`/kitchen/reports`, workspace `admin.kitchen`). The database refuses Kitchen staff, who see "Reports are for managers". The page has:
+- **The page.** Admin → Finance → Reports (`/kitchen/reports`, workspace `admin.kitchen`; since ADR-093 `/reports`, for both divisions). The database refuses Kitchen staff, who see "Reports are for managers". The page has:
   - a range select kept in the URL: Today, Yesterday, Last 7 days (the default), Last 30 days, This month, Last month, Custom;
   - four key figures: net sales, orders, average order, average prep;
   - net sales by day as columns, beside a Money card that runs from gross to after refunds;
@@ -1667,11 +1667,11 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Consequences.**
 - **Every visit computes the report.** If a long range becomes slow, add a daily summary table filled from the same rules.
 - **Sales and refunds are dated differently.** Sales fall on the day they are handed over, refunds on the day they settle. A refund that settles later lowers that later range's After refunds, not the original day's.
-- **One Kitchen outlet today.** The page reports on the first active Kitchen outlet among the caller's locations, as Settings does. An outlet picker comes with a second outlet, and the Store's reports come with the Store (Phase 5). A location-wide till cash-up across Kitchen and Store is not part of this (R-67).
+- **One outlet per division today.** The page reports on each division's first active outlet among the caller's locations, as Settings does. An outlet picker comes with a second outlet. (The Store's reports came with M5.1, both together with ADR-093.) A location-wide till cash-up across Kitchen and Store is not part of this (R-67).
 - **Tests.**
-  - pgTAP `27_sales_reports` (56): a fixture across the change to summer time, with order discounts, line discounts, tax, a fee, a tip, a part-paid shared Kitchen and Store order, split cash and card, and refunds on a sale, on a shared order and on a cancelled order. Every table reconciles to the cent; the tests also cover the edges of the range and the permissions.
+  - pgTAP `27_sales_reports` (56, 76 since ADR-093): a fixture across the change to summer time, with order discounts, line discounts, tax, a fee, a tip, a part-paid shared Kitchen and Store order, split cash and card, and refunds on a sale, on a shared order and on a cancelled order. Every table reconciles to the cent; the tests also cover the edges of the range and the permissions.
   - Vitest `reports.test.ts`: ranges, durations, CSV escaping.
-  - e2e `reports` (6): the figures and the Money card equal the order tables; the chart works by keyboard; the By item export equals the order tables; axe passes on three tabs; a backwards range is refused; Kitchen staff are refused.
+  - e2e `reports` (6, 7 since ADR-093): the figures and the Money card equal the order tables; the chart works by keyboard; the By item export equals the order tables; axe passes on three tabs; a backwards range is refused; Kitchen staff are refused.
 
 
 ## ADR-079 — Promotions: automatic offers, promo codes, points for money off, and menu banners
@@ -1853,7 +1853,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 ## ADR-083 — The Kitchen and the Store launch together
 
-**Status: Accepted (owner decision, 2026-12-22). Being built: roadmap Phase 5, moved before the launch (M3.9); M5.1 (Store in Admin), M5.2 (Store site, ADR-084), M5.3 (joint checkout, ADR-085) and M5.4 (one order, two parts, ADR-090) are done.** Accepts ADR-057. Changes the owner decision of 2026-12-21 that the Kitchen launches first. Amends ADR-052 (when the collection deadline starts).
+**Status: Accepted (owner decision, 2026-12-22). Being built: roadmap Phase 5, moved before the launch (M3.9); M5.1 (Store in Admin), M5.2 (Store site, ADR-084), M5.3 (joint checkout, ADR-085), M5.4 (one order, two parts, ADR-090) and M5.5 (the Store's packing display, ADR-095) are done.** Accepts ADR-057. Changes the owner decision of 2026-12-21 that the Kitchen launches first. Amends ADR-052 (when the collection deadline starts).
 
 **Context.** The owner's manager wants more finished before the launch, and the owner decided that groceries are sold online from launch day. The order core already takes one order with one group per division (ADR-007). Checked on 2026-12-22: only three database functions name the Kitchen (`api.save_offering`, `private.check_kitchen_offering`, `private.order_context`), and stock, orders, hours, offers and displays already work per division or per outlet. What is missing is mostly screens: Admin has one Store page with nothing to manage, `store.` shows "Coming soon", and checkout takes Kitchen lines only.
 
@@ -2022,11 +2022,98 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Context.** Receiving, Adjustments and Stock counts were three menu links and also tabs of the same list, and Sales was only a tab. Choosing Sales opened a page with no link of its own, so the menu lit up Stock levels and the owner thought they had been sent there. Receiving also did not receive anything: stock is received on Stock levels.
 
 **Decision.**
-1. **Two working links in Inventory:** Stock levels (see, receive, adjust and count) and **Stock history** (`/kitchen/stock/history`, `/store/stock/history`), with the tabs All, Received, Adjustments, Counts and Sales. The tab is `?show=` in the address, so the menu stays on Stock history whichever is chosen.
+1. **Two working links in Inventory:** Stock levels (see, receive, adjust and count) and **Stock history** (`/kitchen/stock/history`, `/store/stock/history`; `/stock/history` for both since ADR-093), with the tabs All, Received, Adjustments, Counts and Sales. The tab is `?show=` in the address, so the menu stays on Stock history whichever is chosen.
 2. **All is new and comes first.** The database could already return every kind.
 3. The old addresses (`/stock/received`, `adjustments`, `counts`, `sold`) redirect to their tab.
 4. Suppliers, Purchase orders and Transfers stay "Soon".
 
-**Consequences.** No migration. Weighed items now show their unit in the list ("+12.35 lb"), which ADR-089 promised and the list left out. Known limit, as before: "Show more" continues from the time of the last row, so when more than one change was recorded at the same moment (one order with several tracked items) and the 50th row falls between them, the rest of that moment is not listed.
+**Consequences.** No migration. Weighed items now show their unit in the list ("+12.35 lb"), which ADR-089 promised and the list left out. Known limit, as before: "Show more" continues from the time of the last row, so when more than one change was recorded at the same moment (one order with several tracked items) and the 50th row falls between them, the rest of that moment is not listed. *(Fixed by ADR-093.)*
 
 **Tests.** Vitest `stock.test.ts` and `admin-nav.test.ts`; e2e `store-admin`, `stock` and `staff`.
+
+## ADR-093 — One Admin for the Kitchen and the Store; no division switch
+
+**Status: Accepted (owner, 2026-12-22: "Yes, start with Orders", then "Yes, do the stock pages next", then "Yes, Products next", then "Yes, Reports next", then "Yes, settings next"; and on 2026-12-23, for Staff, Promotions and Rewards, point 13). Built.** Amends ADR-060 §2 (the division switch), ADR-078 (one outlet per report), ADR-083 (Orders, stock, Products and Reports per division) and ADR-092 (the address of Stock history).
+
+**Context.** Someone who runs both divisions saw one at a time: an order with dishes and groceries was split over two lists, and a new Store order gave no alert while the Kitchen was open. The owner asked whether the switch is needed at all. Customers, Staff and Devices already work without it.
+
+**Decision.**
+1. **The choice moves from the top bar to the page.** Lists that can be read together get a filter All, Kitchen, Store (Orders, Stock levels, Stock history, Products); pages whose settings differ get Kitchen and Store tabs (Business, Ordering, Categories); Reports adds both up or shows one. Each page changed on its own, and the switch went with the last one.
+2. **Orders is `/orders`,** one list of both divisions, with the filter and a "Sold by" column. An order with two parts keeps a row for each, next to each other, because each has its own status. The choice is `?show=` in the address, so a refresh, Back and the day picker keep it.
+3. **The new-order alert covers both** whatever the filter says; Show brings the order into view.
+4. **One division, no filter:** a Kitchen or Store manager sees the list as before. The database still decides: `api.division_orders` and `api.outlet_order` return only outlets where the person holds `orders.view`.
+5. **Stock levels is `/stock` and Stock history is `/stock/history`,** each one list with the same filter and column. A product both divisions sell has a line for each, because each has its own stock; the item's panel says whose it is ("48 on hand in the Store"). On Stock history the division is `?show=` and the kind of change is now `?kind=`.
+6. **Two histories read as one.** Each outlet's changes come 50 at a time, so the joint list stops where the first cut-off page does and goes on from there: nothing is skipped or listed twice. This also ends the limit noted in ADR-092, where changes of one order could be lost between two pages.
+7. **Products is `/products`,** one list with the same filter and column. A product both divisions sell has a row for each, because its price, status and photo choice are each division's own. The category filter groups its choices by division and lists one division's when one is chosen.
+8. **A product still belongs to one division,** and the Kitchen's form (sizes, prep time, options) and the Store's (packs, SKU, barcode) stay different. So **New product** opens a menu, "Kitchen dish" or "Store product", while both are listed, and goes straight to the form when the filter names one. `/products/<id>` finds the division from the product and opens it only for staff of that division; a line under the title says whose it is. Cancel and Save return to the list with the same filter.
+9. **Reports is `/reports`,** All, Kitchen or Store beside the range. All is worked out in the database, not by adding two reports in the browser: `api.sales_report_together(outlets, from, to)` (migration 0082) and `api.sales_report` share one body, `private.sales_report_for`, and `reports.view` is checked at every outlet asked for.
+   - **Money adds up exactly:** every amount under All is the Kitchen's plus the Store's, to the cent.
+   - **An order with two parts counts once,** so All can show fewer orders than the two sides added, and its average order is net sales over those orders. A line on By day says so.
+   - **Prep times are taken over every part,** because a median cannot be worked out from two medians.
+   - **A payment for both parts is whole again** under All, and so is a refund. A refund that falls on a completed and on a cancelled part takes two rows, because only the first lowers the sales.
+   - By item, Refunds and Cancellations have a "Sold by" column. The file is named for the choice (`makola-all-by-item-…`). Outlets that differ in currency or time zone are refused, not added.
+10. **The switch is gone** from the top bar (2026-12-23), and the sidebar is the same whichever side was used last. **Business, Ordering and Categories** keep an address for each side (`/kitchen/hours`, `/store/hours`) joined by **Kitchen** and **Store** tabs under the title, shown only to someone who may open both. Their sidebar link opens the side last used (the `mk-admin-division` cookie, a preference). Ordering asks **Leave without saving?** when a tab would lose changes. The foot of the sidebar names both sites, "View Kitchen site" and "View Store site".
+11. The old addresses (`/kitchen/orders`, `/store/orders`, an order's page under them, `/kitchen/stock…`, `/store/stock…`, `/kitchen/products…`, `/store/products…`, `/kitchen/reports`, `/store/reports` with their range, and `/kitchen/promotions`, `/store/promotions` with their tab) redirect. Another division's order is now "not found" (404), not "no access" (403).
+12. **Promotions is `/promotions`,** one list with a "Where" column and **no filter** (owner). Whose a new offer, code or banner is, is chosen first in its panel, Kitchen or Store, and cannot change afterwards; what it applies to follows the choice, and the message says where it went. Only the divisions where the person holds `promotions.manage` are offered. The limit of three banners and the order of banners stay each division's own. If one division's list cannot be read the page says so, rather than showing half.
+13. **Staff stays one list of people** (owner: "it is just staff"), with All, Kitchen, Store beside the search for whoever sees both. A role for every division (the admin, a location's manager) counts in each; someone without a role shows under All only. **Rewards** is one page without a choice: only the Kitchen has a programme.
+
+**Consequences.** One migration, for Reports (0082); the other pages needed none. A refund or chargeback on a two-part order, which both outlets report, is listed once. The table's columns have set widths, so choosing a filter moves nothing, and a wide table now scrolls inside its card instead of widening the page on small screens. Someone with `inventory.view` in one division finds both stock links whichever division they were last in.
+
+**Tests.** pgTAP `27_sales_reports`; Vitest `orders-view.test.ts`, `stock.test.ts`, `product-paths.test.ts`, `reports.test.ts` and `admin-nav.test.ts`; `staff.test.ts`; e2e `store-admin`, `reports`, `promotions`, `settings`, `auth`, `order-parts`, `admin`, `kds`, `payments`, `stock`, `staff`, `a11y` and `security`.
+
+## ADR-094 — Phone orders can include Store items, for pickup
+
+**Status: Accepted (owner, 2026-12-22: "Yes, allow them").** Amends ADR-033 and ADR-058 (Store items on the till were only handed over at the counter, so a phone order could not contain them).
+
+**Context.** A caller who wanted a dish and a grocery item could not order both: the till refused the Store item. Online, one order already holds both parts for one pickup (ADR-057, ADR-090).
+
+**Decision.**
+1. The Store outlet takes `pickup` at the till as well as `counter_handover` (migration 0081, data only).
+2. **The order type decides.** A walk-in's Store items are still handed over at once. On a phone order they are a pickup, at the same time as the Kitchen's part. The database still refuses `counter_handover` on a phone order.
+3. **The kitchen screen shows only the Kitchen's part,** with "Also in this order: Makola Store (n), handled separately". Staff pack the Store's part from Admin → Orders.
+4. If the pickup method is switched off for an outlet at the till, a phone order with its items is stopped with a message that says what to do.
+
+**Consequences.** No schema change. A later order reaches the kitchen screen under "Scheduled later" from 4 hours before its start (ADR-056), as before.
+
+**Tests.** pgTAP `13_pos_register`; Vitest `cart.test.ts`; e2e `pos` (a phone order with both parts, days ahead and as soon as possible, watched on a paired kitchen screen).
+
+## ADR-095 — The Store's packing display
+
+**Status: Accepted (owner decisions, 2026-12-23). Built (M5.5).** Applies ADR-083 §3. Amends ADR-064 (who manages displays) and ADR-091 §4 (a Store manager now has Devices).
+
+**Context.** A mixed order's groceries are packed in the shop while its food is cooked. The Kitchen display already reads one outlet's groups (ADR-028), so a screen at the Store outlet shows only the Store's part, and a Kitchen screen never shows it. What it lacked was a way to pack: a grocery order is a list to pick, not a dish to make.
+
+**Decision (owner answers, 2026-12-23).**
+1. **A Store screen is a packing display:** the same paired screen at `admin.…/kds`, with the columns **New · Packing · Packed**, "Collected history", and "Do not pack." on a cancelled part.
+2. **A tick per line, saved** (migration 0083, `kds_item_picks`, `api.kds_pick`). Ticks survive a refresh or a dropped connection and show on every Store screen. They are packing progress only: the order, its items and what is owed never change, and the part's version does not move. Lines are ticked while the part is accepted or being packed, on an interactive screen at the part's own outlet. Lines are grouped by the shop's first category, in the categories' order ("Other" last). **Packed** with lines not ticked asks first ("2 lines not ticked." · Packed anyway · Back).
+3. **Two taps: Start packing, then Packed.** `api.kds_start` accepts and starts a new part in one transaction, through the same `private.transition_fulfillment` checks. The Kitchen keeps Accept, Start and Ready.
+4. **A mixed order's Store ticket says how far the Kitchen part is**, never what is in it: "Kitchen part: Not started", "Preparing · ready about 12:40" (started time plus its prep estimate), "Ready since 12:35", "Handed over". A change to one part also signals the screens of the order's other part (no data, ADR-038), and the board's version covers the other part and the ticks, so the line follows within seconds. A Kitchen ticket keeps "Also in this order: Makola Store (n), handled separately".
+5. **Store managers manage the Store's displays.** `displays.manage` at the Store outlet already allowed it in the database (ADR-064); Devices now shows a Store manager the Store's displays only, with **Add display** and **Store display settings** (the same screen-wide settings as Kitchen settings, for the Store outlet). Someone who manages every device chooses **Add device** → Kitchen display or Store display; the type filter's "Kitchen displays" is now **Displays**.
+
+**Not changed.** A display still never creates, edits or cancels an order (ADR-028): a missing item is taken out in Admin → Orders (ADR-090), and the Store ticket says what was taken out. The customer is still told "ready" once, when every part is ready (ADR-090).
+
+**Consequences.** Two device functions are open to the anonymous role, `api.kds_pick` and `api.kds_start`; like `kds_transition`, each needs a paired device token and acts only at that device's outlet. A tick is per line, not per unit. "Ready about" is an estimate from the prep time, not a promise.
+
+**Tests.** pgTAP `40_store_display` (28) and `25_launch_readiness` (the access matrix); Vitest `packing.test.ts` and `scope.test.ts`; e2e `store-display` (smanager adds and pairs a Store display; a mixed order's groceries appear only there and its dish only on a Kitchen screen; ticks are saved; the Kitchen part's progress shows; Packed asks when a line is not ticked).
+
+## ADR-096 — Checkout on the till: Order and Checkout, one cart
+
+**Status: Accepted (owner, 2026-12-23: a switch between taking orders and checking customers out; "Build D").** Amends ADR-058 (every till order was submitted unpaid, then its payment recorded) and ADR-033 (groceries handed over at the counter could leave unpaid). Brings forward part of Phase 6 (change, held sales).
+
+**Context.** The till was made for taking orders: a menu to tap, then Submit. In the shop a cashier scans packs, weighs meat, takes money and gives change, with a line of people waiting. A list of products is in the way there, and an unpaid order for groceries that already left the shop is a loss.
+
+**Decision.**
+1. **One till, two sides, one cart.** A switch, **Order | Checkout**, on the same page. What is in the cart, the customer, the code and the note stay when the side changes. Each till remembers its side (a cookie, `mk-till-side`). The switch shows only to someone who may record a payment.
+2. **Checkout lists no products.** The left holds the sale, newest item first; the right holds the total, a keypad and two buttons, **Card** and **Cash**. There is no Pay step. Six quick items without a barcode sit at the foot (Featured ones first, then Admin's order), and **All** opens the menu.
+3. **A sale and its payment are saved together** (migration 0084, `api.sell_at_counter`): it calls `api.place_order`, then `api.record_counter_payment`, in one transaction. If the payment is refused, no order is left behind. Prices, permissions and the total are still the server's. The till's retry key is per sale, so a lost answer never makes a second sale or a second payment.
+4. **Walk-in groceries are always paid in Checkout.** On the Order side, a walk-in cart with Store items has a **Checkout** button in place of Submit. Kitchen-only orders and phone orders keep Submit and can be paid later. Kitchen food sold in Checkout goes to the kitchen when it is paid.
+5. **Scanners are keyboards.** Digits typed anywhere on the page go to the scan box, and Enter after them looks up the barcode (8 to 14 digits, leading zeros ignored, so a 12-digit UPC matches its 13-digit form). No bridge and no driver. An unknown code says so and changes nothing.
+6. **Waiting sales.** Up to six sales as tabs; **+** holds one and starts another. They live in the till's memory only.
+7. **Earlier unpaid orders** are paid on the same keypad, from Orders (it opens on Unpaid).
+8. **Cards** are charged on the separate card machine; the cashier confirms "Card approved" and the till records it.
+
+**Not included.** Receipts by print or email, a card machine that talks to the till, a customer-facing screen, split payments, the cash drawer, and counting the cash at the end of a shift. EBT/SNAP is not supported.
+
+**Consequences.** `api.pos_catalogue` now carries each size's barcode. A waiting sale is lost when the page is reloaded or the cashier signs out (R-82). A scanner must send Enter after the code (the usual factory setting). Migration 0084 must be applied before this version of the app is deployed.
+
+**Tests.** pgTAP `41_sell_at_counter` (24); Vitest `checkout.test.ts`, `sales.test.ts`; e2e `pos-checkout` (scanning, weights, a waiting sale, change, a lost answer, card, an earlier order, five screen sizes, axe) and `pos` (groceries on the Order side go through Checkout).

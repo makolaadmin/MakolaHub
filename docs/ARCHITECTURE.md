@@ -284,7 +284,7 @@ sequenceDiagram
   A->>SA: signInWithPassword (server)
   SA-->>A: session (account_type staff)
   A-->>M: Set-Cookie mk-staff (host-only, HttpOnly, Secure, Lax)
-  M->>A: GET /kitchen/orders
+  M->>A: GET /orders
   A->>A: getClaims(); requireStaff(); api.my_access() → Kitchen outlet permissions
   A-->>M: page (or 403 message screen)
 ```

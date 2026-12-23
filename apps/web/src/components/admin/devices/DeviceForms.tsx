@@ -575,7 +575,7 @@ export function RevokedList(props: {
             <li key={d.id}>
               <b>{d.name}</b>
               <small className={styles.hint}>
-                {isTill(d) ? "Till" : "Kitchen display"} · added {props.clock(d.created_at)} · revoked{" "}
+                {isTill(d) ? "Till" : "Display"} · added {props.clock(d.created_at)} · revoked{" "}
                 {props.clock(d.revoked_at)}
                 {d.revoke_reason ? `: ${d.revoke_reason}` : ""}
               </small>
@@ -608,17 +608,17 @@ export function KioskGuide() {
       <div className={styles.card}>
         <b>iPad</b>
         <span>
-          Settings → Accessibility → <b>Guided Access</b>: turn it on and set a passcode. Open the kitchen screen,
-          triple-click the top (or side) button and tap Start. The passcode is needed to leave. Also set Settings →
-          Display &amp; Brightness → Auto-Lock → Never.
+          Settings → Accessibility → <b>Guided Access</b>: turn it on and set a passcode. Open the display, triple-click
+          the top (or side) button and tap Start. The passcode is needed to leave. Also set Settings → Display &amp;
+          Brightness → Auto-Lock → Never.
         </span>
       </div>
       <div className={styles.card}>
         <b>Android</b>
         <span>
           Settings → Security → <b>App pinning</b> (on some phones under More security settings): turn it on with Ask
-          for PIN before unpinning. Open the kitchen screen, open Recent apps, tap the app icon and choose Pin. Set
-          Display → Screen timeout to the longest option.
+          for PIN before unpinning. Open the display, open Recent apps, tap the app icon and choose Pin. Set Display →
+          Screen timeout to the longest option.
         </span>
       </div>
       <p className={styles.hint}>

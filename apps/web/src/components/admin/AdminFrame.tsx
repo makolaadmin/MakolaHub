@@ -8,7 +8,6 @@ import { AccountMenu } from "./AccountMenu";
 import { AdminBrand } from "./AdminBrand";
 import { DIVISION_COOKIE, allowedDivisions } from "./admin-nav";
 import { AdminMenuButton, AdminRail } from "./AdminRail";
-import { DivisionSwitch } from "./DivisionSwitch";
 import { TopBarSearch } from "./TopBarSearch";
 import styles from "./admin.module.css";
 
@@ -32,9 +31,8 @@ export async function AdminFrame({ context, children }: { context: StaffContext;
       <header className={styles.topBar}>
         <AdminMenuButton />
         <AdminBrand allowed={allowed} divisions={divisions} remembered={remembered} permissions={permissions} />
-        <DivisionSwitch divisions={divisions} remembered={remembered} />
         {/* Product search on the dashboard only (owner request, 2026-12-21). */}
-        <TopBarSearch divisions={divisions} remembered={remembered} permissions={permissions} />
+        <TopBarSearch permissions={permissions} />
         <span className={styles.topEnd}>
           <AppSwitcher apps={apps} current="admin" />
           <AccountMenu
@@ -42,7 +40,6 @@ export async function AdminFrame({ context, children }: { context: StaffContext;
             username={context.session.username}
             storefronts={storefronts}
             divisions={divisions}
-            remembered={remembered}
           />
         </span>
       </header>

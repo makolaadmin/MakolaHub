@@ -8,9 +8,11 @@ import styles from "./devices.module.css";
 
 export const SETTINGS_FORM_ID = "kitchen-settings";
 
-/** Kitchen settings (ADR-063): what every Kitchen display uses. */
+/** Kitchen settings (ADR-063): what every Kitchen display uses; the Store's packing displays have the same (ADR-095). */
 export function KitchenSettingsForm(props: {
   settings: KitchenSettings;
+  /** "Kitchen" or "Store", in the form's notes. */
+  place: string;
   pending: boolean;
   onBlocked: (blocked: boolean) => void;
   onSave: (s: KitchenSettingsInput) => void;
@@ -59,7 +61,7 @@ export function KitchenSettingsForm(props: {
         });
       }}
     >
-      {!edit ? <p className={styles.barNote}>Only the Kitchen manager can change these.</p> : null}
+      {!edit ? <p className={styles.barNote}>Only the {props.place} manager can change these.</p> : null}
 
       <div className={styles.block}>
         <h3>Ticket timers</h3>
@@ -171,7 +173,7 @@ export function KitchenSettingsForm(props: {
                   ))}
                 </OptionGroup>
               ) : (
-                <p className={styles.hint}>Nobody works in this Kitchen yet.</p>
+                <p className={styles.hint}>Nobody works in this {props.place} yet.</p>
               )
             ) : (
               <p className={styles.hint}>

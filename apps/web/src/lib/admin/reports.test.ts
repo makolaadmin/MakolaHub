@@ -7,6 +7,7 @@ import {
   daysBetween,
   formatDuration,
   rangeLabel,
+  reportsPath,
   resolveRange,
   toCsv,
 } from "./reports";
@@ -83,6 +84,15 @@ describe("CSV export", () => {
     expect(csvCell("Jollof Rice")).toBe("Jollof Rice");
   });
 
+  it("keeps the division and the range in the address", () => {
+    expect(reportsPath("all")).toBe("/reports");
+    expect(reportsPath("store", { range: "30d" })).toBe("/reports?show=store&range=30d");
+    expect(reportsPath("kitchen", { range: "custom", from: "2026-03-07", to: "2026-03-08" })).toBe(
+      "/reports?show=kitchen&range=custom&from=2026-03-07&to=2026-03-08",
+    );
+    expect(reportsPath("all", { range: undefined })).toBe("/reports");
+  });
+
   it("quotes commas, quotes and line breaks; numbers stay numbers", () => {
     expect(csvCell('Stew, "large"')).toBe('"Stew, ""large"""');
     expect(csvCell("two\nlines")).toBe('"two\nlines"');
@@ -97,7 +107,7 @@ describe("CSV export", () => {
   });
 
   it("names the file safely", () => {
-    expect(csvFileName("Kitchen", "By item", "2026-03-07", "2026-03-13")).toBe(
+    expect(csvFileName("kitchen", "By item", "2026-03-07", "2026-03-13")).toBe(
       "makola-kitchen-by-item-2026-03-07-to-2026-03-13.csv",
     );
   });

@@ -1,22 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Search, X } from "lucide-react";
-import {
-  Button,
-  Dialog,
-  EmptyState,
-  Field,
-  IconButton,
-  Input,
-  Money,
-  Notice,
-  SegmentedControl,
-  Textarea,
-} from "@makola/ui";
+import { Plus, X } from "lucide-react";
+import { Button, Dialog, Field, IconButton, Money, Notice, SegmentedControl, Textarea } from "@makola/ui";
+import { SearchField } from "@makola/ui/pos";
 import { listOrders, voidOrder, voidWithApproval, type ManagerCredentials, type PosFailure } from "@/lib/pos/actions";
 import { ManagerFields, NO_MANAGER } from "./PosApproval";
-import { formatWeight } from "@/lib/pos/cart";
+import { formatWeight, readablePhone } from "@/lib/pos/cart";
 import type { PosAddon, PosOrder, PosRegisterInfo } from "@/lib/pos/types";
 import { PosPayment } from "./PosPayment";
 import { GroupChip, PaymentPill, timeOf } from "./status";
@@ -35,17 +25,21 @@ interface Props {
   readonly onFailure: (failure: PosFailure) => void;
   /** Start adding items to an open order (ADR-080). */
   readonly onAddItems: (addon: PosAddon) => void;
+  /** Checkout takes the payment on its own keypad instead of the dialog (ADR-096). */
+  readonly onCollect?: (order: PosOrder) => void;
 }
 
 /** Fulfillment statuses the kitchen has not finished: an order with one takes add-ons. */
 const OPEN_GROUP = new Set(["held", "pending", "accepted", "preparing"]);
 
 /**
- * Today's POS orders (FR-P-12) and the unpaid list (FR-P-21). Each order shows
+ * Today's POS orders (FR-P-12) and the unpaid list (FR-P-21), in the
+ * middle of the till, in place of the menu (owner request, 2026-12-22): the sidebar, the customer
+ * and the cart stay. Each order shows
  * the whole transaction with every group's live status; payment and, for
  * supervisors, voiding an unpaid order happen from its detail.
  */
-export function PosOrders({ info, live, view, focusId, onView, onClose, onFailure, onAddItems }: Props) {
+export function PosOrders({ info, live, view, focusId, onView, onClose, onFailure, onAddItems, onCollect }: Props) {
   const timezone = info.location?.timezone ?? "America/Chicago";
   const [query, setQuery] = useState("");
   const [orders, setOrders] = useState<PosOrder[] | null>(null);
@@ -79,7 +73,8 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
 
   useLive(live, () => void load(), true);
 
-  const selected = orders?.find((o) => o.id === selectedId) ?? null;
+  // The first order is open until one is chosen, so the right side is never empty.
+  const selected = orders?.find((o) => o.id === selectedId) ?? orders?.[0] ?? null;
   const replace = (order: PosOrder) =>
     setOrders((current) => current?.map((o) => (o.id === order.id ? order : o)) ?? current);
   const outletOf = (id: string) => info.outlets.find((o) => o.id === id);
@@ -107,30 +102,32 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
   const voidsAlone = (o: PosOrder) => o.groups.every((g) => outletOf(g.division_location_id)?.can_void);
 
   return (
-    <section className={styles.orders} aria-labelledby="pos-orders-title">
-      <header className={styles.ordersHead}>
-        <h2 id="pos-orders-title">{view === "unpaid" ? "Unpaid orders" : "Today's orders"}</h2>
+    <section className={styles.menu} aria-labelledby="pos-orders-title">
+      <div className={styles.chips}>
+        <h2 id="pos-orders-title" className={styles.visuallyHidden}>
+          Orders
+        </h2>
+        <div className={styles.find}>
+          <SearchField
+            label="Search orders by number, name or phone"
+            placeholder="Number, name or phone"
+            value={query}
+            onChange={setQuery}
+          />
+        </div>
         <SegmentedControl
           label="Which orders"
+          className={styles.divisions}
           value={view}
           onChange={onView}
           options={[
-            { value: "mine", label: "My orders" },
-            ...(info.can_view_all ? [{ value: "all" as const, label: "All POS orders" }] : []),
+            { value: "mine", label: "Mine" },
+            ...(info.can_view_all ? [{ value: "all" as const, label: "All" }] : []),
             { value: "unpaid", label: "Unpaid" },
           ]}
         />
-        <div className={styles.searchSlot}>
-          <Input
-            aria-label="Search orders by number, name or phone"
-            placeholder="Number, name or phone"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            leadingIcon={<Search />}
-          />
-        </div>
         <IconButton label="Close orders" icon={<X />} onClick={onClose} />
-      </header>
+      </div>
       {error ? (
         <Notice tone="bad" live>
           {error}
@@ -148,18 +145,18 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
                 <button
                   type="button"
                   className={styles.orderRow}
-                  aria-current={o.id === selectedId || undefined}
+                  aria-current={o.id === selected?.id || undefined}
                   onClick={() => setSelectedId(o.id)}
                 >
                   <span className={styles.orderNumber}>{o.number}</span>
                   <span>
                     {o.customer ?? "Walk-in"}
-                    {o.addon_to ? <span className={styles.addonTag}>Add-on to {o.addon_to}</span> : null}
                     <span className={styles.orderMeta}>
                       {" · "}
                       {timeOf(o.placed_at, timezone)}
                       {o.placed_by_me ? "" : ` · ${o.placed_by ?? ""}`}
                     </span>
+                    {o.addon_to ? <span className={styles.addonTag}>Add-on to {o.addon_to}</span> : null}
                   </span>
                   <Money cents={o.total_cents} />
                   <span className={styles.orderChips}>
@@ -186,7 +183,7 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
                 {selected.order_ref} · {timeOf(selected.placed_at, timezone)} ·{" "}
                 {selected.channel === "phone" ? "Phone" : "Walk-in"}
                 {selected.terminal ? ` · ${selected.terminal}` : ""}
-                {selected.phone ? ` · ${selected.phone}` : ""}
+                {selected.phone ? ` · ${readablePhone(selected.phone)}` : ""}
               </p>
               {selected.addon_to || selected.addons.length ? (
                 <p className={styles.addonLine}>
@@ -280,7 +277,7 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
               </dl>
               <div className={styles.quick}>
                 {canPay(selected) ? (
-                  <Button variant="primary" onClick={() => setPaying(selected)}>
+                  <Button variant="primary" onClick={() => (onCollect ? onCollect(selected) : setPaying(selected))}>
                     Take payment · <Money cents={selected.due_cents} />
                   </Button>
                 ) : null}
@@ -296,11 +293,7 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
                 ) : null}
               </div>
             </>
-          ) : (
-            <EmptyState icon={<Search />} title="Choose an order" headingLevel={3}>
-              Its items, live status and payments appear here.
-            </EmptyState>
-          )}
+          ) : null}
         </div>
       </div>
       <PosPayment

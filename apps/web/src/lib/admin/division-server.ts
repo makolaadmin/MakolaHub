@@ -1,8 +1,8 @@
 import "server-only";
 import { revalidatePath } from "next/cache";
 import type { ApiClient } from "@makola/auth/server";
-import type { DivisionCode, WorkspaceKey } from "@makola/config";
-import { requireWorkspace } from "@/lib/auth/staff";
+import type { DivisionCode, WorkspaceInstance, WorkspaceKey } from "@makola/config";
+import { getMyPermissions, getMyWorkspaces, requireWorkspace } from "@/lib/auth/staff";
 import { DIVISION_WORDS, isDivision } from "./division";
 
 /**
@@ -15,6 +15,39 @@ import { DIVISION_WORDS, isDivision } from "./division";
  * that division is checked here and the permission again in the database.
  */
 export const ADMIN_DIVISION_KEYS: readonly WorkspaceKey[] = ["admin.kitchen", "admin.store"];
+
+/** Of the divisions a page was opened with, those where the person holds the permission: what a page of both lists (ADR-093). */
+export async function divisionsWith(
+  instances: readonly WorkspaceInstance[],
+  permission: string,
+): Promise<DivisionCode[]> {
+  const mine = await getMyPermissions();
+  return (Object.keys(DIVISION_WORDS) as DivisionCode[]).filter(
+    (code) => mine[code]?.includes(permission) && instances.some((i) => i.division_code === code),
+  );
+}
+
+/** The same divisions with their ids, for pages that read each one's rows. */
+export async function divisionScopes(
+  instances: readonly WorkspaceInstance[],
+  permission: string,
+): Promise<{ readonly code: DivisionCode; readonly id: string }[]> {
+  const codes = await divisionsWith(instances, permission);
+  return codes.flatMap((code) => {
+    const id = instances.find((i) => i.division_code === code && i.division_id)?.division_id;
+    return id ? [{ code, id }] : [];
+  });
+}
+
+/** The divisions whose page of one kind the person may open: its Kitchen and Store tabs. Any one permission opens it. */
+export async function divisionsForPage(...permissions: string[]): Promise<DivisionCode[]> {
+  const [mine, workspaces] = await Promise.all([getMyPermissions(), getMyWorkspaces()]);
+  return (Object.keys(DIVISION_WORDS) as DivisionCode[]).filter(
+    (code) =>
+      permissions.some((p) => mine[code]?.includes(p)) &&
+      workspaces.some((w) => w.key === `admin.${code}` && w.status === "available"),
+  );
+}
 
 export interface AdminDivision {
   readonly client: ApiClient;
@@ -33,7 +66,16 @@ export async function adminDivision(code: unknown): Promise<AdminDivision | { re
 
 /** Both storefronts, the landing page and Admin read the catalogue, stock and promotions. */
 export function refreshDivisions(): void {
-  for (const path of ["/kitchen", "/store", "/landing", "/admin/kitchen", "/admin/store"]) {
+  for (const path of [
+    "/kitchen",
+    "/store",
+    "/landing",
+    "/admin/kitchen",
+    "/admin/store",
+    "/admin/products",
+    "/admin/promotions",
+    "/admin/stock",
+  ]) {
     revalidatePath(path, "layout");
   }
 }

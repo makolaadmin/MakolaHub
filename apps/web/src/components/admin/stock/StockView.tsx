@@ -1,25 +1,29 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition, type KeyboardEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Boxes } from "lucide-react";
+import type { DivisionCode } from "@makola/config";
 import { Badge, Button, Field, Input, Notice, SegmentedControl } from "@makola/ui";
+import { DIVISION_WORDS, showOf } from "@/lib/admin/division";
 import {
   formatChange,
   formatQuantity,
   parseQuantity,
   REASON_LABEL,
+  stockPath,
   STOCK_STATE_LABEL,
   STOCK_STATE_TONE,
   stockState,
   type StockItem,
   type StockLevels,
   type StockMovement,
+  type StockState,
 } from "@/lib/admin/stock";
 import { adjustStock, countStock, receiveStock, setLowStock, stockActivity } from "@/lib/admin/stock-actions";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
-import { useDivision } from "../useDivision";
+import { DivisionFilter } from "../DivisionFilter";
 import { PanelSection, SidePanel } from "../SidePanel";
 import styles from "./stock.module.css";
 
@@ -34,19 +38,49 @@ const FILTERS: ReadonlyArray<{ key: Filter; label: string }> = [
 
 const itemName = (item: Pick<StockItem, "name" | "size">) => (item.size ? `${item.name} (${item.size})` : item.name);
 
+/** An item at one division's outlet: a product both sell has separate stock, so a line for each. */
+interface Line {
+  readonly key: string;
+  readonly division: DivisionCode;
+  readonly levels: StockLevels;
+  readonly item: StockItem;
+  readonly state: StockState;
+}
+
 /**
- * Stock levels (M3.7, FR-M-15, ADR-080): a division's items that track stock, with what is
- * on hand. A row opens its panel: receive, adjust or count, the low-stock line and the
+ * Stock levels (M3.7, FR-M-15, ADR-080): the items that track stock, with what is on hand,
+ * the Kitchen's and the Store's together or one of them (ADR-093). A row opens its panel: receive, adjust or count, the low-stock line and the
  * latest changes. Sales take stock away on their own.
  */
-export function StockView({ levels, timeZone }: { levels: StockLevels; timeZone: string }) {
+export function StockView({
+  stock,
+  timeZone,
+}: {
+  /** One entry per division the person sees. */
+  stock: ReadonlyArray<{ division: DivisionCode; levels: StockLevels }>;
+  timeZone: string;
+}) {
   const { flash, region } = useAdminFlash();
-  const { code } = useDivision();
+  const divisions = stock.map((s) => s.division);
+  const both = divisions.length > 1;
+  // Kept in the address, so a refresh and Back keep it.
+  const show = showOf(useSearchParams().get("show"), divisions);
   const [filter, setFilter] = useState<Filter>("all");
-  const [open, setOpen] = useState<StockItem | null>(null);
+  const [open, setOpen] = useState<Line | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  const states = levels.items.map((item) => ({ item, state: stockState(item) }));
+  const lines: Line[] = stock.flatMap(({ division, levels }) =>
+    levels.items.map((item) => ({
+      key: `${division}:${item.variantId}`,
+      division,
+      levels,
+      item,
+      state: stockState(item),
+    })),
+  );
+  // Each division's items come by name; together they are sorted again, a product's sizes kept in order.
+  if (both) lines.sort((a, b) => a.item.name.localeCompare(b.item.name) || a.division.localeCompare(b.division));
+  const states = lines.filter((line) => show === "all" || line.division === show);
   const counts: Record<Filter, number> = {
     all: states.length,
     low: states.filter((s) => s.state === "low").length,
@@ -58,7 +92,7 @@ export function StockView({ levels, timeZone }: { levels: StockLevels; timeZone:
       (filter === "low" && s.state === "low") ||
       (filter === "out" && (s.state === "out" || s.state === "none_left" || s.state === "below_zero")),
   );
-  const current = open ? (levels.items.find((i) => i.variantId === open.variantId) ?? open) : null;
+  const current = open ? (lines.find((line) => line.key === open.key) ?? open) : null;
 
   const moveTab = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = FILTERS.findIndex((f) => f.key === filter);
@@ -95,9 +129,14 @@ export function StockView({ levels, timeZone }: { levels: StockLevels; timeZone:
               </button>
             ))}
           </div>
+          <DivisionFilter
+            divisions={divisions}
+            value={show}
+            onChange={(value) => window.history.replaceState(null, "", stockPath(value))}
+          />
         </div>
         <div id="stock-panel" role="tabpanel" aria-labelledby={`stock-tab-${filter}`}>
-          {levels.items.length === 0 ? (
+          {states.length === 0 ? (
             <div className={adminStyles.empty}>
               <span className={adminStyles.emptyIcon} aria-hidden="true">
                 <Boxes />
@@ -105,7 +144,7 @@ export function StockView({ levels, timeZone }: { levels: StockLevels; timeZone:
               <h2 className={adminStyles.emptyTitle}>No items track stock yet</h2>
               <p className={styles.emptyBody}>
                 Open a product in Catalogue → Products and choose Track stock under Stock.
-                {code === "kitchen"
+                {divisions.includes("kitchen") && show !== "store"
                   ? " Dishes made to order don’t need it; bottled drinks and packaged items do."
                   : null}
               </p>
@@ -117,9 +156,23 @@ export function StockView({ levels, timeZone }: { levels: StockLevels; timeZone:
           ) : (
             <div className={styles.scroll}>
               <table className={`${adminStyles.table} ${styles.rows}`}>
+                {/* Set widths: choosing a tab or a division changes the rows and moves no column. */}
+                <colgroup>
+                  <col />
+                  {both ? <col className={`${styles.colSoldBy} ${styles.wide}`} /> : null}
+                  <col className={styles.colOnHand} />
+                  <col className={styles.colStatus} />
+                  <col className={`${styles.colLowAt} ${styles.wide}`} />
+                  <col className={`${styles.colAtZero} ${styles.wide}`} />
+                </colgroup>
                 <thead>
                   <tr>
                     <th scope="col">Item</th>
+                    {both ? (
+                      <th scope="col" className={styles.wide}>
+                        Sold by
+                      </th>
+                    ) : null}
                     <th scope="col">On hand</th>
                     <th scope="col">Status</th>
                     <th scope="col" className={styles.wide}>
@@ -131,30 +184,37 @@ export function StockView({ levels, timeZone }: { levels: StockLevels; timeZone:
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.map(({ item, state }) => (
-                    <tr key={item.variantId} onClick={() => setOpen(item)}>
-                      <td>
-                        <button type="button" className={styles.rowLink} onClick={() => setOpen(item)}>
-                          <span className={styles.name}>{item.name}</span>
-                        </button>
-                        {item.size ? <span className={styles.sub}>{item.size}</span> : null}
-                        <span className={`${styles.sub} ${styles.phone}`}>
-                          {item.mode === "tracked" ? "Sold out at zero" : "Keeps selling at zero"}
-                          {item.lowStockAt === null ? "" : ` · low at ${formatQuantity(item.lowStockAt, item.unit)}`}
-                        </span>
-                      </td>
-                      <td className={styles.qty}>{formatQuantity(item.onHand, item.unit)}</td>
-                      <td>
-                        <Badge tone={STOCK_STATE_TONE[state]}>{STOCK_STATE_LABEL[state]}</Badge>
-                      </td>
-                      <td className={`${adminStyles.muted} ${styles.wide}`}>
-                        {item.lowStockAt === null ? "—" : formatQuantity(item.lowStockAt, item.unit)}
-                      </td>
-                      <td className={`${adminStyles.muted} ${styles.nowrap} ${styles.wide}`}>
-                        {item.mode === "tracked" ? "Sold out" : "Keeps selling"}
-                      </td>
-                    </tr>
-                  ))}
+                  {shown.map((line) => {
+                    const { key, division, item, state } = line;
+                    return (
+                      <tr key={key} onClick={() => setOpen(line)}>
+                        <td>
+                          <button type="button" className={styles.rowLink} onClick={() => setOpen(line)}>
+                            <span className={styles.name}>{item.name}</span>
+                          </button>
+                          {item.size ? <span className={styles.sub}>{item.size}</span> : null}
+                          <span className={`${styles.sub} ${styles.phone}`}>
+                            {both ? `${DIVISION_WORDS[division].name} · ` : null}
+                            {item.mode === "tracked" ? "Sold out at zero" : "Keeps selling at zero"}
+                            {item.lowStockAt === null ? "" : ` · low at ${formatQuantity(item.lowStockAt, item.unit)}`}
+                          </span>
+                        </td>
+                        {both ? (
+                          <td className={`${adminStyles.muted} ${styles.wide}`}>{DIVISION_WORDS[division].name}</td>
+                        ) : null}
+                        <td className={styles.qty}>{formatQuantity(item.onHand, item.unit)}</td>
+                        <td>
+                          <Badge tone={STOCK_STATE_TONE[state]}>{STOCK_STATE_LABEL[state]}</Badge>
+                        </td>
+                        <td className={`${adminStyles.muted} ${styles.wide}`}>
+                          {item.lowStockAt === null ? "—" : formatQuantity(item.lowStockAt, item.unit)}
+                        </td>
+                        <td className={`${adminStyles.muted} ${styles.nowrap} ${styles.wide}`}>
+                          {item.mode === "tracked" ? "Sold out" : "Keeps selling"}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -164,9 +224,10 @@ export function StockView({ levels, timeZone }: { levels: StockLevels; timeZone:
 
       {current ? (
         <StockPanel
-          key={current.variantId}
-          item={current}
-          levels={levels}
+          key={current.key}
+          item={current.item}
+          levels={current.levels}
+          at={both ? DIVISION_WORDS[current.division].name : null}
           timeZone={timeZone}
           onClose={() => setOpen(null)}
           onDone={(message) => flash(message, "good")}
@@ -180,12 +241,15 @@ export function StockView({ levels, timeZone }: { levels: StockLevels; timeZone:
 function StockPanel({
   item,
   levels,
+  at,
   timeZone,
   onClose,
   onDone,
 }: {
   item: StockItem;
   levels: StockLevels;
+  /** Whose stock this is, for someone who sees both divisions. */
+  at: string | null;
   timeZone: string;
   onClose: () => void;
   onDone: (message: string) => void;
@@ -331,7 +395,7 @@ function StockPanel({
     >
       <div className={styles.onHand}>
         <strong>{formatQuantity(item.onHand, item.unit)}</strong>
-        <span>on hand</span>
+        <span>{at ? `on hand in the ${at}` : "on hand"}</span>
         <Badge tone={STOCK_STATE_TONE[stockState(item)]}>{STOCK_STATE_LABEL[stockState(item)]}</Badge>
       </div>
       {error ? (

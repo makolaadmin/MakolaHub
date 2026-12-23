@@ -7,30 +7,32 @@ import { origin } from "./env";
 /**
  * Reports (M3.4, FR-M-12, ADR-078). A guest order is placed and handed over today; the
  * Kitchen manager's report for today shows the figures the order tables hold, the By item
- * export carries the same net sales, and Kitchen staff are refused.
+ * export carries the same net sales, and Kitchen staff are refused. Someone who runs the Store too
+ * sees both added together, or one side (ADR-093).
  */
 
 test.describe.configure({ mode: "serial" });
 
 const id = (suffix: string) => `00000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
 const OUTLET = id("a0c1");
+const STORE = id("a0c2");
 const customer = `Report ${Date.now().toString(36)}`;
 const usd = (cents: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 let manager: Page;
 
-/** Today's Kitchen sales straight from the order tables, on the outlet's local day. */
-async function todayFromTables() {
+/** Today's sales straight from the order tables, on the outlets' local day; an order counts once. */
+async function todayFromTables(outlets = [OUTLET]) {
   const { rows } = await sql(
-    `select count(*)::int as orders,
+    `select count(distinct g.order_id)::int as orders,
             coalesce(sum(g.subtotal_cents - g.discount_cents), 0)::int as net,
             coalesce(sum(g.total_cents), 0)::int as total
      from public.fulfillment_groups g
      join public.division_locations dl on dl.id = g.division_location_id
      join public.locations l on l.id = dl.location_id
-     where g.division_location_id = $1 and g.status = 'completed'
+     where g.division_location_id = any ($1::uuid[]) and g.status = 'completed'
        and (g.completed_at at time zone l.timezone)::date = (now() at time zone l.timezone)::date`,
-    [OUTLET],
+    [outlets],
   );
   return rows[0] as { orders: number; net: number; total: number };
 }
@@ -66,7 +68,7 @@ test.beforeAll(async ({ browser }) => {
   );
   // A page of its own context, as axe needs (it opens a second page to finish its run).
   manager = await (await browser.newContext({ acceptDownloads: true })).newPage();
-  await signInStaff(manager, "admin", "kmanager", "/kitchen/reports?range=today");
+  await signInStaff(manager, "admin", "kmanager", "/reports?range=today");
   await expect(manager).toHaveURL(/\/mfa/);
   await manager.getByRole("button", { name: "Set up authenticator app" }).click();
   const secret = (await manager
@@ -75,7 +77,7 @@ test.beforeAll(async ({ browser }) => {
     .textContent())!.trim();
   await manager.getByLabel("Authenticator code").fill(totp(secret));
   await manager.getByRole("button", { name: "Verify" }).click();
-  await expect(manager).toHaveURL(`${origin("admin")}/kitchen/reports?range=today`);
+  await expect(manager).toHaveURL(`${origin("admin")}/reports?range=today`);
 });
 
 test.afterAll(async () => {
@@ -135,15 +137,102 @@ test("the report passes axe, on every tab", async () => {
 });
 
 test("a range that runs backwards is refused and the last 7 days shown", async () => {
-  await manager.goto(`${origin("admin")}/kitchen/reports?range=custom&from=2026-03-09&to=2026-03-01`);
+  await manager.goto(`${origin("admin")}/reports?range=custom&from=2026-03-09&to=2026-03-01`);
   await expect(manager.getByText("The start day must come before the end day. Showing the last 7 days.")).toBeVisible();
   await expect(manager.getByRole("combobox", { name: "Range" })).toHaveValue("7d");
 });
 
+test("someone who runs both divisions sees them added together, or one", async () => {
+  // One order with a Kitchen and a Store part, handed over now.
+  const restore = await openAllDay([OUTLET, STORE]);
+  const joint = `${customer} both`;
+  try {
+    await sql(
+      `with slot as (
+         select min((k #>> '{}')::timestamptz) as at
+         from jsonb_array_elements(api.pickup_times('kitchen', 3) -> 'slots') k
+         where (k #>> '{}') in (select s #>> '{}' from jsonb_array_elements(api.pickup_times('store', 3) -> 'slots') s)),
+       line as (
+         select o.division_id, o.id as offering_id, v.id as variant_id
+         from public.division_offerings o join public.products p on p.id = o.product_id
+         join public.product_variants v on v.product_id = p.id and v.archived_at is null
+         where (o.division_id, p.slug) in (($1::uuid, 'bottled-water'), ($2::uuid, 'chin-chin')))
+       select api.place_order(jsonb_build_object(
+         'channel', 'online', 'origin_app', 'landing', 'idempotency_key', gen_random_uuid(),
+         'customer', jsonb_build_object('name', $3::text, 'email', 'report@example.test'),
+         'groups', jsonb_build_array(
+           jsonb_build_object('division_id', $1::uuid, 'method', 'pickup', 'scheduled_for', (select at from slot)),
+           jsonb_build_object('division_id', $2::uuid, 'method', 'pickup', 'scheduled_for', (select at from slot))),
+         'lines', (select jsonb_agg(jsonb_build_object('division_id', division_id, 'offering_id', offering_id,
+                                                       'variant_id', variant_id, 'quantity', 1)) from line)))`,
+      [id("d1"), id("d2"), joint],
+    );
+  } finally {
+    await restore();
+  }
+  await sql(
+    `update public.fulfillment_groups g
+     set status = 'completed', hold_reason = null, accepted_at = now() - interval '20 minutes',
+         ready_at = now() - interval '5 minutes', completed_at = now()
+     from public.orders o where o.id = g.order_id and o.contact_name = $1`,
+    [joint],
+  );
+  const role = await sql(
+    `insert into public.staff_role_assignments (staff_member_id, role_id, division_id)
+     select s.id, r.id, d.id from public.staff_members s, public.roles r, public.divisions d
+     where s.username = 'kmanager' and r.key = 'division_manager' and d.code = 'store' returning id`,
+  );
+  try {
+    const [both, kitchen, store] = await Promise.all([
+      todayFromTables([OUTLET, STORE]),
+      todayFromTables([OUTLET]),
+      todayFromTables([STORE]),
+    ]);
+    expect(both.net).toBe(kitchen.net + store.net);
+    expect(both.orders).toBeLessThan(kitchen.orders + store.orders);
+
+    await manager.goto(`${origin("admin")}/reports?range=today`);
+    const filter = manager.getByRole("radiogroup", { name: "Kitchen or Store" });
+    const figures = manager.getByRole("region", { name: "Key figures" });
+    const money = manager.getByRole("region", { name: "Money" });
+    const shows = async (expected: typeof both) => {
+      await expect(figures).toContainText(`Net sales${usd(expected.net)}`);
+      await expect(figures).toContainText(`Orders${expected.orders}Average order`);
+      await expect(money).toContainText(`Total taken${usd(expected.total)}`);
+    };
+    await expect(manager.getByText("Kitchen and Store sales, counted")).toBeVisible();
+    await shows(both);
+    await manager.getByRole("tab", { name: "By item" }).click();
+    const rows = manager.getByRole("tabpanel").getByRole("row");
+    await expect(rows.filter({ hasText: "Chin Chin" })).toContainText("Store");
+    await expect(rows.filter({ hasText: "Chilled Sobolo" })).toContainText("Kitchen");
+    const download = manager.waitForEvent("download");
+    await manager.getByRole("button", { name: "Export CSV" }).click();
+    expect((await download).suggestedFilename()).toMatch(/^makola-all-by-item-/);
+
+    // One side at a time; the range and the open tab stay.
+    await filter.getByRole("radio", { name: "Store", exact: true }).click();
+    await expect(manager).toHaveURL(`${origin("admin")}/reports?show=store&range=today`);
+    await shows(store);
+    await expect(rows.filter({ hasText: "Chilled Sobolo" })).toHaveCount(0);
+    await filter.getByRole("radio", { name: "Kitchen", exact: true }).click();
+    await shows(kitchen);
+    await manager.getByRole("combobox", { name: "Range" }).selectOption("7d");
+    await expect(manager).toHaveURL(`${origin("admin")}/reports?show=kitchen&range=7d`);
+
+    // An old address arrives with its division and its range.
+    await manager.goto(`${origin("admin")}/store/reports?range=today`);
+    await expect(manager).toHaveURL(`${origin("admin")}/reports?show=store&range=today`);
+    await shows(store);
+  } finally {
+    await sql("delete from public.staff_role_assignments where id = $1", [role.rows[0].id]);
+  }
+});
+
 test("Kitchen staff cannot see reports", async ({ browser }) => {
   const staff = await browser.newPage();
-  await signInStaff(staff, "admin", "kstaff", "/kitchen/reports");
-  await expect(staff).toHaveURL(`${origin("admin")}/kitchen/reports`);
+  await signInStaff(staff, "admin", "kstaff", "/reports");
+  await expect(staff).toHaveURL(`${origin("admin")}/reports`);
   await expect(staff.getByText("Reports are for managers.", { exact: false })).toBeVisible();
   await expect(staff.getByRole("region", { name: "Key figures" })).toHaveCount(0);
   await staff.close();

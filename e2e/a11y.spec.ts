@@ -97,9 +97,9 @@ test("staff pages pass axe", async ({ page }) => {
   await resetThrottling();
   await audit(page, `${origin("admin")}/sign-in`, (p) => expect(p.getByLabel("Username")).toBeVisible());
   await audit(page, `${origin("pos")}/sign-in`, (p) => expect(p.getByLabel("Username")).toBeVisible());
-  await signInStaff(page, "admin", "kstaff", "/kitchen/orders");
-  await expect(page).toHaveURL(/\/kitchen\/orders/);
-  for (const path of ["/kitchen/orders", "/kitchen/ordering", "/kitchen/hours", "/customers"]) {
+  await signInStaff(page, "admin", "kstaff", "/orders");
+  await expect(page).toHaveURL(/\/orders/);
+  for (const path of ["/orders", "/kitchen/ordering", "/kitchen/hours", "/customers"]) {
     await audit(page, `${origin("admin")}${path}`, h1);
   }
 });

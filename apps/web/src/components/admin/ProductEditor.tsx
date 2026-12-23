@@ -5,12 +5,14 @@ import { startTransition, useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Plus, X } from "lucide-react";
 import { Button, Field, IconButton, Input, Notice, Panel, Select, Switch, Textarea } from "@makola/ui";
+import type { DivisionCode } from "@makola/config";
+import { DIVISION_WORDS, type Show } from "@/lib/admin/division";
+import { productsPath } from "@/lib/admin/product-paths";
 import { ruleLabel } from "@/lib/admin/option-rules";
 import type { AdminOptionGroup } from "@/lib/admin/options";
 import type { AdminAccess, AdminCategory, AdminProduct, InventoryMode, TaxCategory } from "@/lib/admin/catalogue";
 import { saveProduct, type ProductFormState } from "@/lib/admin/catalogue-actions";
 import { PageHeader } from "./PageHeader";
-import { useDivision } from "./useDivision";
 import styles from "./admin.module.css";
 
 type EditableStatus = "active" | "draft" | "hidden";
@@ -39,6 +41,9 @@ const toPrice = (cents: number | null) => (cents === null ? "" : (cents / 100).t
  * its own SKU and barcode (M5.1, ADR-083).
  */
 export function ProductEditor({
+  division,
+  divisions,
+  show,
   product,
   categories,
   taxCategories,
@@ -47,6 +52,12 @@ export function ProductEditor({
   optionGroups,
   attachedGroupIds,
 }: {
+  /** Whose product it is. */
+  division: DivisionCode;
+  /** The divisions the person sees: with both, the header says whose product this is. */
+  divisions: readonly DivisionCode[];
+  /** The list's Kitchen / Store choice, to go back to. */
+  show: Show;
   product: AdminProduct | null;
   categories: AdminCategory[];
   taxCategories: TaxCategory[];
@@ -56,8 +67,8 @@ export function ProductEditor({
   attachedGroupIds: string[];
 }) {
   const router = useRouter();
-  const { code, words, path } = useDivision();
-  const store = code === "store";
+  const words = DIVISION_WORDS[division];
+  const store = division === "store";
   const [state, action, pending] = useActionState<ProductFormState, FormData>(saveProduct, {});
   const [status, setStatus] = useState<EditableStatus>(
     product && product.status !== "archived" ? product.status : "active",
@@ -113,7 +124,7 @@ export function ProductEditor({
         title={title}
         actions={
           <>
-            <Button type="button" variant="ghost" onClick={() => router.push(path("/products"))}>
+            <Button type="button" variant="ghost" onClick={() => router.push(productsPath(show))}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" pending={pending} pendingLabel="Saving" disabled={readOnly}>
@@ -121,7 +132,13 @@ export function ProductEditor({
             </Button>
           </>
         }
-      />
+      >
+        {divisions.length > 1 ? (
+          <p className={styles.productsCount}>
+            {words.name} {words.item}
+          </p>
+        ) : null}
+      </PageHeader>
 
       {state.error ? (
         <p className={`${styles.flash} ${styles.flashError}`} role="alert">
@@ -133,7 +150,8 @@ export function ProductEditor({
       ) : null}
 
       {product ? <input type="hidden" name="offeringId" value={product.offeringId} /> : null}
-      <input type="hidden" name="division" value={code} />
+      <input type="hidden" name="division" value={division} />
+      <input type="hidden" name="show" value={show} />
       <input type="hidden" name="status" value={status} />
 
       <fieldset disabled={readOnly} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
@@ -355,7 +373,7 @@ export function ProductEditor({
                 className={styles.card}
                 title="Options & extras"
                 actions={
-                  <Link className={styles.cardLink} href={path("/options")}>
+                  <Link className={styles.cardLink} href="/kitchen/options">
                     Manage groups
                   </Link>
                 }

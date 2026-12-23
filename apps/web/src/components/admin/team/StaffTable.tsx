@@ -4,13 +4,17 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Search, UserCog } from "lucide-react";
+import type { DivisionCode } from "@makola/config";
 import { Badge } from "@makola/ui";
+import type { Show } from "@/lib/admin/division";
 import { STATUS, roleLabel, type StaffRow, type StaffStatus } from "@/lib/admin/staff";
 import adminStyles from "../admin.module.css";
+import { DivisionFilter } from "../DivisionFilter";
 import styles from "./team.module.css";
 
-const href = (q: string, status: StaffStatus | null, role: string | null) => {
+const href = (show: Show, q: string, status: StaffStatus | null, role: string | null) => {
   const p = new URLSearchParams();
+  if (show !== "all") p.set("show", show);
   if (q) p.set("q", q);
   if (role) p.set("role", role);
   if (status) p.set("status", status);
@@ -18,9 +22,14 @@ const href = (q: string, status: StaffStatus | null, role: string | null) => {
   return s ? `/staff?${s}` : "/staff";
 };
 
-/** Everyone the caller may see (ADR-073): name, username, roles, status, last sign-in. */
+/**
+ * Everyone the caller may see (ADR-073): name, username, roles, status, last sign-in.
+ * People are one list; All, Kitchen or Store only narrows it (ADR-093).
+ */
 export function StaffTable({
   rows,
+  divisions,
+  show,
   query,
   status,
   role,
@@ -28,6 +37,9 @@ export function StaffTable({
   timeZone,
 }: {
   rows: readonly StaffRow[];
+  /** The divisions whose staff the caller sees; the filter needs two. */
+  divisions: readonly DivisionCode[];
+  show: Show;
   query: string;
   status: StaffStatus | null;
   /** A role key, "none", or null for every role. */
@@ -43,17 +55,26 @@ export function StaffTable({
     if (q === sent.current) return;
     const timer = window.setTimeout(() => {
       sent.current = q;
-      router.replace(href(q, status, role));
+      router.replace(href(show, q, status, role));
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [text, status, role, router]);
+  }, [text, show, status, role, router]);
 
   const day = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", year: "numeric" });
-  const filtered = Boolean(query) || status !== null || role !== null;
+  const filtered = Boolean(query) || show !== "all" || status !== null || role !== null;
 
   return (
     <section className={adminStyles.productsCard} aria-label="Staff list">
       <div className={adminStyles.toolbar} role="search" aria-label="Filter staff">
+        <DivisionFilter
+          divisions={divisions}
+          value={show}
+          onChange={(next) => {
+            // A search typed a moment ago goes with it.
+            sent.current = text.trim();
+            router.push(href(next, text.trim(), status, role), { scroll: false });
+          }}
+        />
         <label className={adminStyles.filterSearch}>
           <Search aria-hidden="true" />
           <input
@@ -69,7 +90,7 @@ export function StaffTable({
           <select
             value={role ?? ""}
             aria-label="Role"
-            onChange={(event) => router.push(href(text.trim(), status, event.target.value || null))}
+            onChange={(event) => router.push(href(show, text.trim(), status, event.target.value || null))}
           >
             <option value="">All roles</option>
             {roles.map((r) => (
@@ -86,7 +107,7 @@ export function StaffTable({
             value={status ?? ""}
             aria-label="Status"
             onChange={(event) =>
-              router.push(href(text.trim(), (event.target.value || null) as StaffStatus | null, role))
+              router.push(href(show, text.trim(), (event.target.value || null) as StaffStatus | null, role))
             }
           >
             <option value="">All statuses</option>
@@ -121,6 +142,14 @@ export function StaffTable({
       ) : (
         <div className={styles.tableScroll}>
           <table className={`${adminStyles.table} ${styles.staffTable}`} aria-label="Staff">
+            {/* Set widths: a filter changes the rows and moves no column. */}
+            <colgroup>
+              <col className={styles.colName} />
+              <col className={styles.colUsername} />
+              <col />
+              <col className={styles.colStatus} />
+              <col className={styles.colSignIn} />
+            </colgroup>
             <thead>
               <tr>
                 <th scope="col">Name</th>

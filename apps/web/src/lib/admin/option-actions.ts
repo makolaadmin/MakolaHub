@@ -58,6 +58,7 @@ function refresh() {
   // Menus read the groups; the dish dialog shows them.
   revalidatePath("/kitchen", "layout");
   revalidatePath("/admin/kitchen", "layout");
+  revalidatePath("/admin/products", "layout");
 }
 
 export async function saveOptionGroup(input: OptionGroupInput): Promise<OptionActionResult> {

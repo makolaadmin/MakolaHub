@@ -728,7 +728,7 @@ Devices and printers belong to one location. Staff assignments can be scoped to 
 | Hardware | Plan |
 |---|---|
 | Cash drawer | Opened by the receipt printer's drawer port: a `drawer_kick` job created by `record_counter_payment` (cash) for the terminal's route, or by a permissioned, audited "No sale". Phase 6. |
-| Barcode scanners | USB HID keyboard-wedge scanners type into the POS page, so no bridge is needed. Phase 5 (FR-ST-07). |
+| Barcode scanners | USB HID keyboard-wedge scanners type into the POS page, so no bridge is needed. Built in the till's Checkout (ADR-096): 8 to 14 digits, then Enter, which the scanner must send. |
 | Weighing scales | For weighted Store items. The options are WebSerial on the POS browser (Chromium only) or a bridge-relayed reading. Decided at Phase 4 (the cloud round-trip latency of a relay must be measured). |
 | Label printers (Store) | A ZPL adapter in the bridge; `document_type = 'shelf_label'`. Phase 5+. |
 | Customer-facing display | A `customer_display` device paired to a POS terminal, showing the cart through data-free signals plus a projection. Phase 6. |

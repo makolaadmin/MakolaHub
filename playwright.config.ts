@@ -65,9 +65,16 @@ export default defineConfig({
       // pos.spec pairs its own till and screen; it runs after kds.spec, whose
       // set-up revokes every device of earlier runs.
       name: "pos",
-      testMatch: /pos\.spec\.ts/,
+      testMatch: /[\\/]pos\.spec\.ts/,
       dependencies: ["kds"],
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Checkout on the till (ADR-096): its own till, and only the `unified` cashier.
+      name: "pos-checkout",
+      testMatch: /pos-checkout\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1366, height: 768 } },
       expect: { timeout: 15_000 },
     },
     {
@@ -82,6 +89,14 @@ export default defineConfig({
       name: "devices",
       testMatch: /admin-devices\.spec\.ts/,
       dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // M5.5: the Store's packing display (ADR-095). smanager enrols two-step sign-in, as
+      // store-admin does; with one worker the two never overlap. Revokes only its own screens.
+      name: "store-display",
+      testMatch: /store-display\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
       expect: { timeout: 15_000 },
     },

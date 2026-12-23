@@ -12,17 +12,66 @@ import {
   type Offer,
   type PromoCode,
   type Promotions,
+  type PromotionSide,
   type SavingKind,
 } from "@/lib/admin/promotions";
+import { DIVISION_WORDS } from "@/lib/admin/division";
 import { saveBanner, saveOffer, savePromoCode } from "@/lib/admin/promotion-actions";
 import { PanelSection, SidePanel } from "../SidePanel";
-import { useDivision } from "../useDivision";
 import styles from "./promotions.module.css";
 
 interface PanelProps {
+  /** The division it belongs to; null for a new one, whose division is chosen in the panel. */
+  side: PromotionSide | null;
+  /** The divisions the person may make one for. */
+  choices: readonly PromotionSide[];
+  /** The list shows both divisions, so the panel says whose this is. */
+  both: boolean;
   onClose: () => void;
   onSaved: (message: string) => void;
 }
+
+/** Whose it is: fixed once made; for a new one, the first choice until another is picked. */
+function useSide(side: PromotionSide | null, choices: readonly PromotionSide[]) {
+  const [chosen, choose] = useState(side ?? choices[0]!);
+  return { chosen, choose, words: DIVISION_WORDS[chosen.code], promotions: chosen.promotions };
+}
+
+/** "Kitchen" under the title of one that exists, where the list has both. */
+const sideName = (side: PromotionSide | null, both: boolean) =>
+  side && both ? DIVISION_WORDS[side.code].name : undefined;
+
+/** Kitchen or Store, first in a new one's panel; nothing for a person of one division. */
+function SideChoice({
+  side,
+  choices,
+  chosen,
+  onChange,
+}: {
+  side: PromotionSide | null;
+  choices: readonly PromotionSide[];
+  chosen: PromotionSide;
+  onChange: (side: PromotionSide) => void;
+}) {
+  if (side || choices.length < 2) return null;
+  return (
+    <PanelSection title="Where" quiet>
+      <SegmentedControl
+        label="Kitchen or Store"
+        options={choices.map((c) => ({ value: c.code, label: DIVISION_WORDS[c.code].name }))}
+        value={chosen.code}
+        onChange={(code) => {
+          const next = choices.find((c) => c.code === code);
+          if (next && next.code !== chosen.code) onChange(next);
+        }}
+      />
+    </PanelSection>
+  );
+}
+
+/** "SAVE5 was created for the Store.": with both listed, the message says where it went. */
+const createdText = (name: string, chosen: PromotionSide, choices: readonly PromotionSide[]) =>
+  `${name} was created${choices.length > 1 ? ` for the ${DIVISION_WORDS[chosen.code].name}` : ""}.`;
 
 /**
  * Problems show under their own field once the person has tried to save, and leave as
@@ -238,14 +287,9 @@ function PickList({
 // ---------------------------------------------------------------------------
 // Offer
 // ---------------------------------------------------------------------------
-export function OfferPanel({
-  offer,
-  promotions,
-  onClose,
-  onSaved,
-}: PanelProps & { offer: Offer | null; promotions: Promotions }) {
+export function OfferPanel({ offer, side, choices, both, onClose, onSaved }: PanelProps & { offer: Offer | null }) {
+  const { chosen, choose, words, promotions } = useSide(side, choices);
   const canManage = promotions.canManage;
-  const { code: division, words } = useDivision();
   const items = words.items.charAt(0).toUpperCase() + words.items.slice(1);
   const [label, setLabel] = useState(offer?.label ?? "");
   const saving = useSaving(offer?.kind, offer?.value);
@@ -270,7 +314,7 @@ export function OfferPanel({
     setError(null);
     if (!problems.check()) return;
     start(async () => {
-      const result = await saveOffer(division, {
+      const result = await saveOffer(chosen.code, {
         id: offer?.id ?? null,
         label,
         kind: saving.savingKind,
@@ -282,7 +326,7 @@ export function OfferPanel({
         endsAt: dates.endIso,
         isActive: on,
       });
-      if (result.ok) onSaved(offer ? `${label.trim()} was saved.` : `${label.trim()} was created.`);
+      if (result.ok) onSaved(offer ? `${label.trim()} was saved.` : createdText(label.trim(), chosen, choices));
       else setError(result.error ?? "Something went wrong.");
     });
   };
@@ -290,6 +334,7 @@ export function OfferPanel({
   return (
     <SidePanel
       title={offer ? offer.label : "New offer"}
+      description={sideName(side, both)}
       onClose={onClose}
       dismissOnBackdrop={false}
       footer={
@@ -303,6 +348,17 @@ export function OfferPanel({
         />
       }
     >
+      <SideChoice
+        side={side}
+        choices={choices}
+        chosen={chosen}
+        onChange={(next) => {
+          // Its categories and products are the other division's.
+          choose(next);
+          setCategoryIds([]);
+          setOfferingIds([]);
+        }}
+      />
       <PanelSection title="Offer" quiet>
         <div className={styles.fields}>
           <Field label="Name" required error={problems.shown("label")}>
@@ -366,13 +422,9 @@ export function OfferPanel({
 // ---------------------------------------------------------------------------
 // Promo code
 // ---------------------------------------------------------------------------
-export function CodePanel({
-  code,
-  canManage,
-  onClose,
-  onSaved,
-}: PanelProps & { code: PromoCode | null; canManage: boolean }) {
-  const { code: division } = useDivision();
+export function CodePanel({ code, side, choices, both, onClose, onSaved }: PanelProps & { code: PromoCode | null }) {
+  const { chosen, choose, promotions } = useSide(side, choices);
+  const canManage = promotions.canManage;
   const locked = code?.locked ?? false;
   const [text, setText] = useState(code?.code ?? "");
   const saving = useSaving(code?.kind, code?.value);
@@ -403,7 +455,7 @@ export function CodePanel({
     setError(null);
     if (!problems.check() || min === null) return;
     start(async () => {
-      const result = await savePromoCode(division, {
+      const result = await savePromoCode(chosen.code, {
         id: code?.id ?? null,
         code: normalized,
         kind: saving.savingKind,
@@ -415,7 +467,7 @@ export function CodePanel({
         endsAt: dates.endIso,
         isActive: on,
       });
-      if (result.ok) onSaved(code ? `${normalized} was saved.` : `${normalized} was created.`);
+      if (result.ok) onSaved(code ? `${normalized} was saved.` : createdText(normalized, chosen, choices));
       else setError(result.error ?? "Something went wrong.");
     });
   };
@@ -423,6 +475,7 @@ export function CodePanel({
   return (
     <SidePanel
       title={code ? code.code : "New promo code"}
+      description={sideName(side, both)}
       onClose={onClose}
       dismissOnBackdrop={false}
       footer={
@@ -442,6 +495,7 @@ export function CodePanel({
           and its saving are fixed.
         </Notice>
       ) : null}
+      <SideChoice side={side} choices={choices} chosen={chosen} onChange={choose} />
       <PanelSection title="Code" quiet>
         <div className={styles.fields}>
           <Field label="Code" required error={problems.shown("code")}>
@@ -503,16 +557,11 @@ export function CodePanel({
 }
 
 // ---------------------------------------------------------------------------
-// Menu banner
+// Banner
 // ---------------------------------------------------------------------------
-export function BannerPanel({
-  banner,
-  promotions,
-  onClose,
-  onSaved,
-}: PanelProps & { banner: Banner | null; promotions: Promotions }) {
+export function BannerPanel({ banner, side, choices, both, onClose, onSaved }: PanelProps & { banner: Banner | null }) {
+  const { chosen, choose, words, promotions } = useSide(side, choices);
   const canManage = promotions.canManage;
-  const { code: division, words } = useDivision();
   const [title, setTitle] = useState(banner?.title ?? "");
   const [body, setBody] = useState(banner?.body ?? "");
   const [photo, setPhoto] = useState<File | null>(null);
@@ -557,15 +606,16 @@ export function BannerPanel({
     form.set("endsAt", dates.endIso ?? "");
     form.set("isActive", on ? "1" : "");
     start(async () => {
-      const result = await saveBanner(division, form);
-      if (result.ok) onSaved(banner ? `${title.trim()} was saved.` : `${title.trim()} was created.`);
+      const result = await saveBanner(chosen.code, form);
+      if (result.ok) onSaved(banner ? `${title.trim()} was saved.` : createdText(title.trim(), chosen, choices));
       else setError(result.error ?? "Something went wrong.");
     });
   };
 
   return (
     <SidePanel
-      title={banner ? banner.title : division === "store" ? "New banner" : "New menu banner"}
+      title={banner ? banner.title : "New banner"}
+      description={sideName(side, both)}
       onClose={onClose}
       dismissOnBackdrop={false}
       footer={
@@ -579,6 +629,17 @@ export function BannerPanel({
         />
       }
     >
+      <SideChoice
+        side={side}
+        choices={choices}
+        chosen={chosen}
+        onChange={(next) => {
+          // What its button opens is the other division's.
+          choose(next);
+          setDishId("");
+          setCategoryId("");
+        }}
+      />
       <div className={styles.previewBlock}>
         {/* What customers will see, at the menu's shape. */}
         {/* A block frame keeps the panel's grid row as tall as the preview (aspect-ratio in a grid row). */}

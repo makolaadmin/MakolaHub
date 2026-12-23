@@ -312,7 +312,7 @@ test("Kitchen displays: add a display-only list screen; kiosk; Orders hides a re
   );
   await sql("select private.signal_group($1)", [group]);
   // Hiding moved from the displays page to the order's menu on Orders (ADR-063).
-  await manager.goto(`${origin("admin")}/kitchen/orders`);
+  await manager.goto(`${origin("admin")}/orders`);
   const ordered = manager.getByRole("row").filter({ hasText: name });
   await expect(async () => {
     await manager.getByRole("combobox", { name: "Status" }).selectOption("all");

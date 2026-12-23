@@ -31,7 +31,7 @@ Print this page. Tick each box. Do not go to the next block until every box abov
 ## Prove it works (acceptance)
 
 - [ ] **Online:** place a real pickup order on `kitchen.`. It appears on the KDS within seconds → Accept → Ready (the "ready" email arrives) → take payment → hand over → Completed.
-- [ ] **Till:** a cashier rings up a real order. It appears on the KDS → Ready → Completed. Payment shows in Admin → Orders.
+- [ ] **Till:** a cashier rings up a real order. It appears on the KDS → Ready → Completed. Payment shows in Admin → Orders. Then, in **Checkout**, scan two groceries with the real scanner, pay in cash, and check the change.
 - [ ] **Store, mixed order:** order one dish and one grocery item together. One order number, one payment; the dish appears only on the KDS and the grocery item only on the Store display. Mark the grocery part ready first: the customer is **not** told "ready" yet. Mark the dish ready: one "ready" email arrives. Hand over.
 - [ ] **Store, one part refunded:** cancel the grocery part of a second mixed order; the dish carries on and only the grocery amount comes off or is refunded.
 - [ ] Every order shows the right total and tax in Admin → Orders. **M3.9 is done.**

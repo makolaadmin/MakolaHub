@@ -25,7 +25,8 @@ insert into public.divisions (id, code, name, short_label, is_active) values
 
 -- Outlets. Kitchen: online on, POS on, pickup at the counter.
 -- Store: operating, online off until Phase 5 (ADR-033), POS on (Q-14, answered 2026-12-21: the
--- counter sells Store items from the start), handed over at the counter.
+-- counter sells Store items from the start), handed over at the counter, or collected later on a
+-- phone order (ADR-094).
 insert into public.division_locations (
   id, division_id, location_id, online_ordering_enabled, pos_enabled,
   pickup_enabled, delivery_enabled, prep_minutes_min, prep_minutes_max,
@@ -34,7 +35,7 @@ insert into public.division_locations (
   ('00000000-0000-4000-8000-00000000a0c1', '00000000-0000-4000-8000-0000000000d1',
    '00000000-0000-4000-8000-000000000001', true, true, true, false, 15, 30, false, true, '{pickup}'),
   ('00000000-0000-4000-8000-00000000a0c2', '00000000-0000-4000-8000-0000000000d2',
-   '00000000-0000-4000-8000-000000000001', false, true, true, false, 5, 10, false, true, '{counter_handover}');
+   '00000000-0000-4000-8000-000000000001', false, true, true, false, 5, 10, false, true, '{pickup,counter_handover}');
 
 -- Store hours from the landing page: Monday to Saturday 9:00–21:00, Sunday 11:00–21:00.
 -- The Kitchen uses the same hours until the owner sets its own (M3.1).

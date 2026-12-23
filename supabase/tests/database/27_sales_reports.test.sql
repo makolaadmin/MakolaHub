@@ -1,10 +1,10 @@
--- Sales reports (0052; roadmap M3.4; FR-M-12; ADR-078): who may read them, which orders count
+-- Sales reports (0052, 0082; roadmap M3.4; FR-M-12; ADR-078, ADR-093): who may read them, which orders count
 -- (handed over, on the local day of handover), and every table reconciling to the cent with the
 -- stored order figures, including allocated discounts, tax, split payments and shared refunds.
 -- The fixture sits on 7 and 8 March 2026 in America/Chicago, across the change to summer time.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(56);
+select plan(76);
 
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
@@ -52,10 +52,13 @@ select pg_temp.add_staff('kmgr');
 select pg_temp.add_staff('kstaff');
 select pg_temp.add_staff('smgr');
 select pg_temp.add_staff('kcash');
+select pg_temp.add_staff('both');
 select pg_temp.assign('kmgr', 'division_manager', 'kitchen');
 select pg_temp.assign('kstaff', 'division_staff', 'kitchen');
 select pg_temp.assign('smgr', 'division_manager', 'store');
 select pg_temp.assign('kcash', 'cashier', 'kitchen');
+select pg_temp.assign('both', 'division_manager', 'kitchen');
+select pg_temp.assign('both', 'division_manager', 'store');
 
 -- ── Fixture builders (as the test owner; final figures written once) ────────────
 create function pg_temp.add_order(p_key text, p_channel text, p_daily int, p_cashier uuid,
@@ -190,6 +193,25 @@ select pg_temp.add_group('e08', 'f08', 'a0c1', 'cancelled', 200, 0, 0, 0, 0, nul
 select pg_temp.add_item('e08', 1, 'Bottled Water', 1, 200, 0, 0, 0);
 insert into public.order_events (order_id, fulfillment_group_id, event_type, from_status, to_status, actor_kind, note)
 values (pg_temp.id('f08'), pg_temp.id('e08'), 'status_changed', 'ready', 'cancelled', 'system', 'Not collected');
+
+-- April, for both divisions together. O9: the Kitchen part handed over after 10 minutes of prep, the
+-- Store part cancelled, one refund of 501 over both. O10: a till sale at the Store, 30 minutes of prep.
+select pg_temp.add_order('f09', 'online', 909, null, 1500, 0, 0, 0, 0);
+select pg_temp.add_group('e91', 'f09', 'a0c1', 'completed', 1000, 0, 0, 0, 0,
+                         '2026-04-02T15:00:00Z', '2026-04-02T15:10:00Z', '2026-04-02T15:20:00Z');
+select pg_temp.add_group('e92', 'f09', 'a0c2', 'cancelled', 500, 0, 0, 0, 0, null, null,
+                         '2026-04-02T15:30:00Z', 'Out of stock');
+select pg_temp.add_item('e91', 1, 'Beef Stew', 1, 1000, 0, 0, 0);
+select pg_temp.add_item('e92', 1, (select p.name from public.division_offerings o join public.products p on p.id = o.product_id
+                                   where o.division_id = pg_temp.id('d2') order by p.name limit 1), 1, 500, 0, 0, 0);
+select pg_temp.add_payment('b09', 'f09', 'card_online', 1500, null);
+select pg_temp.add_refund('b09', 'f09', 501, '2026-04-02T16:00:00Z');
+select pg_temp.add_order('f10', 'pos', 910, pg_temp.staff('kcash'), 700, 0, 0, 0, 0);
+select pg_temp.add_group('e10', 'f10', 'a0c2', 'completed', 700, 0, 0, 0, 0,
+                         '2026-04-02T17:00:00Z', '2026-04-02T17:30:00Z', '2026-04-02T17:40:00Z');
+select pg_temp.add_item('e10', 1, (select p.name from public.division_offerings o join public.products p on p.id = o.product_id
+                                   where o.division_id = pg_temp.id('d2') order by p.name limit 1), 1, 700, 0, 0, 0);
+select pg_temp.add_payment('b10', 'f10', 'cash', 700, pg_temp.staff('kcash'));
 
 set constraints all immediate;
 select pass('the fixture reconciles: every order and group total equals its parts');
@@ -353,10 +375,93 @@ select is((select api.sales_report('00000000-0000-4000-8000-00000000a0c2', '2026
           '96'::jsonb, 'and the other share of the refund: 204 + 96 = 300');
 reset role;
 
+-- ── The Kitchen and the Store together (0082, ADR-093) ────────────────────────
+create function pg_temp.kitchen() returns uuid language sql immutable as $$ select pg_temp.id('a0c1') $$;
+create function pg_temp.store() returns uuid language sql immutable as $$ select pg_temp.id('a0c2') $$;
+grant execute on all functions in schema pg_temp to authenticated;
+select pg_temp.as_staff('kmgr');
+set local role authenticated;
+select throws_ok($$ select api.sales_report_together(array[pg_temp.kitchen(), pg_temp.store()], '2026-03-07', '2026-03-08') $$,
+                 'P0001', 'MAKOLA_FORBIDDEN: reports need reports.view at this outlet',
+                 'every outlet needs reports.view: a Kitchen manager cannot add the Store');
+reset role;
+select pg_temp.as_staff('both');
+set local role authenticated;
+select throws_ok($$ select api.sales_report_together('{}'::uuid[], '2026-03-07', '2026-03-08') $$,
+                 'P0001', 'MAKOLA_FORBIDDEN: reports need reports.view at this outlet', 'no outlet is refused');
+select throws_ok($$ select api.sales_report_together(array[pg_temp.kitchen(), null], '2026-03-07', '2026-03-08') $$,
+                 'P0001', 'MAKOLA_FORBIDDEN: reports need reports.view at this outlet', 'a null outlet is refused');
+create temp table t_b as
+select x.range, x.k, x.s, x.a from (
+  select 'march' as range, api.sales_report(pg_temp.kitchen(), '2026-03-07', '2026-03-08') as k,
+         api.sales_report(pg_temp.store(), '2026-03-07', '2026-03-08') as s,
+         api.sales_report_together(array[pg_temp.kitchen(), pg_temp.store()], '2026-03-07', '2026-03-08') as a
+  union all
+  select 'april', api.sales_report(pg_temp.kitchen(), '2026-04-01', '2026-04-03'),
+         api.sales_report(pg_temp.store(), '2026-04-01', '2026-04-03'),
+         api.sales_report_together(array[pg_temp.store(), pg_temp.kitchen()], '2026-04-01', '2026-04-03')
+) x;
+select is(api.sales_report_together(array[pg_temp.kitchen(), pg_temp.kitchen()], '2026-03-07', '2026-03-08') - 'generated_at',
+          (select k - 'generated_at' from t_b where range = 'march'), 'an outlet named twice counts once');
+reset role;
+
+select is((select (a #>> '{summary,orders}')::int from t_b where range = 'march'), 3,
+          'an order with a Kitchen and a Store part is one order (3 and 1 apart)');
+select is((select (a #>> '{summary,avg_order_cents}')::bigint from t_b where range = 'march'), 2122::bigint,
+          'average order is net sales over those orders: 6367 / 3');
+select is((select jsonb_object_agg(f.key, f.value) from t_b, jsonb_each(a -> 'summary') f
+           where range = b.range and f.key in ('gross_cents', 'discount_cents', 'net_cents', 'tax_cents', 'fee_cents', 'tip_cents',
+                           'total_cents', 'refund_cents', 'total_after_refunds_cents')),
+          (select jsonb_object_agg(f.key, (f.value::text::bigint + (s -> 'summary' ->> f.key)::bigint))
+           from t_b, jsonb_each(k -> 'summary') f
+           where range = b.range and f.key in ('gross_cents', 'discount_cents', 'net_cents', 'tax_cents', 'fee_cents', 'tip_cents',
+                           'total_cents', 'refund_cents', 'total_after_refunds_cents')),
+          b.range || ': every money figure is the Kitchen''s plus the Store''s, to the cent')
+from (values ('march'), ('april')) b(range);
+select is((select jsonb_agg(jsonb_build_array(d ->> 'date', d -> 'net_cents', d -> 'tax_cents', d -> 'total_cents') order by d ->> 'date')
+           from t_b, jsonb_array_elements(a -> 'days') d where range = 'march'),
+          (select jsonb_agg(jsonb_build_array(x.day, x.net, x.tax, x.total) order by x.day) from (
+             select d ->> 'date' as day, sum((d ->> 'net_cents')::bigint) as net, sum((d ->> 'tax_cents')::bigint) as tax,
+                    sum((d ->> 'total_cents')::bigint) as total
+             from t_b, jsonb_array_elements((k -> 'days') || (s -> 'days')) d where range = 'march' group by 1) x),
+          'each day is both sides'' day added up');
+select is((select jsonb_agg(i order by i ->> 'division', i ->> 'variant_id') from t_b, jsonb_array_elements(a -> 'items') i where range = 'march'),
+          (select jsonb_agg(i order by i ->> 'division', i ->> 'variant_id') from t_b, jsonb_array_elements((k -> 'items') || (s -> 'items')) i
+           where range = 'march'),
+          'the items are both lists, each saying which division sold it');
+select is((select array_agg(distinct i ->> 'division' order by i ->> 'division') from t_b, jsonb_array_elements(a -> 'items') i where range = 'march'),
+          array['kitchen', 'store'], 'an item names its division');
+select is((select jsonb_object_agg(p ->> 'method', (p ->> 'amount_cents')::bigint) from t_b, jsonb_array_elements(a -> 'payments') p where range = 'march'),
+          '{"card_online":4021,"cash":1000,"card_present":1465,"unpaid":1123}'::jsonb,
+          'a payment shared by both parts is whole again: 2021 + 2000');
+select is((select (p ->> 'orders')::int from t_b, jsonb_array_elements(a -> 'payments') p where range = 'march' and p ->> 'method' = 'card_online'),
+          2, 'and it paid for one order');
+select is((select jsonb_agg(l - 'refund_id' - 'settled_at' - 'kind' - 'reason' - 'display_number')
+           from t_b, jsonb_array_elements(a #> '{refunds,list}') l where range = 'march' and l ->> 'order_ref' = 'RPT-260307-903'),
+          '[{"order_ref":"RPT-260307-903","amount_cents":300,"on_completed_sale":true,"taken_out":false,"divisions":["kitchen","store"]}]'::jsonb,
+          'a refund over both parts is one row with the whole amount');
+select is((select jsonb_build_array(a #> '{refunds,count}', a #> '{refunds,completed_cents}', a #> '{refunds,other_cents}',
+                                    jsonb_array_length(a #> '{refunds,list}')) from t_b where range = 'april'),
+          '[1, 334, 167, 2]'::jsonb,
+          'a refund over a completed and a cancelled part is one refund on two rows, so both totals stay exact');
+select is((select jsonb_build_array(a #> '{summary,orders}', a #> '{summary,cancelled_count}', a #> '{cancellations,total_cents}',
+                                    a #> '{cancellations,list,0,division}') from t_b where range = 'april'),
+          '[2, 1, 500, "store"]'::jsonb, 'a cancelled part is counted under Cancellations and names its division');
+select is((select a -> 'prep' from t_b where range = 'april'),
+          '{"count":2,"avg_seconds":1200,"median_seconds":1200,"p90_seconds":1680,"max_seconds":1800}'::jsonb,
+          'prep times are worked out over every part, not from two results');
+select is((select jsonb_build_array(a #>> '{outlet,division}', a #> '{outlet,id}', a #>> '{outlet,timezone}') from t_b where range = 'april'),
+          '["Makola Kitchen and Makola Store", null, "America/Chicago"]'::jsonb, 'the report names both divisions');
+
 -- ── Grants and indexes ───────────────────────────────────────────────────────
 select is((select array_agg(grantee::text order by grantee::text) from information_schema.routine_privileges
            where routine_schema = 'api' and routine_name = 'sales_report' and grantee in ('anon', 'authenticated', 'PUBLIC')),
           array['authenticated'], 'only signed-in users can call it; the function checks the permission');
+select is((select array_agg(grantee::text order by grantee::text) from information_schema.routine_privileges
+           where routine_schema = 'api' and routine_name = 'sales_report_together' and grantee in ('anon', 'authenticated', 'PUBLIC')),
+          array['authenticated'], 'the same for several outlets');
+select ok(not has_function_privilege('authenticated', 'private.sales_report_for(uuid[], date, date)', 'execute'),
+          'the body itself cannot be called');
 select is((select provolatile from pg_proc where oid = 'api.sales_report(uuid, date, date)'::regprocedure), 's',
           'the report only reads');
 select is((select count(*)::int from pg_indexes where indexname in ('fulfillment_groups_completed_report_idx',

@@ -60,8 +60,8 @@ test.beforeAll(async ({ browser }) => {
   groupId = await guestOrder(customer, true);
   kitchenOnlyId = await guestOrder(`Solo ${Date.now().toString(36)}`, false);
   page = await browser.newPage();
-  await signInStaff(page, "admin", "kshift", "/kitchen/orders");
-  await expect(page).toHaveURL(`${origin("admin")}/kitchen/orders`);
+  await signInStaff(page, "admin", "kshift", "/orders");
+  await expect(page).toHaveURL(`${origin("admin")}/orders`);
 });
 
 test.afterAll(async () => {
@@ -83,7 +83,7 @@ test("the list shows the Kitchen part of a mixed order, without the Store items"
   await expect(row).toContainText("Mixed");
   await expect(row).not.toContainText("Tom Brown");
   await row.getByRole("link").click();
-  await expect(page).toHaveURL(`${origin("admin")}/kitchen/orders/${groupId}`);
+  await expect(page).toHaveURL(`${origin("admin")}/orders/${groupId}`);
 });
 
 test("the order page shows only the Kitchen items and counts the others", async () => {
@@ -97,7 +97,7 @@ test("the order page shows only the Kitchen items and counts the others", async 
 });
 
 test("a stale action shows Already updated", async () => {
-  await page.goto(`${origin("admin")}/kitchen/orders/${kitchenOnlyId}`);
+  await page.goto(`${origin("admin")}/orders/${kitchenOnlyId}`);
   await expect(page.getByRole("button", { name: "Start now" })).toBeVisible();
   // Someone else changed the group; no signal is sent, so this page still has the old version.
   await sql("update public.fulfillment_groups set version = version + 1 where id = $1", [kitchenOnlyId]);
@@ -106,7 +106,7 @@ test("a stale action shows Already updated", async () => {
 });
 
 test("Change opens a small calendar for the pickup, and the phone is edited in place", async () => {
-  await page.goto(`${origin("admin")}/kitchen/orders/${kitchenOnlyId}`);
+  await page.goto(`${origin("admin")}/orders/${kitchenOnlyId}`);
   const calendar = page.getByRole("dialog", { name: "Change pickup" });
   // Retried until hydrated; Change toggles, so only click while the calendar is closed.
   await expect(async () => {
@@ -157,8 +157,9 @@ test("Store staff cannot open the Kitchen order", async ({ browser }) => {
   const other = await browser.newPage();
   await signInStaff(other, "admin", "sstaff");
   await expect(other).not.toHaveURL(/\/sign-in/);
-  const response = await other.goto(`${origin("admin")}/kitchen/orders/${groupId}`);
-  expect(response?.status()).toBe(403);
+  const response = await other.goto(`${origin("admin")}/orders/${groupId}`);
+  // Their own orders open on the same page (ADR-093); this one is not found.
+  expect(response?.status()).toBe(404);
   await expect(other.getByText("Chilled Sobolo")).toHaveCount(0);
   await other.close();
 });

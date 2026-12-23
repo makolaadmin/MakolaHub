@@ -144,6 +144,8 @@ export type Database = {
       hide_kds_group: { Args: { p_group_id: string }; Returns: undefined };
       kds_board: { Args: { p_known?: string }; Returns: Json };
       kds_board_staff: { Args: { p_division_location_id: string; p_known?: string }; Returns: Json };
+      kds_pick: { Args: { p_item_id: string; p_picked: boolean }; Returns: Json };
+      kds_start: { Args: { p_expected_version: number; p_group_id: string }; Returns: Json };
       kds_transition: {
         Args: {
           p_expected_version: number;
@@ -212,6 +214,7 @@ export type Database = {
       revoke_staff_permission: { Args: { p_grant_id: string }; Returns: undefined };
       revoke_staff_role: { Args: { p_assignment_id: string }; Returns: undefined };
       sales_report: { Args: { p_division_location_id: string; p_from: string; p_to: string }; Returns: Json };
+      sales_report_together: { Args: { p_from: string; p_outlet_ids: string[]; p_to: string }; Returns: Json };
       save_auto_accept: {
         Args: { p_division_location_id: string; p_online: boolean; p_pos: boolean };
         Returns: undefined;
@@ -273,6 +276,10 @@ export type Database = {
       };
       save_staff_details: { Args: { p_details: Json; p_staff_member_id: string }; Returns: undefined };
       save_till_registration: { Args: { p_location_id: string; p_required: boolean }; Returns: undefined };
+      sell_at_counter: {
+        Args: { p_method: Database["public"]["Enums"]["payment_method"]; p_order: Json; p_received_cents?: number };
+        Returns: Json;
+      };
       set_default_workspace: {
         Args: { p_division_id?: string; p_location_id?: string; p_staff_member_id: string; p_workspace_key: string };
         Returns: undefined;
@@ -1734,6 +1741,66 @@ export type Database = {
           },
           {
             foreignKeyName: "kds_hidden_groups_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      kds_item_picks: {
+        Row: {
+          device_id: string;
+          fulfillment_group_id: string;
+          id: string;
+          order_item_id: string;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          picked_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          device_id: string;
+          fulfillment_group_id: string;
+          id?: string;
+          order_item_id: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          picked_at?: string;
+        };
+        Update: {
+          device_id?: string;
+          fulfillment_group_id?: string;
+          id?: string;
+          order_item_id?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          picked_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "kds_item_picks_device_id_fkey";
+            columns: ["device_id"];
+            isOneToOne: false;
+            referencedRelation: "devices";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "kds_item_picks_fulfillment_group_id_fkey";
+            columns: ["fulfillment_group_id"];
+            isOneToOne: false;
+            referencedRelation: "fulfillment_groups";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "kds_item_picks_order_item_id_fkey";
+            columns: ["order_item_id"];
+            isOneToOne: true;
+            referencedRelation: "order_items";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "kds_item_picks_owner_site_id_fkey";
             columns: ["owner_site_id"];
             isOneToOne: false;
             referencedRelation: "sites";

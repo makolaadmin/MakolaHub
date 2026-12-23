@@ -33,7 +33,7 @@ test.beforeAll(async ({ browser }) => {
     "delete from auth.mfa_factors where user_id = (select auth_user_id from public.staff_members where username = 'smanager')",
   );
   page = await browser.newPage();
-  await signInStaff(page, "admin", "smanager", "/store/products");
+  await signInStaff(page, "admin", "smanager", "/products");
   await expect(page).toHaveURL(/\/mfa/);
   await page.getByRole("button", { name: "Set up authenticator app" }).click();
   const secret = (await page
@@ -42,7 +42,7 @@ test.beforeAll(async ({ browser }) => {
     .textContent())!.trim();
   await page.getByLabel("Authenticator code").fill(totp(secret));
   await page.getByRole("button", { name: "Verify" }).click();
-  await expect(page).toHaveURL(admin("/store/products"));
+  await expect(page).toHaveURL(admin("/products"));
 });
 
 test.afterAll(async () => {
@@ -57,14 +57,29 @@ test("a Store manager sees the Store only", async () => {
   const rail = page.getByRole("navigation", { name: "Admin" });
   await expect(rail.getByRole("link", { name: "Categories" })).toHaveAttribute("href", "/store/categories");
   await expect(rail).not.toContainText("Options & extras");
-  // They manage no devices (ADR-091).
-  await expect(rail).not.toContainText("Devices");
-  // One division: no Kitchen / Store switch.
-  await expect(page.getByRole("navigation", { name: "Division" })).toHaveCount(0);
-  for (const path of ["/kitchen/products", "/kitchen/orders", "/kitchen/stock", "/devices"]) {
-    await page.goto(admin(path));
-    await expect(page.getByRole("heading", { name: "You do not have access to this workspace" })).toBeVisible();
-  }
+  // Devices is there for the Store's packing displays (ADR-095; e2e/store-display.spec.ts).
+  await expect(rail.getByRole("link", { name: "Devices" })).toHaveAttribute("href", "/devices");
+  // One division: no Kitchen and Store tabs.
+  await page.goto(admin("/store/categories"));
+  await expect(page.getByRole("heading", { level: 1, name: "Categories" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Kitchen or Store" })).toHaveCount(0);
+  await page.goto(admin("/kitchen/categories"));
+  await expect(page.getByRole("heading", { name: "You do not have access to this workspace" })).toBeVisible();
+  // Orders is one page (ADR-093): with one division there is nothing to filter.
+  await page.goto(admin("/kitchen/orders"));
+  await expect(page).toHaveURL(admin("/orders?show=kitchen"));
+  await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Kitchen or Store" })).toHaveCount(0);
+  // Products too: old links arrive on the one list.
+  await page.goto(admin("/kitchen/products"));
+  await expect(page).toHaveURL(admin("/products?show=kitchen"));
+  await expect(page.getByRole("table", { name: "Store products" })).toContainText("Evasda Tom Brown");
+  await expect(page.getByRole("radiogroup", { name: "Kitchen or Store" })).toHaveCount(0);
+  // Stock too: the Store's items, whichever division the link names.
+  await page.goto(admin("/kitchen/stock"));
+  await expect(page).toHaveURL(admin("/stock?show=kitchen"));
+  await expect(page.getByRole("table")).toContainText("Evasda Tom Brown");
+  await expect(page.getByRole("radiogroup", { name: "Kitchen or Store" })).toHaveCount(0);
 });
 
 test("a Kitchen product does not open in the Store", async () => {
@@ -72,15 +87,15 @@ test("a Kitchen product does not open in the Store", async () => {
     `select o.id from public.division_offerings o join public.divisions d on d.id = o.division_id
      where d.code = 'kitchen' limit 1`,
   );
-  await page.goto(admin(`/store/products/${rows[0].id}`));
+  await page.goto(admin(`/products/${rows[0].id}`));
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
 });
 
 test("a grocery product has packs with barcodes; a refused save keeps what was typed", async () => {
-  await page.goto(admin("/store/products"));
+  await page.goto(admin("/products"));
   await expect(async () => {
     await page.getByRole("button", { name: "New product" }).click();
-    await expect(page).toHaveURL(admin("/store/products/new"), { timeout: 2_000 });
+    await expect(page).toHaveURL(admin("/products/new?for=store"), { timeout: 2_000 });
   }).toPass();
   await expect(page.getByLabel("Prep time")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Options & extras" })).toHaveCount(0);
@@ -114,7 +129,7 @@ test("a grocery product has packs with barcodes; a refused save keeps what was t
 
   await page.getByRole("textbox", { name: "Barcode" }).nth(1).fill(barcodes[1]);
   await page.getByRole("button", { name: "Create product" }).click();
-  await expect(page).toHaveURL(/\/store\/products\?created=[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/\/products\?created=[0-9a-f-]{36}$/);
   await expect(page.getByRole("status")).toHaveText(`“${name}” was created.`);
 
   // Scanning a pack into the search finds its product.
@@ -142,11 +157,11 @@ test("a grocery product has packs with barcodes; a refused save keeps what was t
   await expect(per.nth(2)).toBeDisabled();
   await page.getByRole("textbox", { name: "Price" }).nth(2).fill("1.89");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page).toHaveURL(/\/store\/products\?saved=/);
+  await expect(page).toHaveURL(/\/products\?saved=/);
 });
 
 test("its stock is received in the Store", async () => {
-  await page.goto(admin("/store/stock"));
+  await page.goto(admin("/stock"));
   const row = page.getByRole("row").filter({ hasText: name }).filter({ hasText: "5 lb bag" });
   const panel = page.getByRole("dialog");
   await expect(async () => {
@@ -164,13 +179,13 @@ test("its stock is received in the Store", async () => {
   await expect(row).toContainText("24");
   // The old address of Receiving opens its tab of Stock history (ADR-092).
   await page.goto(admin("/store/stock/received"));
-  await expect(page).toHaveURL(admin("/store/stock/history?show=received"));
+  await expect(page).toHaveURL(admin("/stock/history?show=store&kind=received"));
   await expect(page.getByText("Stock changes at the Store, newest first")).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: name })).toContainText("+24");
 });
 
 test("loose stock is received by weight", async () => {
-  await page.goto(admin("/store/stock"));
+  await page.goto(admin("/stock"));
   const row = page.getByRole("row").filter({ hasText: name }).filter({ hasText: "Per lb" });
   await expect(row).toContainText("0 lb");
   const panel = page.getByRole("dialog");
@@ -188,7 +203,7 @@ test("loose stock is received by weight", async () => {
 });
 
 test("Stock history: every tab stays on its own menu link", async () => {
-  await page.goto(admin("/store/stock"));
+  await page.goto(admin("/stock"));
   const menu = page.getByRole("navigation", { name: "Admin" });
   for (const gone of ["Receiving", "Adjustments", "Stock counts"]) {
     await expect(menu.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
@@ -209,11 +224,11 @@ test("Stock history: every tab stays on its own menu link", async () => {
 test("a shared product keeps its own price in each division", async () => {
   const [kitchen, store] = [await priceOf("kitchen"), await priceOf("store")];
   const setPrice = async (text: string) => {
-    await page.goto(admin("/store/products"));
+    await page.goto(admin("/products"));
     await page.getByRole("link", { name: "Bottled Water", exact: true }).click();
     await page.getByRole("textbox", { name: "Price" }).fill(text);
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page).toHaveURL(/\/store\/products\?saved=/);
+    await expect(page).toHaveURL(/\/products\?saved=/);
   };
   await setPrice("1.37");
   expect(await priceOf("store")).toEqual(expect.anything());
@@ -251,12 +266,12 @@ test("a grocery order goes from Scheduled to Picked up, and the Kitchen never li
       `+1832555${String(run).slice(-4)}`,
     ],
   );
-  await page.goto(admin("/store/orders"));
+  await page.goto(admin("/orders"));
   await page.getByLabel("Status", { exact: true }).selectOption("all");
   const row = page.getByRole("row").filter({ hasText: customer });
   await expect(row).toContainText("Evasda Tom Brown");
   await row.getByRole("link").first().click();
-  await expect(page).toHaveURL(/\/store\/orders\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
   const step = async (action: string, status: string) => {
     await page.getByRole("button", { name: action, exact: true }).click();
     await expect(page.getByText(status, { exact: true }).first()).toBeVisible();
@@ -275,22 +290,22 @@ test("a grocery order goes from Scheduled to Picked up, and the Kitchen never li
   const group = new URL(page.url()).pathname.split("/").pop();
 
   const kitchen = await browser.newPage();
-  await signInStaff(kitchen, "admin", "kstaff", "/kitchen/orders");
+  await signInStaff(kitchen, "admin", "kstaff", "/orders");
   await expect(kitchen.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible();
   await expect(kitchen.getByRole("main")).not.toContainText(customer);
-  expect((await kitchen.goto(admin(`/kitchen/orders/${group}`)))?.status()).toBe(404);
+  expect((await kitchen.goto(admin(`/orders/${group}`)))?.status()).toBe(404);
   await kitchen.close();
 });
 
 test("the other Store pages open with the Store's own words", async () => {
   const pages: [string, RegExp][] = [
-    ["/store/orders", /Orders/],
+    ["/orders", /Orders/],
     ["/store/categories", /in the Store/],
     ["/store/hours", /Business/],
     ["/store/ordering", /Where the Store sells/],
-    ["/store/promotions", /Promotions/],
-    ["/store/reports", /Store sales, counted/],
-    ["/store/stock/history", /Stock changes at the Store/],
+    ["/promotions", /Promotions/],
+    ["/reports", /^Store sales, counted/],
+    ["/stock/history", /Stock changes at the Store/],
   ];
   for (const [path, text] of pages) {
     await page.goto(admin(path));
@@ -323,7 +338,7 @@ test("a new category is the Store's; then the test product is archived", async (
   await page.getByRole("dialog").getByRole("button", { name: "Archive" }).click();
   await expect(row).toHaveCount(0);
 
-  await page.goto(admin(`/store/products?q=${encodeURIComponent(name)}`));
+  await page.goto(admin(`/products?q=${encodeURIComponent(name)}`));
   await page.getByRole("button", { name: `Actions for ${name}` }).click();
   await page.getByRole("menuitem", { name: "Archive" }).click();
   await expect(page.getByRole("table", { name: "Store products" })).toHaveCount(0);
@@ -331,12 +346,12 @@ test("a new category is the Store's; then the test product is archived", async (
 
 test("Kitchen staff cannot open the Store", async ({ browser }) => {
   const other = await browser.newPage();
-  await signInStaff(other, "admin", "kstaff", "/store/products");
+  await signInStaff(other, "admin", "kstaff", "/store/categories");
   await expect(other.getByRole("heading", { name: "You do not have access to this workspace" })).toBeVisible();
   await other.close();
 });
 
-test("pages both divisions share keep the division last used", async () => {
+test("Orders lists the Kitchen and the Store together, with a filter (ADR-093)", async () => {
   // The Store manager runs the Kitchen too, for this test only.
   const { rows } = await sql(
     `insert into public.staff_role_assignments (staff_member_id, role_id, division_id)
@@ -344,39 +359,452 @@ test("pages both divisions share keep the division last used", async () => {
      where s.username = 'smanager' and r.key = 'division_manager' and d.code = 'kitchen' returning id`,
   );
   try {
-    const current = page.getByRole("navigation", { name: "Division" }).locator("[aria-current]");
-    const rail = page.getByRole("navigation", { name: "Admin" });
-    const dashboard = async () => {
-      await rail.getByRole("link", { name: /^Dashboard/ }).click();
-      await expect(page).toHaveURL(admin("/"));
-    };
-    await page.goto(admin("/store/products"));
-    await expect(current).toHaveText("Store");
-
-    // Chosen in the switch, without a reload.
-    await page.getByRole("navigation", { name: "Division" }).getByRole("link", { name: "Kitchen" }).click();
-    await expect(page).toHaveURL(admin("/kitchen/products"));
-    await dashboard();
-    await expect(current).toHaveText("Kitchen");
-    await expect(rail.getByRole("link", { name: "Orders", exact: true })).toHaveAttribute("href", "/kitchen/orders");
-    await expect(page.getByRole("search")).toHaveAttribute("action", "/kitchen/products");
-
-    // Reached by a link, then after a full reload.
-    await page.goto(admin("/store/orders"));
-    await dashboard();
-    await expect(current).toHaveText("Store");
-    await page.reload();
-    await expect(current).toHaveText("Store");
-
-    // A shared page stays open and changes division at once.
-    await page.goto(admin("/customers"));
+    const customer = `Both ${run.toString(36)}`;
+    const order = async () =>
+      (
+        await sql(
+          `select o.display_number, g.id, d.code from public.fulfillment_groups g
+           join public.orders o on o.id = g.order_id join public.divisions d on d.id = g.division_id
+           where o.contact_name = $1 order by d.code`,
+          [customer],
+        )
+      ).rows as { display_number: string; id: string; code: string }[];
+    await page.goto(admin("/orders"));
+    const sides = page.getByRole("radiogroup", { name: "Kitchen or Store" });
+    const pick = (label: string) => sides.getByRole("radio", { name: label, exact: true });
+    await expect(pick("All")).toHaveAttribute("aria-checked", "true");
+    // Its own filter, so the switch in the top bar is not drawn here.
+    // Hydrated once a choice reaches the address; the Kitchen's orders are shown meanwhile.
     await expect(async () => {
-      await page.getByRole("navigation", { name: "Division" }).getByRole("link", { name: "Kitchen" }).click();
-      await expect(current).toHaveText("Kitchen", { timeout: 1_000 });
+      await pick("Kitchen").click();
+      await expect(page).toHaveURL(admin("/orders?show=kitchen"), { timeout: 1_000 });
     }).toPass();
-    await expect(page).toHaveURL(admin("/customers"));
-    await dashboard();
-    await expect(current).toHaveText("Kitchen");
+
+    await sql(
+      `with slot as (
+         select min((k #>> '{}')::timestamptz) as at
+         from jsonb_array_elements(api.pickup_times('kitchen', 3) -> 'slots') k
+         where (k #>> '{}') in (select s #>> '{}' from jsonb_array_elements(api.pickup_times('store', 3) -> 'slots') s)),
+       line as (
+         select o.division_id, o.id as offering_id, v.id as variant_id
+         from public.division_offerings o join public.products p on p.id = o.product_id
+         join public.divisions d on d.id = o.division_id
+         join public.product_variants v on v.product_id = p.id and v.archived_at is null
+         where (d.code, p.slug) in (('kitchen', 'bottled-water'), ('store', 'chin-chin')))
+       select api.place_order(jsonb_build_object(
+         'channel', 'online', 'origin_app', 'landing', 'idempotency_key', gen_random_uuid(),
+         'customer', jsonb_build_object('name', $1::text, 'email', $2::text),
+         'groups', (select jsonb_agg(jsonb_build_object('division_id', l.division_id, 'method', 'pickup',
+                      'scheduled_for', (select at from slot))) from line l),
+         'lines', (select jsonb_agg(jsonb_build_object('division_id', l.division_id, 'offering_id', l.offering_id,
+                     'variant_id', l.variant_id, 'quantity', 1)) from line l)))`,
+      [customer, `both-${run.toString(36)}@example.test`],
+    );
+    const [kitchen, store] = await order();
+    const row = (side: string) => page.getByRole("row").filter({ hasText: customer }).filter({ hasText: side });
+    const status = page.getByLabel("Status", { exact: true });
+    // The choice survives a reload; each division's part is a row of its own.
+    await page.reload();
+    await expect(async () => {
+      await status.selectOption("scheduled");
+      await status.selectOption("all");
+      await expect(row(`${kitchen!.display_number}-K`)).toContainText("Kitchen", { timeout: 1_000 });
+    }).toPass();
+    await expect(row(`${store!.display_number}-S`)).toHaveCount(0);
+    await pick("Store").click();
+    await expect(page).toHaveURL(admin("/orders?show=store"));
+    await expect(row(`${store!.display_number}-S`)).toContainText("Store");
+    await expect(row(`${kitchen!.display_number}-K`)).toHaveCount(0);
+    await pick("All").click();
+    await expect(page).toHaveURL(admin("/orders"));
+    await expect(row(customer)).toHaveCount(2);
+
+    // A new order of the division filtered out is still announced, and Show brings it in.
+    await pick("Kitchen").click();
+    await sql(
+      `update public.fulfillment_groups
+       set status = 'pending', hold_reason = null, released_at = now(), version = version + 1 where id = $1`,
+      [store!.id],
+    );
+    const alert = page.getByRole("alert").filter({ hasText: `New order ${store!.display_number}-S` });
+    await expect(alert).toBeVisible({ timeout: 25_000 });
+    await alert.getByRole("button", { name: "Show" }).click();
+    await expect(page).toHaveURL(admin("/orders"));
+    await expect(row(`${store!.display_number}-S`)).toBeVisible();
+
+    // Old links still arrive.
+    await page.goto(admin(`/store/orders/${store!.id}`));
+    await expect(page).toHaveURL(admin(`/orders/${store!.id}`));
+    await expect(page.getByRole("heading", { level: 1, name: `Order ${store!.display_number}-S` })).toBeVisible();
+    await expect(page.getByRole("main")).toContainText("Store total");
+    await page.goto(admin("/store/orders?date=2026-12-01"));
+    await expect(page).toHaveURL(admin("/orders?show=store&date=2026-12-01"));
+  } finally {
+    await sql("delete from public.staff_role_assignments where id = $1", [rows[0].id]);
+  }
+});
+
+test("Stock lists the Kitchen and the Store together, and each keeps its own count (ADR-093)", async () => {
+  // The Store manager runs the Kitchen too, and the Kitchen's Bottled Water, which the Store
+  // tracks already, tracks stock (and keeps selling), for this test only.
+  const role = await sql(
+    `insert into public.staff_role_assignments (staff_member_id, role_id, division_id)
+     select s.id, r.id, d.id from public.staff_members s, public.roles r, public.divisions d
+     where s.username = 'smanager' and r.key = 'division_manager' and d.code = 'kitchen' returning id`,
+  );
+  const water = (
+    await sql(
+      `select o.id::text, o.inventory_mode::text as mode, il.id::text as place,
+              ol.inventory_location_id::text as kept, v.id::text as variant
+       from public.division_offerings o join public.products p on p.id = o.product_id
+       join public.divisions d on d.id = o.division_id
+       join public.offering_locations ol on ol.offering_id = o.id
+       join public.inventory_locations il on il.division_location_id = ol.division_location_id
+       join public.product_variants v on v.product_id = p.id and v.archived_at is null
+       where d.code = 'kitchen' and p.name = 'Bottled Water'`,
+    )
+  ).rows[0] as { id: string; mode: string; place: string; kept: string | null; variant: string };
+  const levels = () =>
+    sql(`select on_hand::text from public.inventory_levels where inventory_location_id = $1 and variant_id = $2`, [
+      water.place,
+      water.variant,
+    ]);
+  const before = (await levels()).rows[0]?.on_hand as string | undefined;
+  const since = new Date().toISOString();
+  const mode = (value: string) =>
+    sql(`update public.division_offerings set inventory_mode = $2::public.inventory_mode where id = $1`, [
+      water.id,
+      value,
+    ]);
+  const note = `Both stock ${run.toString(36)}`;
+  try {
+    await mode("tracked_allow_negative");
+    await page.goto(admin("/stock"));
+    const sides = page.getByRole("radiogroup", { name: "Kitchen or Store" });
+    const pick = (label: string) => sides.getByRole("radio", { name: label, exact: true });
+    await expect(async () => {
+      await pick("Kitchen").click();
+      await expect(page).toHaveURL(admin("/stock?show=kitchen"), { timeout: 1_000 });
+    }).toPass();
+    await expect(page.getByRole("tab", { name: /^All/ })).toContainText("1");
+    await pick("All").click();
+    await expect(page).toHaveURL(admin("/stock"));
+    const line = (side: string) =>
+      page
+        .getByRole("row")
+        .filter({ has: page.getByRole("button", { name: "Bottled Water", exact: true }) })
+        .filter({ has: page.getByRole("cell", { name: side, exact: true }) });
+    await expect(line("Kitchen")).toHaveCount(1);
+    const store = await line("Store").textContent();
+
+    // Received in the Kitchen: the Store's count of the same drink does not move.
+    await line("Kitchen").getByRole("button").click();
+    const panel = page.getByRole("dialog", { name: "Bottled Water" });
+    await expect(panel).toContainText("on hand in the Kitchen");
+    await panel.getByLabel("Quantity received").fill("7");
+    await panel.getByLabel("Note").fill(note);
+    await panel.getByRole("button", { name: "Receive", exact: true }).last().click();
+    await expect(page.getByText("7 Bottled Water received.")).toBeVisible();
+    await expect(line("Kitchen")).toContainText(String(Number(before ?? 0) + 7));
+    expect(await line("Store").textContent()).toBe(store);
+    await panel.getByRole("button", { name: "Cancel" }).click();
+
+    // Its history: both together, then each alone, on every tab.
+    await page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Stock history" }).click();
+    await expect(page).toHaveURL(admin("/stock/history"));
+    const received = page.getByRole("row").filter({ hasText: note });
+    await expect(received).toContainText("Kitchen");
+    await expect(page.getByRole("row").filter({ hasText: name }).first()).toContainText("Store");
+    await pick("Store").click();
+    await expect(page).toHaveURL(admin("/stock/history?show=store"));
+    await expect(received).toHaveCount(0);
+    await page.getByRole("navigation", { name: "Kind of change" }).getByRole("link", { name: "Received" }).click();
+    await expect(page).toHaveURL(admin("/stock/history?show=store&kind=received"));
+    await expect(page.getByRole("row").filter({ hasText: name }).first()).toBeVisible();
+    await pick("Kitchen").click();
+    await expect(page).toHaveURL(admin("/stock/history?show=kitchen&kind=received"));
+    await expect(received).toContainText("+7");
+    await expect(page.getByRole("row").filter({ hasText: name })).toHaveCount(0);
+
+    // Old links still arrive, on the division and the tab.
+    await page.goto(admin("/kitchen/stock/history?show=received"));
+    await expect(page).toHaveURL(admin("/stock/history?show=kitchen&kind=received"));
+    expect((await page.goto(admin("/kitchen/stock/bogus")))?.status()).toBe(404);
+  } finally {
+    await sql("delete from public.staff_role_assignments where id = $1", [role.rows[0].id]);
+    // Tracking off first: the database gives an item that tracks stock a place whenever it has none.
+    await mode(water.mode);
+    await sql(`update public.offering_locations set inventory_location_id = $2 where offering_id = $1`, [
+      water.id,
+      water.kept,
+    ]);
+    // Movements are append-only (a trigger): this test's go as admin-stock.spec removes its own.
+    const uuid = /^[0-9a-f-]{36}$/;
+    if (uuid.test(water.place) && uuid.test(water.variant)) {
+      await sql(`begin;
+        set local session_replication_role = replica;
+        delete from public.inventory_movements
+        where inventory_location_id = '${water.place}' and variant_id = '${water.variant}' and created_at >= '${since}';
+        commit;`);
+      if (before === undefined) {
+        await sql(`delete from public.inventory_levels where inventory_location_id = $1 and variant_id = $2`, [
+          water.place,
+          water.variant,
+        ]);
+      } else {
+        await sql(
+          `update public.inventory_levels set on_hand = $3 where inventory_location_id = $1 and variant_id = $2`,
+          [water.place, water.variant, before],
+        );
+      }
+    }
+  }
+});
+
+test("Products lists the Kitchen and the Store together, and asks whose a new one is (ADR-093)", async () => {
+  // The Store manager runs the Kitchen too, for this test only.
+  const { rows } = await sql(
+    `insert into public.staff_role_assignments (staff_member_id, role_id, division_id)
+     select s.id, r.id, d.id from public.staff_members s, public.roles r, public.divisions d
+     where s.username = 'smanager' and r.key = 'division_manager' and d.code = 'kitchen' returning id`,
+  );
+  try {
+    await page.goto(admin("/products"));
+    const sides = page.getByRole("radiogroup", { name: "Kitchen or Store" });
+    const pick = (label: string) => sides.getByRole("radio", { name: label, exact: true });
+    const table = page.getByRole("table");
+    const water = (side: string) =>
+      table
+        .getByRole("row")
+        .filter({ has: page.getByRole("link", { name: "Bottled Water", exact: true }) })
+        .filter({ has: page.getByRole("cell", { name: side, exact: true }) });
+    await expect(table).toContainText("Jollof Rice");
+    await expect(table).toContainText("Evasda Tom Brown");
+    // Sold by both: a row, and a price, for each.
+    await expect(water("Kitchen")).toHaveCount(1);
+    await expect(water("Store")).toHaveCount(1);
+
+    // One side: its rows, its categories, and New product goes straight to its form.
+    await expect(async () => {
+      await pick("Store").click();
+      await expect(page).toHaveURL(admin("/products?show=store"), { timeout: 1_000 });
+    }).toPass();
+    await expect(table).not.toContainText("Jollof Rice");
+    const categories = page.getByRole("combobox", { name: "Category" });
+    await expect(categories.locator("optgroup")).toHaveCount(0);
+    await expect(categories).not.toContainText("Sides");
+    await page.getByRole("button", { name: "New product" }).click();
+    await expect(page).toHaveURL(admin("/products/new?show=store&for=store"));
+    await expect(page.getByText("Store product", { exact: true })).toBeVisible();
+    // Cancel returns to the choice.
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page).toHaveURL(admin("/products?show=store"));
+
+    // Both: the menu asks.
+    await pick("All").click();
+    await expect(page).toHaveURL(admin("/products"));
+    await expect(categories.locator("optgroup")).toHaveCount(2);
+    await page.getByRole("button", { name: "New product" }).click();
+    await page.getByRole("menuitem", { name: "Kitchen dish" }).click();
+    await expect(page).toHaveURL(admin("/products/new?for=kitchen"));
+    await expect(page.getByLabel("Prep time")).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).click();
+
+    // Each row opens its own side's product.
+    await water("Store").getByRole("link").click();
+    await expect(page.getByText("Store product", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Prep time")).toHaveCount(0);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await water("Kitchen").getByRole("link").click();
+    await expect(page.getByText("Kitchen dish", { exact: true })).toBeVisible();
+    const id = page.url().split("/").at(-1)!;
+    // Old links still arrive.
+    await page.goto(admin(`/kitchen/products/${id}`));
+    await expect(page).toHaveURL(admin(`/products/${id}?show=kitchen`));
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+    await page.goto(admin("/store/products/new"));
+    await expect(page).toHaveURL(admin("/products/new?show=store&for=store"));
+  } finally {
+    await sql("delete from public.staff_role_assignments where id = $1", [rows[0].id]);
+  }
+});
+
+test("Promotions is one list, and a new one is made for the Kitchen or the Store (ADR-093)", async () => {
+  // The Store manager runs the Kitchen too, for this test only.
+  const { rows } = await sql(
+    `insert into public.staff_role_assignments (staff_member_id, role_id, division_id)
+     select s.id, r.id, d.id from public.staff_members s, public.roles r, public.divisions d
+     where s.username = 'smanager' and r.key = 'division_manager' and d.code = 'kitchen' returning id`,
+  );
+  const code = `BOTH${run.toString(36)}`.toUpperCase().slice(0, 20);
+  try {
+    // Old links arrive on the one list, on their tab.
+    await page.goto(admin("/kitchen/promotions?tab=codes"));
+    await expect(page).toHaveURL(admin("/promotions?tab=codes"));
+    await expect(page.getByRole("tab", { name: /^Promo codes/ })).toHaveAttribute("aria-selected", "true");
+    // No Kitchen / Store choice on the page itself.
+    await expect(page.getByRole("navigation", { name: "Kitchen or Store" })).toHaveCount(0);
+    await expect(page.getByRole("radiogroup", { name: "Kitchen or Store" })).toHaveCount(0);
+
+    // Its panel asks, and what it applies to follows.
+    const offer = page.getByRole("dialog", { name: "New offer" });
+    await expect(async () => {
+      await page.getByRole("tab", { name: /^Offers/ }).click();
+      await page.getByRole("button", { name: "New offer" }).click();
+      await expect(offer).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    const side = offer.getByRole("radiogroup", { name: "Kitchen or Store" });
+    await expect(side.getByRole("radio", { name: "Kitchen" })).toBeChecked();
+    await offer.getByRole("radio", { name: "Dishes", exact: true }).click();
+    await expect(offer.getByRole("checkbox", { name: "Jollof Rice", exact: true })).toBeVisible();
+    await side.getByRole("radio", { name: "Store" }).click();
+    await expect(offer.getByRole("radio", { name: "Products", exact: true })).toBeChecked();
+    await expect(offer.getByRole("checkbox", { name: "Evasda Tom Brown" })).toBeVisible();
+    await expect(offer.getByRole("checkbox", { name: "Jollof Rice", exact: true })).toHaveCount(0);
+    await offer.getByRole("button", { name: "Cancel" }).click();
+
+    await page.getByRole("tab", { name: /^Promo codes/ }).click();
+    await page.getByRole("button", { name: "New code" }).click();
+    const panel = page.getByRole("dialog", { name: "New promo code" });
+    await panel.getByRole("radio", { name: "Store" }).click();
+    await panel.getByRole("textbox", { name: "Code", exact: true }).fill(code);
+    await panel.getByLabel("Percent off").fill("5");
+    await panel.getByRole("button", { name: "Create code" }).click();
+    await expect(page.getByText(`${code} was created for the Store.`)).toBeVisible();
+    const row = page.getByRole("row").filter({ hasText: code });
+    await expect(row.getByRole("cell", { name: "Store", exact: true })).toBeVisible();
+    const saved = await sql(
+      "select d.code from public.promo_codes c join public.divisions d on d.id = c.division_id where c.code = $1",
+      [code],
+    );
+    expect(saved.rows).toEqual([{ code: "store" }]);
+
+    // Once made, it stays the Store's: the panel says so and offers no choice.
+    await row.getByText(code).click();
+    const made = page.getByRole("dialog", { name: code });
+    await expect(made.getByText("Store", { exact: true })).toBeVisible();
+    await expect(made.getByRole("radiogroup", { name: "Kitchen or Store" })).toHaveCount(0);
+    await made.getByRole("button", { name: "Cancel" }).click();
+  } finally {
+    await sql("delete from public.promo_codes where code = $1", [code]);
+    await sql("delete from public.staff_role_assignments where id = $1", [rows[0].id]);
+  }
+});
+
+test("Staff is one list with an All, Kitchen, Store filter (ADR-093)", async () => {
+  // One division: nothing to filter.
+  await page.goto(admin("/staff"));
+  const table = page.getByRole("table", { name: "Staff" });
+  await expect(table).toContainText("Yaw Store");
+  const filter = page.getByRole("radiogroup", { name: "Kitchen or Store" });
+  await expect(filter).toHaveCount(0);
+  // The Store manager runs the Kitchen too, for the rest of this test only.
+  const { rows } = await sql(
+    `insert into public.staff_role_assignments (staff_member_id, role_id, division_id)
+     select s.id, r.id, d.id from public.staff_members s, public.roles r, public.divisions d
+     where s.username = 'smanager' and r.key = 'division_manager' and d.code = 'kitchen' returning id`,
+  );
+  try {
+    await page.goto(admin("/staff"));
+    await expect(filter.getByRole("radio", { name: "All" })).toBeChecked();
+    await expect(table).toContainText("Yaw Store");
+    await expect(table).toContainText("Kwame Kitchen");
+    const places = () =>
+      table
+        .locator("th")
+        .evaluateAll((cells) => cells.map((th) => [th.getBoundingClientRect().x, th.getBoundingClientRect().width]));
+    const before = await places();
+    await expect(async () => {
+      await filter.getByRole("radio", { name: "Kitchen" }).click();
+      await expect(page).toHaveURL(admin("/staff?show=kitchen"), { timeout: 3_000 });
+    }).toPass();
+    await expect(table).not.toContainText("Yaw Store");
+    await expect(table).toContainText("Kwame Kitchen");
+    expect(await places()).toEqual(before);
+    await filter.getByRole("radio", { name: "Store" }).click();
+    await expect(page).toHaveURL(admin("/staff?show=store"));
+    await expect(table).not.toContainText("Kwame Kitchen");
+    await expect(table).toContainText("Yaw Store");
+    expect(await places()).toEqual(before);
+    // It stays with the search, and Clear ends both.
+    await page.getByRole("searchbox", { name: "Search staff" }).fill("kwame");
+    await expect(page).toHaveURL(admin("/staff?show=store&q=kwame"));
+    await expect(page.getByText("Nobody matches")).toBeVisible();
+    await page.getByRole("button", { name: "Clear" }).click();
+    await expect(page).toHaveURL(admin("/staff"));
+    await expect(table).toContainText("Kwame Kitchen");
+  } finally {
+    await sql("delete from public.staff_role_assignments where id = $1", [rows[0].id]);
+  }
+});
+
+test("settings pages have Kitchen and Store tabs, and the sidebar keeps the side last used (ADR-093)", async () => {
+  // The Store manager runs the Kitchen too, for this test only.
+  const { rows } = await sql(
+    `insert into public.staff_role_assignments (staff_member_id, role_id, division_id)
+     select s.id, r.id, d.id from public.staff_members s, public.roles r, public.divisions d
+     where s.username = 'smanager' and r.key = 'division_manager' and d.code = 'kitchen' returning id`,
+  );
+  try {
+    const tabs = page.getByRole("navigation", { name: "Kitchen or Store" });
+    const current = tabs.locator("[aria-current]");
+    const rail = page.getByRole("navigation", { name: "Admin" });
+    const main = page.getByRole("main");
+    const pages: [string, string, string, RegExp, RegExp][] = [
+      ["Catalogue", "Categories", "categories", /on the Kitchen menu/, /in the Store/],
+      ["Location", "Business", "hours", /Opening hours/, /Opening hours/],
+      ["Location", "Ordering", "ordering", /Where the Kitchen sells/, /Where the Store sells/],
+    ];
+    await page.goto(admin("/kitchen/categories"));
+    for (const [, name, path, kitchen, store] of pages) {
+      await page.goto(admin(`/kitchen/${path}`));
+      await expect(page.getByRole("banner").getByRole("link", { name: "Store", exact: true })).toHaveCount(0);
+      await expect(main.getByText(kitchen).first()).toBeVisible();
+      await expect(current).toHaveText("Kitchen");
+      const link = rail.getByRole("link", { name, exact: true });
+      await expect(link).toHaveAttribute("aria-current", "page");
+      // Chosen on the page: the tabs stay where they are, and the sidebar still marks the page.
+      const before = await tabs.boundingBox();
+      await tabs.getByRole("link", { name: "Store" }).click();
+      await expect(page).toHaveURL(admin(`/store/${path}`));
+      await expect(main.getByText(store).first()).toBeVisible();
+      await expect(current).toHaveText("Store");
+      await expect(link).toHaveAttribute("aria-current", "page");
+      expect(await tabs.boundingBox()).toEqual(before);
+    }
+
+    // The side last used stays, through pages of neither and a full reload.
+    await rail.getByRole("button", { name: "Catalogue" }).click();
+    const categories = rail.getByRole("link", { name: "Categories" });
+    await expect(categories).toHaveAttribute("href", "/store/categories");
+    await expect(rail.getByRole("link", { name: "Options & extras" })).toHaveAttribute("href", "/kitchen/options");
+    await rail.getByRole("link", { name: /^Dashboard/ }).click();
+    await expect(page).toHaveURL(admin("/"));
+    await page.reload();
+    await rail.getByRole("button", { name: "Catalogue" }).click();
+    await expect(categories).toHaveAttribute("href", "/store/categories");
+
+    // Unsaved changes are not lost without asking.
+    await page.goto(admin("/kitchen/ordering"));
+    const prep = page.getByLabel("Prep to (min)");
+    await expect(async () => {
+      await prep.fill("77");
+      await expect(page.getByRole("button", { name: "Save changes" })).toBeEnabled({ timeout: 1_000 });
+    }).toPass();
+    await tabs.getByRole("link", { name: "Store" }).click();
+    const ask = page.getByRole("dialog", { name: "Leave without saving?" });
+    await ask.getByRole("button", { name: "Stay" }).click();
+    await expect(ask).toBeHidden();
+    await expect(page).toHaveURL(admin("/kitchen/ordering"));
+    await expect(prep).toHaveValue("77");
+    await tabs.getByRole("link", { name: "Store" }).click();
+    await ask.getByRole("button", { name: "Leave" }).click();
+    await expect(page).toHaveURL(admin("/store/ordering"));
+    await expect(prep).not.toHaveValue("77");
+
+    // Both sites are named, as neither side is "the" one now.
+    await expect(rail.getByRole("link", { name: "View Kitchen site" })).toHaveAttribute("href", /kitchen\./);
+    await expect(rail.getByRole("link", { name: "View Store site" })).toHaveAttribute("href", /store\./);
   } finally {
     await sql("delete from public.staff_role_assignments where id = $1", [rows[0].id]);
   }

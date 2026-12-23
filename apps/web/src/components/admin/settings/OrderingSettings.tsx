@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Pause, Plus, X } from "lucide-react";
+import type { DivisionCode } from "@makola/config";
 import { Badge, Button, Field, IconButton, Input, Menu, Notice, OptionTile, Switch } from "@makola/ui";
 import { useAdminFlash } from "@/components/admin/AdminFlash";
 import adminStyles from "@/components/admin/admin.module.css";
@@ -25,6 +26,7 @@ import {
   saveOrdering,
   saveTillRegistration,
 } from "@/lib/admin/outlet-settings-actions";
+import { DivisionTabs } from "../DivisionTabs";
 import { useDivision } from "../useDivision";
 import styles from "./settings.module.css";
 
@@ -63,9 +65,12 @@ const numbersOf = (s: OrderingInput): Numbers => ({
 });
 
 export function OrderingSettings({
+  divisions,
   settings,
   stripe,
 }: {
+  /** The divisions whose settings the person sees; with two, Kitchen and Store tabs (ADR-093). */
+  divisions: readonly DivisionCode[];
   settings: OutletSettings;
   /** The server's Stripe mode, or null when Stripe is not set up there. */
   stripe: "test" | "live" | null;
@@ -209,6 +214,7 @@ export function OrderingSettings({
           </Button>
         ) : null}
       </header>
+      <DivisionTabs divisions={divisions} page="ordering" unsaved={dirty} />
 
       {!edit ? (
         <Notice tone="info">{settings.can_pause ? "View only. You can pause online orders." : "View only."}</Notice>

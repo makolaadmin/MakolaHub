@@ -29,8 +29,9 @@ import styles from "./devices.module.css";
 
 /**
  * Admin → Devices (ADR-091, on the Kitchen displays design of ADR-063). One list of the
- * location's tills and Kitchen displays, with a type filter. Adding, managing, Kitchen
- * settings, revoked devices and the kiosk guide open in the panel on the right. The page
+ * location's tills, Kitchen displays and Store packing displays (ADR-095), with a type
+ * filter. Adding, managing, each outlet's display settings, revoked devices and the kiosk
+ * guide open in the panel on the right. The page
  * is given only the devices the person may manage; every change is checked again by the
  * database. Printers are shown as "Soon" until printing is built (Phase 3b).
  */
@@ -40,12 +41,13 @@ type Filter = "all" | "tills" | "displays" | "printers";
 
 export interface DevicesProps {
   readonly locationId: string;
-  /** The Kitchen outlets whose displays they manage. */
-  readonly kitchens: readonly { readonly id: string; readonly name: string }[];
-  /** They manage every kind of device here, not only Kitchen displays. */
+  /** The outlets (Kitchen or Store) whose displays they manage, the Kitchen first. */
+  readonly outlets: readonly { readonly id: string; readonly name: string; readonly code: string }[];
+  /** They manage every kind of device here, not only displays. */
   readonly everyKind: boolean;
   readonly devices: readonly DeviceRow[];
-  readonly settings: KitchenSettings | null;
+  /** Each of those outlets' display settings. */
+  readonly settings: readonly KitchenSettings[];
   /** The server's clock when the page was built: online status is judged against it. */
   readonly now: string;
   readonly timeZone: string;
@@ -54,9 +56,9 @@ export interface DevicesProps {
 }
 
 type Panel =
-  | { kind: "add"; device: DeviceKind }
+  | { kind: "add"; device: DeviceKind; code?: string }
   | { kind: "manage"; id: string }
-  | { kind: "settings" }
+  | { kind: "settings"; outletId: string }
   | { kind: "revoked" }
   | { kind: "guide" }
   | null;
@@ -67,7 +69,7 @@ const ONLINE_MS = 90_000;
 const FILTERS: { value: Filter; label: ReactNode }[] = [
   { value: "all", label: "All" },
   { value: "tills", label: "Tills" },
-  { value: "displays", label: "Kitchen displays" },
+  { value: "displays", label: "Displays" },
   {
     value: "printers",
     label: (
@@ -80,17 +82,22 @@ const FILTERS: { value: Filter; label: ReactNode }[] = [
 const EMPTY: Record<Filter, { title: string; text: string }> = {
   all: { title: "No devices yet", text: "Add one, then enter its code on the device." },
   tills: { title: "No tills yet", text: "Add one, then enter its code on the till." },
-  displays: { title: "No displays yet", text: "Add one, then enter its code on the kitchen screen." },
+  displays: { title: "No displays yet", text: "Add one, then enter its code on the screen." },
   printers: { title: "Printers are coming soon", text: "Printing is not built yet." },
 };
 const shows = (filter: Filter, d: DeviceRow) =>
   filter === "all" || (filter === "tills" ? isTill(d) : filter === "displays" && d.kind === "kds_display");
 
-function describe(d: DeviceRow): string {
+/** "Kitchen display" or "Store display": a screen at the Store outlet packs (ADR-095). */
+const displayName = (code: string | undefined) => (code === "store" ? "Store display" : "Kitchen display");
+/** The settings of an outlet's screens. */
+const settingsName = (code: string | undefined) => (code === "store" ? "Store display settings" : "Kitchen settings");
+
+function describe(d: DeviceRow, code: string | undefined): string {
   if (isTill(d)) return "POS till";
   if (d.kind !== "kds_display") return "Device";
   const mode = d.screen?.mode === "display" ? "Display only" : "Interactive";
-  return `Kitchen display · ${mode} · ${d.screen?.layout === "list" ? "List" : "Board"}`;
+  return `${displayName(code)} · ${mode} · ${d.screen?.layout === "list" ? "List" : "Board"}`;
 }
 
 function DeviceIcon({ device: d }: { device: DeviceRow }) {
@@ -171,8 +178,18 @@ export function Devices(props: DevicesProps) {
   };
 
   const managed = panel?.kind === "manage" ? (props.devices.find((d) => d.id === panel.id) ?? null) : null;
-  const s = props.settings;
-  const alertBroken = s !== null && s.alert_minutes !== null && !s.recipients.some((r) => r.has_email);
+  const codeOf = new Map(props.outlets.map((o) => [o.id, o.code]));
+  const outletCode = (d: DeviceRow) => (d.division_location_id ? codeOf.get(d.division_location_id) : undefined);
+  const codes = [...new Set(props.outlets.map((o) => o.code))];
+  const s =
+    panel?.kind === "settings" ? (props.settings.find((x) => x.division_location_id === panel.outletId) ?? null) : null;
+  const alertBroken = (x: KitchenSettings) => x.alert_minutes !== null && !x.recipients.some((r) => r.has_email);
+  const addDisplay = (code: string) => open({ kind: "add", device: "kds_display", code });
+  const displayItems = codes.map((code) => ({
+    label: displayName(code),
+    icon: <Tablet size={18} />,
+    onSelect: () => addDisplay(code),
+  }));
   const showCode = (name: string, device: DeviceKind) => (r: DeviceActionResult) =>
     r.code ? setCode({ name, device, code: r.code, expiresAt: r.expiresAt ?? "" }) : null;
   const kindOf = (d: DeviceRow): DeviceKind => (isTill(d) ? "pos_terminal" : "kds_display");
@@ -193,16 +210,19 @@ export function Devices(props: DevicesProps) {
           title="Devices"
           actions={
             <>
-              {s ? (
-                <Button onClick={() => open({ kind: "settings" })}>
-                  <Settings size={16} aria-hidden="true" /> Kitchen settings
-                  {alertBroken ? (
+              {props.settings.map((x) => (
+                <Button
+                  key={x.division_location_id}
+                  onClick={() => open({ kind: "settings", outletId: x.division_location_id })}
+                >
+                  <Settings size={16} aria-hidden="true" /> {settingsName(codeOf.get(x.division_location_id))}
+                  {alertBroken(x) ? (
                     <span className={styles.countBad} aria-label="needs attention">
                       !
                     </span>
                   ) : null}
                 </Button>
-              ) : null}
+              ))}
               {props.everyKind ? (
                 <Menu
                   label="Add device"
@@ -218,20 +238,23 @@ export function Devices(props: DevicesProps) {
                       icon: <CreditCard size={18} />,
                       onSelect: () => open({ kind: "add", device: "pos_terminal" }),
                     },
-                    ...(props.kitchens.length
-                      ? [
-                          {
-                            label: "Kitchen display",
-                            icon: <Tablet size={18} />,
-                            onSelect: () => open({ kind: "add", device: "kds_display" }),
-                          },
-                        ]
-                      : []),
+                    ...displayItems,
                     { label: "Printer (soon)", icon: <Printer size={18} />, disabled: true, onSelect: () => {} },
                   ]}
                 />
+              ) : codes.length > 1 ? (
+                <Menu
+                  label="Add display"
+                  className={styles.addMenu}
+                  trigger={
+                    <>
+                      <Plus size={16} aria-hidden="true" /> Add display
+                    </>
+                  }
+                  items={displayItems}
+                />
               ) : (
-                <Button variant="primary" onClick={() => open({ kind: "add", device: "kds_display" })}>
+                <Button variant="primary" onClick={() => addDisplay(codes[0] ?? "kitchen")}>
                   <Plus size={16} aria-hidden="true" /> Add display
                 </Button>
               )}
@@ -280,8 +303,10 @@ export function Devices(props: DevicesProps) {
                     >
                       <b>{d.name}</b>
                       <small>
-                        {describe(d)}
-                        {props.kitchens.length > 1 && d.outlet ? ` · ${d.outlet}` : ""}
+                        {describe(d, outletCode(d))}
+                        {props.outlets.filter((o) => o.code === outletCode(d)).length > 1 && d.outlet
+                          ? ` · ${d.outlet}`
+                          : ""}
                       </small>
                     </button>
                     <span className={styles.kiosk}>{d.screen?.kiosk ? <Badge tone="info">Kiosk on</Badge> : null}</span>
@@ -332,7 +357,7 @@ export function Devices(props: DevicesProps) {
           >
             <div className={styles.codeBox}>
               <p>
-                On the {code.device === "pos_terminal" ? "till" : "kitchen screen"} for {code.name}, open
+                On the {code.device === "pos_terminal" ? "till" : "screen"} for {code.name}, open
               </p>
               <p className={styles.url}>{props.pairUrls[code.device]}</p>
               <p>and enter</p>
@@ -351,7 +376,7 @@ export function Devices(props: DevicesProps) {
         <SidePanel
           key={managed.id}
           title={managed.name}
-          description={describe(managed)}
+          description={describe(managed, outletCode(managed))}
           onClose={() => setPanel(null)}
           footer={
             managed.status !== "revoked" ? (
@@ -384,7 +409,7 @@ export function Devices(props: DevicesProps) {
 
       {panel?.kind === "settings" && s ? (
         <SidePanel
-          title="Kitchen settings"
+          title={settingsName(codeOf.get(s.division_location_id))}
           onClose={() => setPanel(null)}
           footer={
             s.can_edit ? (
@@ -412,6 +437,7 @@ export function Devices(props: DevicesProps) {
           <KitchenSettingsForm
             key={JSON.stringify(s)}
             settings={s}
+            place={codeOf.get(s.division_location_id) === "store" ? "Store" : "Kitchen"}
             pending={pending}
             onBlocked={setSettingsBlocked}
             onSave={(input) =>
@@ -419,7 +445,7 @@ export function Devices(props: DevicesProps) {
                 () => saveKitchenSettings(s.division_location_id, input),
                 () => {
                   setPanel(null);
-                  flash("Kitchen settings saved.");
+                  flash(`${settingsName(codeOf.get(s.division_location_id))} saved.`);
                 },
               )
             }
@@ -441,7 +467,13 @@ export function Devices(props: DevicesProps) {
 
       {panel?.kind === "add" ? (
         <SidePanel
-          title={panel.device === "pos_terminal" ? "Add a POS till" : "Add a display"}
+          title={
+            panel.device === "pos_terminal"
+              ? "Add a POS till"
+              : panel.code === "store"
+                ? "Add a Store display"
+                : "Add a display"
+          }
           onClose={() => setPanel(null)}
           footer={
             <>
@@ -462,7 +494,7 @@ export function Devices(props: DevicesProps) {
           ) : (
             <AddDisplayForm
               pairUrl={props.pairUrls.kds_display}
-              outlets={props.kitchens}
+              outlets={props.outlets.filter((o) => o.code === (panel.code ?? "kitchen"))}
               pending={pending}
               error={error}
               onAdd={(outletId, name, setup) =>

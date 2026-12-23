@@ -1,4 +1,4 @@
-/* Kitchen orders in Admin (M2.5, UI_UX §4.9). Admin tokens only. */
+/* Orders in Admin (M2.5, UI_UX §4.9). Admin tokens only. */
 
 /* Live indicator in the page header */
 .live {
@@ -526,8 +526,51 @@
   border-radius: 0 0 12px 12px;
 }
 .ordersTable {
-  min-width: 980px;
+  min-width: 1060px;
+  table-layout: fixed;
   font-size: 14px;
+}
+.colOrder {
+  width: 134px;
+}
+.colSoldBy {
+  width: 78px;
+}
+.colCustomer {
+  width: 130px;
+}
+.colPickup {
+  width: 120px;
+}
+.colChannel {
+  width: 84px;
+}
+.colTotal {
+  width: 86px;
+}
+.colPayment {
+  width: 84px;
+}
+.colStatus {
+  width: 114px;
+}
+.colActions {
+  width: 80px;
+}
+/* Narrower than the whole bar: the search ends the first line, the selects start the next. */
+@media (min-width: 768px) and (max-width: 1240px) {
+  .ordersCard .ordersToolbar.ordersToolbar {
+    flex-wrap: wrap;
+  }
+  .ordersCard .ordersToolbar > label {
+    flex-basis: calc(100% - 230px);
+  }
+}
+/* A phone: status and day on one line, channel, Clear and the sound on the next. */
+@media (max-width: 767px) {
+  .ordersCard .ordersToolbar > span {
+    flex: 1 1 140px;
+  }
 }
 /* Every row is the same height, with or without a next-step button. */
 .ordersTable td {
@@ -568,14 +611,19 @@
   line-height: 16px;
 }
 .customer {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
   font-weight: 500;
   white-space: nowrap;
 }
+.customerName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .noteMark {
   display: inline-grid;
+  flex: none;
   color: var(--a-warning);
 }
 .noteMark svg {
@@ -584,7 +632,6 @@
 }
 .itemsCell {
   display: block;
-  max-width: 260px;
   overflow: hidden;
   color: var(--a-muted);
   text-overflow: ellipsis;

@@ -101,26 +101,27 @@ Staff use **separate staff accounts** (username + password) that are never valid
 |---|---|---|---|
 | FR-P-01 | Staff sign-in on `pos.` with **username + password** (the employee's one staff account, ADR-047), or arrival from another staff application without a new sign-in. Only users with `pos.access` get in; others see a clear "not available for your role" message. | B (ADR-013, ADR-047) | P1 |
 | FR-P-02 | Unified catalogue across **every outlet the cashier may sell for**, with a division filter (All / Kitchen / Store), category rail, search, and "Popular" and "Deals" quick filters | B | P1 |
-| FR-P-03 | Each tile shows the product name, **division badge**, and that division's price. A product sold by two divisions appears once per division. | B | P1 |
+| FR-P-03 | Each tile shows the product name and its division's price; no division badge (owner request, 2026-12-22). A product sold by two divisions appears once per division. | B | P1 |
 | FR-P-04 | When the division context is ambiguous, the cashier must choose the division; the POS never chooses silently | B | P1 |
 | FR-P-05 | Tap to add; items with options open the options dialog (variants, modifiers, notes, quantity; weight entry for weighed items, ADR-088) | B/R | P1 |
 | FR-P-06 | Cart: adjust quantity, edit options, remove, clear (with confirmation). Lines are grouped by division when more than one is present. Totals come from `api.quote_cart`. | B | P1 |
 | FR-P-07 | Customer step: walk-in (no customer), find a customer by phone (needs `customers.view`), or create one (needs `customers.create`). Order type is walk-in or phone. Typed in the row above the menu, with the pickup date and time (up to 14 days ahead); a returning phone number links to its saved customer (owner request, 2026-12-22). | B/R | P1 |
-| FR-P-08 | Fulfillment per division group, from the outlet's allowed POS methods. Kitchen = pickup (ASAP or scheduled). Store = handed over at the counter (`counter_handover`, created `completed`). Delivery from the POS is Phase 6. | A (ADR-033) | P1 |
-| FR-P-09 | Payment at P1: the order is submitted **unpaid** (pay at counter / pay at pickup), and the cashier then **records the payment as collected** (cash or card-present, full amount; `pos.payment.record`). Tendered/change, split tender, card-terminal integration and the cash drawer are Phase 6, shown meanwhile as "Coming soon". | B/R | P1 |
-| FR-P-10 | **Submit Order** creates one order with one fulfillment group per division, through the same order core as online orders | B | P1 |
+| FR-P-08 | Fulfillment per division group, from the outlet's allowed POS methods. Kitchen = pickup (ASAP or scheduled). Store = handed over at the counter for a walk-in (`counter_handover`, created `completed`); on a phone order, a pickup at the same time as the Kitchen's part. A walk-in's Store items are paid for before they leave (ADR-096). Delivery from the POS is Phase 6. | A (ADR-033, ADR-094, ADR-096) | P1 |
+| FR-P-09 | Payment at P1: the order is submitted **unpaid** (pay at counter / pay at pickup), and the cashier then **records the payment as collected** (cash or card-present, full amount; `pos.payment.record`). On the **Checkout** side (ADR-096) the sale and its payment are saved together, with the cash received and the change. Split tender, card-terminal integration and the cash drawer are Phase 6. | B/R | P1 |
+| FR-P-10 | **Submit**, one tap in the cart with no checkout step (owner request, 2026-12-22), creates one order with one fulfillment group per division, through the same order core as online orders | B | P1 |
 | FR-P-11 | Confirmation card: display number, group labels (`1042-K`, `1042-S`), customer, payment status, estimated ready time, **New Order** | B/R | P1 |
 | FR-P-12 | Order history: the cashier's own orders from today, plus all POS orders today for supervisors; search by number, name or phone. Order detail shows the **whole transaction with each group's live status** (Kitchen: preparing · Store: handed over) and print status. | B | P1 |
-| FR-P-13 | Past last-order cutoff: the cashier must confirm "Kitchen confirmed" (needs `pos.order.override_cutoff`). The override is recorded. | R | P1 |
+| FR-P-13 | Past last-order cutoff: the cashier must confirm "Kitchen confirmed" (needs `pos.order.override_cutoff`); a cashier without it gets a manager's approval first, then the total and Submit. The override is recorded. | R | P1 |
 | FR-P-14 | Works on tablets in landscape (1024–1366 px) as the primary target, and on desktop; usable on phones | B/R | P1 |
 | FR-P-15 | Offline banner; building the cart keeps working; sending is disabled until the connection returns (ADR-039) | R | P1 |
 | FR-P-16 | Idle lock after 10 minutes; the password is required to continue; session cap 12 h (ADR-013) | B | P1 |
-| FR-P-17 | Hold and resume orders | R | Phase 6 |
-| FR-P-18 | Record cash (tendered, change) and card-present payments; split payments | B | Phase 6 |
+| FR-P-17 | Hold and resume orders. **Built in Checkout (ADR-096):** up to six sales as tabs, in the till's memory (lost on reload). Holding them across reloads stays Phase 6 | R | P1 / Phase 6 |
+| FR-P-18 | Record cash (tendered, change) and card-present payments (**built**, ADR-096); split payments (Phase 6) | B | P1 / Phase 6 |
 | FR-P-19 | PIN unlock, cashier switching, register sessions, cash drawer, X/Z reports, refunds, email receipts | B | Phase 6 |
 | FR-P-20 | Full Kitchen queue view in the POS. P1 covers live group status in history (FR-P-12). | R | Phase 6 |
 | FR-P-21 | **Unpaid list:** today's unpaid POS orders, with record payment, and void for supervisors (`pos.order.void_unpaid`, with a reason). A tab of Orders; its own button was removed (owner request, 2026-12-22) | A (review F-19) | P1 |
 | FR-P-22 | **Registered terminal:** the POS works only on tablets paired as POS terminals by a location manager. Orders and payments record the terminal (receipt routing, audit). | A (ADR-031, **proposed**, Q-24) | P1 if approved |
+| FR-P-24 | **Checkout side:** a switch Order / Checkout on one shared cart; scan or search, keypad for cash, quantity and weight, Card and Cash, a change screen, quick items without a barcode (owner request, 2026-12-23) | A (ADR-096) | P1 |
 | FR-P-23 | Print or reprint a customer receipt for an order (`print.reprint`), when printing is enabled | B | 3b |
 
 **Status (2026-12-21, M2.7, ADR-058):** FR-P-01…16, FR-P-21 and FR-P-22 are built and covered by pgTAP and the e2e `pos` project. Exceptions: weight entry (FR-P-05) came on 2026-12-22 (ADR-088); FR-P-12 shows no print status until printing exists; manager approval for voids and overrides (FR-ID-08) comes with M2.8. *(Built 2026-12-21, ADR-062: a manager approves at the till with username and password.)*
@@ -137,6 +138,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-S-06 | Pause online ordering for N minutes or until reopened | R | K1 |
 | FR-S-07 | Mark pay-at-pickup orders as paid when collecting payment (cash or card at the counter). Handover is refused while unpaid if the outlet requires it (Q-22). | R | K1 |
 | FR-S-08 | Change a group's pickup time or the contact phone before Ready (audited) | A | K1 |
+| FR-S-10 | The Store packs from its own paired display: Store parts only (never a Kitchen dish, and a Kitchen screen never shows groceries), Start packing then Packed, a tick per line that is saved and shown on every Store screen, lines in the shop's category order, a question before Packed when a line is not ticked, and how far a mixed order's Kitchen part is. Store managers add and manage these displays (ADR-095) | B | M5.5 ☑ |
 | FR-S-09 | Take a missing item out of an order before handover (some units, or a weighed line whole), with a reason shown to the customer; cancel one part of a mixed order while the rest carries on. The customer owes only for what is left: the amount due drops, a card payment is refunded the difference automatically, and the customer gets one "your order has changed" email. A mixed order has one ready email, one reminder and one collection deadline (ADR-090) | B | M5.4 ☑ |
 
 ## 6. Kitchen Display System (ADR-028)
@@ -177,7 +179,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-HW-10 | Test print from the dashboard and from the bridge's local status page | A | 3b |
 | FR-HW-11 | Print queue page: retry, reprint, mark as printed (for unknown), cancel, dismiss expired | A | 3b |
 | FR-HW-12 | Cash drawer opens on recorded cash payments and on an audited "No sale" | B | Phase 6 |
-| FR-HW-13 | Barcode scanners work as keyboard input on the POS | B | Phase 5 |
+| FR-HW-13 | Barcode scanners work as keyboard input on the POS. **Built in Checkout (ADR-096)**; not yet tried with a real scanner | B | Phase 5 |
 | FR-HW-14 | Several bridges and printers per location; works for several locations | B | Designed for; used when needed |
 
 ## 8. Kitchen manager features (`admin.makolamarketplace.com/kitchen`)
@@ -195,12 +197,12 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-M-09 | Cancel accepted orders (with reason; MFA) | B | K1 |
 | FR-M-10 | Customers: list, search, detail with order history; add notes; block (Phase 3). Built in M3.2 (ADR-072): a block stops online orders only | B | K1 (block Phase 3) |
 | FR-M-11 | Staff: invite Kitchen staff and cashiers (username + temporary password), reset passwords, assign Kitchen-scoped roles, suspend; cannot grant Store or platform roles. Owner decision (ADR-073): only the admin manages staff; managers see their staff read-only. Built in M3.3. **Added 2026-12-22 (0061, ADR-081):** the admin can reset an employee's two-step sign-in after a lost phone. **Added 2026-12-22 (0071, ADR-086):** first and last name, contact, work and personal details; only the admin sees the personal ones | B | K1 |
-| FR-M-12 | Reports: sales by day, item, channel (online / POS) and outlet, using allocated amounts; average prep time; cancellations; CSV export. Built for the Kitchen in M3.4 (ADR-078): sales counted when handed over, plus payment methods, refunds and sales per cashier | B | K1 (basic), Phase 3 (full) |
+| FR-M-12 | Reports: sales by day, item, channel (online / POS) and outlet, using allocated amounts; average prep time; cancellations; CSV export. Built for the Kitchen in M3.4 (ADR-078): sales counted when handed over, plus payment methods, refunds and sales per cashier. Kitchen and Store added together or one of them, an order with two parts counted once (ADR-093) | B | K1 (basic), Phase 3 (full) |
 | FR-M-13 | Settings: hours and special hours, last-order cutoff, pickup/delivery on or off, delivery fee, minimum and free-delivery threshold, prep time estimate, auto-accept, payment-before-handover, prep stations, KDS screens | B/R | K1 |
 | FR-M-14 | Audit log view. **Built 2026-12-22 (M3.7, ADR-080) for the admin only**, with the authenticator code: filters by area, person and dates; each entry's before and after | B | Built (M3.7) |
 | FR-M-15 | Inventory tracking for selected Kitchen items (e.g. bottled drinks), stock adjustments and receipts. **Built 2026-12-22 (M3.7, ADR-080):** a Stock setting per item (sold out at zero, or keep selling), Stock levels, receive, adjust (waste or correction, with a reason), count, a low-stock line; suppliers, purchase orders and transfers later | B | Built (M3.7) |
 | FR-M-16 | Recipes and ingredient deduction | B | Future |
-| FR-M-17 | Promotions: automatic offers, promo codes and up to three menu banners; the rewards programme's settings; points on the customer page with manual adjustments. Managers and the admin change them with the authenticator code; Kitchen staff see them (ADR-079) | Owner | Built 2026-12-22 (M3.5) |
+| FR-M-17 | Promotions: automatic offers, promo codes and up to three banners in each division, the Kitchen's and the Store's in one list (ADR-093); the rewards programme's settings; points on the customer page with manual adjustments. Managers and the admin change them with the authenticator code; Kitchen staff see them (ADR-079) | Owner | Built 2026-12-22 (M3.5) |
 
 ## 9. Platform administrator and location manager features
 
@@ -262,7 +264,7 @@ sequenceDiagram
 5. The Kitchen KDS shows only `1042-K` (badge POS, "Also in this order: Store (2 items)"). The POS order detail shows the whole transaction with each group's live status.
 
 ### 10.3 Kitchen manager adds a product
-The manager opens Kitchen → Products → New product and fills in:
+The manager opens Catalogue → Products → New product and fills in:
 - name, description, kind;
 - variants (Regular / Large);
 - Kitchen price per variant;
@@ -300,7 +302,7 @@ The manager saves, then clicks Publish (status active). The item appears on `kit
 | FR-ST-04 | Store checkout through the same order core (pickup first; delivery later) |
 | FR-ST-05 | Store back office (`admin.makolamarketplace.com/store`) mirroring the Kitchen modules, scoped to the Store, plus inventory (receipts, counts, adjustments, transfers) and suppliers; a Store pick screen using the KDS |
 | FR-ST-06 | Store staff and manager roles scoped to the Store |
-| FR-ST-07 | Barcode scanning in the POS for Store items |
+| FR-ST-07 | Barcode scanning in the POS for Store items. Built (ADR-096) |
 
 ## 12. Future POS requirements (Phase 6)
 

@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  adminHome,
-  allowedDivisions,
-  currentDivision,
-  switchTarget,
-  visibleSections,
-  type DivisionPermissions,
-} from "./admin-nav";
+import { adminHome, allowedDivisions, currentDivision, visibleSections, type DivisionPermissions } from "./admin-nav";
 
-// A manager's permissions: every page of the division, and what is still to come.
+// A manager's permissions: every page, and what is still to come.
 const MANAGER = [
   "catalogue.view",
   "customers.view",
@@ -21,14 +14,25 @@ const MANAGER = [
 ];
 const BOTH = { kitchen: MANAGER, store: MANAGER };
 
-const labels = (allowed: string[], division: "kitchen" | "store" | null, permissions: DivisionPermissions = BOTH) =>
-  visibleSections(allowed, division, permissions).map((s) => [
+const EITHER = ["admin.kitchen", "admin.store"];
+const moduleOf = (
+  label: string,
+  last: "kitchen" | "store",
+  permissions: DivisionPermissions = BOTH,
+  allowed = EITHER,
+) =>
+  visibleSections(allowed, last, permissions)
+    .flatMap((s) => s.modules)
+    .find((m) => m.label === label);
+
+const labels = (allowed: string[], last: "kitchen" | "store" | null, permissions: DivisionPermissions = BOTH) =>
+  visibleSections(allowed, last, permissions).map((s) => [
     s.group?.label ?? "-",
     s.modules.map((m) => `${m.label}${m.href ? "" : " (soon)"}`),
   ]);
 
-describe("Admin sidebar, grouped by job with a division switch (ADR-060)", () => {
-  it("lists the divisions the caller manages, in switch order", () => {
+describe("Admin sidebar, grouped by job, the same for both divisions (ADR-060, ADR-093)", () => {
+  it("lists the divisions the caller manages, the Kitchen first", () => {
     expect(allowedDivisions(["admin.store", "admin.kitchen"])).toEqual(["kitchen", "store"]);
     expect(allowedDivisions(["admin.location"])).toEqual([]);
   });
@@ -42,12 +46,12 @@ describe("Admin sidebar, grouped by job with a division switch (ADR-060)", () =>
     expect(currentDivision("/", null, [])).toBeNull();
   });
 
-  it("shows division modules for the current division only, and Soon where it has no page", () => {
+  it("shows every module of the divisions the caller manages, and Soon where they have no page", () => {
     const kitchen = labels(["admin.kitchen"], "kitchen");
     expect(kitchen[0]).toEqual(["-", ["Dashboard", "Orders"]]);
     expect(kitchen[1]).toEqual(["Catalogue", ["Products", "Categories", "Options & extras"]]);
-    const store = labels(["admin.kitchen", "admin.store"], "store");
-    // Options & extras are for dishes only, so the Store does not list them (M5.1).
+    const store = labels(["admin.store"], "store", { store: MANAGER });
+    // Options & extras are for dishes only, so Store staff do not see them (M5.1).
     expect(store[1]).toEqual(["Catalogue", ["Products", "Categories"]]);
     const finance = (rows: ReturnType<typeof labels>) => rows.find(([g]) => g === "Finance")?.[1];
     expect(finance(kitchen)).toContain("Reports");
@@ -77,11 +81,39 @@ describe("Admin sidebar, grouped by job with a division switch (ADR-060)", () =>
     expect(flat(labels(["admin.kitchen"], "kitchen"))).not.toContain("Audit log (soon)");
   });
 
-  it("shows Staff and Customers, one page each for both divisions, under either division", () => {
+  it("keeps the same sidebar whichever division was last used (ADR-093)", () => {
+    expect(labels(EITHER, "store")).toEqual(labels(EITHER, "kitchen"));
+    expect(labels(EITHER, "store").flatMap(([, m]) => m)).toEqual(
+      expect.arrayContaining(["Options & extras", "Rewards", "Customers", "Staff"]),
+    );
+  });
+
+  it("opens a page of each division on the one last used, and marks the link on both", () => {
+    expect(moduleOf("Categories", "store")).toMatchObject({
+      href: "/store/categories",
+      pages: ["/kitchen/categories", "/store/categories"],
+    });
+    expect(moduleOf("Categories", "kitchen")?.href).toBe("/kitchen/categories");
+    // Only the Store's settings are theirs: the link goes there wherever they were last.
+    const storeSettings = { kitchen: ["catalogue.view"], store: ["settings.view"] };
+    expect(moduleOf("Business", "kitchen", storeSettings)).toMatchObject({
+      href: "/store/hours",
+      pages: ["/store/hours"],
+    });
+    expect(moduleOf("Promotions", "kitchen", storeSettings)).toBeUndefined();
+    // One list for both, whichever was used last.
+    for (const last of ["kitchen", "store"] as const) {
+      expect(moduleOf("Promotions", last)).toMatchObject({ href: "/promotions", pages: ["/promotions"] });
+    }
+    // The Kitchen's own pages open from anywhere.
+    expect(moduleOf("Options & extras", "store")?.href).toBe("/kitchen/options");
+  });
+
+  it("shows Staff and Customers to whoever works in a division", () => {
     const flat = (rows: ReturnType<typeof labels>) => rows.flatMap(([, m]) => m);
     for (const shared of ["Staff", "Customers"]) {
       expect(flat(labels(["admin.kitchen"], "kitchen"))).toContain(shared);
-      expect(flat(labels(["admin.kitchen", "admin.store"], "store"))).toContain(shared);
+      expect(flat(labels(EITHER, "store"))).toContain(shared);
       expect(flat(labels(["admin.location"], null))).not.toContain(shared);
     }
   });
@@ -89,15 +121,17 @@ describe("Admin sidebar, grouped by job with a division switch (ADR-060)", () =>
   it("hides modules the caller may not open, and devices without admin.location", () => {
     const devices = { kitchen: ["devices.manage"], store: ["devices.manage"] };
     expect(labels(["admin.kitchen"], "kitchen", devices).flatMap(([, m]) => m)).not.toContain("Devices");
-    // One link, not a group, whichever division is chosen (ADR-091).
+    // One link, not a group, whichever division was last used (ADR-091).
     for (const division of ["kitchen", "store", null] as const) {
       expect(labels(["admin.location"], division, devices)).toContainEqual(["-", ["Devices"]]);
     }
-    // A Kitchen manager manages the Kitchen's displays; a Store manager has no devices.
+    // A Kitchen manager manages the Kitchen's displays; a Store manager the Store's (ADR-095).
     const manager = ["devices.view", "displays.manage"];
     const location = ["admin.location"];
     expect(labels(location, "kitchen", { kitchen: manager }).flatMap(([, m]) => m)).toContain("Devices");
-    expect(labels(location, "store", { store: manager }).flatMap(([, m]) => m)).not.toContain("Devices");
+    expect(labels(location, "store", { store: manager }).flatMap(([, m]) => m)).toContain("Devices");
+    // Who only looks at devices has no link.
+    expect(labels(location, "store", { store: ["devices.view"] }).flatMap(([, m]) => m)).not.toContain("Devices");
     // No division at all: no division modules.
     expect(labels(["admin.location"], null).flatMap(([, m]) => m)).not.toContain("Products (soon)");
   });
@@ -111,8 +145,20 @@ describe("Admin sidebar, grouped by job with a division switch (ADR-060)", () =>
       ["Inventory", ["Stock levels", "Stock history"]],
     ]);
     expect(adminHome(["admin.kitchen"], "kitchen", cashier)).toBe("/customers");
-    // The same permissions in the Kitchen open nothing in the Store.
-    expect(labels(["admin.kitchen", "admin.store"], "store", cashier)).toEqual([["-", ["Dashboard"]]]);
+    // Coming from the Store changes nothing (ADR-093).
+    expect(labels(EITHER, "store", cashier)).toEqual(labels(["admin.kitchen"], "kitchen", cashier));
+    // Permissions in a division whose workspace they do not have count for nothing.
+    expect(labels(["admin.store"], "store", cashier)).toEqual([["-", ["Dashboard"]]]);
+  });
+
+  it("lists Orders once for both divisions, for whoever sees any orders (ADR-093)", () => {
+    const flat = (rows: ReturnType<typeof labels>) => rows.flatMap(([, m]) => m);
+    const both = ["admin.kitchen", "admin.store"];
+    // Orders of the Store only: the link shows whichever division they were last in.
+    const storeOnly = { kitchen: ["catalogue.view"], store: ["orders.view"] };
+    expect(flat(labels(both, "kitchen", storeOnly))).toContain("Orders");
+    expect(flat(labels(both, "store", storeOnly))).toContain("Orders");
+    expect(flat(labels(both, "kitchen", { kitchen: ["catalogue.view"] }))).not.toContain("Orders");
   });
 
   it("opens Roles and permissions for the admin only", () => {
@@ -121,19 +167,8 @@ describe("Admin sidebar, grouped by job with a division switch (ADR-060)", () =>
     expect(flat(["admin.kitchen"])).not.toContain("Roles and permissions");
   });
 
-  it("switches to the same module in the other division when it exists, else the division home", () => {
-    expect(switchTarget("/kitchen/products/123", "store")).toBe("/store/products");
-    expect(switchTarget("/store/stock/history", "kitchen")).toBe("/kitchen/stock/history");
-    expect(switchTarget("/kitchen/options", "store")).toBe("/store");
-    expect(switchTarget("/store", "kitchen")).toBe("/kitchen");
-    expect(switchTarget("/devices", "store")).toBe("/store");
-    // A page every division shares stays open.
-    expect(switchTarget("/staff/abc", "store")).toBe("/staff/abc");
-    expect(switchTarget("/customers/abc", "kitchen")).toBe("/customers/abc");
-  });
-
   it("the brand mark opens the first working module", () => {
-    expect(adminHome(["admin.kitchen"], "kitchen", BOTH)).toBe("/kitchen/orders");
+    expect(adminHome(["admin.kitchen"], "kitchen", BOTH)).toBe("/orders");
     expect(adminHome(["admin.location"], null, { kitchen: ["displays.manage"] })).toBe("/devices");
     expect(adminHome([], null, {})).toBe("/workspaces");
   });

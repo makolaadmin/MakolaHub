@@ -51,8 +51,8 @@ test.beforeAll(async () => {
 });
 
 test("Store staff take a missing pack out of a mixed order", async ({ page }) => {
-  await signInStaff(page, "admin", "sstaff", `/store/orders/${storeGroup}`);
-  await expect(page).toHaveURL(admin(`/store/orders/${storeGroup}`), { timeout: 20_000 });
+  await signInStaff(page, "admin", "sstaff", `/orders/${storeGroup}`);
+  await expect(page).toHaveURL(admin(`/orders/${storeGroup}`), { timeout: 20_000 });
   const items = page.getByRole("region", { name: "Items" });
   await expect(items).toContainText("The customer collects everything together.");
   const before = await sql(`select total_cents::int as total from public.fulfillment_groups where id = $1`, [
@@ -93,7 +93,7 @@ test("the Kitchen part is not the Store's to change", async ({ page }) => {
   const kitchenGroup = (
     await sql(`select id from public.fulfillment_groups where order_id = $1 and division_id = $2`, [orderId, id("d1")])
   ).rows[0].id;
-  await signInStaff(page, "admin", "sstaff", "/store/orders");
-  await expect(page).toHaveURL(admin("/store/orders"), { timeout: 20_000 });
-  expect((await page.goto(admin(`/store/orders/${kitchenGroup}`)))?.status()).toBe(404);
+  await signInStaff(page, "admin", "sstaff", "/orders");
+  await expect(page).toHaveURL(admin("/orders"), { timeout: 20_000 });
+  expect((await page.goto(admin(`/orders/${kitchenGroup}`)))?.status()).toBe(404);
 });

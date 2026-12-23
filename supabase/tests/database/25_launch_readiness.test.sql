@@ -44,7 +44,7 @@ select is(
   (select array_agg(c.relname::text order by c.relname)
    from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind in ('r', 'v', 'm') and not has_any_column_privilege('authenticated', c.oid, 'SELECT')),
-  array['allocation_reservations', 'customer_notes', 'devices', 'kds_hidden_groups',
+  array['allocation_reservations', 'customer_notes', 'devices', 'kds_hidden_groups', 'kds_item_picks',
         'kds_screens', 'kitchen_alert_recipients', 'notification_outbox', 'offer_targets', 'offers', 'order_item_removals',
         'order_savings',
         'payment_disputes', 'payment_events', 'promo_banners', 'promo_codes', 'refunds', 'review_flags',
@@ -56,7 +56,7 @@ select is(
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'api' and has_function_privilege('anon', p.oid, 'EXECUTE')),
   array['cancel_order_by_token', 'card_payments_offered', 'device_pair', 'device_rotate_token', 'get_order_by_token',
-        'health', 'kds_board', 'kds_transition', 'live_banners', 'my_access', 'pickup_times', 'place_order',
+        'health', 'kds_board', 'kds_pick', 'kds_start', 'kds_transition', 'live_banners', 'my_access', 'pickup_times', 'place_order',
         'quote_cart'],
   'anonymous visitors call only ordering, guest tracking, menu banners, device and health functions');
 

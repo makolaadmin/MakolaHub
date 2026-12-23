@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-import { NewProductPage } from "../../../_division/product-new";
+import { redirect } from "next/navigation";
+import { newProductPath } from "@/lib/admin/product-paths";
 
-export const metadata: Metadata = { title: "New product · Makola Admin" };
-
-export default function Page() {
-  return NewProductPage({ division: "store" });
+/** Moved to /products/new (ADR-093): old links still arrive. */
+export default function MovedPage() {
+  redirect(newProductPath("store", "store"));
 }

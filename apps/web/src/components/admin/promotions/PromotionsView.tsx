@@ -16,11 +16,12 @@ import {
   type PromoCode,
   type PromotionState,
   type Promotions,
+  type PromotionSide,
 } from "@/lib/admin/promotions";
+import { DIVISION_WORDS } from "@/lib/admin/division";
 import { archivePromotion, moveBanner, setPromotionActive } from "@/lib/admin/promotion-actions";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
-import { useDivision } from "../useDivision";
 import { BannerPanel, CodePanel, OfferPanel } from "./PromotionPanels";
 import styles from "./promotions.module.css";
 
@@ -30,34 +31,50 @@ type Kind = "offer" | "code" | "banner";
 const TABS: ReadonlyArray<{ key: PromotionTab; label: string; noun: string; kind: Kind }> = [
   { key: "offers", label: "Offers", noun: "offer", kind: "offer" },
   { key: "codes", label: "Promo codes", noun: "code", kind: "code" },
-  { key: "banners", label: "Menu banners", noun: "banner", kind: "banner" },
+  { key: "banners", label: "Banners", noun: "banner", kind: "banner" },
 ];
 
+/** What the side panel has open; `side` is the division it belongs to, null for a new one. */
 type Editing =
-  | { kind: "offer"; item: Offer | null }
-  | { kind: "code"; item: PromoCode | null }
-  | { kind: "banner"; item: Banner | null };
+  | { kind: "offer"; item: Offer | null; side: PromotionSide | null }
+  | { kind: "code"; item: PromoCode | null; side: PromotionSide | null }
+  | { kind: "banner"; item: Banner | null; side: PromotionSide | null };
 
 /**
  * Promotions (M3.5, ADR-079, owner request: clean and clear). Three tabs in one card:
  * offers (automatic, on the menu), promo codes (typed at checkout or the till) and
- * menu banners (up to three). Each row has an on/off switch with its state, and a menu;
+ * banners (up to three in each division). The Kitchen's and the Store's are one list, the
+ * Kitchen's first; whose a new one is, is chosen when it is made (ADR-093). Each row has an on/off switch with its state, and a menu;
  * one side panel creates or edits. The tabs share one set of columns and one smallest
  * height, so switching tabs moves nothing (owner request, 2026-12-22). Staff without promotions.manage see it read-only.
  */
-export function PromotionsView({ promotions, initialTab }: { promotions: Promotions; initialTab: PromotionTab }) {
+export function PromotionsView({
+  sides,
+  initialTab,
+}: {
+  /** Each division whose promotions the person sees; at least one. */
+  sides: readonly PromotionSide[];
+  initialTab: PromotionTab;
+}) {
   const router = useRouter();
-  const { code, words } = useDivision();
-  const store = code === "store";
   const { flash, region } = useAdminFlash();
   const [tab, setTab] = useState<PromotionTab>(initialTab);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [archiving, setArchiving] = useState<{ kind: Kind; id: string; name: string } | null>(null);
+  const [archiving, setArchiving] = useState<{ kind: Kind; id: string; name: string; side: PromotionSide } | null>(
+    null,
+  );
   // A switch moves at once; the server's value returns with the refresh.
   const [switched, setSwitched] = useState<Record<string, boolean>>({});
   const [pending, start] = useTransition();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const canManage = promotions.canManage;
+  const both = sides.length > 1;
+  const manageable = sides.filter((s) => s.promotions.canManage);
+  const canManage = manageable.length > 0;
+  const rows = {
+    offers: sides.flatMap((side) => side.promotions.offers.map((item) => ({ side, item }))),
+    codes: sides.flatMap((side) => side.promotions.codes.map((item) => ({ side, item }))),
+    banners: sides.flatMap((side) => side.promotions.banners.map((item, index) => ({ side, item, index }))),
+  };
   const current = TABS.find((t) => t.key === tab) ?? TABS[0]!;
 
   const chooseTab = (next: PromotionTab) => {
@@ -97,46 +114,71 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
   const newItem = () =>
     setEditing(
       current.kind === "offer"
-        ? { kind: "offer", item: null }
+        ? { kind: "offer", item: null, side: null }
         : current.kind === "code"
-          ? { kind: "code", item: null }
-          : { kind: "banner", item: null },
+          ? { kind: "code", item: null, side: null }
+          : { kind: "banner", item: null, side: null },
     );
 
-  const status = (kind: Kind, id: string, name: string, isActive: boolean, state: PromotionState) => (
+  const status = (
+    side: PromotionSide,
+    kind: Kind,
+    id: string,
+    name: string,
+    isActive: boolean,
+    state: PromotionState,
+  ) => (
     <span className={styles.status}>
       <input
         type="checkbox"
         role="switch"
         className={adminStyles.toggle}
         checked={switched[id] ?? isActive}
-        disabled={!canManage}
+        disabled={!side.promotions.canManage}
         aria-label={`${name} on`}
         onChange={(e) => toggle(kind, id, e.target.checked)}
       />
       <Badge tone={STATE_TONE[state]}>{STATE_LABEL[state]}</Badge>
     </span>
   );
-  const actions = (name: string, open: () => void, kind: Kind, id: string, order: readonly MenuEntry[] = []) => (
+  const actions = (
+    side: PromotionSide,
+    name: string,
+    open: () => void,
+    kind: Kind,
+    id: string,
+    order: readonly MenuEntry[] = [],
+  ) => (
     <Menu
       label={`Actions for ${name}`}
       iconOnly
       trigger={<MoreVertical size={16} />}
       items={[
-        { label: canManage ? "Edit" : "Open", onSelect: open },
-        ...(canManage ? order : []),
-        ...(canManage
-          ? [{ label: "Archive…", tone: "danger" as const, onSelect: () => setArchiving({ kind, id, name }) }]
+        { label: side.promotions.canManage ? "Edit" : "Open", onSelect: open },
+        ...(side.promotions.canManage ? order : []),
+        ...(side.promotions.canManage
+          ? [{ label: "Archive…", tone: "danger" as const, onSelect: () => setArchiving({ kind, id, name, side }) }]
           : []),
       ]}
     />
   );
 
-  const liveBanners = promotions.banners.filter((b) => b.state === "live" || b.state === "scheduled").length;
+  const liveBanners = rows.banners.filter(({ item }) => item.state === "live" || item.state === "scheduled").length;
   const counts: Record<PromotionTab, string> = {
-    offers: String(promotions.offers.length),
-    codes: String(promotions.codes.length),
-    banners: `${liveBanners}/3`,
+    offers: String(rows.offers.length),
+    codes: String(rows.codes.length),
+    // Three is each division's own limit, so it only says something about one.
+    banners: both ? String(rows.banners.length) : `${liveBanners}/3`,
+  };
+  /** Whose a row is: a column of its own, and on phones before the line under the name. */
+  const whose = (side: PromotionSide) =>
+    both ? <td className={styles.whose}>{DIVISION_WORDS[side.code].name}</td> : null;
+  const whoseSmall = (side: PromotionSide) =>
+    both ? <span className={styles.whoseSmall}>{DIVISION_WORDS[side.code].name} · </span> : null;
+  const saved = (message: string) => {
+    setEditing(null);
+    flash(message);
+    router.refresh();
   };
 
   return (
@@ -172,7 +214,7 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
                 className={styles.tab}
                 onClick={() => chooseTab(t.key)}
               >
-                {t.key === "banners" && store ? "Banners" : t.label}
+                {t.label}
                 <span className={styles.tabCount}>{counts[t.key]}</span>
               </button>
             ))}
@@ -181,25 +223,33 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
 
         <div id="promo-panel" className={styles.panel} role="tabpanel" aria-labelledby={`promo-tab-${tab}`}>
           {tab === "offers" ? (
-            promotions.offers.length === 0 ? (
+            rows.offers.length === 0 ? (
               <Empty
                 icon={<BadgePercent />}
                 title="No offers yet"
-                body={`Money off ${words.items}, ${store ? "online" : "on the menu"} and at the till.`}
+                body={`Money off ${both ? "dishes and products" : DIVISION_WORDS[sides[0]!.code].items}, online and at the till.`}
               />
             ) : (
-              <Table head={["Offer", "For", "When", "Status", ""]}>
-                {promotions.offers.map((o) => (
-                  <tr key={o.id} onClick={() => setEditing({ kind: "offer", item: o })}>
+              <Table both={both} head={["Offer", "For", "When", "Status", ""]}>
+                {rows.offers.map(({ side, item: o }) => (
+                  <tr key={o.id} onClick={() => setEditing({ kind: "offer", item: o, side })}>
                     <td>
                       <span className={styles.name}>{o.label}</span>
-                      <span className={styles.sub}>{savingText(o.kind, o.value)}</span>
+                      <span className={styles.sub}>
+                        {whoseSmall(side)}
+                        {savingText(o.kind, o.value)}
+                      </span>
                     </td>
-                    <td className={styles.detail}>{appliesText(o, promotions.categories, words)}</td>
+                    {whose(side)}
+                    <td className={styles.detail}>
+                      {appliesText(o, side.promotions.categories, DIVISION_WORDS[side.code])}
+                    </td>
                     <td className={styles.when}>{datesText(o.startsAt, o.endsAt)}</td>
-                    <td onClick={(e) => e.stopPropagation()}>{status("offer", o.id, o.label, o.isActive, o.state)}</td>
+                    <td onClick={(e) => e.stopPropagation()}>
+                      {status(side, "offer", o.id, o.label, o.isActive, o.state)}
+                    </td>
                     <td className={adminStyles.actionsCell} onClick={(e) => e.stopPropagation()}>
-                      {actions(o.label, () => setEditing({ kind: "offer", item: o }), "offer", o.id)}
+                      {actions(side, o.label, () => setEditing({ kind: "offer", item: o, side }), "offer", o.id)}
                     </td>
                   </tr>
                 ))}
@@ -208,25 +258,31 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
           ) : null}
 
           {tab === "codes" ? (
-            promotions.codes.length === 0 ? (
+            rows.codes.length === 0 ? (
               <Empty
                 icon={<TicketPercent />}
                 title="No promo codes yet"
                 body="Money off an order when a customer gives the code."
               />
             ) : (
-              <Table head={["Code", "Limits", "When", "Status", ""]}>
-                {promotions.codes.map((c) => (
-                  <tr key={c.id} onClick={() => setEditing({ kind: "code", item: c })}>
+              <Table both={both} head={["Code", "Limits", "When", "Status", ""]}>
+                {rows.codes.map(({ side, item: c }) => (
+                  <tr key={c.id} onClick={() => setEditing({ kind: "code", item: c, side })}>
                     <td>
                       <span className={`${styles.name} ${styles.code}`}>{c.code}</span>
-                      <span className={styles.sub}>{savingText(c.kind, c.value)}</span>
+                      <span className={styles.sub}>
+                        {whoseSmall(side)}
+                        {savingText(c.kind, c.value)}
+                      </span>
                     </td>
+                    {whose(side)}
                     <td className={styles.detail}>{codeLimitsText(c)}</td>
                     <td className={styles.when}>{datesText(c.startsAt, c.endsAt)}</td>
-                    <td onClick={(e) => e.stopPropagation()}>{status("code", c.id, c.code, c.isActive, c.state)}</td>
+                    <td onClick={(e) => e.stopPropagation()}>
+                      {status(side, "code", c.id, c.code, c.isActive, c.state)}
+                    </td>
                     <td className={adminStyles.actionsCell} onClick={(e) => e.stopPropagation()}>
-                      {actions(c.code, () => setEditing({ kind: "code", item: c }), "code", c.id)}
+                      {actions(side, c.code, () => setEditing({ kind: "code", item: c, side }), "code", c.id)}
                     </td>
                   </tr>
                 ))}
@@ -235,16 +291,20 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
           ) : null}
 
           {tab === "banners" ? (
-            promotions.banners.length === 0 ? (
+            rows.banners.length === 0 ? (
               <Empty
                 icon={<GalleryHorizontal />}
-                title={store ? "No banners yet" : "No menu banners yet"}
-                body={`Up to three, above the ${words.items} ${store ? "in the Store" : "on the menu"}.`}
+                title="No banners yet"
+                body={
+                  both
+                    ? "Up to three on the Kitchen menu and three in the Store."
+                    : `Up to three, above the ${sides[0]!.code === "store" ? "products in the Store" : "dishes on the menu"}.`
+                }
               />
             ) : (
-              <Table head={["Banner", "Button", "When", "Status", ""]}>
-                {promotions.banners.map((b, index) => (
-                  <tr key={b.id} onClick={() => setEditing({ kind: "banner", item: b })}>
+              <Table both={both} head={["Banner", "Button", "When", "Status", ""]}>
+                {rows.banners.map(({ side, item: b, index }) => (
+                  <tr key={b.id} onClick={() => setEditing({ kind: "banner", item: b, side })}>
                     <td>
                       <span className={styles.bannerCell}>
                         <span className={styles.bannerThumb}>
@@ -258,19 +318,27 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
                         </span>
                         <span className={styles.bannerText}>
                           <span className={styles.name}>{b.title}</span>
-                          {b.body ? <span className={styles.sub}>{b.body}</span> : null}
+                          {b.body || both ? (
+                            <span className={styles.sub}>
+                              {whoseSmall(side)}
+                              {b.body}
+                            </span>
+                          ) : null}
                         </span>
                       </span>
                     </td>
-                    <td className={styles.detail}>{buttonText(b, promotions, words.item)}</td>
+                    {whose(side)}
+                    <td className={styles.detail}>{buttonText(b, side.promotions, DIVISION_WORDS[side.code].item)}</td>
                     <td className={styles.when}>{datesText(b.startsAt, b.endsAt)}</td>
-                    <td onClick={(e) => e.stopPropagation()}>{status("banner", b.id, b.title, b.isActive, b.state)}</td>
+                    <td onClick={(e) => e.stopPropagation()}>
+                      {status(side, "banner", b.id, b.title, b.isActive, b.state)}
+                    </td>
                     <td className={adminStyles.actionsCell} onClick={(e) => e.stopPropagation()}>
-                      {actions(b.title, () => setEditing({ kind: "banner", item: b }), "banner", b.id, [
+                      {actions(side, b.title, () => setEditing({ kind: "banner", item: b, side }), "banner", b.id, [
                         { label: "Move up", disabled: index === 0 || pending, onSelect: () => move(b.id, -1) },
                         {
                           label: "Move down",
-                          disabled: index === promotions.banners.length - 1 || pending,
+                          disabled: index === side.promotions.banners.length - 1 || pending,
                           onSelect: () => move(b.id, 1),
                         },
                       ])}
@@ -287,39 +355,33 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
         <OfferPanel
           key={editing.item?.id ?? "new"}
           offer={editing.item}
-          promotions={promotions}
+          side={editing.side}
+          choices={manageable}
+          both={both}
           onClose={() => setEditing(null)}
-          onSaved={(message) => {
-            setEditing(null);
-            flash(message);
-            router.refresh();
-          }}
+          onSaved={saved}
         />
       ) : null}
       {editing?.kind === "code" ? (
         <CodePanel
           key={editing.item?.id ?? "new"}
           code={editing.item}
-          canManage={canManage}
+          side={editing.side}
+          choices={manageable}
+          both={both}
           onClose={() => setEditing(null)}
-          onSaved={(message) => {
-            setEditing(null);
-            flash(message);
-            router.refresh();
-          }}
+          onSaved={saved}
         />
       ) : null}
       {editing?.kind === "banner" ? (
         <BannerPanel
           key={editing.item?.id ?? "new"}
           banner={editing.item}
-          promotions={promotions}
+          side={editing.side}
+          choices={manageable}
+          both={both}
           onClose={() => setEditing(null)}
-          onSaved={(message) => {
-            setEditing(null);
-            flash(message);
-            router.refresh();
-          }}
+          onSaved={saved}
         />
       ) : null}
 
@@ -344,7 +406,7 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
         }}
         body={
           archiving?.kind === "banner"
-            ? `It leaves the ${store ? "Store" : "menu"}.`
+            ? `It leaves the ${archiving.side.code === "store" ? "Store" : "menu"}.`
             : archiving?.kind === "code"
               ? "Customers can no longer use it. Orders that used it keep it."
               : "Prices go back to usual. Orders that had it keep it."
@@ -368,10 +430,27 @@ function buttonText(banner: Banner, promotions: Promotions, item: string): strin
 }
 
 /** Every tab has the same columns at the same widths, so nothing jumps between tabs. */
-function Table({ head, children }: { head: readonly [string, string, string, string, string]; children: ReactNode }) {
-  const columns = [styles.nameCol, styles.detail, styles.when, styles.statusCol, adminStyles.actionsHead];
+function Table({
+  both,
+  head: [name, ...others],
+  children,
+}: {
+  /** The Kitchen's and the Store's together: a column says whose each is. */
+  both: boolean;
+  head: readonly [string, string, string, string, string];
+  children: ReactNode;
+}) {
+  const head = both ? [name, "Where", ...others] : [name, ...others];
+  const columns = [
+    styles.nameCol,
+    ...(both ? [styles.whose] : []),
+    styles.detail,
+    styles.when,
+    styles.statusCol,
+    adminStyles.actionsHead,
+  ];
   return (
-    <table className={`${adminStyles.table} ${styles.table}`}>
+    <table className={`${adminStyles.table} ${styles.table}`} data-both={both || undefined}>
       <thead>
         <tr>
           {head.map((label, i) => (

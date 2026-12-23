@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { OrderPage } from "../../../_division/order";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Order · Makola Admin" };
-
-export default function Page({ params }: PageProps<"/admin/kitchen/orders/[groupId]">) {
-  return OrderPage({ division: "kitchen", params });
+/** An order's page has one address since ADR-093: old links still arrive. */
+export default async function MovedPage({ params }: PageProps<"/admin/kitchen/orders/[groupId]">) {
+  redirect(`/orders/${encodeURIComponent((await params).groupId)}`);
 }

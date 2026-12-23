@@ -174,6 +174,12 @@
 .moneyRow[data-strong] dt {
   color: var(--a-text);
 }
+/* With Kitchen and Store to choose from, two lines are kept free: a note that only one side
+   has must not move the tables below. */
+.moneyNotes[data-both] {
+  display: flow-root;
+  min-height: 52px;
+}
 .moneyNote {
   margin: 8px 0 0;
   color: var(--a-muted);
@@ -258,10 +264,14 @@
 }
 .table {
   width: 100%;
-  min-width: 560px;
+  min-width: 660px;
   border-collapse: collapse;
+  table-layout: fixed;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
+}
+.table[data-wide] {
+  min-width: 690px;
 }
 .table th {
   padding: 10px 12px;
@@ -278,7 +288,7 @@
 .table td {
   padding: 11px 12px;
   border-bottom: 1px solid var(--a-border);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .table tbody tr:last-child td {
   border-bottom: 0;

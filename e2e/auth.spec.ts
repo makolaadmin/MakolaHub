@@ -27,7 +27,7 @@ test.describe("landing after sign-in (§12.3)", () => {
 
   test("an employee with Admin and the POS lands in Admin, never on a selector (ADR-050)", async ({ page }) => {
     await signInStaff(page, "pos", "kshift");
-    await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`);
+    await expect(page).toHaveURL(`${origin("admin")}/products?show=kitchen`);
     await expect(page.getByRole("button", { name: "Switch app" })).toBeVisible();
 
     // The fallback chooser lists applications, not workspaces.
@@ -40,7 +40,7 @@ test.describe("landing after sign-in (§12.3)", () => {
 
   test("one application: no app switcher; the sidebar shows only the modules allowed", async ({ page }) => {
     await signInStaff(page, "admin", "kstaff");
-    await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`);
+    await expect(page).toHaveURL(`${origin("admin")}/products?show=kitchen`);
     await expect(page.getByRole("heading", { name: "Products" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Switch app" })).toHaveCount(0);
     const rail = page.getByRole("navigation", { name: "Admin" });
@@ -49,8 +49,6 @@ test.describe("landing after sign-in (§12.3)", () => {
     await expect(rail.getByRole("link", { name: "Products" })).toHaveAttribute("aria-current", "page");
     await expect(rail.getByRole("button", { name: "Catalogue" })).toHaveAttribute("aria-expanded", "true");
     await expect(rail.getByRole("link", { name: "Orders", exact: true })).not.toHaveAttribute("aria-current", "page");
-    // One division: no Kitchen / Store switch.
-    await expect(page.getByRole("navigation", { name: "Division" })).toHaveCount(0);
     for (const hidden of ["Devices", "Settings"]) {
       await expect(rail.getByRole("link", { name: hidden, exact: true })).toHaveCount(0);
     }
@@ -72,7 +70,7 @@ test.describe("landing after sign-in (§12.3)", () => {
 
   test("a safe next path is honoured; an external one is not", async ({ page }) => {
     await signInStaff(page, "admin", "kstaff", "/kitchen");
-    await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`);
+    await expect(page).toHaveURL(`${origin("admin")}/products?show=kitchen`);
 
     const fresh = await page.context().browser()!.newPage();
     await signInStaff(fresh, "admin", "kstaff", "//evil.example/steal");
@@ -91,7 +89,7 @@ test.describe("landing after sign-in (§12.3)", () => {
 test.describe("authorization is enforced by each destination", () => {
   test("a Kitchen-only employee gets 403 for Store, platform and the POS", async ({ page }) => {
     await signInStaff(page, "pos", "kstaff");
-    await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`); // handed off: their only workspace
+    await expect(page).toHaveURL(`${origin("admin")}/products?show=kitchen`); // handed off: their only workspace
     for (const path of ["/store", "/platform", "/devices"]) {
       const response = await page.goto(`${origin("admin")}${path}`);
       expect(response?.status(), path).toBe(403);
@@ -120,7 +118,7 @@ test.describe("session family (§12.4)", () => {
   test("switching hosts asks for nothing; one sign-out signs out both", async ({ page }) => {
     // Signed in on pos., landed in Admin through the handoff: no second sign-in.
     await signInStaff(page, "pos", "kshift");
-    await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`);
+    await expect(page).toHaveURL(`${origin("admin")}/products?show=kitchen`);
     await expect(page.getByRole("heading", { name: "Products" })).toBeVisible();
 
     // Back to the register through the app switcher.
@@ -147,7 +145,7 @@ test.describe("session family (§12.4)", () => {
       await route.continue();
     });
     await signInStaff(page, "pos", "kstaff");
-    await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`);
+    await expect(page).toHaveURL(`${origin("admin")}/products?show=kitchen`);
     expect(captured).toMatch(/^secret=[0-9a-f]{64}$/);
     expect(page.url()).not.toContain("secret");
 
@@ -169,7 +167,7 @@ test.describe("session family (§12.4)", () => {
 
   test("the realtime token route serves only same-origin requests", async ({ page, request }) => {
     await signInStaff(page, "admin", "kstaff");
-    await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`);
+    await expect(page).toHaveURL(`${origin("admin")}/products?show=kitchen`);
     const result = await page.evaluate(async () => {
       const res = await fetch("/api/session/realtime-token", { headers: { "x-makola-client": "web" } });
       const body = (await res.json()) as { access_token?: string; refresh_token?: string };
@@ -202,7 +200,7 @@ test.describe("MFA (SECURITY §8)", () => {
     test.slow(); // waits up to 30 s for a fresh TOTP time step
     await signInStaff(page, "admin", "kmanager");
     const secret = await enrol(page);
-    await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`);
+    await expect(page).toHaveURL(`${origin("admin")}/products?show=kitchen`);
     await expect(page.getByRole("heading", { name: "Products" })).toBeVisible();
 
     // A new sign-in asks for the code, not a new enrolment.
@@ -217,7 +215,7 @@ test.describe("MFA (SECURITY §8)", () => {
     await page.waitForTimeout(30_000 - (Date.now() % 30_000) + 500);
     await page.getByLabel("Authenticator code").fill(totp(secret));
     await page.getByRole("button", { name: "Verify" }).click();
-    await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`);
+    await expect(page).toHaveURL(`${origin("admin")}/products?show=kitchen`);
   });
 });
 

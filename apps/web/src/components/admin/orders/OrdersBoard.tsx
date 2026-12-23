@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   BellRing,
   ChevronDown,
@@ -14,18 +14,23 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import type { DivisionCode } from "@makola/config";
 import { Badge, Menu, Money } from "@makola/ui";
 import type { OrderRow } from "@/lib/admin/orders";
+import { DIVISION_WORDS, showOf, type Show } from "@/lib/admin/division";
 import { hideTicket, restoreTicket } from "@/lib/admin/device-actions";
 import { moveGroup, startGroupNow } from "@/lib/admin/order-actions";
 import { DateFilter } from "./DateFilter";
 import { CHANNEL, STATUS, TABS, itemSummary, nextStep, type Tab } from "./order-status";
 import adminStyles from "../admin.module.css";
-import { useDivision } from "../useDivision";
+import { DivisionFilter } from "../DivisionFilter";
+import { ordersPath } from "./orders-view";
 import styles from "./orders.module.css";
 
 interface Props {
   rows: OrderRow[];
+  /** The divisions whose orders the person sees; with two, a filter and a "Sold by" column. */
+  divisions: readonly DivisionCode[];
   timeZone: string;
   date: string;
   today: string;
@@ -71,10 +76,12 @@ function chime() {
   }
 }
 
-/** A division's order list (FR-S-01): every channel, by status, date, channel and search; new-order alert. */
-export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
+/** The order list (FR-S-01, ADR-093): both divisions, every channel, by status, date, channel and search; new-order alert. */
+export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }: Props) {
   const router = useRouter();
-  const { path } = useDivision();
+  // Kept in the address, so a refresh, Back and the day picker keep it.
+  const show = showOf(useSearchParams().get("show"), divisions);
+  const both = divisions.length > 1;
   const [tab, setTab] = useState<Tab>(() => (rows.some((r) => r.status === "pending") ? "new" : "active"));
   const [channel, setChannel] = useState("all");
   const [query, setQuery] = useState("");
@@ -113,6 +120,7 @@ export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
   };
   const term = query.trim().toLowerCase();
   const matches = (r: OrderRow) =>
+    (show === "all" || r.division_code === show) &&
     (channel === "all" || r.channel === channel) &&
     (!term ||
       r.display_number.toLowerCase().includes(term) ||
@@ -120,14 +128,19 @@ export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
       r.order_ref.toLowerCase().includes(term) ||
       (r.contact_name ?? "").toLowerCase().includes(term));
   const visible = rows.filter((r) => inTab(r, tab) && matches(r));
-  const filtered = Boolean(term) || channel !== "all" || tab !== "all" || date !== today;
-  /** Clear: every status, every channel, no search, today. */
+  const filtered = Boolean(term) || channel !== "all" || tab !== "all" || show !== "all" || date !== today;
+  const choose = (value: Show) => {
+    setShown(PAGE);
+    window.history.replaceState(null, "", ordersPath(value, date === today ? null : date));
+  };
+  /** Clear: both divisions, every status, every channel, no search, today. */
   const clear = () => {
     setQuery("");
     setChannel("all");
     setTab("all");
     setShown(PAGE);
-    if (date !== today) router.push(path("/orders"));
+    if (date !== today) router.push(ordersPath("all"));
+    else if (show !== "all") choose("all");
   };
 
   /** Takes a ticket off the kitchen screens, or puts it back; the order is unchanged. */
@@ -172,6 +185,8 @@ export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
               setBaseline(new Set(pendingNow.map((r) => r.id)));
               setTab("new");
               setShown(PAGE);
+              // A new order of the division filtered out must show too.
+              if (show !== "all" && freshRows.some((r) => r.division_code !== show)) choose("all");
             }}
           >
             Show
@@ -186,7 +201,8 @@ export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
       {/* The products table's card, filter bar and table (owner request, 2026-12-21):
           one fact per column, as little text as possible. */}
       <section className={`${adminStyles.productsCard} ${styles.ordersCard}`} aria-label="Order list">
-        <div className={adminStyles.toolbar} role="search" aria-label="Filter orders">
+        <div className={`${adminStyles.toolbar} ${styles.ordersToolbar}`} role="search" aria-label="Filter orders">
+          <DivisionFilter divisions={divisions} value={show} onChange={choose} />
           <label className={adminStyles.filterSearch}>
             <Search aria-hidden="true" />
             <input
@@ -218,7 +234,7 @@ export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
           <DateFilter
             value={date}
             today={today}
-            onChange={(value) => router.push(path(value !== today ? `/orders?date=${value}` : "/orders"))}
+            onChange={(value) => router.push(ordersPath(show, value === today ? null : value))}
           />
           <span className={adminStyles.filterSelect}>
             <select value={channel} onChange={(event) => setChannel(event.target.value)} aria-label="Channel">
@@ -259,9 +275,23 @@ export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
         ) : (
           <div className={styles.tableScroll}>
             <table className={`${adminStyles.table} ${styles.ordersTable}`} aria-label="Orders">
+              {/* Set widths: choosing a filter changes the rows and moves no column. */}
+              <colgroup>
+                <col className={styles.colOrder} />
+                {both ? <col className={styles.colSoldBy} /> : null}
+                <col className={styles.colCustomer} />
+                <col />
+                <col className={styles.colPickup} />
+                <col className={styles.colChannel} />
+                <col className={styles.colTotal} />
+                <col className={styles.colPayment} />
+                <col className={styles.colStatus} />
+                <col className={styles.colActions} />
+              </colgroup>
               <thead>
                 <tr>
                   <th scope="col">Order</th>
+                  {both ? <th scope="col">Sold by</th> : null}
                   <th scope="col">Customer</th>
                   <th scope="col">Items</th>
                   <th scope="col">Pickup</th>
@@ -279,7 +309,7 @@ export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
               <tbody>
                 {visible.slice(0, shown).map((row) => {
                   const step = nextStep(row.status, row.method);
-                  const href = path(`/orders/${row.id}`);
+                  const href = `/orders/${row.id}`;
                   const items = itemSummary(row.items);
                   return (
                     <tr
@@ -291,7 +321,7 @@ export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
                         router.push(href);
                       }}
                     >
-                      <td>
+                      <td className={styles.nowrap}>
                         <Link className={styles.orderNumber} href={href}>
                           {row.label}
                         </Link>
@@ -301,9 +331,12 @@ export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
                           </span>
                         ) : null}
                       </td>
+                      {both ? <td className={styles.muted}>{DIVISION_WORDS[row.division_code].name}</td> : null}
                       <td>
                         <span className={styles.customer}>
-                          {row.contact_name ?? "Walk-in"}
+                          <span className={styles.customerName} title={row.contact_name ?? undefined}>
+                            {row.contact_name ?? "Walk-in"}
+                          </span>
                           {row.customer_note ? (
                             <span className={styles.noteMark} title={`Note: ${row.customer_note}`}>
                               <StickyNote aria-hidden="true" />

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  inDivision,
   cleanDetails,
   detailProblem,
   divisionRule,
@@ -67,6 +68,19 @@ describe("staff", () => {
       status: null,
       role: null,
     });
+  });
+
+  it("filters by division; a role for every division counts in each", () => {
+    const assign = (division_id: string | null) => ({ division_id }) as StaffRow["roles"][number];
+    const rows = [
+      { id: "kitchen", roles: [assign("k")] },
+      { id: "both", roles: [assign("k"), assign("s")] },
+      { id: "admin", roles: [assign(null)] },
+      { id: "none", roles: [] },
+    ] as unknown as StaffRow[];
+    expect(inDivision(rows, null)).toHaveLength(4);
+    expect(inDivision(rows, "k").map((r) => r.id)).toEqual(["kitchen", "both", "admin"]);
+    expect(inDivision(rows, "s").map((r) => r.id)).toEqual(["both", "admin"]);
   });
 
   it("filters by role, and lists the roles to choose from", () => {

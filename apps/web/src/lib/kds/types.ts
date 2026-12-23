@@ -11,6 +11,23 @@ export interface KdsItem {
   readonly notes: string | null;
   readonly requires_preparation: boolean;
   readonly modifiers: readonly string[];
+  /** Ticked as picked on a packing display (ADR-095). */
+  readonly picked: boolean;
+  /** The shop's first category for the line, and its place, for the pick order (ADR-095). */
+  readonly category: string | null;
+  readonly category_sort: number | null;
+}
+
+/** Another part of the same order: how far it is, never what is in it (ADR-095). */
+export interface KdsOtherPart {
+  readonly division: string;
+  readonly division_code: string;
+  readonly items: number;
+  readonly status: KdsStatus | "out_for_delivery";
+  readonly release_at: string | null;
+  readonly ready_at: string | null;
+  /** While accepted or being made: when it should be ready. */
+  readonly ready_by: string | null;
 }
 
 export interface KdsTicket {
@@ -45,7 +62,7 @@ export interface KdsTicket {
   readonly removed?: readonly { readonly name: string; readonly variant: string | null; readonly quantity: number }[];
   readonly other_station_items: number;
   readonly requires_preparation: boolean;
-  readonly other_groups: readonly { readonly division: string; readonly items: number }[];
+  readonly other_groups: readonly KdsOtherPart[];
 }
 
 export interface KdsRecall {
@@ -66,6 +83,8 @@ export interface KdsBoard {
   readonly outlet: {
     readonly id: string;
     readonly division: string;
+    /** "kitchen" or "store": a Store screen is a packing display (ADR-095). */
+    readonly division_code: string;
     readonly location: string;
     readonly timezone: string;
     readonly require_payment_before_handover: boolean;

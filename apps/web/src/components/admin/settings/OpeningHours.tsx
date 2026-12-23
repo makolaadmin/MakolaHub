@@ -3,8 +3,10 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, MoreVertical, Plus, X } from "lucide-react";
+import type { DivisionCode } from "@makola/config";
 import { Button, Dialog, Field, IconButton, Input, Menu, Notice, SegmentedControl, Select, Switch } from "@makola/ui";
 import { useAdminFlash } from "@/components/admin/AdminFlash";
+import { DivisionTabs } from "@/components/admin/DivisionTabs";
 import adminStyles from "@/components/admin/admin.module.css";
 import {
   dateLabel,
@@ -44,10 +46,13 @@ import styles from "./settings.module.css";
 const DEFAULT_RANGE: TimeRange = { opens_at: "09:00", closes_at: "21:00" };
 
 export function OpeningHours({
+  divisions,
   settings,
   details,
   tax = null,
 }: {
+  /** The divisions whose hours the person sees; with two, Kitchen and Store tabs (ADR-093). */
+  divisions: readonly DivisionCode[];
   settings: OutletSettings;
   details: LocationDetails | null;
   tax?: TaxRates | null;
@@ -110,6 +115,7 @@ export function OpeningHours({
           </Button>
         ) : null}
       </header>
+      <DivisionTabs divisions={divisions} page="hours" unsaved={dirty} />
 
       {!edit && !editDetails ? <Notice tone="info">View only.</Notice> : null}
 

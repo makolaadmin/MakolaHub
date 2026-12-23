@@ -7,7 +7,20 @@
 }
 .staffTable {
   min-width: 820px;
+  table-layout: fixed;
   font-size: 14px;
+}
+.colName {
+  width: 24%;
+}
+.colUsername {
+  width: 18%;
+}
+.colStatus {
+  width: 120px;
+}
+.colSignIn {
+  width: 140px;
 }
 .staffTable td {
   height: 52px;
@@ -38,7 +51,6 @@
 }
 .roles {
   display: block;
-  max-width: 300px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

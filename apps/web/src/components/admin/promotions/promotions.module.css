@@ -95,8 +95,9 @@ body:has(.tabBar) {
   min-width: 144px;
 }
 
-/* A short list and an empty tab are equally tall. */
+/* A short list and an empty tab are equally tall. The table fits itself to this width. */
 .panel {
+  container-type: inline-size;
   min-height: 260px;
 }
 
@@ -139,8 +140,50 @@ body:has(.tabBar) {
   flex: none;
 }
 
+/* Kitchen or Store, where the list has both. */
+.whose {
+  width: 96px;
+  color: var(--a-muted);
+}
+
+.whoseSmall {
+  display: none;
+}
+
+/* A laptop: with the Kitchen and Store column the others give a little. */
+@media (width > 760px) {
+  @container (width < 900px) {
+    .table[data-both] .nameCol {
+      width: 28%;
+    }
+
+    .table[data-both] .when {
+      width: 140px;
+    }
+
+    .table[data-both] .statusCol {
+      width: 150px;
+    }
+  }
+}
+
+/* A tablet: no room to read what it applies to; the panel says it. */
+@container (width < 740px) {
+  .table .detail {
+    display: none;
+  }
+}
+
 /* Phones: what it is, its switch and its menu; the panel has the rest. */
 @media (width <= 760px) {
+  .whose {
+    display: none;
+  }
+
+  .whoseSmall {
+    display: inline;
+  }
+
   .nameCol {
     width: auto;
   }
@@ -333,6 +376,16 @@ body:has(.tabBar) {
   background: var(--a-bg);
   color: var(--a-text);
   font: inherit;
+}
+
+.pickSearch input:focus-visible {
+  border-color: var(--a-primary);
+  outline: 0;
+  box-shadow: inset 0 0 0 1px var(--a-primary);
+}
+
+.pickSearch:focus-within svg {
+  color: var(--a-primary);
 }
 
 /* One height, whether the search finds twenty or none. */

@@ -32,7 +32,7 @@ export interface OrderItem {
 export interface OrderRow {
   readonly id: string;
   readonly label: string;
-  readonly division_code: string;
+  readonly division_code: DivisionCode;
   readonly division_location_id: string;
   readonly method: string;
   readonly status: GroupStatus;
@@ -179,24 +179,19 @@ export async function getPaymentsAttention(client: ApiClient, outletId: string):
   return error ? null : (data as unknown as PaymentsAttention);
 }
 
-/** The division's groups placed since `since`, plus every one still open (newest first). */
-export async function listDivisionOrders(client: ApiClient, division: DivisionCode, since: Date): Promise<OrderRow[]> {
+/** Every group the caller may see placed since `since`, plus every one still open (newest first, a mixed order's parts together). */
+export async function listOrders(client: ApiClient, since: Date): Promise<OrderRow[]> {
   const { data, error } = await client.rpc("division_orders", { p: { since: since.toISOString(), limit: 200 } });
   if (error) throw new Error(`orders: ${error.message}`);
-  return ((data ?? []) as unknown as OrderRow[])
-    .filter((row) => row.division_code === division)
-    .sort((a, b) => b.placed_at.localeCompare(a.placed_at));
+  return ((data ?? []) as unknown as OrderRow[]).sort(
+    (a, b) => b.placed_at.localeCompare(a.placed_at) || a.label.localeCompare(b.label),
+  );
 }
 
-export async function getOutletOrder(
-  client: ApiClient,
-  division: DivisionCode,
-  groupId: string,
-): Promise<OrderDetail | null> {
+/** Null for an order that is not there, or that belongs to an outlet the caller may not see. */
+export async function getOutletOrder(client: ApiClient, groupId: string): Promise<OrderDetail | null> {
   const { data, error } = await client.rpc("outlet_order", { p_group_id: groupId });
-  if (error) return null;
-  const detail = data as unknown as OrderDetail;
-  return detail.division_code === division ? detail : null;
+  return error ? null : (data as unknown as OrderDetail);
 }
 
 /** The division's outlets at the caller's locations, for the realtime topics `outlet:<id>`. */

@@ -31,3 +31,12 @@ export const DIVISION_WORDS: Record<DivisionCode, DivisionWords> = {
 export function isDivision(value: unknown): value is DivisionCode {
   return value === "kitchen" || value === "store";
 }
+
+/** What a page that lists both divisions shows (ADR-093): both together, or one of them. */
+export type Show = "all" | DivisionCode;
+
+/** The choice a `?show=` value names; everything for none, or for a division the person does not see. */
+export function showOf(value: unknown, divisions: readonly DivisionCode[]): Show {
+  if (divisions.length < 2) return "all";
+  return divisions.find((d) => d === value) ?? "all";
+}

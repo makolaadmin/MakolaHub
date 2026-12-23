@@ -3,7 +3,7 @@
 -- the till, the catalogue and order reads, voids and the idle lock.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(59);
+select plan(63);
 
 update public.staff_members s set username = 'seed-' || s.username
   from auth.users u where u.id = s.auth_user_id and u.email like '%@staff-login.%';
@@ -20,6 +20,7 @@ select o, d, '00:00', '24:00' from unnest(array[pg_temp.id('a0c1'), pg_temp.id('
 -- The Kitchen accepts till orders by itself (the seed's setting; set here so a change in Admin cannot break the run).
 update public.division_locations set pos_enabled = true, ordering_paused_until = null, auto_accept_pos = true
 where id in (pg_temp.id('a0c1'), pg_temp.id('a0c2'));
+update public.division_locations set allowed_pos_methods = '{pickup,counter_handover}' where id = pg_temp.id('a0c2');
 update public.locations set require_registered_pos_terminal = true where id = pg_temp.id('1');
 
 create temp table t_users (name text primary key, auth_id uuid not null, staff_id uuid, session_id uuid not null);
@@ -164,6 +165,48 @@ select is((select array_agg(i.unit_price_cents order by d.code)
            join public.divisions d on d.id = g.division_id
            where g.order_id = pg_temp.mixed()),
           'each division''s lines carry that division''s price');
+
+-- A phone order collects Kitchen and Store items together, later (ADR-094). In a block of its own that
+-- is taken back, so the counts below stay those of the walk-in sales.
+savepoint phone_order;
+create function pg_temp.phone_order(p_store_method text) returns jsonb language sql as $$
+  select api.place_order(jsonb_build_object(
+    'channel', 'phone', 'origin_app', 'pos', 'location_id', pg_temp.id('1'), 'idempotency_key', gen_random_uuid(),
+    'customer', jsonb_build_object('name', 'Ama Caller'),
+    'groups', jsonb_build_array(
+      jsonb_build_object('division_id', pg_temp.id('d1'), 'method', 'pickup',
+                         'scheduled_for', date_trunc('hour', now()) + interval '2 days'),
+      jsonb_strip_nulls(jsonb_build_object('division_id', pg_temp.id('d2'), 'method', p_store_method,
+                         'scheduled_for', case when p_store_method = 'pickup'
+                                               then date_trunc('hour', now()) + interval '2 days' end))),
+    'lines', jsonb_build_array(
+      jsonb_build_object('division_id', pg_temp.id('d1'), 'offering_id', pg_temp.id('d0016'),
+                         'variant_id', pg_temp.id('c0151'), 'quantity', 1),
+      jsonb_build_object('division_id', pg_temp.id('d2'), 'offering_id', pg_temp.id('d0003'),
+                         'variant_id', pg_temp.id('c0021'), 'quantity', 1))));
+$$;
+grant execute on function pg_temp.phone_order(text) to authenticated;
+select pg_temp.as_user('both', (select token from t_dev where name = 'counter'));
+set local role authenticated;
+select throws_ok($$ select pg_temp.phone_order('counter_handover') $$, 'P0001',
+                 'MAKOLA_INVALID_INPUT: counter_handover is not offered here',
+                 'a phone order cannot be handed over at the counter');
+insert into t_orders values ('phone', pg_temp.phone_order('pickup'));
+reset role;
+select is((select array_agg(d.code || ':' || g.method || ':' || g.status order by d.code)
+           from public.fulfillment_groups g join public.divisions d on d.id = g.division_id
+           where g.order_id = (select (result ->> 'order_id')::uuid from t_orders where name = 'phone')),
+          array['kitchen:pickup:held', 'store:pickup:held'],
+          'a phone order holds Kitchen and Store items, both collected later (ADR-094)');
+select is((select count(distinct g.scheduled_for)::int from public.fulfillment_groups g
+           where g.order_id = (select (result ->> 'order_id')::uuid from t_orders where name = 'phone')), 1,
+          'at one pickup time');
+select pg_temp.as_user('both', (select token from t_dev where name = 'counter'));
+set local role authenticated;
+select ok((select jsonb_array_length(o -> 'slots') > 0 from jsonb_array_elements(api.pos_register() -> 'outlets') o
+           where o ->> 'division_code' = 'store'), 'the till offers the Store''s pickup times');
+reset role;
+rollback to savepoint phone_order;
 
 -- ── Payment on the till ──────────────────────────────────────────────────────
 select pg_temp.as_user('both');

@@ -13,7 +13,8 @@ import type { BoardResult, MoveResult } from "./types";
  * device token in the HttpOnly `mk-device` cookie, scoped to /kds; the browser
  * never sees the token, and only these Server Actions send it to the database.
  * Admin configures screens but never shows the board (ADR-059). A screen cannot
- * create, edit or cancel an order: the only writes are status moves (ADR-028).
+ * create, edit or cancel an order: the only writes are status moves (ADR-028) and, on a
+ * packing display, ticks on the lines picked (ADR-095), which never change the order.
  */
 
 const MOVES = new Set(["accepted", "preparing", "ready", "completed"]);
@@ -58,7 +59,7 @@ export async function pairScreen(_previous: PairState, form: FormData): Promise<
   if (error) return { error: "Something went wrong. Try again." };
   const result = data as { ok: boolean; error?: string; token?: string; kind?: string };
   if (result.error === "wrong_kind" || (result.ok && result.kind !== "kds_display")) {
-    return { error: "That code is for a till, not a Kitchen display." };
+    return { error: "That code is for a till, not a display." };
   }
   if (!result.ok || !result.token) return { error: PAIR_ERRORS[result.error ?? ""] ?? PAIR_ERRORS.invalid };
   await setDeviceCookie(result.token);
@@ -88,6 +89,8 @@ function moveError(message: string): MoveResult {
       return { ok: false, stale: true, error: "That step is not possible now." };
     case "FORBIDDEN":
       return { ok: false, error: "This screen cannot do that." };
+    case "NOT_FOUND":
+      return { ok: false, stale: true, error: "That item is no longer on this order." };
     default:
       return { ok: false, error: "Something went wrong. Try again." };
   }
@@ -117,4 +120,33 @@ export async function deviceMove(groupId: string, to: string, version: number): 
     p_expected_version: version,
   });
   return error ? moveError(error.message) : { ok: true };
+}
+
+async function deviceToken(): Promise<string | null> {
+  return (await cookies()).get(DEVICE_COOKIE)?.value ?? null;
+}
+
+/** "Start packing" (ADR-095): a new part is accepted and started in one step. */
+export async function deviceStart(groupId: string, version: number): Promise<MoveResult> {
+  if (typeof groupId !== "string" || !Number.isInteger(version))
+    return { ok: false, error: "That step is not possible." };
+  const token = await deviceToken();
+  if (!token) return { ok: false, revoked: true, error: "This screen is no longer paired." };
+  const { error } = await createDeviceClient(token).rpc("kds_start", {
+    p_group_id: groupId,
+    p_expected_version: version,
+  });
+  return error ? moveError(error.message) : { ok: true };
+}
+
+/** Ticks or unticks one line as picked (ADR-095). Progress only: the order does not change. */
+export async function devicePick(itemId: string, picked: boolean): Promise<MoveResult> {
+  if (typeof itemId !== "string" || typeof picked !== "boolean") return { ok: false, error: "That is not possible." };
+  const token = await deviceToken();
+  if (!token) return { ok: false, revoked: true, error: "This screen is no longer paired." };
+  const { error } = await createDeviceClient(token).rpc("kds_pick", { p_item_id: itemId, p_picked: picked });
+  if (!error) return { ok: true };
+  return makolaErrorCode(error.message) === "TRANSITION_NOT_ALLOWED"
+    ? { ok: false, stale: true, error: "Start packing first." }
+    : moveError(error.message);
 }

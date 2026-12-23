@@ -17,7 +17,7 @@ import {
 import { CHANNEL, STATUS, canCancel, canUndoReady, nextStep } from "./order-status";
 import { PickupCalendar } from "./PickupCalendar";
 import adminStyles from "../admin.module.css";
-import { useDivision } from "../useDivision";
+import { DIVISION_WORDS } from "@/lib/admin/division";
 import styles from "./orders.module.css";
 
 const money = (cents: number) =>
@@ -46,7 +46,7 @@ export function OrderDetailView({
   pickupSlots: string[];
 }) {
   const router = useRouter();
-  const { words } = useDivision();
+  const words = DIVISION_WORDS[order.division_code];
   const [open, setOpen] = useState<Open>(null);
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();

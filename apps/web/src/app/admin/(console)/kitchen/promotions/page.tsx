@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-import { PromotionsPage } from "../../_division/promotions";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Promotions · Makola Admin" };
-
-export default function Page({ searchParams }: PageProps<"/admin/kitchen/promotions">) {
-  return PromotionsPage({ division: "kitchen", searchParams });
+/** Both divisions' promotions are one list since ADR-093: old links still arrive, on the same tab. */
+export default async function MovedPage({ searchParams }: PageProps<"/admin/kitchen/promotions">) {
+  const { tab } = await searchParams;
+  redirect(typeof tab === "string" ? `/promotions?tab=${encodeURIComponent(tab)}` : "/promotions");
 }

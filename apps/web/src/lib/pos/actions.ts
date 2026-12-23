@@ -70,6 +70,9 @@ function failure(message: string | undefined): PosFailure {
       return { ok: false, message: "Too many tries. Wait a few minutes, then try again." };
     case "MFA_REQUIRED":
       return { ok: false, message: "This approval needs an authenticator code, which the till cannot take yet." };
+    case "IDEMPOTENCY_CONFLICT":
+      // The first try had arrived; the cart was changed before the second.
+      return { ok: false, message: "This order was already sent, before your last change. Check it in Orders first." };
     case "INVALID_INPUT":
       return { ok: false, message: messageAfterCode(message) ?? "Some details are not valid." };
     case "CODE_REJECTED":
@@ -221,6 +224,21 @@ export type PlaceResult =
   | { readonly ok: true; readonly order: PosOrder }
   | (PosFailure & { readonly priceChangedTo?: number; readonly cutoff?: boolean });
 
+/** Why an order was refused, with the new total when a price changed. */
+function refusedOrder(message: string): PlaceResult {
+  const code = makolaErrorCode(message);
+  if (code === "PRICE_CHANGED") {
+    const total = changedTotal(message);
+    return {
+      ok: false,
+      message: "Prices changed. Tell the customer the new total before sending.",
+      ...(total !== null ? { priceChangedTo: total } : {}),
+    };
+  }
+  if (code === "OUTLET_CLOSED") return { ...failure(message), cutoff: true };
+  return failure(message);
+}
+
 /**
  * Submits the order through api.place_order (the only way to create one). The
  * idempotency key is the register's, kept until the order is confirmed, so a
@@ -246,23 +264,55 @@ export async function placeOrder(
       idempotency_key: idempotencyKey,
     } as never,
   });
-  if (error) {
-    const code = makolaErrorCode(error.message);
-    if (code === "PRICE_CHANGED") {
-      const total = changedTotal(error.message);
-      return {
-        ok: false,
-        message: "Prices changed. Tell the customer the new total before sending.",
-        ...(total !== null ? { priceChangedTo: total } : {}),
-      };
-    }
-    if (code === "OUTLET_CLOSED") return { ...failure(error.message), cutoff: true };
-    return failure(error.message);
-  }
+  if (error) return refusedOrder(error.message);
   const orderId = String((data as Record<string, unknown>).order_id);
   const order = await client.rpc("pos_order", { p_order_id: orderId });
   if (order.error) return failure(order.error.message);
   return { ok: true, order: order.data as unknown as PosOrder };
+}
+
+/**
+ * Sells at the counter (ADR-096): the order and its payment are saved together or not at all, so
+ * nothing leaves unpaid when a connection drops. The same key returns the same sale and never
+ * records a second payment.
+ */
+export async function sellOrder(
+  lines: PosCartLine[],
+  outlets: PosOutlet[],
+  input: CheckoutInput,
+  expectedTotalCents: number,
+  idempotencyKey: string,
+  method: "cash" | "card_present",
+  receivedCents: number | null,
+): Promise<PlaceResult> {
+  const cart = cleanLines(lines);
+  const checkout = cleanInput(input);
+  if (
+    !cart ||
+    !checkout ||
+    checkout.orderType !== "pos" ||
+    !UUID.test(idempotencyKey) ||
+    !Number.isInteger(expectedTotalCents) ||
+    (method !== "cash" && method !== "card_present")
+  ) {
+    return { ok: false, message: "The sale is not valid." };
+  }
+  if (method === "cash" && (!Number.isInteger(receivedCents) || (receivedCents ?? 0) < expectedTotalCents)) {
+    return { ok: false, message: "The cash received must cover the total." };
+  }
+  const { data, error } = await (
+    await posClient()
+  ).rpc("sell_at_counter", {
+    p_order: {
+      ...orderPayload(cart, outlets, checkout),
+      expected_total_cents: expectedTotalCents,
+      idempotency_key: idempotencyKey,
+    } as never,
+    p_method: method,
+    ...(method === "cash" ? { p_received_cents: receivedCents! } : {}),
+  });
+  if (error) return refusedOrder(error.message);
+  return { ok: true, order: data as unknown as PosOrder };
 }
 
 // ── Payment, history, voids ──────────────────────────────────────────────────

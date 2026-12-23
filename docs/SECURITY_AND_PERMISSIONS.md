@@ -73,7 +73,7 @@ Keys use `module.action[.qualifier]`. **MFA** marks permissions that count only 
 | `pos.access` | Enter the POS application (`pos.`) | outlet | |
 | `pos.order.create` | Submit POS orders containing items of the outlet | outlet | |
 | `pos.order.override_cutoff` | Place a POS order after the last-order cutoff | outlet | |
-| `pos.payment.record` | Record that an order was paid at the counter (cash or card-present, full amount). P1. Tendered/change, split tender and drawer linkage: Phase 6. | outlet | |
+| `pos.payment.record` | Record that an order was paid at the counter (cash with change, or card-present, full amount). P1. Also shows the till's Checkout side (ADR-096). Split tender and drawer linkage: Phase 6. | outlet | |
 | `pos.order.void_unpaid` | Void an unpaid POS order (supervisor) | outlet | |
 | `customers.view` | Look up customers and their history. Since ADR-072 it lists every customer (any outlet); the order history shown is still only the outlets where the caller has `orders.view` | outlet | |
 | `customers.create` | Create customers (POS) | outlet | |
@@ -81,7 +81,7 @@ Keys use `module.action[.qualifier]`. **MFA** marks permissions that count only 
 | `inventory.view` / `inventory.receive` / `inventory.adjust` | Stock levels and their history / receive stock (no MFA, ADR-060) / waste, corrections, counts and the low-stock line (ADR-080) | outlet | / / ✔ |
 | `payments.view` | View payment details | outlet | |
 | `payments.refund` | Issue refunds (item-level or amount) | outlet | ✔ |
-| `reports.view` | Sales and operational reports for the outlet (Admin → Reports, `api.sales_report`, ADR-078) | outlet | |
+| `reports.view` | Sales and operational reports for the outlet (Admin → Reports, `api.sales_report` and `api.sales_report_together`, which needs it at every outlet; ADR-078, ADR-093) | outlet | |
 | `promotions.view` | See offers, promo codes, menu banners and the rewards settings (ADR-079) | outlet | |
 | `promotions.manage` | Create, change, switch off and archive offers, codes and banners; upload banner photos; change the rewards programme. Every change is audited (ADR-079) | outlet | ✔ |
 | `settings.view` / `settings.edit` | Outlet settings, hours, fees, prep stations | outlet | / ✔ |
@@ -89,7 +89,7 @@ Keys use `module.action[.qualifier]`. **MFA** marks permissions that count only 
 | `staff.manage` | Invite, suspend, reset passwords, assign roles. Since ADR-073 it counts only when held everywhere (all divisions and locations): only the admin manages staff | outlet | ✔ |
 | `devices.view` | Read devices, health and print status at a location. Needed by the two below; by itself it opens no page (ADR-091) | location | |
 | `devices.manage` | Create and pair devices, issue codes, rotate and revoke tokens, configure KDS screens | location | ✔ |
-| `displays.manage` | Add, pair, set up, revoke and delete the Kitchen displays of an outlet; hide tickets from them (ADR-064) | outlet | ✔ |
+| `displays.manage` | Add, pair, set up, revoke and delete the displays of an outlet (the Kitchen's, or the Store's packing displays, ADR-095); hide tickets from them (ADR-064) | outlet | ✔ |
 | `print.view` | View printers, routes and the print queue | location | |
 | `print.configure` | Add or edit printers and print routes; test prints | location | ✔ |
 | `print.reprint` | Reprint or manually print documents for orders the caller may view | outlet | |
@@ -186,7 +186,7 @@ Guard rules, enforced in the staff API (ADR-073: `api.assign_staff_role`, `api.r
 | Refunds | `payments.refund` + MFA + step-up re-authentication (`amr` TOTP within the last 5 minutes). Total refunded ≤ paid (row lock). Item quantities ≤ sold. Audited. **Built for online card payments (2026-12-21, ADR-074):** Kitchen managers and the admin refund what remains of a card payment from the order page with a reason and an authenticator code; the server verifies the code first, then `api.request_refund` checks the permission at every outlet of the order and the fresh `amr` entry (`private.recent_totp`), and refuses with `STEP_UP_REQUIRED` otherwise. Item refunds come after the launch. |
 | Staff and role changes | `staff.manage` + MFA. Guard rules in §4. Audited. An admin can reset another employee's two-step sign-in (`api.begin_staff_mfa_reset`, 0061; §8). The first admin of a new project is made with the secret key, once (0057; §8). |
 | Settings and fees | `settings.edit` + MFA. Audited. Opening hours, special days, ordering settings and pausing online orders (ADR-066) are read with `settings.view` or `orders.view` at the outlet (Kitchen staff see them read-only) and changed with `settings.edit`; pausing and reopening online orders also with `orders.pause_online` (Kitchen staff, ADR-069). Delivery fees by distance (ADR-070) use a map point on the address that only the server sets: customers have no column grant on it, and editing the address clears it. **Sales tax (0060, ADR-081):** `platform.manage` + MFA, so the admin only, in Admin → Location → Business → Sales tax. A new rate starts from now and the old row is closed, so history is kept and past orders keep the rate they were charged; confirming a rate or changing its note updates the row in place. Audited (`tax.rate_changed`, `tax.rate_confirmed`). |
-| Device pairing and revocation | `devices.manage` (or `displays.manage` at the outlet, for a Kitchen display) + MFA. One-time codes, valid 10 minutes, 5 attempts. Audited. Immediate revocation. |
+| Device pairing and revocation | `devices.manage` (or `displays.manage` at the outlet, for a Kitchen or Store display) + MFA. A display ticks lines (`api.kds_pick`) and starts parts (`api.kds_start`) only at its own outlet, with its device token (ADR-095). One-time codes, valid 10 minutes, 5 attempts. Audited. Immediate revocation. |
 | Printer and route configuration | `print.configure` + MFA. Server-side validation (private network addresses only). Audited. |
 | Reprints | `print.reprint` (staff) or `kds.reprint` (KDS, kitchen tickets of its outlet). A reason is required. "REPRINT" banner. Audited; receipt reprints visible in reports. |
 | File uploads | The Server Action checks permission. Max 4 MB (Vercel body limit 4.5 MB). MIME sniffed from magic bytes (JPEG/PNG/WebP only). Dimensions read and bounded. Re-encoded to WebP with metadata stripped (`sharp`). Stored at a generated path (`products/{product_id}/{uuid}.webp`), never a user-supplied filename. Storage policies allow writes only by staff with `catalogue.edit` for a division that offers the product. The decoded format, not the browser's claim, decides; Server Actions accept bodies up to 4.5 MB (`experimental.serverActions.bodySizeLimit`). As built: `apps/web/src/lib/admin/image.ts` (max edge 1200px, WebP quality 82) and `api.add_product_image`. |
@@ -408,7 +408,7 @@ A **workspace** is a destination defined in the registry (`@makola/config/worksp
 | `admin.kitchen` | `admin.` `/kitchen` | `admin.access` + any of `catalogue.view`, `orders.view`, `reports.view`, `settings.view`, `staff.view` at a Kitchen outlet | outlet |
 | ~~`admin.kitchen.kds`~~ | ~~`admin.` `/kitchen/kds`~~ (live in M2.6, **removed** by migration 0024, ADR-059: the board runs only on paired screens; Kitchen displays are set up with `admin.location`) | — | — |
 | `admin.store` | `admin.` `/store/…` (M5.1) | as `admin.kitchen`, for a Store outlet | outlet |
-| `admin.location` | `admin.` `/location`, which opens `/devices` (ADR-091; the page itself needs `devices.manage`, or `displays.manage` at a Kitchen outlet) | `admin.access` + `devices.view` or `print.view` | location |
+| `admin.location` | `admin.` `/location`, which opens `/devices` (ADR-091; the page itself needs `devices.manage`, or `displays.manage` at a Kitchen or Store outlet, ADR-095) | `admin.access` + `devices.view` or `print.view` | location |
 | `admin.platform` | `admin.` `/platform` | `admin.access` + `platform.manage` | — |
 | `admin.procurement`, `admin.receiving`, `admin.assets`, `admin.maintenance` | `admin.` paths | `admin.access` + the module's permissions (defined with the module, Q-33; not in the registry yet) | location |
 

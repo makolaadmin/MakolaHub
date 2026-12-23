@@ -5,7 +5,9 @@ import { redirect } from "next/navigation";
 import type { ApiClient } from "@makola/auth/server";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { getProduct, type OfferingStatus } from "./catalogue";
+import { isDivision } from "./division";
 import { ADMIN_DIVISION_KEYS, adminDivision, refreshDivisions } from "./division-server";
+import { productsPath } from "./product-paths";
 import { ImageRejected, processProductImage } from "./image";
 
 /**
@@ -275,7 +277,13 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
 
   refreshDivisions();
   // Back to the table, which confirms what was saved (owner request, 2026-12-21).
-  redirect(`/${scope.code}/products?${offeringId ? "saved" : "created"}=${savedOfferingId}`);
+  // The list opens on the Kitchen / Store choice it was left with.
+  const shown = form.get("show");
+  redirect(
+    productsPath(isDivision(shown) ? shown : "all", {
+      [offeringId ? "saved" : "created"]: savedOfferingId ?? undefined,
+    }),
+  );
 }
 
 export interface QuickActionResult {

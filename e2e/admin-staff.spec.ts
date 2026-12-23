@@ -277,20 +277,20 @@ test("an extra permission brings its screen, and takes it away again (ADR-082)",
   await cashier.clearCookies();
   const page = await cashier.newPage();
   await signInWith(page, "admin", USERNAME, OWN_PASSWORD);
-  await page.goto(`${origin("admin")}/kitchen/stock`);
+  await page.goto(`${origin("admin")}/stock`);
   await expect(page.getByRole("heading", { name: "Stock levels", level: 1 })).toBeVisible();
   const menu = page.getByRole("navigation", { name: "Admin" });
   await expect(menu.getByRole("link", { name: "Stock history" })).toBeVisible();
   await expect(menu.getByText("Catalogue")).toHaveCount(0);
   await expect(menu.getByText("Administration")).toHaveCount(0);
   const refused = page.getByRole("heading", { name: "You do not have access to this workspace" });
-  await page.goto(`${origin("admin")}/kitchen/products`);
+  await page.goto(`${origin("admin")}/products`);
   await expect(refused).toBeVisible();
 
   await extras.getByRole("button", { name: "Remove Receive stock" }).click();
   await admin.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
   await expect(extras).toContainText("None.");
-  await page.goto(`${origin("admin")}/kitchen/stock`);
+  await page.goto(`${origin("admin")}/stock`);
   await expect(refused).toBeVisible();
   await page.close();
 });

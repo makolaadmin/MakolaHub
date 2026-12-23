@@ -22,11 +22,13 @@ interface Props {
 }
 
 function readyLine(order: PosOrder, info: PosRegisterInfo, timezone: string): string | null {
-  const kitchen = order.groups.find((g) => g.division_code === "kitchen" && g.method === "pickup");
-  if (!kitchen) return null;
-  if (kitchen.status === "ready") return "Ready now";
-  if (kitchen.scheduled_for) return `Pickup ${timeOf(kitchen.scheduled_for, timezone)}`;
-  const outlet = info.outlets.find((o) => o.id === kitchen.division_location_id);
+  const collected = order.groups.filter((g) => g.method === "pickup");
+  // The Kitchen's part takes longest; a Store-only phone order has its own time.
+  const part = collected.find((g) => g.division_code === "kitchen") ?? collected[0];
+  if (!part) return null;
+  if (part.status === "ready") return "Ready now";
+  if (part.scheduled_for) return `Pickup ${timeOf(part.scheduled_for, timezone)}`;
+  const outlet = info.outlets.find((o) => o.id === part.division_location_id);
   return outlet ? `About ${outlet.prep_minutes_min}–${outlet.prep_minutes_max} min` : null;
 }
 

@@ -1,6 +1,6 @@
 // Relative, so the unit tests (no path aliases) can load it.
 import { variantNowCents, weighedIn } from "../../lib/pos/cart";
-import type { PosItem, PosQuote, PosVariant } from "@/lib/pos/types";
+import type { DivisionCode, PosCategory, PosItem, PosQuote, PosVariant } from "@/lib/pos/types";
 
 /** Catalogue helpers for the register. Items sold by weight ask for it in the options dialog (ADR-088). */
 export function variantSellable(v: PosVariant): boolean {
@@ -81,4 +81,37 @@ export function topCategories<T extends { readonly division_code: string }>(cate
   }
   const kept = new Set([...categories].sort((a, b) => turnOf.get(a)! - turnOf.get(b)!).slice(0, max));
   return categories.filter((c) => kept.has(c));
+}
+
+export interface MenuFilter {
+  readonly division: "all" | DivisionCode;
+  readonly category: string;
+  readonly search: string;
+}
+
+/**
+ * The menu as it is shown: by division and category, or by a search that also finds a category's
+ * name (the rail lists only five). Sold-out items go last, the best match first.
+ */
+export function menuItems<Item extends PosItem>(
+  items: readonly Item[],
+  categories: readonly PosCategory[],
+  { division, category, search }: MenuFilter,
+): Item[] {
+  const term = search.trim().toLowerCase();
+  const named = new Set(term ? categories.filter((c) => c.name.toLowerCase().includes(term)).map((c) => c.id) : []);
+  const byName = (i: PosItem) => i.name.toLowerCase().includes(term);
+  const rank = (i: PosItem) => (byName(i) ? searchRank(i.name, term) : 3);
+  return items
+    .filter((i) => division === "all" || i.division_code === division)
+    .filter((i) => category === "all" || i.category_ids.includes(category))
+    .filter((i) => !term || byName(i) || i.category_ids.some((id) => named.has(id)))
+    .sort(
+      (a, b) =>
+        Number(soldOut(a)) - Number(soldOut(b)) ||
+        (term ? rank(a) - rank(b) : 0) ||
+        Number(b.is_featured) - Number(a.is_featured) ||
+        a.sort_order - b.sort_order ||
+        a.name.localeCompare(b.name),
+    );
 }

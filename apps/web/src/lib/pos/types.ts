@@ -57,6 +57,8 @@ export interface PosVariant {
   readonly offer_label: string | null;
   readonly offer_unit_discount_cents: number | null;
   readonly is_available: boolean;
+  /** 8 to 14 digits, or null for what has none (ADR-096). */
+  readonly barcode: string | null;
   /** On hand minus reserved, for tracked stock; null when untracked. */
   readonly stock: number | null;
 }

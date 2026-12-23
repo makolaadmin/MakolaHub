@@ -59,7 +59,7 @@ test("one customer sign-in covers kitchen. and store.; staff hosts ignore it", a
 
 test("staff cookies are host-only and HttpOnly; none reaches a customer host", async ({ page, context }) => {
   await signInStaff(page, "admin", "kshift");
-  await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`);
+  await expect(page).toHaveURL(`${origin("admin")}/products?show=kitchen`);
 
   const all = await context.cookies();
   const staff = all.filter((c) => c.name.startsWith("mk-staff"));

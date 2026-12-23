@@ -1,22 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
-import { ChevronsUpDown, ClipboardList, LayoutGrid, Link2, Lock, LogOut, Plus, WifiOff } from "lucide-react";
-import { Button, ConfirmDialog, Menu, Notice, SegmentedControl } from "@makola/ui";
-import {
-  ActionButton,
-  CartLine,
-  CartPanel,
-  PosLogo,
-  ProductTile,
-  Rail,
-  RailHeading,
-  RailItem,
-  SearchField,
-  TotalsBox,
-  type TotalsRow,
-} from "@makola/ui/pos";
+import { ChevronsUpDown, ClipboardList, LayoutGrid, Link2, Lock, LogOut, WifiOff } from "lucide-react";
+import { Button, ConfirmDialog, Menu, Notice, SegmentedControl, type MenuEntry } from "@makola/ui";
+import { CartLine, CartPanel, PosLogo, Rail, RailHeading, RailItem, SearchField } from "@makola/ui/pos";
 import {
   addLine,
   cartDivisions,
@@ -25,46 +14,42 @@ import {
   lineCents,
   lineFor,
   methodFor,
+  NO_DETAILS,
   replaceLine,
   setQuantity,
   sharedSlots,
+  type OrderDetails,
   type PosCartLine,
 } from "@/lib/pos/cart";
-import { lockRegister, quoteOrder, touchRegister, type PosFailure } from "@/lib/pos/actions";
+import { newKey } from "@/lib/pos/key";
+import {
+  activeSale,
+  changeActive,
+  clearSale,
+  firstSale,
+  nextCustomer,
+  openSale,
+  startSale,
+  type Sales,
+} from "@/lib/pos/sales";
+import { lockRegister, touchRegister, type PosFailure } from "@/lib/pos/actions";
 import { formatCents } from "@/lib/catalogue/paths";
 import { signOutStaff } from "@/lib/auth/staff-actions";
-import type {
-  DivisionCode,
-  PosAddon,
-  PosCatalogue,
-  PosItem,
-  PosOrder,
-  PosQuote,
-  PosRegisterInfo,
-} from "@/lib/pos/types";
+import type { DivisionCode, PosAddon, PosCatalogue, PosOrder, PosRegisterInfo } from "@/lib/pos/types";
 import { CategoryIcon } from "@/components/kitchen/CategoryIcon";
-import {
-  addsDirectly,
-  displayPrice,
-  savingLabel,
-  searchRank,
-  topCategories,
-  soldOut,
-  variantSellable,
-} from "./catalogue";
-import { PosCheckout } from "./PosCheckout";
+import { addsDirectly, menuItems, topCategories, soldOut, variantSellable } from "./catalogue";
+import { PosCheckout, type PaidSale } from "./PosCheckout";
 import { PosLock } from "./PosLock";
+import { PosMenuGrid, type PosTileItem } from "./PosMenuGrid";
 import { PosOptionsDialog } from "./PosOptionsDialog";
-import { NO_DETAILS, PosOrderDetails, type DetailField, type OrderDetails } from "./PosOrderDetails";
+import { PosOrderDetails, type DetailField } from "./PosOrderDetails";
 import { PosOrders, type OrdersView } from "./PosOrders";
 import { PosSentCard } from "./PosSentCard";
+import { PosSubmit } from "./PosSubmit";
+import { SideSwitch } from "./SideSwitch";
+import { SIDE_COOKIE, type Side } from "./till-side";
 import type { LiveSource } from "./useLive";
 import styles from "./register.module.css";
-
-export interface PosTileItem extends PosItem {
-  /** The public Storage URL, mapped on the server. */
-  readonly image_url: string | null;
-}
 
 interface Props {
   readonly info: PosRegisterInfo;
@@ -72,9 +57,11 @@ interface Props {
   readonly live: LiveSource;
   /** From `?division=`: the division the register opens on, when the cashier sells for more than one. */
   readonly initialDivision?: DivisionCode | null;
+  /** The side this till was left on. */
+  readonly initialSide?: Side;
 }
 
-type Panel = "cart" | "checkout" | "sent" | "orders";
+type Panel = "cart" | "sent";
 type DivisionFilter = "all" | DivisionCode;
 
 /** One list, so the row above the menu is not redrawn for a new empty one. */
@@ -99,7 +86,7 @@ const TOUCH_EVERY_MS = 60_000;
  * are always the server's quote (ADR-005). The register locks after the idle
  * minutes the server gives; the database refuses a locked session too.
  */
-export function PosRegister({ info, catalogue, live, initialDivision = null }: Props) {
+export function PosRegister({ info, catalogue, live, initialDivision = null, initialSide = "order" }: Props) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const outletDivisions = useMemo(() => new Set(info.outlets.map((o) => o.division_id)), [info.outlets]);
@@ -119,24 +106,37 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
   );
   const [category, setCategory] = useState<string>("all");
   const [search, setSearch] = useState("");
-  const [lines, setLines] = useState<PosCartLine[]>([]);
-  // Who the order is for and when they collect it (the row above the menu).
-  const [details, setDetails] = useState<OrderDetails>(NO_DETAILS);
+  // The sale on the screen and those waiting (ADR-096). Both sides of the till show the same one.
+  const [sales, setSales] = useState<Sales>(() => firstSale(newKey()));
+  const sale = activeSale(sales);
+  const { lines, details, addon } = sale;
+  const newRequestKey = useCallback(
+    () => setSales((current) => changeActive(current, (s) => ({ ...s, key: newKey() }))),
+    [],
+  );
+  const setLines = (change: (lines: readonly PosCartLine[]) => readonly PosCartLine[]) =>
+    setSales((current) => changeActive(current, (s) => ({ ...s, lines: change(s.lines) })));
+  // Checkout takes payment, so only who may record one has it.
+  const canCheckout = info.outlets.some((o) => o.can_record_payment);
+  const [side, setSide] = useState<Side>(canCheckout ? initialSide : "order");
+  const [paid, setPaid] = useState<PaidSale | null>(null);
   const [wrong, setWrong] = useState<readonly DetailField[]>([]);
   const findRef = useRef<HTMLFormElement>(null);
-  const [target, setTarget] = useState<{ item: PosItem; line?: PosCartLine } | null>(null);
+  const [target, setTarget] = useState<{ item: PosTileItem; line?: PosCartLine } | null>(null);
   const [panel, setPanel] = useState<Panel>("cart");
   const [sent, setSent] = useState<PosOrder | null>(null);
-  const [ordersView, setOrdersView] = useState<OrdersView>("mine");
-  const [focusId, setFocusId] = useState<string | null>(null);
+  /** Orders, open in place of the menu; `opened` starts it afresh when another order is asked for. */
+  const [orders, setOrders] = useState<{ view: OrdersView; focus: string | null; opened: number } | null>(null);
+  const ordersButton = useRef<HTMLButtonElement>(null);
   const [locked, setLocked] = useState(info.locked);
   const [offline, setOffline] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [quote, setQuote] = useState<PosQuote | null>(null);
-  const [quoteError, setQuoteError] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
-  // Items added to an open order (FR-C-35, ADR-080): the next order is its add-on.
-  const [addon, setAddon] = useState<PosAddon | null>(null);
+  // An order on its way is sent as it was tapped: its cart does not change until the answer.
+  const sending = useRef(false);
+  const onSending = useCallback((now: boolean) => {
+    sending.current = now;
+  }, []);
 
   const onFailure = useCallback(
     (failure: PosFailure) => {
@@ -238,26 +238,10 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
   }, [items, catalogue.categories, division]);
 
   const term = search.trim().toLowerCase();
-  const shown = useMemo(() => {
-    // The rail lists five categories: any other is found by its name.
-    const named = new Set(
-      term ? catalogue.categories.filter((c) => c.name.toLowerCase().includes(term)).map((c) => c.id) : [],
-    );
-    const byName = (i: PosItem) => i.name.toLowerCase().includes(term);
-    const rank = (i: PosItem) => (byName(i) ? searchRank(i.name, term) : 3);
-    return [...items]
-      .filter((i) => division === "all" || i.division_code === division)
-      .filter((i) => category === "all" || i.category_ids.includes(category))
-      .filter((i) => !term || byName(i) || i.category_ids.some((id) => named.has(id)))
-      .sort(
-        (a, b) =>
-          Number(soldOut(a)) - Number(soldOut(b)) ||
-          (term ? rank(a) - rank(b) : 0) ||
-          Number(b.is_featured) - Number(a.is_featured) ||
-          a.sort_order - b.sort_order ||
-          a.name.localeCompare(b.name),
-      );
-  }, [items, catalogue.categories, division, category, term]);
+  const shown = useMemo(
+    () => menuItems(items, catalogue.categories, { division, category, search: term }),
+    [items, catalogue.categories, division, category, term],
+  );
   const categoryName = category === "all" ? null : (catalogue.categories.find((c) => c.id === category)?.name ?? null);
   const divisionName = (code: DivisionCode) =>
     info.outlets.find((o) => o.division_code === code)?.division_name ?? code;
@@ -266,6 +250,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
   /** Each category opens at its first item, whatever the last one was scrolled to. */
   function pickCategory(id: string) {
     setCategory(id);
+    setOrders(null);
     menuRef.current?.scrollTo({ top: 0 });
   }
 
@@ -282,8 +267,8 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
     }
   }
 
-  function tap(item: PosItem) {
-    if (soldOut(item)) return;
+  function tap(item: PosTileItem) {
+    if (soldOut(item) || sending.current) return;
     startEditing();
     if (addsDirectly(item)) {
       const variant = item.variants.find(variantSellable)!;
@@ -305,7 +290,8 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
 
   // ── Order details ─────────────────────────────────────────────────────────
   const changeDetails = useCallback(
-    (next: Partial<OrderDetails>) => setDetails((current) => ({ ...current, ...next })),
+    (next: Partial<OrderDetails>) =>
+      setSales((current) => changeActive(current, (s) => ({ ...s, details: { ...s.details, ...next } }))),
     [],
   );
   // Collected later: the cart's outlets, or every outlet while it is empty. Store items of a
@@ -315,7 +301,6 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
     (o) => (!inCart.length || inCart.includes(o.division_code)) && methodFor(o, details.orderType) === "pickup",
   );
   const slots = sharedSlots(collected);
-  const pickupAt = Object.fromEntries(info.outlets.map((o) => [o.division_id, details.slot]));
 
   // ── Cart ──────────────────────────────────────────────────────────────────
   const itemByOffering = useMemo(() => new Map(items.map((i) => [i.offering_id, i])), [items]);
@@ -336,103 +321,66 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
   const blocked = lines.some((l) => unavailable(l));
   const count = itemCount(lines);
 
-  // The cart's total is the server's quote of a walk-in sale (checkout re-quotes its own choices).
-  const quoteRef = useRef({ lines, info, onFailure, orderType: details.orderType, pickupAt });
-  useEffect(() => {
-    quoteRef.current = { lines, info, onFailure, orderType: details.orderType, pickupAt };
-  });
-  const cartKey = lines.map((l) => `${l.key}×${l.quantity}`).join(",");
-  const quoteKey = cartKey && `${cartKey}|${details.orderType}|${details.slot ?? ""}`;
-  useEffect(() => {
-    if (!quoteKey || locked) return;
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      const { lines: cart, info: register, onFailure: fail, orderType, pickupAt: at } = quoteRef.current;
-      const result = await quoteOrder(cart, [...register.outlets], {
-        locationId: register.location?.id ?? "",
-        orderType,
-        customer: null,
-        pickupAt: at,
-        note: null,
-        confirmAfterCutoff: false,
-      });
-      if (cancelled) return;
-      if (result.ok) {
-        setQuote(result.quote);
-        setQuoteError(null);
-      } else if (result.locked || result.till) {
-        fail(result);
-      } else {
-        setQuote(null);
-        setQuoteError(result.message);
-      }
-    }, 250);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [quoteKey, locked]);
-  // An emptied cart forgets its total, so the next order never starts with the last one's.
-  if (!cartKey && (quote || quoteError)) {
-    setQuote(null);
-    setQuoteError(null);
+  function changeQuantity(key: string, quantity: number) {
+    if (!sending.current) setLines((current) => setQuantity(current, key, quantity));
   }
-  const shownQuote = quoteKey ? quote : null;
-
-  const totals: TotalsRow[] = shownQuote
-    ? [
-        // Offers are already in the line prices, so the subtotal is after them (ADR-079).
-        { label: "Subtotal", cents: shownQuote.subtotal_cents - shownQuote.offers_cents },
-        ...(shownQuote.discount_cents - shownQuote.offers_cents > 0
-          ? [
-              {
-                label: savingLabel(shownQuote),
-                cents: shownQuote.discount_cents - shownQuote.offers_cents,
-                kind: "savings" as const,
-              },
-            ]
-          : []),
-        { label: "Tax", cents: shownQuote.tax_cents },
-        ...(shownQuote.fee_cents > 0 ? [{ label: "Fees", cents: shownQuote.fee_cents }] : []),
-        { label: "Total", cents: shownQuote.total_cents, kind: "total" as const },
-      ]
-    : [];
 
   function clearCart() {
     setConfirmClear(false);
-    setLines([]);
-    setAddon(null);
-    setDetails(NO_DETAILS);
-    if (panel === "checkout") setPanel("cart");
+    setSales((current) => clearSale(current, newKey()));
   }
 
   function placed(order: PosOrder) {
     setSent(order);
-    setLines([]);
-    setAddon(null);
-    setDetails(NO_DETAILS);
+    setSales((current) => clearSale(current, newKey()));
     setPanel("sent");
   }
 
+  /** Items added to an open order (FR-C-35, ADR-080): the sale on the screen becomes its add-on. */
   function startAddon(next: PosAddon) {
-    setAddon(next);
     // An add-on keeps the original's pickup time when that time is still offered.
     const kept = info.outlets.map((o) => next.pickupAt[o.division_id]).find((at) => at !== undefined);
     const offered = kept && info.outlets.some((o) => o.slots.includes(kept)) ? kept : null;
-    setDetails({ ...NO_DETAILS, slot: offered });
+    setSales((current) =>
+      changeActive(current, (s) => ({ ...s, addon: next, details: { ...NO_DETAILS, slot: offered } })),
+    );
+    setPaid(null);
     setSent(null);
     setPanel("cart");
+    setOrders(null);
+  }
+
+  const stopAddon = () =>
+    setSales((current) => changeActive(current, (s) => ({ ...s, addon: null, details: NO_DETAILS })));
+
+  function changeSide(next: Side) {
+    if (sending.current) return;
+    setSide(next);
+    setOrders(null);
+    setWrong([]);
+    // Each till remembers its side; the server reads it, so the page never opens on the other one.
+    const secure = window.location.protocol === "https:" ? "; secure" : "";
+    document.cookie = `${SIDE_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax${secure}`;
+  }
+
+  /** Checkout adds what was scanned last at the end, which it shows first. */
+  function addAtCounter(line: PosCartLine) {
+    setPaid(null);
+    setSales(nextCustomer);
+    setLines((current) => {
+      const next = addLine(current, line);
+      const touched = next.find((l) => l.key === line.key) ?? next.at(-1)!;
+      return line.unit ? next : [...next.filter((l) => l !== touched), touched];
+    });
   }
 
   function openOrders(view: OrdersView, focus: string | null = null) {
-    setOrdersView(view);
-    setFocusId(focus);
-    setPanel("orders");
+    setOrders((current) => ({ view, focus, opened: (current?.opened ?? 0) + 1 }));
   }
 
   const cartGroups = cartDivisions(lines).map((code) => {
     const outlet = info.outlets.find((o) => o.division_code === code);
-    const method = outlet ? methodFor(outlet, "pos") : null;
+    const method = outlet ? methodFor(outlet, details.orderType) : null;
     return {
       code,
       name: divisionName(code),
@@ -443,42 +391,150 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
 
   const terminalLabel = info.terminal?.name ?? (info.location?.terminal_required ? "No till" : "Any device");
 
+  const accountItems: MenuEntry[] = [
+    { label: "Lock register", icon: <Lock />, onSelect: lockNow },
+    { separator: true },
+    { label: "Sign out", icon: <LogOut />, onSelect: () => startTransition(() => signOutStaff()) },
+  ];
+  const account = (
+    <Menu
+      className={styles.account}
+      label={`Account of ${info.staff.name}`}
+      align="start"
+      trigger={
+        <>
+          <span className={styles.avatar} aria-hidden="true">
+            {initials(info.staff.name)}
+          </span>
+          <span className={styles.who}>
+            <span className={styles.whoName}>{info.staff.name}</span>
+            <span className={styles.whoTill}>{terminalLabel}</span>
+          </span>
+          <ChevronsUpDown className={styles.whoMore} aria-hidden="true" />
+        </>
+      }
+      items={accountItems}
+    />
+  );
+  const status = (
+    <span className={styles.status} data-state={offline ? "offline" : "online"} role="status">
+      {offline ? "Offline" : "Online"}
+    </span>
+  );
+  // Groceries a walk-in takes along are paid for before they leave (ADR-096).
+  const inCartOutlets = info.outlets.filter((o) => inCart.includes(o.division_code));
+  const paidFirst =
+    inCartOutlets.some((o) => methodFor(o, details.orderType) === "counter_handover") &&
+    inCartOutlets.every((o) => o.can_record_payment);
+
+  const dialogs = (
+    <>
+      <PosOptionsDialog
+        target={target}
+        onClose={() => setTarget(null)}
+        onSave={(line, replacing) => {
+          startEditing();
+          if (replacing) setLines((current) => replaceLine(current, replacing, line));
+          else if (side === "checkout") addAtCounter(line);
+          else setLines((current) => addLine(current, line));
+          setTarget(null);
+        }}
+        onRemove={(key) => {
+          setLines((current) => setQuantity(current, key, 0));
+          setTarget(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmClear}
+        title="Clear this order?"
+        body="The items and the customer's details are removed. Nothing has been sent yet."
+        confirmLabel="Clear order"
+        cancelLabel="Keep items"
+        tone="danger"
+        onConfirm={clearCart}
+        onCancel={() => setConfirmClear(false)}
+      />
+
+      {locked ? <PosLock name={info.staff.name} username={info.staff.username} onUnlocked={onUnlocked} /> : null}
+    </>
+  );
+
+  if (side === "checkout") {
+    return (
+      <>
+        <PosCheckout
+          info={info}
+          items={items}
+          categories={catalogue.categories}
+          live={live}
+          sales={sales}
+          paid={paid}
+          offline={offline}
+          locked={locked}
+          notice={notice}
+          account={accountItems}
+          orders={orders}
+          sending={sending}
+          slots={slots}
+          openNow={collected.every((o) => o.open)}
+          unavailable={unavailable}
+          onNotice={setNotice}
+          onOrders={(view, focus) => (view ? openOrders(view, focus) : setOrders(null))}
+          onSide={changeSide}
+          onAdd={addAtCounter}
+          onQuantity={changeQuantity}
+          onOptions={(item, line) => setTarget({ item, line })}
+          onDetails={changeDetails}
+          onNewKey={newRequestKey}
+          onSending={onSending}
+          onPaid={(sold) => {
+            setPaid(sold);
+            if (sold.fromSale) setSales((current) => clearSale(current, newKey()));
+          }}
+          onNext={() => {
+            setPaid(null);
+            setSales(nextCustomer);
+          }}
+          onNewSale={() => {
+            setPaid(null);
+            setSales((current) => startSale(current, newKey()));
+          }}
+          onOpenSale={(id) => {
+            setPaid(null);
+            setSales((current) => openSale(current, id));
+          }}
+          onClear={() => setConfirmClear(true)}
+          onAddItems={startAddon}
+          onStopAddon={stopAddon}
+          onFailure={onFailure}
+        />
+        {dialogs}
+      </>
+    );
+  }
+
   return (
     <div className={styles.register}>
       <Rail
         label="Menu categories"
         className={styles.rail}
         header={
-          <div className={styles.railLogo}>
-            <PosLogo />
-          </div>
+          <>
+            <div className={styles.railLogo}>
+              <PosLogo />
+            </div>
+            {canCheckout ? <SideSwitch side="order" onChange={changeSide} /> : null}
+          </>
         }
-        footer={
-          <Menu
-            className={styles.account}
-            label={`Account of ${info.staff.name}`}
-            align="start"
-            trigger={
-              <>
-                <span className={styles.avatar} aria-hidden="true">
-                  {initials(info.staff.name)}
-                </span>
-                <span className={styles.who}>
-                  <span className={styles.whoName}>{info.staff.name}</span>
-                  <span className={styles.whoTill}>{terminalLabel}</span>
-                </span>
-                <ChevronsUpDown className={styles.whoMore} aria-hidden="true" />
-              </>
-            }
-            items={[
-              { label: "Lock register", icon: <Lock />, onSelect: lockNow },
-              { separator: true },
-              { label: "Sign out", icon: <LogOut />, onSelect: () => startTransition(() => signOutStaff()) },
-            ]}
-          />
-        }
+        footer={account}
       >
-        <RailItem icon={<LayoutGrid />} label="All" pressed={category === "all"} onClick={() => pickCategory("all")} />
+        <RailItem
+          icon={<LayoutGrid />}
+          label="All"
+          pressed={!orders && category === "all"}
+          onClick={() => pickCategory("all")}
+        />
         {visibleCategories.map((c, index) => [
           // In the all-divisions view, each division's categories sit under its name.
           multi && division === "all" && visibleCategories[index - 1]?.division_code !== c.division_code ? (
@@ -488,7 +544,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
             key={c.id}
             icon={<CategoryIcon name={c.icon} />}
             label={c.name}
-            pressed={category === c.id}
+            pressed={!orders && category === c.id}
             onClick={() => pickCategory(c.id)}
           />,
         ])}
@@ -502,7 +558,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
         timezone={info.location?.timezone ?? "America/Chicago"}
         slots={slots}
         openNow={collected.every((o) => o.open)}
-        wrong={panel === "checkout" ? wrong : NOTHING_WRONG}
+        wrong={lines.length ? wrong : NOTHING_WRONG}
         addon={addon}
         tools={
           <div className={styles.shortcuts}>
@@ -510,20 +566,21 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
               type="button"
               className={styles.shortcut}
               aria-label="Orders"
-              aria-pressed={panel === "orders"}
-              onClick={() => (panel === "orders" ? setPanel("cart") : openOrders("mine"))}
+              ref={ordersButton}
+              aria-pressed={orders !== null}
+              onClick={() => (orders ? setOrders(null) : openOrders("mine"))}
             >
               <ClipboardList aria-hidden="true" />
               <span className={styles.shortcutLabel}>Orders</span>
             </button>
           </div>
         }
-        status={
-          <span className={styles.status} data-state={offline ? "offline" : "online"} role="status">
-            {offline ? "Offline" : "Online"}
-          </span>
-        }
-        onDone={() => findRef.current?.querySelector("input")?.focus()}
+        status={status}
+        onDone={() => {
+          // The menu must be back before its search can take the keyboard.
+          flushSync(() => setOrders(null));
+          findRef.current?.querySelector("input")?.focus();
+        }}
         onFailure={onFailure}
       />
 
@@ -542,13 +599,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
               {addon.customer ? ` · ${addon.customer}` : ""}. It goes to the kitchen as its own ticket and is paid on
               its own.
             </span>
-            <Button
-              size="sm"
-              onClick={() => {
-                setAddon(null);
-                setDetails(NO_DETAILS);
-              }}
-            >
+            <Button size="sm" onClick={stopAddon}>
               Stop adding
             </Button>
           </div>
@@ -560,7 +611,24 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
         ) : null}
       </div>
 
-      <section className={styles.menu} aria-labelledby="pos-menu-title">
+      {orders ? (
+        <PosOrders
+          key={orders.opened}
+          info={info}
+          live={live}
+          view={orders.view}
+          focusId={orders.focus}
+          onView={(view) => setOrders((current) => current && { ...current, view })}
+          onClose={() => {
+            setOrders(null);
+            ordersButton.current?.focus();
+          }}
+          onFailure={onFailure}
+          onAddItems={startAddon}
+        />
+      ) : null}
+
+      <section className={styles.menu} aria-labelledby="pos-menu-title" hidden={orders !== null}>
         <div className={styles.chips}>
           <h2 id="pos-menu-title" className={styles.visuallyHidden}>
             {term
@@ -592,58 +660,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
         </div>
         <div ref={menuRef} className={styles.menuScroll}>
           {shown.length ? (
-            <div className={styles.grid}>
-              {shown.map((item) => {
-                const price = displayPrice(item);
-                const only = item.variants.length === 1 ? item.variants[0] : undefined;
-                return (
-                  <div key={item.offering_id} className={styles.tileWrap} data-division={item.division_code}>
-                    <ProductTile
-                      name={item.name}
-                      priceCents={price.cents}
-                      fromPrice={price.from}
-                      compareAtCents={price.compareAt ?? undefined}
-                      offer={price.offer ?? undefined}
-                      unit={price.unit ?? undefined}
-                      detail={
-                        only && !price.unit && item.division_code === "store" && only.name !== "Regular"
-                          ? only.name
-                          : undefined
-                      }
-                      popular={item.is_featured}
-                      soldOut={soldOut(item)}
-                      division={multi && division === "all" ? divisionLabel(item.division_code) : undefined}
-                      photo={
-                        item.image_url ? (
-                          // Storage images are already sized (900px WebP).
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={item.image_url}
-                            alt=""
-                            loading="lazy"
-                            width={450}
-                            height={450}
-                            className={styles.tilePhoto}
-                          />
-                        ) : undefined
-                      }
-                      placeholderIcon={
-                        <CategoryIcon
-                          name={catalogue.categories.find((c) => item.category_ids.includes(c.id))?.icon ?? null}
-                        />
-                      }
-                      onSelect={() => tap(item)}
-                    />
-                    {/* The Kitchen's round +: the whole card is the button, so this only shows it. */}
-                    {soldOut(item) ? null : (
-                      <span className={styles.plus} aria-hidden="true">
-                        <Plus />
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+            <PosMenuGrid items={shown} categories={catalogue.categories} onTap={tap} />
           ) : (
             <p className={styles.empty}>{term ? "Nothing on the menu matches that search." : "Nothing here yet."}</p>
           )}
@@ -674,21 +691,24 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
             onClear={() => setConfirmClear(true)}
             footer={
               lines.length ? (
-                <>
-                  {quoteError ? (
-                    <Notice tone="bad" className={styles.cartNotice}>
-                      {quoteError}
-                    </Notice>
-                  ) : null}
-                  {shownQuote ? <TotalsBox rows={totals} /> : <p className={styles.quoting}>Working out the total…</p>}
-                  {/* Stays, switched off, while checkout is open: the totals must not drop. */}
-                  <ActionButton
-                    label={addon ? `Add to ${addon.number}` : "Checkout"}
-                    totalCents={panel === "checkout" ? undefined : shownQuote?.total_cents}
-                    disabled={panel === "checkout" || blocked || offline || !shownQuote}
-                    onClick={() => setPanel("checkout")}
-                  />
-                </>
+                <PosSubmit
+                  key={sale.id}
+                  info={info}
+                  lines={lines}
+                  details={details}
+                  onDetails={changeDetails}
+                  onWrong={setWrong}
+                  unavailable={blocked}
+                  offline={offline}
+                  locked={locked}
+                  addon={addon}
+                  requestKey={sale.key}
+                  onNewKey={newRequestKey}
+                  onCheckout={paidFirst ? () => changeSide("checkout") : null}
+                  onSending={onSending}
+                  onPlaced={placed}
+                  onFailure={onFailure}
+                />
               ) : null
             }
           >
@@ -715,8 +735,8 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
                     quantity={line.quantity}
                     measure={line.unit ? formatWeight(line.quantity, line.unit) : undefined}
                     unavailableReason={unavailable(line)}
-                    onQuantityChange={(q) => setLines((current) => setQuantity(current, line.key, q))}
-                    onRemove={() => setLines((current) => setQuantity(current, line.key, 0))}
+                    onQuantityChange={(q) => changeQuantity(line.key, q)}
+                    onRemove={() => changeQuantity(line.key, 0)}
                     onEdit={item && !addsDirectly(item) ? () => setTarget({ item, line }) : undefined}
                   />
                 );
@@ -726,60 +746,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
         )}
       </div>
 
-      {panel === "checkout" && lines.length ? (
-        <PosCheckout
-          info={info}
-          lines={lines}
-          details={details}
-          onDetails={changeDetails}
-          onWrong={setWrong}
-          offline={offline}
-          addon={addon}
-          onClose={() => setPanel("cart")}
-          onPlaced={placed}
-          onFailure={onFailure}
-        />
-      ) : null}
-
-      {panel === "orders" ? (
-        <PosOrders
-          info={info}
-          live={live}
-          view={ordersView}
-          focusId={focusId}
-          onView={setOrdersView}
-          onClose={() => setPanel(sent ? "sent" : "cart")}
-          onFailure={onFailure}
-          onAddItems={startAddon}
-        />
-      ) : null}
-
-      <PosOptionsDialog
-        target={target}
-        onClose={() => setTarget(null)}
-        onSave={(line, replacing) => {
-          startEditing();
-          setLines((current) => (replacing ? replaceLine(current, replacing, line) : addLine(current, line)));
-          setTarget(null);
-        }}
-        onRemove={(key) => {
-          setLines((current) => setQuantity(current, key, 0));
-          setTarget(null);
-        }}
-      />
-
-      <ConfirmDialog
-        open={confirmClear}
-        title="Clear this order?"
-        body="The items and the customer's details are removed. Nothing has been sent yet."
-        confirmLabel="Clear order"
-        cancelLabel="Keep items"
-        tone="danger"
-        onConfirm={clearCart}
-        onCancel={() => setConfirmClear(false)}
-      />
-
-      {locked ? <PosLock name={info.staff.name} username={info.staff.username} onUnlocked={onUnlocked} /> : null}
+      {dialogs}
     </div>
   );
 }

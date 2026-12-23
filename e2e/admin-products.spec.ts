@@ -27,7 +27,7 @@ test.beforeAll(async ({ browser }) => {
     "delete from auth.mfa_factors where user_id = (select auth_user_id from public.staff_members where username = 'gmanager')",
   );
   page = await browser.newPage();
-  await signInStaff(page, "admin", "gmanager", "/kitchen/products");
+  await signInStaff(page, "admin", "gmanager", "/products?show=kitchen");
   await expect(page).toHaveURL(/\/mfa/);
   await page.getByRole("button", { name: "Set up authenticator app" }).click();
   const secret = (await page
@@ -37,7 +37,7 @@ test.beforeAll(async ({ browser }) => {
   await page.getByLabel("Authenticator code").fill(totp(secret));
   await page.getByRole("button", { name: "Verify" }).click();
   // Verification returns to the page asked for at sign-in.
-  await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`);
+  await expect(page).toHaveURL(`${origin("admin")}/products?show=kitchen`);
 });
 
 test.afterAll(async () => {
@@ -61,7 +61,7 @@ test("the products table lists the Kitchen menu", async () => {
 });
 
 test("a new product with a photo is created and appears on the Kitchen menu", async ({ browser }) => {
-  await page.goto(`${origin("admin")}/kitchen/products`);
+  await page.goto(`${origin("admin")}/products?show=kitchen`);
   await page.getByRole("button", { name: "New product" }).click();
   await page.getByRole("textbox", { name: "Name" }).fill(name);
   await page.getByRole("textbox", { name: "Price" }).fill("6.50");
@@ -70,7 +70,7 @@ test("a new product with a photo is created and appears on the Kitchen menu", as
   await page.getByRole("button", { name: "Create product" }).click();
 
   // A save returns to the table, which names what was created.
-  await expect(page).toHaveURL(/\/kitchen\/products\?created=[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/\/products\?show=kitchen&created=[0-9a-f-]{36}$/);
   await expect(page.getByRole("status")).toHaveText(`“${name}” was created.`);
   await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("$6.50");
 
@@ -85,13 +85,13 @@ test("editing the price saves and shows in the table", async () => {
   await page.getByRole("link", { name, exact: true }).click();
   await page.getByRole("textbox", { name: "Price" }).fill("7.25");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page).toHaveURL(/\/kitchen\/products\?saved=[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/\/products\?show=kitchen&saved=[0-9a-f-]{36}$/);
   await expect(page.getByRole("status")).toHaveText(`“${name}” was saved.`);
   await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("$7.25");
 });
 
 test("archiving moves it to the Archived tab", async () => {
-  await page.goto(`${origin("admin")}/kitchen/products?q=${encodeURIComponent(name)}`);
+  await page.goto(`${origin("admin")}/products?show=kitchen&q=${encodeURIComponent(name)}`);
   await page.getByRole("button", { name: `Actions for ${name}` }).click();
   await page.getByRole("menuitem", { name: "Archive" }).click();
   await expect(page.getByRole("table", { name: "Kitchen products" })).toHaveCount(0);
@@ -158,7 +158,7 @@ test("Categories: a manager creates one, moves it up, and archives it", async ()
 
 test("staff without catalogue rights cannot open the editor", async ({ browser }) => {
   const other = await browser.newPage();
-  await signInStaff(other, "admin", "kstaff", "/kitchen/products/new");
+  await signInStaff(other, "admin", "kstaff", "/products/new");
   await expect(other.getByRole("heading", { name: "You do not have access to this workspace" })).toBeVisible();
   await other.close();
 });

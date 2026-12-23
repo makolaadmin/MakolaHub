@@ -1,3 +1,6 @@
+import type { DivisionCode } from "@makola/config";
+import type { Show } from "./division";
+
 /**
  * Stock (M3.7, FR-M-15, ADR-080): the shapes api.stock_levels and api.stock_activity
  * return, and the words the pages use for them. The database keeps every quantity; these
@@ -103,7 +106,7 @@ export type ActivityKind = "receipt" | "adjustment" | "count" | "sale";
 export interface HistoryTab {
   /** Null: every kind of change. */
   readonly kind: ActivityKind | null;
-  /** `?show=` on Stock history; the address of the kind's own page before ADR-092. */
+  /** `?kind=` on Stock history; the address of the kind's own page before ADR-092. */
   readonly slug: string;
   readonly label: string;
   readonly empty: string;
@@ -118,9 +121,56 @@ export const HISTORY_TABS: readonly [HistoryTab, ...HistoryTab[]] = [
   { kind: "sale", slug: "sold", label: "Sales", empty: "Nothing tracked has been sold yet." },
 ];
 
-/** The tab a `?show=` value names; All for none or an unknown one. */
+/** The tab a `?kind=` value names; All for none or an unknown one. */
 export function historyTab(slug: unknown): HistoryTab {
   return HISTORY_TABS.find((t) => t.slug === slug) ?? HISTORY_TABS[0];
+}
+
+/** Stock levels for a choice of division; both is the plain address (ADR-093). */
+export const stockPath = (show: Show): string => (show === "all" ? "/stock" : `/stock?show=${show}`);
+
+/** Stock history for a choice of division and a tab; both divisions and All are left out. */
+export function stockHistoryPath(show: Show, slug: string): string {
+  const query = new URLSearchParams();
+  if (show !== "all") query.set("show", show);
+  if (historyTab(slug).kind) query.set("kind", slug);
+  return query.size ? `/stock/history?${query}` : "/stock/history";
+}
+
+/** One division's outlet whose stock a page lists. */
+export interface StockOutlet {
+  readonly id: string;
+  readonly division: DivisionCode;
+}
+
+export type OutletMovement = StockMovement & { readonly division: DivisionCode };
+
+/**
+ * The outlets' pages of changes as one list, newest first. Every page starts before the same
+ * moment, so the list stops where the first cut-off page does: past it that outlet may have
+ * changes not read yet. A cut-off page also gives up its last moment, which may continue on
+ * its next page (one order can move several items at once). "Show more" then goes on from
+ * the last row listed, and nothing is skipped or listed twice.
+ */
+export function mergeMovements(
+  pages: ReadonlyArray<{ division: DivisionCode; rows: readonly StockMovement[]; more: boolean }>,
+): { rows: OutletMovement[]; more: boolean } {
+  let until = "";
+  const read = pages.map((page) => {
+    if (!page.more) return page;
+    const last = page.rows.at(-1)?.at;
+    const whole = page.rows.filter((m) => m.at !== last);
+    // A page that is all one moment is listed as it is.
+    const rows = whole.length ? whole : page.rows;
+    const end = rows.at(-1)?.at ?? "";
+    if (end > until) until = end;
+    return { ...page, rows };
+  });
+  const all = read
+    .flatMap((page) => page.rows.map((m) => ({ ...m, division: page.division })))
+    // The database's timestamps share one format and time zone, so they compare as text, to the microsecond.
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  return { rows: all.filter((m) => m.at >= until), more: pages.some((page) => page.more) };
 }
 
 type Json = Record<string, unknown>;

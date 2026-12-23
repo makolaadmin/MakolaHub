@@ -1,5 +1,7 @@
 import "server-only";
+import type { DivisionCode, WorkspaceInstance } from "@makola/config";
 import type { StaffContext } from "@/lib/auth/staff";
+import { divisionsWith } from "./division-server";
 import { localToday } from "./order-dates";
 import type { SalesReport } from "./reports";
 
@@ -37,17 +39,39 @@ export async function divisionOutlet(
   return { id: data.id, timeZone, today: localToday(timeZone) };
 }
 
+/** One outlet per division where the person holds the permission: what a page of both reads (ADR-093). */
+export async function divisionOutlets(
+  client: StaffContext["client"],
+  instances: readonly WorkspaceInstance[],
+  permission: string,
+): Promise<(ReportOutlet & { division: DivisionCode })[]> {
+  const divisions = await divisionsWith(instances, permission);
+  const outlets = await Promise.all(
+    divisions.map(async (division) => {
+      const outlet = await divisionOutlet(
+        client,
+        instances.filter((i) => i.division_code === division),
+      );
+      return outlet ? { ...outlet, division } : null;
+    }),
+  );
+  return outlets.filter((o) => o !== null);
+}
+
 export type ReportResult = { ok: true; report: SalesReport } | { ok: false; reason: "forbidden" | "failed" };
 
-/** api.sales_report: the database checks reports.view at the outlet and computes every figure. */
+/**
+ * api.sales_report_together: the database checks reports.view at every outlet and computes every
+ * figure, for one outlet or for several added up (an order with two parts counts once).
+ */
 export async function loadSalesReport(
   client: StaffContext["client"],
-  outletId: string,
+  outletIds: string[],
   from: string,
   to: string,
 ): Promise<ReportResult> {
-  const { data, error } = await client.rpc("sales_report", {
-    p_division_location_id: outletId,
+  const { data, error } = await client.rpc("sales_report_together", {
+    p_outlet_ids: outletIds,
     p_from: from,
     p_to: to,
   });

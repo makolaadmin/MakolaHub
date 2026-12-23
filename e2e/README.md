@@ -12,11 +12,12 @@ starts `pnpm start` for you, or reuses a server already running on port 3000.
 | `pnpm test:landing`      | `behaviour`, `video-*`                     | Landing page behaviour (UI_UX §2.3), the Kitchen menu and checkout, the Store site (M5.2), and the hero video playing in Chromium, installed Chrome, installed Edge, Firefox and WebKit                                                                                                                                                                                                                             |
 | `pnpm test:visual`       | `visual`                                   | Retired for this app by ADR-049 (the landing page no longer reproduces the reference). Runs only with `MAKOLA_VISUAL_TARGET` pointing at the reference page; otherwise every test is skipped                                                                                                                                                                 |
 | `--project=security`     | `security`                                 | The enforced CSP (M3.8, ADR-077): headers and a fresh nonce per host, `form-action`, Stripe only on the Pay page, no CSP violation on the main customer and staff pages (collected across every navigation), the report endpoint, the legal pages and their links. Run it against a production build too (`MAKOLA_E2E_ROOT=localtest.me:3100` with `next build` and `next start --port 3100`), because `next dev` allows eval |
-| `--project=reports`      | `reports`                                  | Reports (M3.4, ADR-078) as `kmanager` with two-step sign-in: today's key figures, the Money card and the By item CSV equal the order tables; the chart by keyboard; axe on three tabs; a backwards range refused; `kstaff` refused |
-| `--project=promotions`  | `promotions`                               | Promotions (M3.5, ADR-079) as `kmanager` with two-step sign-in: an offer on one dish, a $5 promo code and a menu banner; the menu shows the banner and the offer; checkout applies the code; axe on the admin page and checkout; `kstaff` sees promotions read-only. Every row it makes is deleted |
+| `--project=reports`      | `reports`                                  | Reports (M3.4, ADR-078) as `kmanager` with two-step sign-in: today's key figures, the Money card and the By item CSV equal the order tables; the chart by keyboard; axe on three tabs; a backwards range refused; the Kitchen and the Store together or one, with a two-part order counted once (a Store role lent to `kmanager` for the test); `kstaff` refused |
+| `--project=promotions`  | `promotions`                               | Promotions (M3.5, ADR-079) as `kmanager` with two-step sign-in: an offer on one dish, a $5 promo code and a banner; the menu shows the banner and the offer; checkout applies the code; axe on the admin page and checkout; `kstaff` sees promotions read-only. Every row it makes is deleted |
 | `--project=stock`        | `stock`                                    | Stock and the audit log (M3.7, ADR-080) as `kmanager` and `admin` with two-step sign-in: a drink set to track stock is sold out on the menu, receiving brings it back, waste needs a reason, a count sets the figure, Adjustments lists the waste; the admin finds the receipt in the audit log and the manager cannot open it; axe. The `pos` project also adds items to an open order and finds the add-on ticket on the KDS. |
 | `--project=devices`      | `admin-devices` | Devices (ADR-091) as `kmanager` with two-step sign-in: the Kitchen's displays only; then, with `devices.manage` given for the run, tills and displays in one list with the type filter; a till renamed, given a code and deleted. Every row it makes is deleted. |
-| `--project=store-admin`  | `admin-store` | The Store in Admin (M5.1, ADR-083) as `smanager` with two-step sign-in: only the Store's pages (Kitchen pages refuse it, and the Kitchen's staff are refused the Store), packs with barcode and SKU, a taken code, search by scan, receiving stock, a product both divisions sell keeping its own price, an order the Kitchen never lists. |
+| `--project=store-admin`  | `admin-store` | The Store in Admin (M5.1, ADR-083) as `smanager` with two-step sign-in: only the Store's pages (Kitchen pages refuse it, and the Kitchen's staff are refused the Store), packs with barcode and SKU, a taken code, search by scan, receiving stock, a product both divisions sell keeping its own price, an order the Kitchen never lists. Then, with a Kitchen role lent for each test, the pages of both (ADR-093): Orders, Stock, Products, Promotions and Staff in one list, and the Kitchen and Store tabs of the settings pages. |
+| `--project=pos-checkout` | `pos-checkout` | Checkout on the till (ADR-096) as `unified` on its own till: scanned barcodes (set for the run), an unknown code, quantity and weight on the keypad, one cart on both sides, a waiting sale, cash with change, a lost answer that never charges twice, card, an earlier unpaid order, five screen sizes and axe. `MAKOLA_SHOTS=<folder>` saves a picture of each step. |
 | `--project=a11y`         | `a11y`                                     | axe (WCAG 2.2 AA) on the main customer pages (with reduced motion, so nothing is mid-reveal) and on the staff sign-in and Kitchen pages as `kstaff` (M3.8) |
 | `pnpm test:e2e`          | all                                        | Everything above                                                                                                                                                                                                                                                                                                                                             |
 
@@ -62,10 +63,10 @@ runs `pnpm check` and `pnpm build`, and then runs these projects against the
 their two-step sign-in):
 
 `hosts`, `security`, `auth`, `behaviour`, `admin`, `kds`, `pos`, `settings`,
-`customers`, `staff`, `reports`, `promotions`, `stock`, `store-admin`, `devices`, `a11y`, `ui`, `video-chromium`.
+`customers`, `staff`, `reports`, `promotions`, `stock`, `store-admin`, `devices`, `order-parts`, `store-display`, `pos-checkout`, `a11y`, `ui`, `video-chromium`.
 
 **Never run two of these at the same time against one database.** `settings`, `stock`, `promotions`,
-`reports` and `pos` change the Kitchen's opening hours and put them back, and several reset the same
+`reports`, `pos` and `pos-checkout` change the Kitchen's opening hours and put them back, and several reset the same
 account's authenticator. Side by side, one saves the other's temporary hours and the Kitchen stays open all
 day afterwards (pgTAP `01_business_structure` then fails).
 
@@ -116,6 +117,7 @@ The tests leave orders (with `@example.test` contact emails), devices (names end
 ```
 pnpm db:clean-test            # dry run: shows what would go
 pnpm db:clean-test --apply    # deletes; cannot be undone
+pnpm db:clean-test --run=mxxrq251    # one till run only (add --apply to delete)
 ```
 
 It runs only against `127.0.0.1` / `localhost`, gives the removed stock movements back to stock on hand, and keeps the audit log. Your own orders, devices without a stamp, staff accounts and any customer who still has an order are left alone.

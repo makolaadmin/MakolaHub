@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { DEV_PASSWORD, openAllDay, resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
+import { deviceCode, id, openRegister, returnStock, revokeDevices } from "./till-helpers";
 
 /**
  * The POS register (M2.7; ADR-031, ADR-057; UI_UX §3). A till pairs with a
@@ -12,30 +13,11 @@ import { origin } from "./env";
 
 test.describe.configure({ mode: "serial" });
 
-const id = (suffix: string) => `00000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
 const stamp = Date.now().toString(36);
 let till: { context: BrowserContext; page: Page };
 let kds: { context: BrowserContext; page: Page };
 let restoreHours: () => Promise<void>;
 let autoAcceptPos: boolean;
-
-/** A device of the location with a fresh pairing code. */
-async function deviceCode(kind: "pos_terminal" | "kds_display", name: string): Promise<string> {
-  const outlet = kind === "kds_display" ? id("a0c1") : null;
-  const { rows } = await sql(
-    `with d as (
-       insert into public.devices (kind, location_id, division_location_id, name, capabilities)
-       values ($1::public.device_kind, $2, $3, $4,
-               case when $1 = 'pos_terminal' then '{pos.station}'::public.device_capability[]
-                    else '{kds.view,kds.transition}'::public.device_capability[] end)
-       returning id),
-     s as (insert into public.kds_screens (division_location_id, name, device_id)
-           select $3, $4, id from d where $1 = 'kds_display')
-     select private.issue_pairing_code(id) ->> 'pairing_code' as code from d`,
-    [kind, id("1"), outlet, name],
-  );
-  return rows[0].code;
-}
 
 /** The account button's name says who is signed in and on which till. */
 const account = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^${name}`) });
@@ -46,30 +28,33 @@ async function signOut(page: Page, name: string) {
   await expect(page).toHaveURL(/\/sign-in/);
 }
 
-async function openRegister(page: Page, username: string) {
-  await signInStaff(page, "pos", username);
-  await expect(page).not.toHaveURL(/\/sign-in/);
-  await page.goto(`${origin("pos")}/`);
+/** From the cart to Checkout, paid in cash with the exact amount, and back; the order's number. */
+async function payAtCheckout(page: Page): Promise<string> {
+  await page.getByRole("button", { name: /^Checkout \$/ }).click();
+  await expect(page.getByRole("button", { name: "Exact", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Cash", exact: true }).click();
+  const paid = page.getByRole("region", { name: "Sale paid" });
+  const number = (await paid.getByRole("heading").textContent())!.replace("Sale ", "").trim();
+  await page.getByRole("button", { name: "Next customer" }).click();
+  await page.getByRole("group", { name: "Till side" }).getByRole("button", { name: "Order" }).click();
   await expect(page.getByRole("heading", { name: "All items" })).toBeVisible();
+  return number;
 }
 
-/**
- * Gives back the stock this run's till sold, with its movements, so later stock checks and the
- * database tests count from the seed. The same way as `pnpm db:clean-test`: history is immutable,
- * so its triggers are off for this one transaction. One string, so it runs as one transaction.
- */
-const returnStock = () =>
-  sql(`
-    set local session_replication_role = replica;
-    with sold as (
-      delete from public.inventory_movements m
-      using public.order_items i, public.fulfillment_groups g, public.orders o, public.devices d
-      where m.order_item_id = i.id and i.fulfillment_group_id = g.id and g.order_id = o.id and o.pos_device_id = d.id and d.name = 'Till ${stamp}'
-      returning m.inventory_location_id, m.variant_id, m.quantity),
-    net as (select inventory_location_id, variant_id, sum(quantity) as quantity from sold group by 1, 2)
-    update public.inventory_levels l set on_hand = l.on_hand - n.quantity
-    from net n where l.inventory_location_id = n.inventory_location_id and l.variant_id = n.variant_id;
-  `);
+/** Closes the Kitchen for the rest of today while `run` is going, as after its last-order time. */
+async function afterLastOrders(run: () => Promise<void>) {
+  const today = "(now() at time zone 'America/Chicago')::date";
+  await sql(
+    `insert into public.division_location_special_hours (division_location_id, date, is_closed, note)
+     values ($1, ${today}, true, $2)`,
+    [id("a0c1"), `Till ${stamp}`],
+  );
+  try {
+    await run();
+  } finally {
+    await sql("delete from public.division_location_special_hours where note = $1", [`Till ${stamp}`]);
+  }
+}
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(90_000);
@@ -97,20 +82,11 @@ test.afterAll(async () => {
     "update public.customers set email = 'till-caller@example.test' where full_name = 'Till Caller' and email is null",
   );
   await restoreHours?.();
-  await returnStock();
+  await returnStock(stamp);
   await sql("update public.division_locations set auto_accept_pos = $2 where id = $1", [id("a0c1"), autoAcceptPos]);
   await till?.context.close();
   await kds?.context.close();
-  // Admin → Devices lists what is in use: this run's devices are not.
-  await sql(
-    `with mine as (select id from public.devices where name like '% ' || $1 and status <> 'revoked'),
-          codes as (delete from private.device_pairing_codes where device_id in (select id from mine))
-     update public.devices
-     set status = 'revoked', revoked_at = now(), revoke_reason = 'Test device', token_hash_previous = null,
-         previous_valid_until = null, signal_topic = private.random_topic()
-     where id in (select id from mine)`,
-    [stamp],
-  );
+  await revokeDevices(stamp);
 });
 
 test("a device that is not a till cannot sell; a till pairs with its own code only", async () => {
@@ -146,6 +122,9 @@ test("a device that is not a till cannot sell; a till pairs with its own code on
   await expect(page.getByRole("button", { name: /Goat Light Soup/ })).toBeVisible();
   await page.getByLabel("Search the menu").fill("");
   await page.getByRole("radio", { name: "All", exact: true }).click();
+  // A product is not marked as Kitchen or Store, in the view that shows both.
+  await expect(page.locator("[data-division=store]").first()).toBeVisible();
+  await expect(page.locator("[data-division]").getByText(/^(Kitchen|Store)$/)).toHaveCount(0);
   const cookie = (await till.context.cookies(`${origin("pos")}/`)).find((c) => c.name === "mk-device");
   expect(cookie?.httpOnly).toBe(true);
   expect(cookie?.path).toBe("/");
@@ -183,9 +162,9 @@ test("goat meat is sold by weight: the weight is typed, priced per lb and taken 
   await expect(cart).toContainText("$8.99 / lb");
   await expect(cart.getByRole("button", { name: "Weight of Goat Meat, 1.35 lb" })).toBeVisible();
 
-  await page.getByRole("button", { name: /^Checkout/ }).click();
-  await page.getByRole("button", { name: /^Place Order/ }).click();
-  await expect(page.getByRole("heading", { name: "Order sent" })).toBeVisible();
+  // Groceries a walk-in takes along are paid for before they leave (ADR-096).
+  await expect(page.getByRole("button", { name: /^Submit/ })).toHaveCount(0);
+  await payAtCheckout(page);
   const { rows } = await sql(
     `select i.quantity::float as quantity, i.unit_of_measure::text as unit, i.line_subtotal_cents::int as cents
      from public.order_items i
@@ -198,8 +177,14 @@ test("goat meat is sold by weight: the weight is typed, priced per lb and taken 
   expect(rows).toEqual([{ quantity: 1.35, unit: "lb", cents: 1214 }]);
   expect(await onHand()).toBeCloseTo(before - 1.35, 3);
 
-  // Orders says the weight, not a count.
+  // Orders says the weight, not a count. It takes the menu's place exactly; the rest of the till stays.
+  const menu = page.getByRole("region", { name: "All items" });
+  const place = await menu.boundingBox();
   await page.getByRole("button", { name: "Orders", exact: true }).click();
+  await expect(menu).toBeHidden();
+  expect(await page.getByRole("region", { name: "Orders", exact: true }).boundingBox()).toEqual(place);
+  await expect(page.getByRole("region", { name: "Order details" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Menu categories" })).toBeVisible();
   await page
     .getByRole("button", { name: /Walk-in.*\$12\.14/ })
     .first()
@@ -232,25 +217,17 @@ test("one mixed order: one number, a Kitchen and a Store group, and the Kitchen 
   await page.getByRole("button", { name: /Goya Sweet Plantain/ }).click();
   await expect(cart).toContainText("Makola Kitchen · 1");
   await expect(cart).toContainText("Makola Store · 1");
-  await expect(page.getByRole("button", { name: /^Checkout/ })).toBeEnabled();
-  await page.getByRole("button", { name: /^Checkout/ }).click();
-  await expect(page.getByText("Handed over at the counter now.")).toBeVisible();
-  await page.getByRole("button", { name: /^Place Order/ }).click();
-
-  await expect(page.getByRole("heading", { name: "Order sent" })).toBeVisible();
-  const number = (await page
-    .locator("strong")
-    .filter({ hasText: /^\d{3,}$/ })
-    .first()
-    .textContent())!.trim();
-  await expect(page.getByText(`${number}-K · ${number}-S`)).toBeVisible();
+  await expect(cart).toContainText("Handed over now");
+  await page.getByLabel("Order note").fill("Extra napkins");
+  // It has groceries, so it is paid for before it leaves; the food goes to the kitchen then.
+  const number = await payAtCheckout(page);
   // The Kitchen ticket reaches the screen within 2 seconds (FR-K, M2.6 acceptance).
   await expect(kds.page.getByRole("article", { name: new RegExp(`^Order ${number}\\b`) })).toBeVisible({
     timeout: 2_000,
   });
 
   const { rows } = await sql(
-    `select o.id, o.channel, o.pos_device_id is not null as on_till,
+    `select o.id, o.channel, o.customer_note, o.pos_device_id is not null as on_till,
             array_agg(d.code || ':' || g.method || ':' || g.status order by d.code) as groups
      from public.orders o
      join public.fulfillment_groups g on g.order_id = o.id
@@ -262,12 +239,26 @@ test("one mixed order: one number, a Kitchen and a Store group, and the Kitchen 
   expect(rows).toHaveLength(1);
   expect(rows[0].channel).toBe("pos");
   expect(rows[0].on_till).toBe(true);
+  expect(rows[0].customer_note).toBe("Extra napkins");
   expect(rows[0].groups).toEqual(["kitchen:pickup:accepted", "store:counter_handover:completed"]);
   mixed = { id: rows[0].id, number };
 });
 
 test("cash payment with change; the order leaves the unpaid list", async () => {
+  // Food only: one tap sends it unpaid, and its card takes the payment when the customer is ready.
   const page = till.page;
+  await page
+    .getByRole("button", { name: /Bottled Water/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: /^Submit \$/ }).click();
+  await expect(page.getByRole("heading", { name: "Order sent to kitchen" })).toBeVisible();
+  const number = (await page
+    .locator("strong")
+    .filter({ hasText: /^\d{3,}$/ })
+    .first()
+    .textContent())!.trim();
+  await expect(page.getByText("Unpaid · Pay at counter")).toBeVisible();
   await page.getByRole("button", { name: /^Take payment/ }).click();
   const dialog = page.getByRole("dialog", { name: "Take payment" });
   await dialog.getByLabel("Cash received").fill("20");
@@ -277,13 +268,14 @@ test("cash payment with change; the order leaves the unpaid list", async () => {
   await expect(page.getByText("Paid", { exact: true })).toBeVisible();
   const { rows } = await sql(
     `select o.payment_status, p.collected_on_device_id is not null as on_till
-     from public.orders o join public.payments p on p.order_id = o.id where o.id = $1`,
-    [mixed.id],
+     from public.orders o join public.payments p on p.order_id = o.id
+     where o.display_number = $1 and o.placed_at > now() - interval '5 minutes'`,
+    [number],
   );
   expect(rows).toEqual([{ payment_status: "paid", on_till: true }]);
   await page.getByRole("button", { name: "Orders", exact: true }).click();
   await page.getByRole("radio", { name: "Unpaid" }).click();
-  await expect(page.getByRole("list", { name: "Orders" })).not.toContainText(mixed.number);
+  await expect(page.getByRole("list", { name: "Orders" })).not.toContainText(number);
   await page.getByRole("button", { name: "Close orders" }).click();
 });
 
@@ -301,10 +293,8 @@ test("items added to an open order go as an add-on: its own ticket, marked on th
     .getByRole("button", { name: /Bottled Water/ })
     .first()
     .click();
-  await page.getByRole("button", { name: new RegExp(`^Add to ${mixed.number}`) }).click();
-  await expect(page.getByRole("heading", { name: `Add to order ${mixed.number}` })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Order type" })).toHaveCount(0);
-  await page.getByRole("button", { name: /^Place Order/ }).click();
+  await page.getByRole("button", { name: new RegExp(`^Add to ${mixed.number}`) }).click();
   await expect(page.getByRole("heading", { name: `Add-on to ${mixed.number} sent` })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Adding to order" })).toHaveCount(0);
   await expect(kds.page.getByRole("article", { name: new RegExp(`add-on to ${mixed.number}\\b`) })).toBeVisible({
@@ -376,26 +366,56 @@ test("customer, pickup and order type are typed above the menu; a returning numb
     .analyze();
   expect(axe.violations).toEqual([]);
 
-  // The row stays in reach while checking out: a phone order without a name is put right there.
+  // Store items go on a phone order too: both parts are collected together (ADR-094).
+  const cart = page.getByRole("region", { name: /Order Cart/ });
+  const plantain = page.getByRole("button", { name: /Goya Sweet Plantain/ });
+  await plantain.click();
+  await expect(cart).toContainText("Makola Store · 1");
+  await expect(cart).not.toContainText("Handed over now");
+
+  // A refused code says so under its field, and stays out of the cart afterwards.
+  await page.getByRole("button", { name: /^Extras/ }).click();
+  const extras = page.getByRole("dialog", { name: "Extras" });
+  const size = await extras.boundingBox();
+  await extras.getByLabel("Promo code").fill("NOPE99");
+  await extras.getByRole("button", { name: "Apply" }).click();
+  await expect(extras.getByText("This code is not valid.")).toBeVisible();
+  expect(await extras.boundingBox()).toEqual(size);
+  const extrasAxe = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .include("dialog[open]")
+    .analyze();
+  expect(extrasAxe.violations).toEqual([]);
+  await extras.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("This code is not valid.")).toHaveCount(0);
+
+  // A phone order without a name is not sent: Submit says why, and the field is marked.
   await name.fill("");
-  await page.getByRole("button", { name: /^Checkout/ }).click();
-  const place = page.getByRole("button", { name: /^Place Order/ });
+  const submit = page.getByRole("button", { name: /^Submit/ });
+  await submit.click();
   await expect(page.getByText("A phone order needs the customer's name and phone number.")).toBeVisible();
   await expect(name).toHaveAttribute("aria-invalid", "true");
-  await expect(place).toBeDisabled();
+  expect(await customers()).toHaveLength(0);
   await name.fill("Till Caller");
   await expect(name).not.toHaveAttribute("aria-invalid", "true");
-  await place.click();
+  await submit.click();
   await expect(page.getByRole("heading", { name: /^Order sent/ })).toBeVisible();
   await expect(name).toHaveValue("");
   expect(await customers()).toHaveLength(1);
   const first = await sql(
-    `select o.channel, g.scheduled_for > now() + interval '2 days' as ahead
+    `select o.channel, g.label, g.method, g.status, g.scheduled_for > now() + interval '2 days' as ahead,
+            count(*) over (partition by g.scheduled_for)::int as together
      from public.orders o join public.fulfillment_groups g on g.order_id = o.id
-     join public.customers c on c.id = o.customer_id where c.phone_e164 = $1`,
+     join public.customers c on c.id = o.customer_id where c.phone_e164 = $1 order by g.label`,
     [`+1${phone}`],
   );
-  expect(first.rows).toEqual([{ channel: "phone", ahead: true }]);
+  const later = { channel: "phone", method: "pickup", status: "held", ahead: true, together: 2 };
+  expect(first.rows).toEqual([
+    { ...later, label: expect.stringMatching(/-K$/) },
+    { ...later, label: expect.stringMatching(/-S$/) },
+  ]);
+  // Days ahead: the kitchen screen shows it only from 4 hours before its start (ADR-056).
+  await expect(kds.page.getByText(first.rows[0].label)).toHaveCount(0);
 
   // Next time the number alone brings the name back, and no second record is made.
   await phoneBox.fill(phone);
@@ -403,10 +423,21 @@ test("customer, pickup and order type are typed above the menu; a returning numb
   await expect(row.getByRole("img", { name: "Saved customer" })).toBeVisible();
   await search.fill("bottled w");
   await search.press("Enter");
-  await page.getByRole("button", { name: /^Checkout/ }).click();
-  await place.click();
+  await row.getByRole("radio", { name: "Phone" }).click();
+  await plantain.click();
+  await submit.click();
   await expect(page.getByRole("heading", { name: /^Order sent/ })).toBeVisible();
   expect(await customers()).toHaveLength(1);
+  // As soon as possible: the kitchen has its ticket at once, with its own item only.
+  const { rows } = await sql(
+    `select o.display_number as number from public.orders o join public.customers c on c.id = o.customer_id
+     where c.phone_e164 = $1 order by o.placed_at desc limit 1`,
+    [`+1${phone}`],
+  );
+  const ticket = kds.page.getByRole("article", { name: `Order ${rows[0].number}, Till C.` });
+  await expect(ticket).toContainText("WATER", { timeout: 2_000 });
+  await expect(ticket).toContainText("Also in this order: Makola Store (1)");
+  await expect(ticket).not.toContainText("Plantain");
 });
 
 let unpaid: string;
@@ -422,8 +453,7 @@ test("a Kitchen-only cashier sees only Kitchen items on the same till", async ()
     .getByRole("button", { name: /Bottled Water/ })
     .first()
     .click();
-  await page.getByRole("button", { name: /^Checkout/ }).click();
-  await page.getByRole("button", { name: /^Place Order/ }).click();
+  await page.getByRole("button", { name: /^Submit/ }).click();
   await expect(page.getByRole("heading", { name: "Order sent to kitchen" })).toBeVisible();
   unpaid = (await page
     .locator("strong")
@@ -437,8 +467,7 @@ test("a Kitchen-only cashier sees only Kitchen items on the same till", async ()
     .getByRole("button", { name: /Bottled Water/ })
     .first()
     .click();
-  await page.getByRole("button", { name: /^Checkout/ }).click();
-  await page.getByRole("button", { name: /^Place Order/ }).click();
+  await page.getByRole("button", { name: /^Submit/ }).click();
   await expect(page.getByRole("heading", { name: "Order sent to kitchen" })).toBeVisible();
   const second = (await page
     .locator("strong")
@@ -466,10 +495,48 @@ test("a Kitchen-only cashier sees only Kitchen items on the same till", async ()
   await page.getByRole("button", { name: "Close orders" }).click();
 });
 
+test("past the last-order time a manager approves the order first, or a supervisor confirms it (FR-P-13)", async () => {
+  const page = till.page;
+  const overrides = async () =>
+    (
+      await sql(
+        `select count(*)::int as n from public.order_events e join public.orders o on o.id = e.order_id
+         join public.devices d on d.id = o.pos_device_id
+         where e.event_type = 'cutoff_overridden' and d.name = $1`,
+        [`Till ${stamp}`],
+      )
+    ).rows[0].n;
+  const water = page.getByRole("button", { name: /Bottled Water/ }).first();
+  await afterLastOrders(async () => {
+    await page.reload();
+    await water.click();
+    await expect(page.getByText("Makola Kitchen is past its last-order time.")).toBeVisible();
+    await page.getByRole("button", { name: "Manager approval" }).click();
+    const dialog = page.getByRole("dialog", { name: "Approve a late order" });
+    await dialog.getByLabel("Manager username").fill("psuper");
+    await dialog.getByLabel("Manager password").fill(DEV_PASSWORD);
+    await dialog.getByRole("button", { name: "Approve" }).click();
+    // Only now is there a total to read out.
+    await page.getByRole("button", { name: /^Submit \$/ }).click();
+    await expect(page.getByRole("heading", { name: "Order sent to kitchen" })).toBeVisible();
+    expect(await overrides()).toBe(1);
+
+    await signOut(page, "Kofi Cashier");
+    await openRegister(page, "psuper");
+    await water.click();
+    await page.getByRole("button", { name: /^Submit \$/ }).click();
+    const confirm = page.getByRole("dialog", { name: "Past the last-order time" });
+    await expect(confirm).toBeVisible();
+    expect(await overrides()).toBe(1);
+    await confirm.getByRole("button", { name: "Yes, submit" }).click();
+    await expect(page.getByRole("heading", { name: "Order sent to kitchen" })).toBeVisible();
+    expect(await overrides()).toBe(2);
+  });
+  await page.reload();
+});
+
 test("a supervisor voids the unpaid order; its Kitchen part is cancelled", async () => {
   const page = till.page;
-  await signOut(page, "Kofi Cashier");
-  await openRegister(page, "psuper");
   await page.getByRole("button", { name: "Orders", exact: true }).click();
   await page.getByRole("radio", { name: "Unpaid" }).click();
   await page
@@ -518,7 +585,7 @@ test("after the idle minutes the register locks; only the cashier's password ope
   await expect(lock).toBeHidden();
   // The cart was kept under the lock, and the server quotes it again.
   await expect(page.getByRole("region", { name: /Order Cart/ })).toContainText("Bottled Water");
-  await expect(page.getByRole("button", { name: /^Checkout/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Submit/ })).toBeEnabled();
 });
 
 test("a manager signs in on a till and stays on it, with their own division's items (ADR-087)", async () => {

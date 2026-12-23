@@ -1,9 +1,10 @@
 /**
- * Promotions in Admin (M3.5, ADR-079): offers, promo codes, menu banners and the
+ * Promotions in Admin (M3.5, ADR-079): offers, promo codes, banners and the
  * rewards programme of one division, as api.promotions returns them, and the plain
  * words the pages use for them. The database decides every value and permission.
  */
 
+import type { DivisionCode } from "@makola/config";
 import { DIVISION_WORDS } from "./division";
 
 export type PromotionState = "live" | "scheduled" | "ended" | "off" | "used_up";
@@ -76,6 +77,12 @@ export interface Promotions {
   readonly program: RewardProgram | null;
   readonly categories: readonly { readonly id: string; readonly name: string }[];
   readonly dishes: readonly { readonly id: string; readonly name: string }[];
+}
+
+/** One division's promotions on the page that lists the Kitchen's and the Store's together (ADR-093). */
+export interface PromotionSide {
+  readonly code: DivisionCode;
+  readonly promotions: Promotions;
 }
 
 type Json = Record<string, unknown>;

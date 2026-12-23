@@ -5,7 +5,9 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { InviteStaff } from "@/components/admin/team/InviteStaff";
 import { StaffTable } from "@/components/admin/team/StaffTable";
 import styles from "@/components/admin/admin.module.css";
-import { roleChoices, staffFilters, withRole } from "@/lib/admin/staff";
+import { showOf } from "@/lib/admin/division";
+import { ADMIN_DIVISION_KEYS, divisionScopes } from "@/lib/admin/division-server";
+import { inDivision, roleChoices, staffFilters, withRole } from "@/lib/admin/staff";
 import { staffTimeZone } from "@/lib/admin/customers-server";
 import { getStaffOptions, listStaff } from "@/lib/admin/staff-server";
 import { requireWorkspace } from "@/lib/auth/staff";
@@ -14,13 +16,19 @@ export const metadata: Metadata = { title: "Staff · Makola Admin" };
 
 /** Admin → Staff (M3.3, FR-M-11, ADR-073): the admin manages; Kitchen managers see their outlets' staff. */
 export default async function StaffPage({ searchParams }: PageProps<"/admin/staff">) {
-  const { context, instances } = await requireWorkspace(["admin.kitchen", "admin.store"]);
-  const { query, status, role } = staffFilters(await searchParams);
-  const [list, options, timeZone] = await Promise.all([
+  const { context, instances } = await requireWorkspace(ADMIN_DIVISION_KEYS);
+  const params = await searchParams;
+  const { query, status, role } = staffFilters(params);
+  const [list, options, timeZone, scopes] = await Promise.all([
     listStaff(context.client, query, status),
     getStaffOptions(context.client),
     staffTimeZone(context.client, instances),
+    divisionScopes(instances, "staff.view"),
   ]);
+  // One list of people (ADR-093); who sees both divisions' may narrow it to one.
+  const divisions = scopes.map((s) => s.code);
+  const show = showOf(params.show, divisions);
+  const divisionId = scopes.find((s) => s.code === show)?.id ?? null;
 
   return (
     <AdminShell context={context} canvas>
@@ -41,7 +49,9 @@ export default async function StaffPage({ searchParams }: PageProps<"/admin/staf
         </header>
         {list ? (
           <StaffTable
-            rows={withRole(list.staff, role)}
+            rows={withRole(inDivision(list.staff, divisionId), role)}
+            divisions={divisions}
+            show={show}
             query={query}
             status={status}
             role={role}

@@ -8,7 +8,8 @@ import { useHoldPageScroll } from "@makola/ui";
 import { signOutStaff } from "@/lib/auth/staff-actions";
 import type { DivisionCode } from "@makola/config";
 import { visibleSections, type DivisionPermissions, type ResolvedModule } from "./admin-nav";
-import { useCurrentDivision } from "./current-division";
+import { useCurrentDivision, useRememberDivision } from "./current-division";
+import { DIVISION_WORDS } from "@/lib/admin/division";
 import styles from "./admin.module.css";
 
 /**
@@ -40,20 +41,22 @@ const useDrawer = () =>
 
 function isCurrent(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
-  // The link's own section only: /kitchen/products must not also mark /kitchen/orders
-  // (and open the Orders group) just because both sit under /kitchen.
+  // The link's own section only: /kitchen/categories must not also mark /kitchen/hours
+  // (and open the Finance group) just because both sit under /kitchen.
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** The most specific link the page sits under: /kitchen/stock/history marks Stock history, not Stock levels too. */
+/** The most specific module the page sits under: /stock/history marks Stock history, not Stock levels too. */
 function currentHref(pathname: string, sections: readonly { modules: readonly ResolvedModule[] }[]): string | null {
-  let best: string | null = null;
+  let best = { page: "", href: null as string | null };
   for (const section of sections) {
     for (const m of section.modules) {
-      if (m.href && isCurrent(pathname, m.href) && (!best || m.href.length > best.length)) best = m.href;
+      for (const page of m.pages) {
+        if (isCurrent(pathname, page) && page.length > best.page.length) best = { page, href: m.href };
+      }
     }
   }
-  return best;
+  return best.href;
 }
 
 function ModuleItem({ module: m, current }: { module: ResolvedModule; current: string | null }) {
@@ -92,7 +95,7 @@ export function AdminRail({
 }: {
   storefronts: Record<DivisionCode, string>;
   allowed: readonly string[];
-  /** The divisions the caller manages, in switch order (ADR-060). */
+  /** The divisions the caller manages. */
   divisions: readonly DivisionCode[];
   /** The division last used, as the cookie had it when the frame was drawn. */
   remembered: string | null;
@@ -114,6 +117,7 @@ export function AdminRail({
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
+  useRememberDivision(divisions);
   const division = useCurrentDivision(divisions, remembered);
   const sections = visibleSections(allowed, division, permissions);
   const current = currentHref(pathname, sections);
@@ -156,16 +160,22 @@ export function AdminRail({
           })}
         </ul>
         <div className={styles.railFoot}>
-          <a
-            className={styles.railItem}
-            href={storefronts[division ?? "kitchen"]}
-            target="_blank"
-            rel="noreferrer"
-            title="View storefront"
-          >
-            <ExternalLink aria-hidden="true" />
-            <span className={styles.railLabel}>View storefront</span>
-          </a>
+          {(divisions.length ? divisions : (["kitchen"] as const)).map((d) => {
+            const label = divisions.length > 1 ? `View ${DIVISION_WORDS[d].name} site` : "View storefront";
+            return (
+              <a
+                key={d}
+                className={styles.railItem}
+                href={storefronts[d]}
+                target="_blank"
+                rel="noreferrer"
+                title={label}
+              >
+                <ExternalLink aria-hidden="true" />
+                <span className={styles.railLabel}>{label}</span>
+              </a>
+            );
+          })}
           <form action={signOutStaff}>
             <button type="submit" className={styles.railItem} title="Sign out">
               <LogOut aria-hidden="true" />

@@ -1,5 +1,5 @@
 import { nowCents } from "../catalogue/pricing";
-import type { DivisionCode, PosItem, PosMethod, PosOutlet, PosVariant } from "./types";
+import type { DivisionCode, PosCustomer, PosItem, PosMethod, PosOutlet, PosVariant } from "./types";
 
 /**
  * The register's cart (UI_UX §3.4, §3.7). It lives in the till's memory only:
@@ -147,8 +147,8 @@ export type OrderType = "pos" | "phone";
 
 /**
  * The fulfillment method for a division (FR-P-08): Store items are handed over
- * at the counter on a walk-in sale; anything else is a pickup. A phone order
- * cannot be handed over at the counter.
+ * at the counter on a walk-in sale; anything else is a pickup. A phone order is
+ * collected later, Store items too (ADR-094), unless the outlet only hands over.
  */
 export function methodFor(outlet: PosOutlet, orderType: OrderType): PosMethod | null {
   if (orderType === "pos" && outlet.methods.includes("counter_handover")) return "counter_handover";
@@ -172,6 +172,50 @@ export interface CustomerChoice {
   readonly name?: string;
   readonly phone?: string;
   readonly email?: string;
+}
+
+/** Who the order is for, when they collect it and how it came in: typed before or while adding items. */
+export interface OrderDetails {
+  readonly orderType: OrderType;
+  readonly name: string;
+  readonly phone: string;
+  readonly email: string;
+  /** The saved customer the name and phone belong to. */
+  readonly saved: PosCustomer | null;
+  /** An ISO pickup time, or null for as soon as possible. */
+  readonly slot: string | null;
+  /** ASAP was chosen in the pickup window. An order with no choice also goes out as soon as possible. */
+  readonly asap: boolean;
+  /** For the kitchen and the ticket: typed above the totals. */
+  readonly note: string;
+  /** One extra per order (ADR-079): a promo code the customer gave, or their points. */
+  readonly code: string | null;
+  readonly useReward: boolean;
+}
+
+export const NO_DETAILS: OrderDetails = {
+  orderType: "pos",
+  name: "",
+  phone: "",
+  email: "",
+  saved: null,
+  slot: null,
+  asap: false,
+  note: "",
+  code: null,
+  useReward: false,
+};
+
+/** The customer the order is placed for; null for a walk-in who gave nothing. */
+export function customerOf(details: OrderDetails): CustomerChoice | null {
+  const name = details.name.trim();
+  // The record they belong to, with the name given today when it differs.
+  if (details.saved) {
+    return { id: details.saved.id, name: name && name !== details.saved.name ? name : undefined };
+  }
+  const email = details.email.trim();
+  if (!name && !details.phone.trim() && !email) return null;
+  return { name: name || undefined, phone: toE164(details.phone) ?? undefined, email: email || undefined };
 }
 
 export interface CheckoutInput {

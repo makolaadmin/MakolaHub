@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, MoreVertical, Package, Search, ShoppingBasket, UtensilsCrossed } from "lucide-react";
+import type { DivisionCode } from "@makola/config";
 import { Badge, Menu, Money, type BadgeTone, type MenuEntry } from "@makola/ui";
 import type { AdminAccess, AdminCategory, AdminProduct, OfferingStatus } from "@/lib/admin/catalogue";
 import {
@@ -12,7 +13,9 @@ import {
   setProductStatus,
   setProductsStatus,
 } from "@/lib/admin/catalogue-actions";
-import { useDivision } from "./useDivision";
+import { DIVISION_WORDS, showOf, type Show } from "@/lib/admin/division";
+import { productPath, productsPath } from "@/lib/admin/product-paths";
+import { DivisionFilter } from "./DivisionFilter";
 import styles from "./admin.module.css";
 
 type StatusFilter = "listed" | OfferingStatus;
@@ -33,20 +36,33 @@ const STATUS: Record<OfferingStatus, { label: string; tone: BadgeTone }> = {
   archived: { label: "Archived", tone: "neutral" },
 };
 
-export function ProductsTable({
-  products,
-  categories,
-  access,
-  initialQuery,
-}: {
-  products: AdminProduct[];
-  categories: AdminCategory[];
-  access: AdminAccess;
-  initialQuery: string;
-}) {
+/** One division's products, with its categories and what the person may do there. */
+export interface ProductSide {
+  readonly code: DivisionCode;
+  readonly products: AdminProduct[];
+  readonly categories: AdminCategory[];
+  readonly access: AdminAccess;
+}
+
+type Row = AdminProduct & { readonly division: DivisionCode };
+
+/** The products of the divisions the person sees, together or one of them (ADR-093). */
+export function ProductsTable({ sides, initialQuery }: { sides: readonly ProductSide[]; initialQuery: string }) {
   const router = useRouter();
-  const { code, words, path } = useDivision();
-  const store = code === "store";
+  const divisions = sides.map((s) => s.code);
+  const both = divisions.length > 1;
+  // Kept in the address, so a refresh, Back and a product's page keep it.
+  const show = showOf(useSearchParams().get("show"), divisions);
+  const listed = sides.filter((s) => show === "all" || s.code === show);
+  const accessTo = (p: Row) => sides.find((s) => s.code === p.division)!.access;
+  const products: Row[] = listed.flatMap((s) => s.products.map((p) => ({ ...p, division: s.code })));
+  // Each division's products come by name; together they are sorted again.
+  if (listed.length > 1)
+    products.sort(
+      (a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || a.division.localeCompare(b.division),
+    );
+  // Dishes only: the column stays for whoever sees the Kitchen, so the filter moves nothing.
+  const prep = divisions.includes("kitchen");
   const [status, setStatus] = useState<StatusFilter>("listed");
   const [category, setCategory] = useState("");
   const [query, setQuery] = useState(initialQuery);
@@ -87,10 +103,17 @@ export function ProductsTable({
     setError(null);
     router.refresh();
   };
-  const categoryName = new Map(categories.map((c) => [c.id, c.name]));
+  const categoryName = new Map(sides.flatMap((s) => s.categories).map((c) => [c.id, c.name]));
+  const choose = (value: Show) => {
+    // A category is one division's: it does not follow to the other.
+    if (value !== "all" && !sides.find((s) => s.code === value)?.categories.some((c) => c.id === category)) {
+      setCategory("");
+    }
+    window.history.replaceState(null, "", productsPath(value));
+  };
 
   // "All statuses" leaves archived products out, as the menu does.
-  const inStatus = (p: AdminProduct, f: StatusFilter) => (f === "listed" ? p.status !== "archived" : p.status === f);
+  const inStatus = (p: Row, f: StatusFilter) => (f === "listed" ? p.status !== "archived" : p.status === f);
   const term = query.trim().toLowerCase();
   const rows = products.filter(
     (p) =>
@@ -103,10 +126,12 @@ export function ProductsTable({
   );
   const filtered = Boolean(term) || Boolean(category) || status !== "listed";
   // Row selection for the bulk bar; only rows still shown count.
-  const selectable = access.canEdit;
+  const selectable = sides.some((s) => s.access.canEdit);
+  const pickable = rows.filter((p) => accessTo(p).canEdit);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const chosen = new Set(rows.map((p) => p.offeringId).filter((id) => picked.has(id)));
-  const allChosen = rows.length > 0 && chosen.size === rows.length;
+  const chosenRows = pickable.filter((p) => picked.has(p.offeringId));
+  const chosen = new Set(chosenRows.map((p) => p.offeringId));
+  const allChosen = pickable.length > 0 && chosen.size === pickable.length;
   const someChosen = chosen.size > 0;
   const setChosen = (next: ReadonlySet<string>) => setPicked(next);
   const toggle = (id: string) =>
@@ -134,8 +159,9 @@ export function ProductsTable({
       router.refresh();
     });
 
-  const menu = (p: AdminProduct): MenuEntry[] => {
-    const items: MenuEntry[] = [{ label: "Edit", onSelect: () => router.push(path(`/products/${p.offeringId}`)) }];
+  const menu = (p: Row): MenuEntry[] => {
+    const access = accessTo(p);
+    const items: MenuEntry[] = [{ label: "Edit", onSelect: () => router.push(productPath(p.offeringId, show)) }];
     if (access.canEdit && p.status !== "archived") {
       if (p.status !== "active")
         items.push({ label: "Activate", onSelect: () => run(() => setProductStatus(p.offeringId, "active")) });
@@ -175,6 +201,7 @@ export function ProductsTable({
             (owner request, 2026-12-21). */}
         <div className={styles.barSlot}>
           <div className={styles.toolbar} role="search" aria-label="Filter products" inert={someChosen || undefined}>
+            <DivisionFilter divisions={divisions} value={show} onChange={choose} />
             <label className={styles.filterSearch}>
               <Search aria-hidden="true" />
               <input
@@ -185,18 +212,27 @@ export function ProductsTable({
                 aria-label="Search products"
               />
             </label>
-            <span className={styles.filterSelect}>
+            <span className={`${styles.filterSelect} ${styles.setSelect}`}>
               <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
                 <option value="">All categories</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
+                {listed.map((s) => {
+                  const options = s.categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ));
+                  return listed.length > 1 ? (
+                    <optgroup key={s.code} label={DIVISION_WORDS[s.code].name}>
+                      {options}
+                    </optgroup>
+                  ) : (
+                    options
+                  );
+                })}
               </select>
               <ChevronDown aria-hidden="true" />
             </span>
-            <span className={styles.filterSelect}>
+            <span className={`${styles.filterSelect} ${styles.setSelect}`}>
               <select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} aria-label="Status">
                 {STATUS_FILTERS.map((f) => (
                   <option key={f.key} value={f.key}>
@@ -233,7 +269,7 @@ export function ProductsTable({
               <button type="button" className={styles.bulkButton} onClick={() => bulk("draft")} disabled={pending}>
                 Move to drafts
               </button>
-              {access.canToggleAvailability ? (
+              {chosenRows.every((p) => accessTo(p).canToggleAvailability) ? (
                 <button
                   type="button"
                   className={styles.bulkButton}
@@ -253,7 +289,7 @@ export function ProductsTable({
                   Mark sold out
                 </button>
               ) : null}
-              {access.canArchive ? (
+              {chosenRows.every((p) => accessTo(p).canArchive) ? (
                 <button
                   type="button"
                   className={`${styles.bulkButton} ${styles.bulkDanger}`}
@@ -281,8 +317,23 @@ export function ProductsTable({
           </div>
         ) : (
           <div style={{ overflowX: "auto" }} aria-busy={pending || undefined}>
-            <table className={styles.table}>
-              <caption className="sr-only">{words.name} products</caption>
+            <table className={`${styles.table} ${styles.productRows}`} data-both={both || undefined}>
+              <caption className="sr-only">
+                {listed.length > 1 ? "Products" : `${DIVISION_WORDS[listed[0]!.code].name} products`}
+              </caption>
+              {/* Set widths: a filter changes the rows and moves no column. */}
+              <colgroup>
+                {selectable ? <col className={styles.colCheck} /> : null}
+                <col className={styles.colImage} />
+                <col />
+                {both ? <col className={`${styles.colSoldBy} ${styles.soldByCell}`} /> : null}
+                <col className={`${styles.colCategory} ${styles.groupCell} ${styles.hideSmall}`} />
+                <col className={styles.colPrice} />
+                <col className={`${styles.colStatus} ${styles.hideNarrow}`} />
+                <col className={`${styles.colFeatured} ${styles.hideNarrow}`} />
+                {prep ? <col className={`${styles.colPrep} ${styles.prepCell} ${styles.hideSmall}`} /> : null}
+                <col className={styles.colActions} />
+              </colgroup>
               <thead>
                 <tr>
                   {selectable ? (
@@ -295,7 +346,7 @@ export function ProductsTable({
                         ref={(el) => {
                           if (el) el.indeterminate = someChosen && !allChosen;
                         }}
-                        onChange={() => setChosen(allChosen ? new Set() : new Set(rows.map((p) => p.offeringId)))}
+                        onChange={() => setChosen(allChosen ? new Set() : new Set(pickable.map((p) => p.offeringId)))}
                       />
                     </th>
                   ) : null}
@@ -303,7 +354,12 @@ export function ProductsTable({
                     Image
                   </th>
                   <th scope="col">Product</th>
-                  <th scope="col" className={styles.hideSmall}>
+                  {both ? (
+                    <th scope="col" className={styles.soldByCell}>
+                      Sold by
+                    </th>
+                  ) : null}
+                  <th scope="col" className={`${styles.groupCell} ${styles.hideSmall}`}>
                     Category
                   </th>
                   <th scope="col" className={styles.numeric}>
@@ -315,11 +371,11 @@ export function ProductsTable({
                   <th scope="col" className={styles.hideNarrow}>
                     Featured
                   </th>
-                  {store ? null : (
-                    <th scope="col" className={`${styles.numeric} ${styles.hideSmall}`}>
+                  {prep ? (
+                    <th scope="col" className={`${styles.numeric} ${styles.prepCell} ${styles.hideSmall}`}>
                       Prep time
                     </th>
-                  )}
+                  ) : null}
                   <th scope="col" className={styles.actionsHead}>
                     Actions
                   </th>
@@ -327,7 +383,9 @@ export function ProductsTable({
               </thead>
               <tbody>
                 {rows.map((p) => {
-                  const href = path(`/products/${p.offeringId}`);
+                  const href = productPath(p.offeringId, show);
+                  const access = accessTo(p);
+                  const words = DIVISION_WORDS[p.division];
                   const rowCategory = p.categoryIds.map((id) => categoryName.get(id)).find(Boolean);
                   // No description here (owner request, 2026-12-21): only what changes how it sells.
                   const sub = [
@@ -347,13 +405,15 @@ export function ProductsTable({
                     <tr key={p.offeringId} data-chosen={isChosen || undefined} onClick={() => router.push(href)}>
                       {selectable ? (
                         <td className={styles.checkCell} onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            className={styles.check}
-                            aria-label={`Select ${p.name}`}
-                            checked={isChosen}
-                            onChange={() => toggle(p.offeringId)}
-                          />
+                          {access.canEdit ? (
+                            <input
+                              type="checkbox"
+                              className={styles.check}
+                              aria-label={`Select ${p.name}`}
+                              checked={isChosen}
+                              onChange={() => toggle(p.offeringId)}
+                            />
+                          ) : null}
                         </td>
                       ) : null}
                       <td className={styles.imageCell}>
@@ -362,7 +422,7 @@ export function ProductsTable({
                             // Storage images are already sized (re-encoded on upload).
                             // eslint-disable-next-line @next/next/no-img-element
                             <img src={p.imageUrl} alt="" width={40} height={40} loading="lazy" />
-                          ) : store ? (
+                          ) : p.division === "store" ? (
                             <ShoppingBasket />
                           ) : (
                             <UtensilsCrossed />
@@ -379,9 +439,15 @@ export function ProductsTable({
                               {sub}
                             </span>
                           ) : null}
+                          {both ? (
+                            <span className={`${styles.productSub} ${styles.onlySmall}`}>{words.name}</span>
+                          ) : null}
                         </span>
                       </td>
-                      <td className={`${styles.muted} ${styles.hideSmall}`}>{rowCategory ?? "—"}</td>
+                      {both ? <td className={`${styles.muted} ${styles.soldByCell}`}>{words.name}</td> : null}
+                      <td className={`${styles.muted} ${styles.groupCell} ${styles.hideSmall}`}>
+                        {rowCategory ?? "—"}
+                      </td>
                       <td className={styles.numeric}>
                         {p.fromPriceCents === null ? (
                           "—"
@@ -437,11 +503,11 @@ export function ProductsTable({
                           }}
                         />
                       </td>
-                      {store ? null : (
-                        <td className={`${styles.numeric} ${styles.muted} ${styles.hideSmall}`}>
+                      {prep ? (
+                        <td className={`${styles.numeric} ${styles.muted} ${styles.prepCell} ${styles.hideSmall}`}>
                           {p.prepMinutes === null ? "—" : `${p.prepMinutes} min`}
                         </td>
-                      )}
+                      ) : null}
                       <td className={styles.actionsCell} onClick={(e) => e.stopPropagation()}>
                         <Menu
                           label={`Actions for ${p.name}`}

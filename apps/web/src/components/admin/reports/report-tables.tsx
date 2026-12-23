@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import type { DivisionCode } from "@makola/config";
 import { Money } from "@makola/ui";
+import { DIVISION_WORDS } from "@/lib/admin/division";
 import {
   CHANNEL_LABEL,
   METHOD_LABEL,
@@ -19,6 +21,8 @@ import {
 export interface Column<Row> {
   label: string;
   numeric?: boolean;
+  /** Percent of the table. The layout is fixed, so columns stay put when the rows change. */
+  width?: number;
   /** Only in the CSV (a raw figure behind a formatted cell). */
   csvOnly?: boolean;
   cell: (row: Row) => ReactNode;
@@ -56,7 +60,17 @@ function saleLabel(r: SalesReport["refunds"]["list"][number]): string {
   return r.taken_out ? "Item taken out" : r.on_completed_sale ? "Completed" : "Cancelled";
 }
 
-export function reportTabs(report: SalesReport): TabTable[] {
+/** "Kitchen", or "Kitchen and Store" for a refund over both parts of an order. */
+function soldBy<Row>(both: boolean, width: number, of: (row: Row) => readonly DivisionCode[]): Column<Row>[] {
+  const names = (row: Row) =>
+    of(row)
+      .map((d) => DIVISION_WORDS[d].name)
+      .join(" and ");
+  return both ? [{ label: "Sold by", width, cell: names, csv: names }] : [];
+}
+
+/** `both`: the person sees the Kitchen and the Store, so rows of one division say whose they are (ADR-093). */
+export function reportTabs(report: SalesReport, both: boolean): TabTable[] {
   const m = money(report.outlet.currency);
   const neg = minus(report.outlet.currency);
   const d = (cents: number) => centsToDecimal(cents);
@@ -92,14 +106,16 @@ export function reportTabs(report: SalesReport): TabTable[] {
     label: "By day",
     rows: report.days,
     empty: "No days in this range.",
+    note: both ? "An order with a Kitchen and a Store part counts once in All." : undefined,
     columns: [
-      { label: "Day", cell: (r) => dayLabel.format(new Date(`${r.date}T00:00:00Z`)), csv: (r) => r.date },
+      { label: "Day", width: 16, cell: (r) => dayLabel.format(new Date(`${r.date}T00:00:00Z`)), csv: (r) => r.date },
       { label: "Orders", numeric: true, cell: (r) => r.orders, csv: (r) => r.orders },
       { label: "Net sales", numeric: true, cell: (r) => m(r.net_cents), csv: (r) => d(r.net_cents) },
       { label: "Tax", numeric: true, cell: (r) => m(r.tax_cents), csv: (r) => d(r.tax_cents) },
       { label: "Total taken", numeric: true, cell: (r) => m(r.total_cents), csv: (r) => d(r.total_cents) },
       {
         label: "Average prep",
+        width: 20,
         numeric: true,
         cell: (r) => formatDuration(r.prep_avg_seconds),
         csv: (r) => r.prep_avg_seconds,
@@ -113,11 +129,18 @@ export function reportTabs(report: SalesReport): TabTable[] {
     empty: "Nothing was sold in this range.",
     note: "Discounts include each item's share of order discounts.",
     columns: [
-      { label: "Item", cell: (r) => r.name, csv: (r) => r.name },
-      { label: "Size", cell: (r) => r.variant_name, csv: (r) => r.variant_name },
-      { label: "Sold", numeric: true, cell: (r) => Number(r.quantity), csv: (r) => Number(r.quantity) },
+      { label: "Item", width: 22, cell: (r) => r.name, csv: (r) => r.name },
+      { label: "Size", width: 11, cell: (r) => r.variant_name, csv: (r) => r.variant_name },
+      ...soldBy<SalesReport["items"][number]>(both, 11.5, (r) => [r.division]),
+      { label: "Sold", width: 8, numeric: true, cell: (r) => Number(r.quantity), csv: (r) => Number(r.quantity) },
       { label: "Gross", numeric: true, cell: (r) => m(r.gross_cents), csv: (r) => d(r.gross_cents) },
-      { label: "Discounts", numeric: true, cell: (r) => neg(r.discount_cents), csv: (r) => d(r.discount_cents) },
+      {
+        label: "Discounts",
+        width: 13.5,
+        numeric: true,
+        cell: (r) => neg(r.discount_cents),
+        csv: (r) => d(r.discount_cents),
+      },
       { label: "Net sales", numeric: true, cell: (r) => m(r.net_cents), csv: (r) => d(r.net_cents) },
       { label: "Tax", numeric: true, cell: (r) => m(r.tax_cents), csv: (r) => d(r.tax_cents) },
     ],
@@ -143,7 +166,7 @@ export function reportTabs(report: SalesReport): TabTable[] {
     label: "Payments",
     rows: report.payments,
     empty: "No sales in this range.",
-    note: "How the sales in this range were paid. A payment shared with another division is split by order value.",
+    note: "How the sales in this range were paid. A payment for both parts of an order is split by order value.",
     columns: [
       {
         label: "Method",
@@ -161,10 +184,16 @@ export function reportTabs(report: SalesReport): TabTable[] {
     empty: "No refunds settled in this range.",
     note: report.refunds.truncated
       ? "The latest 200 refunds. Totals above count them all."
-      : "Refunds settled in this range. A refund shared with another division is split by order value.",
+      : "Refunds settled in this range. A refund for both parts of an order is split by order value.",
     columns: [
-      { label: "Settled", cell: (r) => when.format(new Date(r.settled_at)), csv: (r) => whenCsv(r.settled_at) },
-      { label: "Order", cell: (r) => r.display_number, csv: (r) => r.order_ref },
+      {
+        label: "Settled",
+        width: 17,
+        cell: (r) => when.format(new Date(r.settled_at)),
+        csv: (r) => whenCsv(r.settled_at),
+      },
+      { label: "Order", width: 10, cell: (r) => r.display_number, csv: (r) => r.order_ref },
+      ...soldBy<SalesReport["refunds"]["list"][number]>(both, 15, (r) => r.divisions),
       {
         label: "Sale",
         cell: (r) => saleLabel(r),
@@ -175,7 +204,7 @@ export function reportTabs(report: SalesReport): TabTable[] {
         cell: (r) => REFUND_KIND_LABEL[r.kind] ?? r.kind,
         csv: (r) => REFUND_KIND_LABEL[r.kind] ?? r.kind,
       },
-      { label: "Reason", cell: (r) => r.reason ?? "–", csv: (r) => r.reason },
+      { label: "Reason", width: 19, cell: (r) => r.reason ?? "–", csv: (r) => r.reason },
       { label: "Amount", numeric: true, cell: (r) => m(r.amount_cents), csv: (r) => d(r.amount_cents) },
     ],
   });
@@ -227,8 +256,14 @@ export function reportTabs(report: SalesReport): TabTable[] {
       .filter(Boolean)
       .join(". "),
     columns: [
-      { label: "Cancelled", cell: (r) => when.format(new Date(r.cancelled_at)), csv: (r) => whenCsv(r.cancelled_at) },
-      { label: "Order", cell: (r) => r.display_number, csv: (r) => r.order_ref },
+      {
+        label: "Cancelled",
+        width: 17,
+        cell: (r) => when.format(new Date(r.cancelled_at)),
+        csv: (r) => whenCsv(r.cancelled_at),
+      },
+      { label: "Order", width: 10, cell: (r) => r.display_number, csv: (r) => r.order_ref },
+      ...soldBy<SalesReport["cancellations"]["list"][number]>(both, 12, (r) => [r.division]),
       {
         label: "Channel",
         cell: (r) => CHANNEL_LABEL[r.channel] ?? r.channel,
@@ -239,7 +274,7 @@ export function reportTabs(report: SalesReport): TabTable[] {
         cell: (r) => r.who_name ?? WHO_LABEL[r.who] ?? r.who,
         csv: (r) => r.who_name ?? WHO_LABEL[r.who] ?? r.who,
       },
-      { label: "Reason", cell: (r) => r.reason, csv: (r) => r.reason },
+      { label: "Reason", width: 19, cell: (r) => r.reason, csv: (r) => r.reason },
       { label: "Value", numeric: true, cell: (r) => m(r.total_cents), csv: (r) => d(r.total_cents) },
     ],
   });

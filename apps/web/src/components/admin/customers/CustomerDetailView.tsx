@@ -110,7 +110,7 @@ export function CustomerDetailView({
                     return (
                       <tr key={o.group_id}>
                         <td>
-                          <Link href={`/${o.division_code}/orders/${o.group_id}`}>{o.number}</Link>
+                          <Link href={`/orders/${o.group_id}`}>{o.number}</Link>
                         </td>
                         <td className={`${styles.nowrap} ${styles.muted}`}>{dayTime.format(new Date(o.placed_at))}</td>
                         <td className={styles.muted}>{CHANNEL[o.channel] ?? o.channel}</td>

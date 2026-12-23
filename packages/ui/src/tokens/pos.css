@@ -33,6 +33,11 @@
   --sel-hover: #1f2328;
   --on-sel: #ffffff;
   --focus-ring: 0 0 0 3px rgb(45 51 57 / 12%);
+  /* The Checkout side stays slate whatever the accent, so Cash is its only red (ADR-096). */
+  --slate: #2d3339;
+  --slate-hover: #1f2328;
+  --on-slate: #ffffff;
+  --slate-ring: 0 0 0 3px rgb(45 51 57 / 18%);
   /* A quieter selection (the rail, open shortcuts) and the border of a hovered control. */
   --sel-soft: var(--sel);
   --sel-ink: var(--on-sel);
@@ -248,6 +253,10 @@
   --sel: #dde1e6;
   --sel-hover: #f1f3f6;
   --on-sel: #111318;
+  --slate: #dde1e6;
+  --slate-hover: #f1f3f6;
+  --on-slate: #111318;
+  --slate-ring: 0 0 0 3px rgb(221 225 230 / 25%);
   --gray-1: #262b33;
   --gray-2: #1a1e24;
   --rail-hover: #222730;

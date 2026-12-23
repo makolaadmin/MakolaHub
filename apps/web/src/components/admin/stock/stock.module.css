@@ -3,15 +3,23 @@
 
 .tabBar {
   display: flex;
+  /* When both do not fit, the Kitchen / Store filter goes above and the tabs stay on the line. */
+  flex-wrap: wrap-reverse;
   align-items: center;
+  column-gap: 12px;
   padding: 0 8px;
   border-bottom: 1px solid var(--a-border);
 }
 
+.tabBar > [role="radiogroup"] {
+  margin: 8px;
+}
+
 .tabs {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -30,6 +38,11 @@
   font: 600 14px/20px var(--ui-font);
   text-decoration: none;
   cursor: pointer;
+}
+
+/* Beside the filter the tabs are as tall as its row, so the line under them meets the card's. */
+.tabBar:has(> [role="radiogroup"]) .tab {
+  height: 56px;
 }
 
 .tab:hover {
@@ -60,7 +73,10 @@
 }
 
 .tabCount {
+  min-width: 24px; /* one or two figures take the same room */
   padding: 1px 7px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
   border-radius: 999px;
   background: var(--a-chip);
   color: var(--a-muted);
@@ -74,6 +90,52 @@
 
 .scroll table td {
   vertical-align: middle;
+}
+
+.rows,
+.changes {
+  min-width: 860px;
+  table-layout: fixed;
+}
+
+.changes {
+  min-width: 1000px;
+}
+
+.colSoldBy {
+  width: 100px;
+}
+
+.colOnHand {
+  width: 140px;
+}
+
+.colStatus {
+  width: 140px;
+}
+
+.colLowAt {
+  width: 120px;
+}
+
+.colAtZero {
+  width: 150px;
+}
+
+.colWhen {
+  width: 160px;
+}
+
+.colChange {
+  width: 110px;
+}
+
+.colKind {
+  width: 150px;
+}
+
+.colBy {
+  width: 160px;
 }
 
 .rows tbody tr {
@@ -218,6 +280,24 @@
 }
 
 @media (width <= 640px) {
+  .rows,
+  .changes {
+    min-width: 0;
+  }
+
+  .colOnHand,
+  .colStatus {
+    width: 104px;
+  }
+
+  .colWhen {
+    width: 104px;
+  }
+
+  .changes .nowrap {
+    white-space: normal;
+  }
+
   .wide {
     display: none;
   }

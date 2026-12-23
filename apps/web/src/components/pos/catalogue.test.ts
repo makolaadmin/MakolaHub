@@ -13,6 +13,7 @@ const size = (over: Partial<PosVariant>): PosVariant => ({
   offer_label: null,
   offer_unit_discount_cents: null,
   is_available: true,
+  barcode: null,
   stock: null,
   ...over,
 });

@@ -6,7 +6,7 @@ import { adminHome, type DivisionPermissions } from "./admin-nav";
 import { useCurrentDivision } from "./current-division";
 import styles from "./admin.module.css";
 
-/** The mark in the top bar: leads to the first module of the current division. */
+/** The mark in the top bar: leads to the first module the person may open. */
 export function AdminBrand({
   allowed,
   divisions,

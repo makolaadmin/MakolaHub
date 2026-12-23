@@ -13,6 +13,8 @@
 //
 // Usage: pnpm db:clean-test            (dry run: counts only, nothing changes)
 //        pnpm db:clean-test --apply    (deletes; cannot be undone)
+//        add --run=<stamp> to touch one till run only: the devices ending in that stamp, the
+//        orders taken on them, and those orders' test customers. Other runs' rows stay.
 //
 // Local only: it refuses any database that is not on 127.0.0.1 / localhost. Orders and
 // order history are immutable by design (triggers); this script turns triggers off for its
@@ -29,7 +31,14 @@ if (host !== "127.0.0.1" && host !== "localhost") {
   process.exit(1);
 }
 
-const STAMPED_DEVICE = String.raw` m[a-z0-9]{7}$`;
+const run = process.argv.find((a) => a.startsWith("--run"))?.replace(/^--run=?/, "");
+if (run !== undefined && !/^m[a-z0-9]{7}$/.test(run)) {
+  console.error("db:clean-test: --run needs a run's stamp, such as --run=mxxrq251.");
+  process.exit(1);
+}
+
+const STAMPED_DEVICE = run ? ` ${run}$` : String.raw` m[a-z0-9]{7}$`;
+const EVERY_RUN = run === undefined;
 
 const sql = String.raw`
 create temp table purge_counts (tbl text, n bigint) on commit drop;
@@ -77,7 +86,9 @@ create temp table purge_devices on commit drop as
   select id from public.devices where name ~ '${STAMPED_DEVICE}';
 create temp table purge_orders on commit drop as
   select id from public.orders
-  where contact_email like '%@example.test' or pos_device_id in (select id from purge_devices);
+  where (${EVERY_RUN} and contact_email like '%@example.test') or pos_device_id in (select id from purge_devices);
+create temp table run_customers on commit drop as
+  select distinct customer_id as id from public.orders where id in (select id from purge_orders);
 
 -- Orders that point at a doomed order (a reorder) keep their own row.
 update public.orders set related_order_id = null
@@ -90,11 +101,14 @@ select pg_temp.purge('public.devices', 'id in (select id from purge_devices)');
 create temp table purge_users on commit drop as
   select u.id from auth.users u
   where u.email like '%@example.test'
+    and (${EVERY_RUN} or exists (select 1 from public.customers c
+                                 where c.auth_user_id = u.id and c.id in (select id from run_customers)))
     and not exists (select 1 from public.staff_members s where s.auth_user_id = u.id);
 create temp table purge_customers on commit drop as
   select c.id from public.customers c
   where (c.email like '%@example.test' or c.email like '%@staff-login.%'
          or c.auth_user_id in (select id from purge_users))
+    and (${EVERY_RUN} or c.id in (select id from run_customers))
     and not exists (select 1 from public.orders o where o.customer_id = c.id);
 -- An account whose customer is kept (it has orders) keeps its sign-in too.
 delete from purge_users u

@@ -262,6 +262,18 @@ export async function listProducts(client: ApiClient, divisionId: string): Promi
     .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 }
 
+/** The division a product (an offering) is sold by, or null when there is none the caller can read. */
+export async function getProductDivisionId(client: ApiClient, offeringId: string): Promise<string | null> {
+  const { data, error } = await client
+    .schema("public")
+    .from("division_offerings")
+    .select("division_id")
+    .eq("id", offeringId)
+    .maybeSingle();
+  if (error) throw new Error(`division_offerings: ${error.message}`);
+  return data?.division_id ?? null;
+}
+
 /** One product of one division; another division's product is not found here. */
 export async function getProduct(
   client: ApiClient,

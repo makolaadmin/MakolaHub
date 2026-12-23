@@ -1,3 +1,6 @@
+import type { DivisionCode } from "@makola/config";
+import type { Show } from "./division";
+
 /**
  * Reports (M3.4, FR-M-12, ADR-078): the shape of api.sales_report, the date ranges the
  * page offers, and the CSV export. Every figure comes from the database in integer
@@ -30,6 +33,8 @@ export interface ReportDay {
 }
 
 export interface ReportItem {
+  /** Which division sold it (ADR-093). */
+  division: DivisionCode;
   product_id: string;
   variant_id: string;
   name: string;
@@ -65,6 +70,8 @@ export interface ReportRefund {
   on_completed_sale: boolean;
   /** For an item taken out of the order (ADR-090): the sales already leave it out. */
   taken_out: boolean;
+  /** The divisions whose parts of the order it repaid. */
+  divisions: DivisionCode[];
 }
 
 export interface ReportCashier {
@@ -86,10 +93,12 @@ export interface ReportCancellation {
   who_name: string | null;
   reason: string;
   total_cents: number;
+  division: DivisionCode;
 }
 
 export interface SalesReport {
-  outlet: { id: string; division: string; location: string; currency: string; timezone: string };
+  /** `id` is null when the report adds several outlets up. */
+  outlet: { id: string | null; division: string; location: string; currency: string; timezone: string };
   from: string;
   to: string;
   generated_at: string;
@@ -213,6 +222,14 @@ export function resolveRange(
   return preset(known ? (key as RangeKey) : DEFAULT_RANGE);
 }
 
+/** The page for a choice of division and range; `range` is its query as `resolveRange` reads it. */
+export function reportsPath(show: Show, range: Record<string, string | undefined> = {}): string {
+  const query = new URLSearchParams();
+  if (show !== "all") query.set("show", show);
+  for (const key of ["range", "from", "to"]) if (range[key]) query.set(key, range[key]);
+  return query.size ? `/reports?${query}` : "/reports";
+}
+
 /** "Mar 7" or "Mar 7 – Mar 13, 2026" for the header line. */
 export function rangeLabel(from: string, to: string): string {
   const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -297,7 +314,7 @@ export function toCsv(rows: readonly (readonly CsvCell[])[]): string {
 }
 
 /** A safe file name: "makola-kitchen-by-item-2026-03-07-to-2026-03-13.csv". */
-export function csvFileName(division: string, tab: string, from: string, to: string): string {
+export function csvFileName(division: Show, tab: string, from: string, to: string): string {
   const slug = (s: string) =>
     s
       .toLowerCase()

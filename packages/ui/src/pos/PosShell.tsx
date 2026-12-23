@@ -374,7 +374,7 @@ export interface ActionButtonProps {
   form?: string;
 }
 
-/** The POS's one red forward action (Checkout, Place Order), 62px tall (UI_UX §3.4). */
+/** The POS's one red forward action (Submit), 62px tall (UI_UX §3.4). */
 export function ActionButton({
   label,
   totalCents,

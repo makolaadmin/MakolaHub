@@ -75,9 +75,9 @@ test.beforeAll(async ({ browser }) => {
   );
   before = { mode: offering.rows[0].mode, levels: levels.rows };
   manager = await (await browser.newContext()).newPage();
-  await signInStaff(manager, "admin", "kmanager", `/kitchen/products/${offeringId}`);
+  await signInStaff(manager, "admin", "kmanager", `/products/${offeringId}`);
   await enrol(manager);
-  await expect(manager).toHaveURL(`${origin("admin")}/kitchen/products/${offeringId}`);
+  await expect(manager).toHaveURL(`${origin("admin")}/products/${offeringId}`);
 });
 
 test.afterAll(async () => {
@@ -132,7 +132,7 @@ test("the manager makes a drink track stock, and the menu shows it sold out", as
 });
 
 test("receiving 12 puts it back on the menu", async ({ page }) => {
-  await manager.goto(`${origin("admin")}/kitchen/stock`);
+  await manager.goto(`${origin("admin")}/stock`);
   await expect(manager.getByRole("heading", { level: 1, name: "Stock levels" })).toBeVisible();
   const row = manager.getByRole("row").filter({ hasText: ITEM });
   await expect(row).toContainText("Sold out");
@@ -174,7 +174,7 @@ test("waste needs a reason, a count sets the figure, and Adjustments lists the w
 
   await manager.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Stock history" }).click();
   await manager.getByRole("navigation", { name: "Kind of change" }).getByRole("link", { name: "Adjustments" }).click();
-  await expect(manager).toHaveURL(/show=adjustments/);
+  await expect(manager).toHaveURL(/kind=adjustments/);
   await expect(manager.getByRole("row").filter({ hasText: NOTE })).toContainText("−2");
 });
 

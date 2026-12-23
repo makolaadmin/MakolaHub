@@ -1,19 +1,23 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useOptimistic, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronDown, Download } from "lucide-react";
+import type { DivisionCode } from "@makola/config";
 import { Money, Notice } from "@makola/ui";
+import type { Show } from "@/lib/admin/division";
 import {
   RANGE_PRESETS,
   csvFileName,
   formatDuration,
   rangeLabel,
+  reportsPath,
   toCsv,
   type RangeKey,
   type SalesReport,
 } from "@/lib/admin/reports";
 import adminStyles from "../admin.module.css";
+import { DivisionFilter } from "../DivisionFilter";
 import { DailyChart } from "./DailyChart";
 import { reportTabs } from "./report-tables";
 import styles from "./reports.module.css";
@@ -22,19 +26,22 @@ interface Props {
   report: SalesReport;
   range: { key: RangeKey; from: string; to: string; problem: string | null };
   today: string;
-  /** The division code, for the export file name. */
-  division: string;
+  /** The divisions whose sales the person may see; with two, a filter and a "Sold by" column. */
+  divisions: readonly DivisionCode[];
+  show: Show;
 }
 
 /**
  * Admin → Reports (M3.4, FR-M-12, ADR-078): one range row above everything, four key
  * figures, net sales by day, the money breakdown, then tables by tab with Export CSV.
- * Sales are groups handed over in the range, on the outlet's local days.
+ * Sales are groups handed over in the range, on the outlet's local days, of the Kitchen and the
+ * Store added together or of one of them (ADR-093).
  */
-export function ReportsView({ report, range, today, division }: Props) {
+export function ReportsView({ report, range, today, divisions, show }: Props) {
   const router = useRouter();
-  const pathname = usePathname();
   const [pending, startTransition] = useTransition();
+  // The choice shows at once; its figures follow from the server.
+  const [chosen, setChosen] = useOptimistic(show);
   const [choice, setChoice] = useState<RangeKey>(range.key);
   const [from, setFrom] = useState(range.from);
   const [to, setTo] = useState(range.to);
@@ -42,10 +49,19 @@ export function ReportsView({ report, range, today, division }: Props) {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const currency = report.outlet.currency;
   const s = report.summary;
-  const tabs = reportTabs(report);
+  const tabs = reportTabs(report, divisions.length > 1);
   const current = tabs[tab] ?? tabs[0]!;
+  const columns = current.columns.filter((c) => !c.csvOnly);
 
-  const go = (query: string) => startTransition(() => router.push(`${pathname}?${query}`));
+  const go = (query: { range: RangeKey; from?: string; to?: string }) =>
+    startTransition(() => router.push(reportsPath(chosen, query), { scroll: false }));
+  const choose = (value: Show) =>
+    startTransition(() => {
+      setChosen(value);
+      // The range on screen stays; dates typed but not shown yet do not.
+      const dates = range.key === "custom" ? { from: range.from, to: range.to } : {};
+      router.push(reportsPath(value, { range: range.key, ...dates }), { scroll: false });
+    });
 
   const exportCsv = () => {
     const columns = current.columns;
@@ -55,7 +71,7 @@ export function ReportsView({ report, range, today, division }: Props) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = csvFileName(division, current.label, report.from, report.to);
+    link.download = csvFileName(divisions.length === 1 ? divisions[0]! : show, current.label, report.from, report.to);
     document.body.append(link);
     link.click();
     link.remove();
@@ -83,9 +99,10 @@ export function ReportsView({ report, range, today, division }: Props) {
         aria-label="Report range"
         onSubmit={(event) => {
           event.preventDefault();
-          go(`range=custom&from=${from}&to=${to}`);
+          go({ range: "custom", from, to });
         }}
       >
+        <DivisionFilter divisions={divisions} value={chosen} onChange={choose} />
         <span className={adminStyles.filterSelect}>
           <select
             value={choice}
@@ -93,7 +110,7 @@ export function ReportsView({ report, range, today, division }: Props) {
             onChange={(event) => {
               const key = event.target.value as RangeKey;
               setChoice(key);
-              if (key !== "custom") go(`range=${key}`);
+              if (key !== "custom") go({ range: key });
             }}
           >
             {RANGE_PRESETS.map((p) => (
@@ -161,23 +178,25 @@ export function ReportsView({ report, range, today, division }: Props) {
             <Row label="Refunds" cents={s.refund_cents} currency={currency} minus />
             <Row label="After refunds" cents={s.total_after_refunds_cents} currency={currency} strong />
           </dl>
-          {report.refunds.other_cents ? (
-            <p className={styles.moneyNote}>
-              Also refunded on cancelled orders: <Money cents={report.refunds.other_cents} currency={currency} />
-            </p>
-          ) : null}
-          {report.refunds.taken_out_cents ? (
-            <p className={styles.moneyNote}>
-              Also refunded for items taken out: <Money cents={report.refunds.taken_out_cents} currency={currency} />,
-              already left out of sales
-            </p>
-          ) : null}
-          {s.cancelled_count ? (
-            <p className={styles.moneyNote}>
-              {s.cancelled_count} cancelled, worth{" "}
-              <Money cents={report.cancellations.total_cents} currency={currency} />, not counted as sales
-            </p>
-          ) : null}
+          <div className={styles.moneyNotes} data-both={divisions.length > 1 ? "" : undefined}>
+            {report.refunds.other_cents ? (
+              <p className={styles.moneyNote}>
+                Also refunded on cancelled orders: <Money cents={report.refunds.other_cents} currency={currency} />
+              </p>
+            ) : null}
+            {report.refunds.taken_out_cents ? (
+              <p className={styles.moneyNote}>
+                Also refunded for items taken out: <Money cents={report.refunds.taken_out_cents} currency={currency} />,
+                already left out of sales
+              </p>
+            ) : null}
+            {s.cancelled_count ? (
+              <p className={styles.moneyNote}>
+                {s.cancelled_count} cancelled, worth{" "}
+                <Money cents={report.cancellations.total_cents} currency={currency} />, not counted as sales
+              </p>
+            ) : null}
+          </div>
         </section>
       </div>
 
@@ -217,28 +236,29 @@ export function ReportsView({ report, range, today, division }: Props) {
           {current.note ? <p className={styles.note}>{current.note}</p> : null}
           {current.rows.length ? (
             <div className={styles.scroll}>
-              <table className={styles.table}>
+              <table className={styles.table} data-wide={columns.length > 6 ? "" : undefined}>
+                <colgroup>
+                  {columns.map((c) => (
+                    <col key={c.label} style={c.width ? { width: `${c.width}%` } : undefined} />
+                  ))}
+                </colgroup>
                 <thead>
                   <tr>
-                    {current.columns
-                      .filter((c) => !c.csvOnly)
-                      .map((c) => (
-                        <th key={c.label} scope="col" data-numeric={c.numeric ? "" : undefined}>
-                          {c.label}
-                        </th>
-                      ))}
+                    {columns.map((c) => (
+                      <th key={c.label} scope="col" data-numeric={c.numeric ? "" : undefined}>
+                        {c.label}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
                   {current.rows.map((row, i) => (
                     <tr key={i}>
-                      {current.columns
-                        .filter((c) => !c.csvOnly)
-                        .map((c) => (
-                          <td key={c.label} data-numeric={c.numeric ? "" : undefined}>
-                            {c.cell(row as never)}
-                          </td>
-                        ))}
+                      {columns.map((c) => (
+                        <td key={c.label} data-numeric={c.numeric ? "" : undefined}>
+                          {c.cell(row as never)}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>

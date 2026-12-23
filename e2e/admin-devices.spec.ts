@@ -93,7 +93,7 @@ test("with every device to manage: tills and displays in one list, with a filter
   await filter.getByRole("radio", { name: "Tills" }).click();
   await expect(row(till)).toBeVisible();
   await expect(row(screen)).toHaveCount(0);
-  await filter.getByRole("radio", { name: "Kitchen displays" }).click();
+  await filter.getByRole("radio", { name: "Displays" }).click();
   await expect(row(till)).toHaveCount(0);
   await expect(row(screen)).toBeVisible();
   await filter.getByRole("radio", { name: /Printers/ }).click();

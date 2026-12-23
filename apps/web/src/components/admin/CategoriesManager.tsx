@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, FolderTree, MoreVertical, Plus } from "lucide-react";
+import type { DivisionCode } from "@makola/config";
 import { Button, ConfirmDialog, Field, Input, Menu, Notice, Switch } from "@makola/ui";
 import type { AdminAccess } from "@/lib/admin/catalogue";
 import type { AdminCategoryRow } from "@/lib/admin/categories";
@@ -10,6 +11,7 @@ import { archiveCategory, reorderCategories, saveCategory } from "@/lib/admin/ca
 import { CATEGORY_ICONS, CategoryIcon } from "@/components/kitchen/CategoryIcon";
 import { useAdminFlash } from "./AdminFlash";
 import { PanelSection, SidePanel } from "./SidePanel";
+import { DivisionTabs } from "./DivisionTabs";
 import { useDivision } from "./useDivision";
 import styles from "./admin.module.css";
 
@@ -18,7 +20,16 @@ import styles from "./admin.module.css";
  * products page's card. Rows move up and down (the menu's order), a switch hides one
  * from the menu, and one dialog creates or edits a category with its icon.
  */
-export function CategoriesManager({ categories, access }: { categories: AdminCategoryRow[]; access: AdminAccess }) {
+export function CategoriesManager({
+  divisions,
+  categories,
+  access,
+}: {
+  /** The divisions whose categories the person sees; with two, Kitchen and Store tabs (ADR-093). */
+  divisions: readonly DivisionCode[];
+  categories: AdminCategoryRow[];
+  access: AdminAccess;
+}) {
   const router = useRouter();
   const { code, words } = useDivision();
   const store = code === "store";
@@ -63,6 +74,7 @@ export function CategoriesManager({ categories, access }: { categories: AdminCat
           </Button>
         ) : null}
       </header>
+      <DivisionTabs divisions={divisions} page="categories" />
 
       <section className={styles.productsCard} aria-label="Categories">
         {rows.length === 0 ? (

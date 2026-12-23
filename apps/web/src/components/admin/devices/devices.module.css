@@ -257,8 +257,12 @@
 }
 
 .search:focus-within {
-  outline: 2px solid var(--a-primary);
-  outline-offset: 1px;
+  border-color: var(--a-primary);
+  box-shadow: inset 0 0 0 1px var(--a-primary);
+}
+
+.search:focus-within svg {
+  color: var(--a-primary);
 }
 
 .codeBox {

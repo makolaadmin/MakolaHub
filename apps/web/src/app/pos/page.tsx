@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { readSupabasePublicEnv } from "@makola/database";
 import { productImageUrl } from "@/lib/catalogue/catalogue";
 import { loadRegister } from "@/lib/pos/session";
 import { PosLockGate } from "@/components/pos/PosLock";
 import { PosRegister } from "@/components/pos/PosRegister";
 import { PosTillRequired } from "@/components/pos/PosTill";
+import { SIDE_COOKIE } from "@/components/pos/till-side";
 
 export const metadata: Metadata = { title: "Register · Makola POS" };
 
@@ -26,6 +28,7 @@ export default async function PosHome(props: PageProps<"/pos">) {
   if (load.kind === "locked") {
     return <PosLockGate name={info.staff.name} username={info.staff.username} />;
   }
+  const side = (await cookies()).get(SIDE_COOKIE)?.value === "checkout" ? "checkout" : "order";
   const { url, publishableKey } = readSupabasePublicEnv();
   const items = load.catalogue.items.map((item) => ({
     ...item,
@@ -39,6 +42,7 @@ export default async function PosHome(props: PageProps<"/pos">) {
     <PosRegister
       info={info}
       initialDivision={division}
+      initialSide={side}
       catalogue={{ items, categories: load.catalogue.categories ?? [] }}
       live={{ url, publishableKey, topics: info.outlets.map((o) => `outlet:${o.id}`) }}
     />

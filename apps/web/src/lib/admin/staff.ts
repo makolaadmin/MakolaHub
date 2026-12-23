@@ -223,6 +223,12 @@ export function roleChoices(
   return [...seen].map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Staff who work for the division: a role there, or one for every division (the admin, a location's manager). */
+export function inDivision(rows: readonly StaffRow[], divisionId: string | null): readonly StaffRow[] {
+  if (!divisionId) return rows;
+  return rows.filter((row) => row.roles.some((a) => a.division_id === null || a.division_id === divisionId));
+}
+
 /** Staff holding the role anywhere; "none" keeps those without a role. */
 export function withRole(rows: readonly StaffRow[], role: string | null): readonly StaffRow[] {
   if (!role) return rows;

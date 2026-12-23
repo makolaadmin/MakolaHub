@@ -105,37 +105,31 @@
   box-shadow: inset 0 0 0 1px var(--a-primary);
 }
 /* App switcher and account menu, at the right end. */
-/* The Kitchen / Store switch (ADR-060): a slim segmented control, the
-   checkout's Pickup / Delivery pattern on admin tokens. */
-.divisionSwitch {
-  display: inline-flex;
-  flex: none;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--a-chip);
+/* Kitchen and Store tabs (ADR-093): links, drawn like the All / Kitchen / Store filter. */
+.divisionTabs {
+  display: flex;
+  justify-self: start;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-neutral-soft);
 }
-.divisionSwitch a {
+.divisionTabs a {
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
+  min-height: var(--ui-control-h-sm);
   padding: 0 14px;
-  border-radius: 8px;
-  color: var(--a-muted);
-  font-size: 14px;
-  font-weight: 600;
+  border-radius: var(--ui-control-radius);
+  color: var(--ui-text);
+  font: var(--ui-control-font);
   text-decoration: none;
 }
-.divisionSwitch a:hover {
-  color: var(--a-text);
+.divisionTabs a[aria-current] {
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-segment);
 }
-.divisionSwitch a[aria-current] {
-  background: var(--a-bg);
-  color: var(--a-text);
-  box-shadow: var(--a-shadow-card);
-}
-.divisionSwitch a:focus-visible {
-  outline: 2px solid var(--a-primary);
+.divisionTabs a:focus-visible {
+  outline: 2px solid var(--a-text);
   outline-offset: 2px;
 }
 .topEnd {
@@ -316,6 +310,8 @@
    holding the filters, the search and the rows. */
 .productsPage {
   display: grid;
+  /* Never wider than the page: a wide table scrolls inside its own card. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   max-width: 1280px;
 }
@@ -365,7 +361,11 @@
   gap: 10px;
   padding: 14px 16px;
 }
-.productsCard .filterSearch input {
+.productsCard .search:focus-within svg,
+.filterSearch:focus-within svg {
+  color: var(--a-primary);
+}
+.filterSearch input {
   height: 38px;
 }
 .productsCard .filterSearch svg {
@@ -378,6 +378,9 @@
   flex: 1;
   width: auto;
   margin-left: 0;
+}
+.divisionFilter {
+  flex: none;
 }
 .filterSelect {
   position: relative;
@@ -727,7 +730,104 @@
   gap: 8px;
 }
 
+/* New product with a choice of division: the red button, opening a menu (ADR-093). */
+.newMenu > button {
+  border-color: var(--ui-primary-bg);
+  background: var(--ui-primary-bg);
+  color: var(--ui-primary-fg);
+}
+.newMenu > button:hover {
+  border-color: var(--ui-primary-hover);
+  background: var(--ui-primary-hover);
+}
+.newMenu > button svg {
+  margin-right: 6px;
+}
+
 /* Products table */
+/* Set widths, so choosing the Kitchen, the Store or another filter moves no column. */
+.productRows {
+  min-width: 1000px; /* leaves the name about 180px, here and below */
+  table-layout: fixed;
+}
+.productRows[data-both] {
+  min-width: 1080px;
+}
+.colCheck {
+  width: 40px;
+}
+.colImage {
+  width: 60px;
+}
+.colSoldBy {
+  width: 80px;
+}
+.colCategory {
+  width: 130px;
+}
+.colPrice {
+  width: 116px;
+}
+.colStatus {
+  width: 210px;
+}
+.colFeatured {
+  width: 88px;
+}
+.colPrep {
+  width: 92px;
+}
+.colActions {
+  width: 84px;
+}
+.onlySmall {
+  display: none;
+}
+/* A laptop: "Sold out" goes under the status, and with both divisions listed the prep time gives way. */
+@media (max-width: 1365px) {
+  .productRows {
+    min-width: 930px;
+  }
+  .productRows[data-both] {
+    min-width: 918px;
+  }
+  .colStatus {
+    width: 140px;
+  }
+  .productRows .statusCell {
+    flex-wrap: wrap;
+  }
+  .productRows[data-both] .prepCell {
+    display: none;
+  }
+}
+@media (max-width: 1100px) {
+  .productRows,
+  .productRows[data-both] {
+    min-width: 760px;
+  }
+  .productRows .prepCell,
+  .productRows .groupCell {
+    display: none;
+  }
+}
+/* A tablet: whose product it is goes under the name. */
+@media (max-width: 1023px) {
+  .productRows,
+  .productRows[data-both] {
+    min-width: 660px;
+  }
+  .productRows .soldByCell {
+    display: none;
+  }
+  .productRows .onlySmall {
+    display: block;
+  }
+}
+/* The options differ by division; the box keeps its width. */
+.setSelect select {
+  width: 180px;
+}
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -1381,12 +1481,41 @@
   .hideSmall {
     display: none;
   }
+  .onlySmall {
+    display: block;
+  }
+  .productRows,
+  .productRows[data-both] {
+    min-width: 0;
+  }
+  .setSelect select {
+    width: 100%;
+  }
+}
+
+/* Between: the filter and the search on the first line, the selects on the next. */
+@media (min-width: 768px) and (max-width: 1240px) {
+  .productsCard .toolbar:has(> [role="radiogroup"]) {
+    flex-wrap: wrap;
+  }
+  .productsCard .toolbar > [role="radiogroup"] + .filterSearch {
+    flex-basis: calc(100% - 260px);
+  }
 }
 
 /* Phones: the status tabs already say the status; names get the room. */
 @media (max-width: 560px) {
   .hideNarrow {
     display: none;
+  }
+  .colCheck {
+    display: none;
+  }
+  .colPrice {
+    width: 104px;
+  }
+  .colActions {
+    width: 58px;
   }
   /* Phones: names get the room; selection is a desktop task. */
   .productsCard .table th.checkCell,

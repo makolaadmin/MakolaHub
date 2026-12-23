@@ -95,8 +95,8 @@ test("customer pages load with no CSP violation", async ({ page }) => {
 
 test("staff pages load with no CSP violation", async ({ page }) => {
   const violations = await watchViolations(page);
-  await signInStaff(page, "admin", "kshift", "/kitchen/orders");
-  await expect(page).toHaveURL(/\/kitchen\/orders/);
+  await signInStaff(page, "admin", "kshift", "/orders");
+  await expect(page).toHaveURL(/\/orders/);
   await page.waitForLoadState("networkidle");
   await visit(page, `${origin("pos")}/sign-in`, () => expect(page.locator("main")).toBeVisible());
   expect(await violations()).toEqual([]);

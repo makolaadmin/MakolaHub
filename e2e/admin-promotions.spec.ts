@@ -40,7 +40,7 @@ test.beforeAll(async ({ browser }) => {
   restore = await openAllDay([OUTLET]);
   await resetMfa();
   manager = await (await browser.newContext()).newPage();
-  await signInStaff(manager, "admin", "kmanager", "/kitchen/promotions");
+  await signInStaff(manager, "admin", "kmanager", "/promotions");
   await expect(manager).toHaveURL(/\/mfa/);
   await manager.getByRole("button", { name: "Set up authenticator app" }).click();
   const secret = (await manager
@@ -49,7 +49,7 @@ test.beforeAll(async ({ browser }) => {
     .textContent())!.trim();
   await manager.getByLabel("Authenticator code").fill(totp(secret));
   await manager.getByRole("button", { name: "Verify" }).click();
-  await expect(manager).toHaveURL(`${origin("admin")}/kitchen/promotions`);
+  await expect(manager).toHaveURL(`${origin("admin")}/promotions`);
 });
 
 test.afterAll(async () => {
@@ -91,9 +91,9 @@ test("the manager makes a $5 promo code and a menu banner", async () => {
   await expect(codePanel).toBeHidden();
   await expect(manager.getByRole("row").filter({ hasText: CODE })).toContainText("$5.00 off");
 
-  await manager.getByRole("tab", { name: /^Menu banners/ }).click();
+  await manager.getByRole("tab", { name: /^Banners/ }).click();
   await manager.getByRole("button", { name: "New banner" }).click();
-  const bannerPanel = manager.getByRole("dialog", { name: "New menu banner" });
+  const bannerPanel = manager.getByRole("dialog", { name: "New banner" });
   await bannerPanel.getByRole("textbox", { name: "Headline" }).fill(BANNER);
   await bannerPanel.getByRole("textbox", { name: "Text" }).fill("Cold drinks, all week.");
   await bannerPanel.getByRole("button", { name: "Create banner" }).click();
@@ -117,7 +117,7 @@ test("switching tabs moves nothing, and a problem shows under its field without 
     );
   await manager.getByRole("tab", { name: /^Offers/ }).click();
   const offers = await places();
-  for (const name of [/^Promo codes/, /^Menu banners/]) {
+  for (const name of [/^Promo codes/, /^Banners/]) {
     await manager.getByRole("tab", { name }).click();
     expect(await places()).toEqual(offers);
   }
@@ -194,7 +194,7 @@ test("the menu shows the banner and the offer, and checkout takes the code", asy
 
 test("Kitchen staff see promotions read-only", async ({ browser }) => {
   const staff = await (await browser.newContext()).newPage();
-  await signInStaff(staff, "admin", "kstaff", "/kitchen/promotions");
+  await signInStaff(staff, "admin", "kstaff", "/promotions");
   await expect(staff.getByRole("heading", { level: 1, name: "Promotions" })).toBeVisible();
   await expect(staff.getByText("View only")).toBeVisible();
   await expect(staff.getByRole("button", { name: "New offer" })).toHaveCount(0);

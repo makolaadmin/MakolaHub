@@ -3,15 +3,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Bell, BellOff, History, Maximize, RefreshCw, WifiOff, X } from "lucide-react";
 import { subscribePublicSignals, type SignalSubscription } from "@makola/auth/realtime";
-import { deviceBoard, deviceMove, forgetScreen } from "@/lib/kds/actions";
-import type { BoardResult, KdsBoard, KdsTicket as Ticket, MoveResult } from "@/lib/kds/types";
+import { deviceBoard, deviceMove, devicePick, deviceStart, forgetScreen } from "@/lib/kds/actions";
+import { displayWords } from "@/lib/kds/packing";
+import type { BoardResult, KdsBoard, KdsItem, KdsTicket as Ticket, MoveResult } from "@/lib/kds/types";
 import { KdsListRow, KdsTicket, type Move } from "./KdsTicket";
 import styles from "./kds.module.css";
 
 /**
  * The Kitchen display (M2.6, simplified in ADR-059): a screen of its own, paired
  * with a code; Admin only configures it. Pending · Preparing · Ready, or one
- * list. Signals carry no data: a signal, a 15-second poll or a reconnect
+ * list. A screen at the Store outlet is the Store's packing display (ADR-095):
+ * New · Packing · Packed, with a tick per line. Signals carry no data: a signal, a 15-second poll or a reconnect
  * refetches the whole board, keyed by group id, so duplicate or out-of-order
  * signals never duplicate a ticket (LOCAL_HARDWARE §7.4). Actions send the
  * version shown and are disabled while offline; they are never queued (ADR-039).
@@ -28,11 +30,7 @@ type Lane = "pending" | "preparing" | "ready";
 const noChanges = () => () => undefined;
 
 const POLL_MS = 15_000;
-const LANES: readonly { id: Lane; title: string }[] = [
-  { id: "pending", title: "Pending" },
-  { id: "preparing", title: "Preparing" },
-  { id: "ready", title: "Ready" },
-];
+const LANE_IDS: readonly Lane[] = ["pending", "preparing", "ready"];
 
 function laneOf(t: Ticket): Lane | "scheduled" {
   if (t.status === "held") return "scheduled";
@@ -287,16 +285,8 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
   const offline = connection === "offline";
   const canAct = Boolean(board?.device?.can_act);
 
-  const move = useCallback(
-    async (ticket: Ticket, to: Move) => {
-      setBusy(ticket.id);
-      let result: MoveResult;
-      try {
-        result = await deviceMove(ticket.id, to, ticket.version);
-      } catch {
-        result = { ok: false, error: "No connection. Try again when the connection returns." };
-      }
-      setBusy(null);
+  const settle = useCallback(
+    (ticket: Ticket, result: MoveResult) => {
       if (result.revoked) {
         setGone("revoked");
         return;
@@ -318,8 +308,53 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
     [refetch],
   );
 
+  const move = useCallback(
+    async (ticket: Ticket, to: Move) => {
+      setBusy(ticket.id);
+      let result: MoveResult;
+      try {
+        result =
+          to === "start"
+            ? await deviceStart(ticket.id, ticket.version)
+            : await deviceMove(ticket.id, to, ticket.version);
+      } catch {
+        result = { ok: false, error: "No connection. Try again when the connection returns." };
+      }
+      setBusy(null);
+      settle(ticket, result);
+    },
+    [settle],
+  );
+
+  // A tick shows at once; the refetch that follows shows what was saved (ADR-095).
+  const pick = useCallback(
+    async (ticket: Ticket, item: KdsItem, picked: boolean) => {
+      const current = boardRef.current;
+      if (current) {
+        const next: KdsBoard = {
+          ...current,
+          groups: current.groups.map((g) =>
+            g.id !== ticket.id ? g : { ...g, items: g.items.map((i) => (i.id === item.id ? { ...i, picked } : i)) },
+          ),
+        };
+        boardRef.current = next;
+        setBoard(next);
+      }
+      let result: MoveResult;
+      try {
+        result = await devicePick(item.id, picked);
+      } catch {
+        result = { ok: false, error: "No connection. Try again when the connection returns." };
+      }
+      settle(ticket, result);
+    },
+    [settle],
+  );
+
   const groups = useMemo(() => board?.groups ?? [], [board]);
   const scheduled = groups.filter((g) => laneOf(g) === "scheduled");
+  const words = displayWords(board?.outlet.division_code);
+  const LANES = LANE_IDS.map((id) => ({ id, title: words.lanes[id] }));
   const counts = Object.fromEntries(
     LANES.map((l) => [l.id, groups.filter((g) => laneOf(g) === l.id).length]),
   ) as Record<Lane, number>;
@@ -344,19 +379,21 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
     );
   }
 
-  const title = board ? `${board.outlet.division} · ${board.screen.name}` : "Kitchen display";
+  const title = board ? `${board.outlet.division} · ${board.screen.name}` : words.fallbackTitle;
   const timeZone = board?.outlet.timezone ?? "UTC";
   const clock = (ms: number) =>
     new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(ms));
   const ticketProps = {
     now,
     timeZone,
+    words,
     warningMinutes: board?.screen.warning_minutes ?? 10,
     lateMinutes: board?.screen.late_minutes ?? 20,
     canAct,
     canComplete: Boolean(board?.device?.can_complete),
     offline,
     onMove: move,
+    onPick: pick,
   };
 
   const fullScreen = () => {
@@ -434,7 +471,7 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
             {muted ? "Unmute" : "Mute"}
           </button>
           <button type="button" className={styles.tool} onClick={() => setHistoryOpen(true)}>
-            <History size={16} aria-hidden="true" /> Served history
+            <History size={16} aria-hidden="true" /> {words.history}
           </button>
           {kiosk && isFull ? (
             <button
@@ -566,9 +603,9 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
       )}
 
       {historyOpen ? (
-        <div className={styles.history} role="dialog" aria-modal="true" aria-label="Served history">
+        <div className={styles.history} role="dialog" aria-modal="true" aria-label={words.history}>
           <header>
-            <h2>Served history</h2>
+            <h2>{words.history}</h2>
             <button
               type="button"
               className={styles.iconButton}
@@ -584,12 +621,12 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
                 <span className={styles.historyNumber}>{r.label}</span>
                 <span>{r.customer ?? `Order ${r.number}`}</span>
                 <span className={styles.historyStatus} data-status={r.status}>
-                  {r.status === "completed" ? "Served" : r.status === "cancelled" ? "Cancelled" : "Ready"}
+                  {words.status[r.status === "completed" || r.status === "cancelled" ? r.status : "ready"]}
                 </span>
                 <span className={styles.meta}>{r.at ? clock(Date.parse(r.at)) : ""}</span>
               </li>
             ))}
-            {board?.recall.length ? null : <li className={styles.empty}>Nothing served in the last 30 minutes.</li>}
+            {board?.recall.length ? null : <li className={styles.empty}>{words.historyEmpty}</li>}
           </ul>
         </div>
       ) : null}

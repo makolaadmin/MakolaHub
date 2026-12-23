@@ -213,7 +213,7 @@ test("a Kitchen manager refunds a paid order with an authenticator code", async 
   test.setTimeout(120_000);
   test.skip(!paidRef, "needs the paid order from the first test");
   const { group_id: groupId, id: orderId } = await order(paidRef);
-  await manager.goto(`${origin("admin")}/kitchen/orders/${groupId}`);
+  await manager.goto(`${origin("admin")}/orders/${groupId}`);
   const panel = manager.getByRole("region", { name: "Payment" });
   await expect(panel).toContainText(/Paid online · \$[\d.]+ · Visa •••• 4242/);
   await panel.getByRole("button", { name: "Refund" }).click();

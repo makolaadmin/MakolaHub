@@ -2,8 +2,9 @@
 
 import { requireWorkspace } from "@/lib/auth/staff";
 import { ADMIN_DIVISION_KEYS, refreshDivisions } from "./division-server";
-import type { ActivityKind, StockMovement } from "./stock";
-import { loadStockActivity } from "./stock-server";
+import { isDivision } from "./division";
+import type { ActivityKind, OutletMovement, StockMovement, StockOutlet } from "./stock";
+import { loadStockActivity, loadStockHistory } from "./stock-server";
 
 /**
  * Stock writes (M3.7, ADR-080). The database checks inventory.receive or inventory.adjust
@@ -103,18 +104,32 @@ export async function setLowStock(input: {
   return { ok: true };
 }
 
-/** A size's latest changes, for its panel; or the next page of an activity list. */
+/** A size's latest changes, for its panel. */
 export async function stockActivity(input: {
   outletId: string;
-  variantId?: string;
-  kind?: ActivityKind;
-  before?: string;
+  variantId: string;
 }): Promise<{ ok: true; rows: StockMovement[]; more: boolean } | { ok: false; error: string }> {
-  if (!UUID.test(input.outletId) || (input.variantId && !UUID.test(input.variantId))) {
-    return { ok: false, error: "Reload the page." };
-  }
-  if (input.before && Number.isNaN(Date.parse(input.before))) return { ok: false, error: "Reload the page." };
+  if (!UUID.test(input.outletId) || !UUID.test(input.variantId)) return { ok: false, error: "Reload the page." };
   const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   const result = await loadStockActivity(context.client, input.outletId, input);
+  return result.ok ? result : { ok: false, error: "The history could not be loaded." };
+}
+
+/** The next page of Stock history. The database checks inventory.view at every outlet. */
+export async function stockHistory(input: {
+  outlets: readonly StockOutlet[];
+  kind?: ActivityKind;
+  before: string;
+}): Promise<{ ok: true; rows: OutletMovement[]; more: boolean } | { ok: false; error: string }> {
+  const outlets = Array.isArray(input.outlets) ? input.outlets.slice(0, 10) : [];
+  if (
+    !outlets.length ||
+    !outlets.every((o) => UUID.test(String(o?.id)) && isDivision(o.division)) ||
+    Number.isNaN(Date.parse(input.before))
+  ) {
+    return { ok: false, error: "Reload the page." };
+  }
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
+  const result = await loadStockHistory(context.client, outlets, { kind: input.kind, before: input.before });
   return result.ok ? result : { ok: false, error: "The history could not be loaded." };
 }

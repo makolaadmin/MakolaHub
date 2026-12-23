@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-import { StockPage } from "../../_division/stock";
+import { redirect } from "next/navigation";
+import { stockPath } from "@/lib/admin/stock";
 
-export const metadata: Metadata = { title: "Stock levels · Makola Admin" };
-
-export default function Page() {
-  return StockPage({ division: "store" });
+/** Both divisions' stock is one list since ADR-093: old links still arrive, on this division's. */
+export default function MovedPage() {
+  redirect(stockPath("store"));
 }

@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-import { StockHistoryPage } from "../../../_division/stock-history";
+import { redirect } from "next/navigation";
+import { stockHistoryPath } from "@/lib/admin/stock";
 
-export const metadata: Metadata = { title: "Stock history · Makola Admin" };
-
-export default function Page({ searchParams }: PageProps<"/admin/kitchen/stock/history">) {
-  return StockHistoryPage({ division: "kitchen", searchParams });
+/** One Stock history for both divisions since ADR-093; the kind of change was `?show=` here. */
+export default async function MovedPage({ searchParams }: PageProps<"/admin/kitchen/stock/history">) {
+  redirect(stockHistoryPath("kitchen", String((await searchParams).show ?? "all")));
 }

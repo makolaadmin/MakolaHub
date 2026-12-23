@@ -197,9 +197,8 @@
   color: var(--sf-text);
   font-family: var(--kitchen-font);
 }
-.topBar [role="search"] {
+.topBar [role="search"]:not(:focus-within) {
   box-shadow: var(--sf-shadow-card);
-  transition: border-color 150ms ease;
 }
 .topBar [role="search"] input {
   font: 500 15px/20px var(--kitchen-font);

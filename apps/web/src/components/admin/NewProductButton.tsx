@@ -1,16 +1,56 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { Plus } from "lucide-react";
-import { Button } from "@makola/ui";
-import { useDivision } from "./useDivision";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Plus, ShoppingBasket, UtensilsCrossed } from "lucide-react";
+import type { DivisionCode } from "@makola/config";
+import { Button, Menu } from "@makola/ui";
+import { DIVISION_WORDS, showOf } from "@/lib/admin/division";
+import { newProductPath } from "@/lib/admin/product-paths";
+import styles from "./admin.module.css";
 
-export function NewProductButton() {
+const ICONS = { kitchen: <UtensilsCrossed size={18} />, store: <ShoppingBasket size={18} /> };
+
+/**
+ * New product. The Kitchen's form and the Store's differ, so with both listed it asks whose
+ * product it is; with one chosen in the filter it goes straight to that form (ADR-093).
+ */
+export function NewProductButton({
+  editable,
+  divisions,
+}: {
+  /** The divisions the person may add products to. */
+  editable: readonly DivisionCode[];
+  divisions: readonly DivisionCode[];
+}) {
   const router = useRouter();
-  const { path } = useDivision();
+  const show = showOf(useSearchParams().get("show"), divisions);
+  const chosen = show === "all" ? editable : editable.filter((d) => d === show);
+  const only = chosen.length === 1 ? chosen[0] : editable.length === 1 ? editable[0] : undefined;
+  if (only) {
+    return (
+      <Button
+        variant="primary"
+        icon={<Plus aria-hidden="true" />}
+        onClick={() => router.push(newProductPath(only, show))}
+      >
+        New product
+      </Button>
+    );
+  }
   return (
-    <Button variant="primary" icon={<Plus aria-hidden="true" />} onClick={() => router.push(path("/products/new"))}>
-      New product
-    </Button>
+    <Menu
+      label="New product"
+      className={styles.newMenu}
+      trigger={
+        <>
+          <Plus aria-hidden="true" /> New product
+        </>
+      }
+      items={editable.map((d) => ({
+        label: `${DIVISION_WORDS[d].name} ${DIVISION_WORDS[d].item}`,
+        icon: ICONS[d],
+        onSelect: () => router.push(newProductPath(d, show)),
+      }))}
+    />
   );
 }

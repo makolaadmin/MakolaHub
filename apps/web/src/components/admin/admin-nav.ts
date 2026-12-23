@@ -41,15 +41,14 @@ import { mayOpenDevices } from "./devices/scope";
  * The modules of Makola Admin, in sidebar order (ADR-050, regrouped by ADR-060).
  * Groups follow the job, not the division: Dashboard and Orders at the top, then
  * Catalogue, Marketing, Inventory,
- * Finance, Devices, Location, Facilities, Administration. The division (Kitchen or Store) is a
- * switch in the top bar; a module that belongs to a division names its page per
- * division in `byDivision` and is authorized by that division's workspace
- * (`admin.kitchen`, `admin.store`). A division without the page yet shows the
- * module as "Soon". A module shared by every division (`everyDivision`) has one
- * page, opened with whichever division workspace the caller holds. Other modules
- * name one `href` and `workspace`. `soon` without
- * a page marks a module not built yet. Navigation only: every page checks access
- * on the server (requireWorkspace) and the database checks every row.
+ * Finance, Devices, Location, Facilities, Administration. The sidebar is the same
+ * whichever division the person works on (ADR-093): a page that reads both together
+ * filters them itself and names one `href` with `opens`; a page whose settings are each
+ * division's own names one per division in `byDivision`, joined by Kitchen and Store
+ * tabs, and its link opens the division last used. Other modules name one `href` and
+ * `workspace`. `soon` without a page marks a module not built yet. Navigation only:
+ * every page checks access on the server (requireWorkspace) and the database checks
+ * every row.
  */
 
 export type Icon = ComponentType<{ "aria-hidden"?: boolean | "true" }>;
@@ -59,16 +58,14 @@ export interface AdminModule {
   readonly icon: Icon;
   readonly href?: string;
   readonly workspace?: WorkspaceKey;
-  /** The page of this module for each division; the division's workspace authorizes it. */
+  /** The page of this module for each division, with its permission; the division's workspace authorizes it. */
   readonly byDivision?: Partial<Record<DivisionCode, string>>;
-  /** Never for the Store (dish options), so it is not listed there. */
+  /** Never for the Store (dish options), so it is not "Soon" for its staff. */
   readonly kitchenOnly?: boolean;
-  /** One page for every division (`href`), shown under whichever division is chosen. */
-  readonly everyDivision?: boolean;
   readonly soon?: boolean;
-  /** Any one of these opens the page (ADR-082); without it, the workspace alone decides. */
+  /** Any one of these opens a division's page (ADR-082). */
   readonly permission?: readonly string[];
-  /** For a page outside the divisions with a rule of its own: who may open it. */
+  /** Who may open a page of every division, from the permissions held in each. */
   readonly opens?: (permissions: DivisionPermissions) => boolean;
 }
 
@@ -81,6 +78,10 @@ export interface AdminSection {
   readonly modules: readonly AdminModule[];
 }
 
+/** Held in any division: a page of both lists whichever the person sees. */
+const anywhere = (key: string) => (permissions: DivisionPermissions) =>
+  Object.values(permissions).some((held) => held.includes(key));
+
 export const ADMIN_SECTIONS: readonly AdminSection[] = [
   {
     group: null,
@@ -89,8 +90,9 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       {
         label: "Orders",
         icon: ReceiptText,
-        byDivision: { kitchen: "/kitchen/orders", store: "/store/orders" },
-        permission: ["orders.view"],
+        // Both divisions in one list with its own filter (ADR-093).
+        href: "/orders",
+        opens: anywhere("orders.view"),
       },
     ],
   },
@@ -100,8 +102,8 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       {
         label: "Products",
         icon: Package,
-        byDivision: { kitchen: "/kitchen/products", store: "/store/products" },
-        permission: ["catalogue.view"],
+        href: "/products",
+        opens: anywhere("catalogue.view"),
       },
       {
         label: "Categories",
@@ -123,14 +125,10 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     modules: [
       // Every customer, one list for both divisions; order history is the caller's
       // own outlets' (M3.2, ADR-072).
-      { label: "Customers", icon: Users, href: "/customers", everyDivision: true, permission: ["customers.view"] },
-      // Offers, promo codes and menu banners; points (M3.5, ADR-079).
-      {
-        label: "Promotions",
-        icon: BadgePercent,
-        byDivision: { kitchen: "/kitchen/promotions", store: "/store/promotions" },
-        permission: ["promotions.view"],
-      },
+      { label: "Customers", icon: Users, href: "/customers", opens: anywhere("customers.view") },
+      // Offers, promo codes and banners, each made for the Kitchen or the Store, in one
+      // list (ADR-093); points (M3.5, ADR-079).
+      { label: "Promotions", icon: BadgePercent, href: "/promotions", opens: anywhere("promotions.view") },
       { label: "Rewards", icon: Gift, byDivision: { kitchen: "/kitchen/rewards" }, permission: ["promotions.view"] },
     ],
   },
@@ -142,15 +140,15 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       {
         label: "Stock levels",
         icon: Boxes,
-        byDivision: { kitchen: "/kitchen/stock", store: "/store/stock" },
-        permission: ["inventory.view"],
+        href: "/stock",
+        opens: anywhere("inventory.view"),
       },
       // What changed it: received, adjusted, counted, sold, as tabs of one page (ADR-092).
       {
         label: "Stock history",
         icon: History,
-        byDivision: { kitchen: "/kitchen/stock/history", store: "/store/stock/history" },
-        permission: ["inventory.view"],
+        href: "/stock/history",
+        opens: anywhere("inventory.view"),
       },
       { label: "Suppliers", icon: Truck, soon: true },
       { label: "Purchase orders", icon: ClipboardList, soon: true },
@@ -168,8 +166,8 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       {
         label: "Reports",
         icon: FileBarChart,
-        byDivision: { kitchen: "/kitchen/reports", store: "/store/reports" },
-        permission: ["reports.view"],
+        href: "/reports",
+        opens: anywhere("reports.view"),
       },
     ],
   },
@@ -218,7 +216,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       { label: "Notifications", icon: Bell, soon: true },
       // People are not per division: one list for the location. The admin manages;
       // managers see their outlets' staff (M3.3, ADR-073).
-      { label: "Staff", icon: UserCog, href: "/staff", everyDivision: true, permission: ["staff.view"] },
+      { label: "Staff", icon: UserCog, href: "/staff", opens: anywhere("staff.view") },
       // The admin's own roles (ADR-082).
       { label: "Roles and permissions", icon: KeyRound, href: "/roles", workspace: "admin.platform" },
       { label: "Approvals", icon: BadgeCheck, soon: true },
@@ -228,35 +226,25 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   },
 ];
 
-/** The divisions in switch order, and the workspace that opens each one's pages. */
-export const ADMIN_DIVISIONS: readonly {
-  readonly code: DivisionCode;
-  readonly label: string;
-  readonly home: string;
-}[] = [
-  { code: "kitchen", label: "Kitchen", home: "/kitchen" },
-  { code: "store", label: "Store", home: "/store" },
-];
+const DIVISIONS: readonly DivisionCode[] = ["kitchen", "store"];
 
-export const divisionWorkspace = (code: DivisionCode): WorkspaceKey => `admin.${code}`;
-
-/** The cookie that remembers the division chosen in the switch (a preference, not a session). */
+/** The cookie that remembers the division last used (a preference, not a session). */
 export const DIVISION_COOKIE = "mk-admin-division";
 
 /** The divisions the caller may manage, from their Admin workspaces. */
 export function allowedDivisions(allowed: readonly string[]): DivisionCode[] {
-  return ADMIN_DIVISIONS.filter((d) => allowed.includes(divisionWorkspace(d.code))).map((d) => d.code);
+  return DIVISIONS.filter((d) => allowed.includes(`admin.${d}`));
 }
 
 /** The division a path belongs to (`/kitchen/...`, `/store`), if any. */
 export function divisionOfPath(pathname: string): DivisionCode | null {
   const first = pathname.split("/")[1];
-  return ADMIN_DIVISIONS.find((d) => d.code === first)?.code ?? null;
+  return DIVISIONS.find((d) => d === first) ?? null;
 }
 
 /**
- * The division the Admin is showing: the one in the path, else the remembered
- * choice, else the first the caller may manage. Null for staff with no division.
+ * The division last used: the one in the path, else the remembered one, else the first
+ * the caller may manage. Null for staff with no division.
  */
 export function currentDivision(
   pathname: string,
@@ -269,89 +257,63 @@ export function currentDivision(
   return kept ?? divisions[0] ?? null;
 }
 
-/** A module as shown for the current division: its page (if any), its guard and whether it is "Soon". */
+/** A module as the caller sees it: its page (if any) and whether it is "Soon". */
 export interface ResolvedModule {
   readonly label: string;
   readonly icon: Icon;
   readonly href: string | null;
-  readonly workspace: WorkspaceKey | null;
+  /** Every address of the module: each division's page marks the same link. */
+  readonly pages: readonly string[];
   readonly soon: boolean;
-}
-
-export function resolveModule(m: AdminModule, division: DivisionCode | null): ResolvedModule | null {
-  if (m.kitchenOnly && division === "store") return null;
-  if (m.byDivision) {
-    // A division module needs a division the caller manages.
-    if (!division) return null;
-    const href = m.byDivision[division] ?? null;
-    return { label: m.label, icon: m.icon, href, workspace: divisionWorkspace(division), soon: href === null };
-  }
-  if (m.everyDivision) {
-    if (!division) return null;
-    return { label: m.label, icon: m.icon, href: m.href ?? null, workspace: divisionWorkspace(division), soon: false };
-  }
-  return { label: m.label, icon: m.icon, href: m.href ?? null, workspace: m.workspace ?? null, soon: m.soon === true };
 }
 
 /**
  * The sections the caller sees: modules they may not open are left out, empty groups too.
+ * A page of each division opens on `last`, the division last used, where they may open it.
  * Modules still to come ("Soon", no page) are for those who see the settings: other staff
  * see only what they can use (ADR-082).
  */
 export function visibleSections(
   allowed: readonly string[],
-  division: DivisionCode | null,
+  last: DivisionCode | null,
   permissions: DivisionPermissions,
 ) {
-  const mine = new Set(division ? permissions[division] : Object.values(permissions).flat());
+  const divisions = allowedDivisions(allowed);
+  const held = (d: DivisionCode) => permissions[d] ?? [];
+  const seesSettings = Object.values(permissions).some((mine) => mine.includes("settings.view"));
+  const toCome = (m: AdminModule): ResolvedModule | null =>
+    seesSettings ? { label: m.label, icon: m.icon, href: null, pages: [], soon: true } : null;
+  const resolve = (m: AdminModule): ResolvedModule | null => {
+    const { label, icon, byDivision, href } = m;
+    if (byDivision) {
+      const built = divisions.filter((d) => byDivision[d]);
+      if (built.length === 0) return divisions.length > 0 && !m.kitchenOnly ? toCome(m) : null;
+      const open = built.filter((d) => m.permission?.some((p) => held(d).includes(p)));
+      const to = open.find((d) => d === last) ?? open[0];
+      if (!to) return null;
+      return { label, icon, href: byDivision[to]!, pages: open.map((d) => byDivision[d]!), soon: false };
+    }
+    if (!href) return toCome(m);
+    if (m.workspace && !allowed.includes(m.workspace)) return null;
+    // Without a workspace of its own, a page is the divisions': only theirs count.
+    const counted = m.workspace ? permissions : Object.fromEntries(divisions.map((d) => [d, held(d)]));
+    if (m.opens && !m.opens(counted)) return null;
+    return { label, icon, href, pages: [href], soon: m.soon === true };
+  };
   return ADMIN_SECTIONS.map((section) => ({
     group: section.group,
-    modules: section.modules
-      .filter((m) => {
-        const page = division && m.byDivision ? m.byDivision[division] : m.href;
-        if (!page) return mine.has("settings.view");
-        if (m.opens) return m.opens(permissions);
-        return !m.permission || m.permission.some((p) => mine.has(p));
-      })
-      .map((m) => resolveModule(m, division))
-      .filter((m): m is ResolvedModule => m !== null && (!m.workspace || allowed.includes(m.workspace))),
+    modules: section.modules.map(resolve).filter((m) => m !== null),
   })).filter((section) => section.modules.length > 0);
-}
-
-/**
- * Where the division switch goes: the same page when every division shares it,
- * the same module in the other division when it has that page, otherwise the
- * division's home.
- */
-export function switchTarget(pathname: string, to: DivisionCode): string {
-  for (const section of ADMIN_SECTIONS) {
-    for (const m of section.modules) {
-      if (m.everyDivision && m.href && (pathname === m.href || pathname.startsWith(`${m.href}/`))) return pathname;
-    }
-  }
-  const from = divisionOfPath(pathname);
-  if (from) {
-    // The most specific page: /kitchen/stock/history is Stock history, not Stock levels.
-    const here = ADMIN_SECTIONS.flatMap((s) => s.modules)
-      .map((m) => m.byDivision)
-      .filter((pages) => {
-        const page = pages?.[from];
-        return page && (pathname === page || pathname.startsWith(`${page}/`));
-      })
-      .sort((a, b) => b![from]!.length - a![from]!.length)[0];
-    if (here?.[to]) return here[to];
-  }
-  return ADMIN_DIVISIONS.find((d) => d.code === to)!.home;
 }
 
 /** The first module the caller may open (the brand mark leads there). */
 export function adminHome(
   allowed: readonly string[],
-  division: DivisionCode | null,
+  last: DivisionCode | null,
   permissions: DivisionPermissions,
 ): string {
-  for (const section of visibleSections(allowed, division, permissions)) {
-    for (const m of section.modules) if (m.href && m.workspace) return m.href;
+  for (const section of visibleSections(allowed, last, permissions)) {
+    for (const m of section.modules) if (m.href && !m.soon) return m.href;
   }
   return "/workspaces";
 }

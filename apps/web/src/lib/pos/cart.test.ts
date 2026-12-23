@@ -40,6 +40,7 @@ const jollof: PosItem = {
       offer_label: null,
       offer_unit_discount_cents: null,
       is_available: true,
+      barcode: null,
       stock: null,
     },
     {
@@ -53,6 +54,7 @@ const jollof: PosItem = {
       offer_label: null,
       offer_unit_discount_cents: null,
       is_available: true,
+      barcode: null,
       stock: null,
     },
   ],
@@ -104,7 +106,7 @@ const outlets: PosOutlet[] = [
     division_code: "store",
     division_name: "Makola Store",
     short_label: "S",
-    methods: ["counter_handover"],
+    methods: ["pickup", "counter_handover"],
     prep_minutes_min: 5,
     prep_minutes_max: 10,
     open: true,
@@ -147,10 +149,11 @@ describe("POS cart", () => {
     expect(setQuantity([a], a.key, 500)[0]!.quantity).toBe(99);
   });
 
-  it("hands Store items over at the counter on a walk-in sale, never on a phone order", () => {
+  it("hands Store items over at the counter on a walk-in sale; on a phone order they are collected (ADR-094)", () => {
     expect(methodFor(outlets[1]!, "pos")).toBe("counter_handover");
-    expect(methodFor(outlets[1]!, "phone")).toBeNull();
+    expect(methodFor(outlets[1]!, "phone")).toBe("pickup");
     expect(methodFor(outlets[0]!, "phone")).toBe("pickup");
+    expect(methodFor({ ...outlets[1]!, methods: ["counter_handover"] }, "phone")).toBeNull();
   });
 
   it("builds one group per division and sends no price", () => {

@@ -3,47 +3,11 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Calendar, Check, Clock } from "lucide-react";
 import { Input, SegmentedControl } from "@makola/ui";
-import { readablePhone, toE164, type CustomerChoice, type OrderType } from "@/lib/pos/cart";
+import { readablePhone, toE164, type OrderDetails, type OrderType } from "@/lib/pos/cart";
 import { findCustomers, type PosFailure } from "@/lib/pos/actions";
 import type { PosAddon, PosCustomer } from "@/lib/pos/types";
 import { PosPickup } from "./PosPickup";
 import styles from "./register.module.css";
-
-/** Who the order is for, when they collect it and how it came in: typed before or while adding items. */
-export interface OrderDetails {
-  readonly orderType: OrderType;
-  readonly name: string;
-  readonly phone: string;
-  readonly email: string;
-  /** The saved customer the name and phone belong to. */
-  readonly saved: PosCustomer | null;
-  /** An ISO pickup time, or null for as soon as possible. */
-  readonly slot: string | null;
-  /** ASAP was chosen in the pickup window. An order with no choice also goes out as soon as possible. */
-  readonly asap: boolean;
-}
-
-export const NO_DETAILS: OrderDetails = {
-  orderType: "pos",
-  name: "",
-  phone: "",
-  email: "",
-  saved: null,
-  slot: null,
-  asap: false,
-};
-
-/** The customer the order is placed for; null for a walk-in who gave nothing. */
-export function customerOf(details: OrderDetails): CustomerChoice | null {
-  const name = details.name.trim();
-  // The record they belong to, with the name given today when it differs.
-  if (details.saved) {
-    return { id: details.saved.id, name: name && name !== details.saved.name ? name : undefined };
-  }
-  const email = details.email.trim();
-  if (!name && !details.phone.trim() && !email) return null;
-  return { name: name || undefined, phone: toE164(details.phone) ?? undefined, email: email || undefined };
-}
 
 export type DetailField = "name" | "phone" | "pickup";
 
@@ -57,11 +21,13 @@ interface Props {
   readonly slots: readonly string[] | null;
   /** The outlets take orders right now, so "as soon as possible" can be promised. */
   readonly openNow: boolean;
-  /** Fields that stop the order, marked red once checkout is open. */
+  /** Fields that stop the order, marked red once the cashier has tried to submit. */
   readonly wrong: readonly DetailField[];
   readonly addon: PosAddon | null;
   /** The till's own buttons, at the end of the first line. */
   readonly tools: ReactNode;
+  /** In Checkout the sale is always a walk-in: no order type to choose. */
+  readonly walkIn?: boolean;
   /** Online or offline, at the end of the second line. */
   readonly status: ReactNode;
   /** Enter in the last field goes on to the item search. */
@@ -86,6 +52,7 @@ export function PosOrderDetails({
   wrong,
   addon,
   tools,
+  walkIn = false,
   status,
   onDone,
   onFailure,
@@ -248,45 +215,47 @@ export function PosOrderDetails({
           />
           {tools}
         </div>
-        <div className={styles.line}>
-          <button
-            type="button"
-            className={styles.pickupButton}
-            aria-label={`Pickup date: ${dateText ?? "not chosen"}`}
-            data-empty={dateText ? undefined : ""}
-            data-wrong={wrong.includes("pickup") ? "" : undefined}
-            disabled={!canPick}
-            onClick={() => setPicking(true)}
-          >
-            <Calendar aria-hidden="true" />
-            {dateText ?? "Pickup date"}
-          </button>
-          <button
-            type="button"
-            className={styles.pickupButton}
-            aria-label={`Pickup time: ${timeText ?? "not chosen"}`}
-            data-empty={timeText ? undefined : ""}
-            data-wrong={wrong.includes("pickup") ? "" : undefined}
-            disabled={!canPick}
-            onClick={() => setPicking(true)}
-          >
-            <Clock aria-hidden="true" />
-            {timeText ?? "Time"}
-          </button>
-          {addon ? null : (
-            <SegmentedControl<OrderType>
-              label="Order type"
-              className={styles.typeField}
-              value={details.orderType}
-              onChange={(orderType) => onChange({ orderType })}
-              options={[
-                { value: "pos", label: "Walk-in" },
-                { value: "phone", label: "Phone" },
-              ]}
-            />
-          )}
-          {status}
-        </div>
+        {walkIn && slots === null ? null : (
+          <div className={styles.line}>
+            <button
+              type="button"
+              className={styles.pickupButton}
+              aria-label={`Pickup date: ${dateText ?? "not chosen"}`}
+              data-empty={dateText ? undefined : ""}
+              data-wrong={wrong.includes("pickup") ? "" : undefined}
+              disabled={!canPick}
+              onClick={() => setPicking(true)}
+            >
+              <Calendar aria-hidden="true" />
+              {dateText ?? "Pickup date"}
+            </button>
+            <button
+              type="button"
+              className={styles.pickupButton}
+              aria-label={`Pickup time: ${timeText ?? "not chosen"}`}
+              data-empty={timeText ? undefined : ""}
+              data-wrong={wrong.includes("pickup") ? "" : undefined}
+              disabled={!canPick}
+              onClick={() => setPicking(true)}
+            >
+              <Clock aria-hidden="true" />
+              {timeText ?? "Time"}
+            </button>
+            {addon || (walkIn && details.orderType === "pos") ? null : (
+              <SegmentedControl<OrderType>
+                label="Order type"
+                className={styles.typeField}
+                value={details.orderType}
+                onChange={(orderType) => onChange({ orderType })}
+                options={[
+                  { value: "pos", label: "Walk-in" },
+                  { value: "phone", label: "Phone" },
+                ]}
+              />
+            )}
+            {status}
+          </div>
+        )}
       </div>
 
       <ul id={listId} role="listbox" aria-label="Saved customers" className={styles.found} hidden={!open}>
