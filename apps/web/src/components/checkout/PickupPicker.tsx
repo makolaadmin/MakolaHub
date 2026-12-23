@@ -37,23 +37,28 @@ export function groupSlots(slots: readonly string[], timeZone: string): PickupDa
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** A "YYYY-MM-DD" key as a UTC date, so calendar arithmetic ignores the browser's time zone. */
-const utc = (key: string) => new Date(`${key}T00:00:00Z`);
-const monthOf = (key: string) => key.slice(0, 7);
-function shiftMonth(month: string, by: number): string {
+export const utc = (key: string) => new Date(`${key}T00:00:00Z`);
+export const monthOf = (key: string) => key.slice(0, 7);
+export function shiftMonth(month: string, by: number): string {
   const [y = 0, m = 1] = month.split("-").map(Number);
   const d = new Date(Date.UTC(y, m - 1 + by, 1));
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
 }
 /** The month's cells, Sunday first: null for the blanks before the 1st. */
-function monthCells(month: string): (string | null)[] {
+export function monthCells(month: string): (string | null)[] {
   const [y = 0, m = 1] = month.split("-").map(Number);
   const blanks = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
   const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return [...Array<null>(blanks).fill(null), ...Array.from({ length: count }, (_, i) => `${month}-${pad(i + 1)}`)];
 }
 
-const MONTH = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", year: "numeric" });
-const FULL_DATE = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" });
+export const MONTH = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", year: "numeric" });
+export const FULL_DATE = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  weekday: "long",
+  month: "long",
+  day: "numeric",
+});
 const SHORT_DATE = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
   weekday: "short",

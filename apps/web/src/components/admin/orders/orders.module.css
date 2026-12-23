@@ -114,6 +114,35 @@
   font-size: 14px;
   font-weight: 400;
 }
+/* Taken out of the order (ADR-090): the line stays, struck through when nothing is left. */
+.items li[data-removed] .qty,
+.items li[data-removed] .itemName {
+  color: var(--a-muted);
+  text-decoration: line-through;
+}
+.takenOut {
+  flex-basis: 100%;
+  color: var(--a-muted);
+  font-size: 14px;
+}
+.itemEnd {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+.takeOut {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--a-muted);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.takeOut:hover {
+  color: var(--a-text);
+}
 .customerNote {
   display: grid;
   gap: 2px;

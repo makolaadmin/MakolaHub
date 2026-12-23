@@ -105,7 +105,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-P-04 | When the division context is ambiguous, the cashier must choose the division; the POS never chooses silently | B | P1 |
 | FR-P-05 | Tap to add; items with options open the options dialog (variants, modifiers, notes, quantity; weight entry for weighed items, ADR-088) | B/R | P1 |
 | FR-P-06 | Cart: adjust quantity, edit options, remove, clear (with confirmation). Lines are grouped by division when more than one is present. Totals come from `api.quote_cart`. | B | P1 |
-| FR-P-07 | Customer step: walk-in (no customer), find a customer by phone (needs `customers.view`), or create one (needs `customers.create`). Order type is walk-in or phone. | B/R | P1 |
+| FR-P-07 | Customer step: walk-in (no customer), find a customer by phone (needs `customers.view`), or create one (needs `customers.create`). Order type is walk-in or phone. Typed in the row above the menu, with the pickup date and time (up to 14 days ahead); a returning phone number links to its saved customer (owner request, 2026-12-22). | B/R | P1 |
 | FR-P-08 | Fulfillment per division group, from the outlet's allowed POS methods. Kitchen = pickup (ASAP or scheduled). Store = handed over at the counter (`counter_handover`, created `completed`). Delivery from the POS is Phase 6. | A (ADR-033) | P1 |
 | FR-P-09 | Payment at P1: the order is submitted **unpaid** (pay at counter / pay at pickup), and the cashier then **records the payment as collected** (cash or card-present, full amount; `pos.payment.record`). Tendered/change, split tender, card-terminal integration and the cash drawer are Phase 6, shown meanwhile as "Coming soon". | B/R | P1 |
 | FR-P-10 | **Submit Order** creates one order with one fulfillment group per division, through the same order core as online orders | B | P1 |
@@ -119,7 +119,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-P-18 | Record cash (tendered, change) and card-present payments; split payments | B | Phase 6 |
 | FR-P-19 | PIN unlock, cashier switching, register sessions, cash drawer, X/Z reports, refunds, email receipts | B | Phase 6 |
 | FR-P-20 | Full Kitchen queue view in the POS. P1 covers live group status in history (FR-P-12). | R | Phase 6 |
-| FR-P-21 | **Unpaid list:** today's unpaid POS orders, with record payment, and void for supervisors (`pos.order.void_unpaid`, with a reason) | A (review F-19) | P1 |
+| FR-P-21 | **Unpaid list:** today's unpaid POS orders, with record payment, and void for supervisors (`pos.order.void_unpaid`, with a reason). A tab of Orders; its own button was removed (owner request, 2026-12-22) | A (review F-19) | P1 |
 | FR-P-22 | **Registered terminal:** the POS works only on tablets paired as POS terminals by a location manager. Orders and payments record the terminal (receipt routing, audit). | A (ADR-031, **proposed**, Q-24) | P1 if approved |
 | FR-P-23 | Print or reprint a customer receipt for an order (`print.reprint`), when printing is enabled | B | 3b |
 
@@ -132,11 +132,12 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-S-01 | Order list for Kitchen fulfillment groups from **every channel**: filter by status, today or date range, channel; search; new-order alert (sound optional) | B | K1 |
 | FR-S-02 | Order detail: items with options and notes, customer contact, fulfillment, payment status, print status, history timeline. For mixed orders only the Kitchen items and the Kitchen share of the amounts are shown, with a note that other items exist. | B | K1 |
 | FR-S-03 | Status actions: Accept → Start preparing → Ready → Completed (picked up / delivered); undo Ready within 5 minutes; cancel a pending group with a reason; "Start now" for a scheduled group | B | K1 |
-| FR-S-04 | *Superseded by FR-K-01 to FR-K-16 (Kitchen Display System).* Screens are set up at `/kitchen/displays` (ADR-059). | — | — |
+| FR-S-04 | *Superseded by FR-K-01 to FR-K-16 (Kitchen Display System).* Screens are set up at `/devices` (ADR-059, ADR-091). | — | — |
 | FR-S-05 | Toggle item availability (86) instantly from the product list or the staff-mode KDS, optionally until a time | B/R | K1 |
 | FR-S-06 | Pause online ordering for N minutes or until reopened | R | K1 |
 | FR-S-07 | Mark pay-at-pickup orders as paid when collecting payment (cash or card at the counter). Handover is refused while unpaid if the outlet requires it (Q-22). | R | K1 |
 | FR-S-08 | Change a group's pickup time or the contact phone before Ready (audited) | A | K1 |
+| FR-S-09 | Take a missing item out of an order before handover (some units, or a weighed line whole), with a reason shown to the customer; cancel one part of a mixed order while the rest carries on. The customer owes only for what is left: the amount due drops, a card payment is refunded the difference automatically, and the customer gets one "your order has changed" email. A mixed order has one ready email, one reminder and one collection deadline (ADR-090) | B | M5.4 ☑ |
 
 ## 6. Kitchen Display System (ADR-028)
 
@@ -151,7 +152,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-K-07 | Disconnection: banner with the last-updated time, actions disabled, timers keep counting; automatic recovery; "n new orders arrived while offline" after recovery | B | K1 |
 | FR-K-08 | New-order chime (enabled once by "Tap to start") and visual highlight; configurable per screen | A | K1 |
 | FR-K-09 | Late highlighting against the prep estimate (warning at 80%, late at 100%); optional read-only "Upcoming" lane for scheduled orders | A | K1 |
-| FR-K-10 | Paired display mode with no staff sign-in (`admin./kds`); the back office sets screens up at `admin./kitchen/displays` and does not show the board (ADR-059, which retired staff mode) | A | K1 |
+| FR-K-10 | Paired display mode with no staff sign-in (`admin./kds`); the back office sets screens up at `admin./devices` and does not show the board (ADR-059, which retired staff mode) | A | K1 |
 | FR-K-11 | Several screens per outlet; per-screen station and channel filters (status stays per group in v1) | B/A | K1 (configuration), stations used when defined |
 | FR-K-12 | Reprint the kitchen ticket from a ticket (`kds.reprint`), when printing is enabled | A | 3b |
 | FR-K-13 | The KDS cannot create, edit or cancel orders, record payments or change the catalogue | B | K1 |

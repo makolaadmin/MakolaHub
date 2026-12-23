@@ -1,8 +1,10 @@
-import type { Metadata } from "next";
-import { StockActivityPage } from "../../../_division/stock-activity";
+import { notFound, redirect } from "next/navigation";
+import { historyTab } from "@/lib/admin/stock";
 
-export const metadata: Metadata = { title: "Stock changes · Makola Admin" };
-
-export default function Page({ params }: PageProps<"/admin/store/stock/[kind]">) {
-  return StockActivityPage({ division: "store", params });
+/** Receiving, Adjustments and Stock counts are tabs of Stock history since ADR-092: old links still arrive. */
+export default async function MovedPage({ params }: PageProps<"/admin/store/stock/[kind]">) {
+  const { kind } = await params;
+  const tab = historyTab(kind);
+  if (tab.slug !== kind) notFound();
+  redirect(`/store/stock/history?show=${tab.slug}`);
 }

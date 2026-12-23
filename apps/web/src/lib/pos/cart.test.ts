@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addLine,
   cartDivisions,
+  fiveWeeks,
   formatWeight,
   itemCount,
   lineCents,
@@ -9,6 +10,7 @@ import {
   methodFor,
   orderPayload,
   parseWeight,
+  readablePhone,
   replaceLine,
   setQuantity,
   toE164,
@@ -248,5 +250,29 @@ describe("selling by weight (ADR-088)", () => {
     expect(lines.map((l) => l.quantity)).toEqual([1.35, 2, 0.8]);
     expect(new Set(lines.map((l) => l.key)).size).toBe(3);
     expect(setQuantity(lines, lines[0]!.key, 0).map((l) => l.quantity)).toEqual([2, 0.8]);
+  });
+});
+
+describe("readablePhone", () => {
+  it("writes a US number the way it is read out, and leaves the rest alone", () => {
+    expect(readablePhone("+17135550142")).toBe("(713) 555-0142");
+    expect(readablePhone("713 555 0142")).toBe("(713) 555-0142");
+    expect(readablePhone("+233201234567")).toBe("+233201234567");
+    expect(readablePhone("713")).toBe("713");
+  });
+});
+
+describe("the pickup calendar's five weeks", () => {
+  // January 2027 starts on a Friday and needs six weeks.
+  const january = [...Array<null>(5).fill(null), ...Array.from({ length: 31 }, (_, i) => `2027-01-${i + 1}`)];
+
+  it("drops the sixth week while early days are offered, and the first when late ones are", () => {
+    expect(fiveWeeks(january, (d) => d === "2027-01-4").at(-1)).toBe("2027-01-30");
+    expect(fiveWeeks(january, (d) => d === "2027-01-31")[0]).toBe("2027-01-3");
+    expect(fiveWeeks(january, (d) => d === "2027-01-31")).toHaveLength(29);
+  });
+
+  it("leaves a shorter month alone", () => {
+    expect(fiveWeeks(january.slice(0, 35), () => false)).toHaveLength(35);
   });
 });

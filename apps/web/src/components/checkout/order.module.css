@@ -308,6 +308,12 @@
 .trailHead span + span {
   color: var(--sf-text-subdued);
 }
+.partNote {
+  margin: 0;
+  color: var(--sf-text-subdued);
+  font-size: 14px;
+  line-height: 20px;
+}
 .cancelled {
   margin: -12px 0 0;
   color: var(--sf-text-subdued);
@@ -459,6 +465,21 @@
   font-size: 13px;
   line-height: 18px;
 }
+/* Taken out (ADR-090): the reason under the name; a line taken out whole is struck through. */
+.itemTaken {
+  color: var(--sf-text-subdued);
+  font-size: 13px;
+  line-height: 18px;
+}
+.item[data-removed] .itemQty,
+.item[data-removed] .itemName,
+.item[data-removed] .itemPrice,
+.part[data-cancelled] .itemQty,
+.part[data-cancelled] .itemName,
+.part[data-cancelled] .itemPrice {
+  color: var(--sf-text-muted);
+  text-decoration: line-through;
+}
 .more summary {
   display: inline-flex;
   align-items: center;
@@ -566,10 +587,25 @@
   font-size: 16px;
   font-weight: 500;
 }
-.totals [data-kind="total"] dd {
+.totals [data-kind="total"] dd,
+.totals [data-kind="now"] dd {
   font-size: 26px;
   font-weight: 800;
   letter-spacing: -0.5px;
+}
+/* The order changed (ADR-090): what it was, struck through, then what it costs now. */
+.totals [data-kind="total"][data-changed] dd {
+  color: var(--sf-text-subdued);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-decoration: line-through;
+}
+.totals [data-kind="now"] {
+  align-items: baseline;
+  color: var(--sf-text);
+  font-size: 16px;
+  font-weight: 500;
 }
 .pay {
   margin: 0;

@@ -36,8 +36,7 @@ function friendly(
 async function rpc(fn: string, args: Record<string, unknown>) {
   const { context } = await requireWorkspace("admin.location");
   const result = await context.client.rpc(fn as never, args as never);
-  revalidatePath("/location");
-  revalidatePath("/kitchen/displays");
+  revalidatePath("/devices");
   return result as { data: unknown; error: { message: string } | null };
 }
 

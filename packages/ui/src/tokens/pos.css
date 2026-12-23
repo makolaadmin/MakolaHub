@@ -33,6 +33,10 @@
   --sel-hover: #1f2328;
   --on-sel: #ffffff;
   --focus-ring: 0 0 0 3px rgb(45 51 57 / 12%);
+  /* A quieter selection (the rail, open shortcuts) and the border of a hovered control. */
+  --sel-soft: var(--sel);
+  --sel-ink: var(--on-sel);
+  --hover-line: var(--sel);
   /* The one action colour */
   --action: #b3261e;
   --action-hover: #961f18;
@@ -110,7 +114,7 @@
   --ui-btn-bg: var(--panel);
   --ui-btn-fg: var(--text);
   --ui-btn-hover-bg: var(--panel);
-  --ui-btn-hover-border: var(--sel);
+  --ui-btn-hover-border: var(--hover-line);
   --ui-primary-bg: var(--sel);
   --ui-primary-fg: var(--on-sel);
   --ui-primary-hover: var(--sel-hover);
@@ -206,6 +210,16 @@
   :where(.theme-pos) * {
     scrollbar-width: thin;
   }
+}
+
+/* The till (owner request, 2026-12-22): what is chosen is Makola red, not slate. The KDS keeps slate. */
+:where(.theme-pos[data-accent="red"]) {
+  --sel: var(--action);
+  --sel-hover: var(--action-hover);
+  --focus-ring: 0 0 0 3px rgb(179 38 30 / 16%);
+  --sel-soft: #faeeee;
+  --sel-ink: #a31010;
+  --hover-line: var(--dim);
 }
 
 /* Makola Dark (§3.2): restaurant-wide option and the KDS default. Soft status

@@ -57,9 +57,11 @@ test("a Store manager sees the Store only", async () => {
   const rail = page.getByRole("navigation", { name: "Admin" });
   await expect(rail.getByRole("link", { name: "Categories" })).toHaveAttribute("href", "/store/categories");
   await expect(rail).not.toContainText("Options & extras");
+  // They manage no devices (ADR-091).
+  await expect(rail).not.toContainText("Devices");
   // One division: no Kitchen / Store switch.
   await expect(page.getByRole("navigation", { name: "Division" })).toHaveCount(0);
-  for (const path of ["/kitchen/products", "/kitchen/orders", "/kitchen/stock", "/kitchen/displays"]) {
+  for (const path of ["/kitchen/products", "/kitchen/orders", "/kitchen/stock", "/devices"]) {
     await page.goto(admin(path));
     await expect(page.getByRole("heading", { name: "You do not have access to this workspace" })).toBeVisible();
   }
@@ -160,7 +162,9 @@ test("its stock is received in the Store", async () => {
     .last()
     .click();
   await expect(row).toContainText("24");
+  // The old address of Receiving opens its tab of Stock history (ADR-092).
   await page.goto(admin("/store/stock/received"));
+  await expect(page).toHaveURL(admin("/store/stock/history?show=received"));
   await expect(page.getByText("Stock changes at the Store, newest first")).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: name })).toContainText("+24");
 });
@@ -181,6 +185,25 @@ test("loose stock is received by weight", async () => {
     .click();
   await expect(row).toContainText("12.35 lb");
   await expect(page.getByText(`12.35 lb ${name} (Per lb) received.`)).toBeVisible();
+});
+
+test("Stock history: every tab stays on its own menu link", async () => {
+  await page.goto(admin("/store/stock"));
+  const menu = page.getByRole("navigation", { name: "Admin" });
+  for (const gone of ["Receiving", "Adjustments", "Stock counts"]) {
+    await expect(menu.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
+  }
+  await menu.getByRole("link", { name: "Stock history" }).click();
+  const weighed = page.getByRole("row").filter({ hasText: name }).filter({ hasText: "Per lb" });
+  // All is first, and a weight says its unit.
+  await expect(weighed).toContainText("+12.35 lb");
+  const tabs = page.getByRole("navigation", { name: "Kind of change" });
+  for (const tab of ["Received", "Adjustments", "Counts", "Sales", "All"]) {
+    await tabs.getByRole("link", { name: tab }).click();
+    await expect(tabs.getByRole("link", { name: tab })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { level: 1, name: "Stock history" })).toBeVisible();
+    await expect(menu.locator('[aria-current="page"]')).toHaveText("Stock history");
+  }
 });
 
 test("a shared product keeps its own price in each division", async () => {
@@ -267,7 +290,7 @@ test("the other Store pages open with the Store's own words", async () => {
     ["/store/ordering", /Where the Store sells/],
     ["/store/promotions", /Promotions/],
     ["/store/reports", /Store sales, counted/],
-    ["/store/stock/counts", /Stock changes at the Store/],
+    ["/store/stock/history", /Stock changes at the Store/],
   ];
   for (const [path, text] of pages) {
     await page.goto(admin(path));

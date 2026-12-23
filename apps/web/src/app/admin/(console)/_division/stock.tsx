@@ -28,8 +28,8 @@ export async function StockPage({ division }: { division: DivisionCode }) {
               Items that track stock. Sales take stock away; you receive, adjust and count here.
             </p>
           </div>
-          <Link className={styles.backLink} href={`/${division}/stock/received`}>
-            Stock changes
+          <Link className={styles.backLink} href={`/${division}/stock/history`}>
+            Stock history
           </Link>
         </header>
         {result?.ok && outlet ? (

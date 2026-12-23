@@ -45,7 +45,7 @@ function isCurrent(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** The most specific link the page sits under: /kitchen/stock/received marks Receiving, not Stock levels too. */
+/** The most specific link the page sits under: /kitchen/stock/history marks Stock history, not Stock levels too. */
 function currentHref(pathname: string, sections: readonly { modules: readonly ResolvedModule[] }[]): string | null {
   let best: string | null = null;
   for (const section of sections) {

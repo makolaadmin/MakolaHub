@@ -39,7 +39,7 @@ export function PosSentCard({ info, order, live, onChange, onNewOrder, onViewOrd
   const timezone = info.location?.timezone ?? "America/Chicago";
   const [paying, setPaying] = useState(false);
   const [change, setChange] = useState<number | null>(null);
-  const owed = order.total_cents - order.paid_cents;
+  const owed = order.due_cents;
   const canPay =
     owed > 0 &&
     order.payment_status !== "voided" &&
@@ -119,6 +119,16 @@ export function PosSentCard({ info, order, live, onChange, onNewOrder, onViewOrd
             </strong>
           </dd>
         </div>
+        {order.owed_cents !== order.total_cents && order.status !== "cancelled" ? (
+          <div>
+            <dt>Owed now</dt>
+            <dd>
+              <strong>
+                <Money cents={order.owed_cents} />
+              </strong>
+            </dd>
+          </div>
+        ) : null}
       </dl>
       {change !== null ? (
         <p className={styles.change} role="status">

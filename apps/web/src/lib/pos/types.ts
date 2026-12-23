@@ -20,7 +20,7 @@ export interface PosOutlet {
   readonly can_override_cutoff: boolean;
   readonly can_record_payment: boolean;
   readonly can_void: boolean;
-  /** ISO times for a later pickup (today and tomorrow, every 15 minutes). */
+  /** ISO times for a later pickup (the next 14 days, every 15 minutes). */
   readonly slots: readonly string[];
 }
 
@@ -124,6 +124,9 @@ export interface PosOrderGroup {
     readonly quantity: number;
     /** "each", or what the quantity weighs in ("lb"). */
     readonly unit: string;
+    /** Units staff took out of the order (ADR-090); a weighed line is taken out whole. */
+    readonly removed_quantity: number;
+    /** The line as ordered, before anything was taken out. */
     readonly line_total_cents: number;
     readonly note: string | null;
     readonly modifiers: readonly string[];
@@ -151,6 +154,10 @@ export interface PosOrder {
   readonly discount_cents: number;
   readonly tax_cents: number;
   readonly total_cents: number;
+  /** What the order costs now: cancelled parts and items taken out are not paid for (ADR-090). */
+  readonly owed_cents: number;
+  /** Still to pay: owed less what was paid and not refunded. The till takes exactly this. */
+  readonly due_cents: number;
   readonly paid_cents: number;
   readonly payments: ReadonlyArray<{
     readonly method: string;

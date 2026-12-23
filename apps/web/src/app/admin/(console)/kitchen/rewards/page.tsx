@@ -9,7 +9,7 @@ import { requireWorkspace } from "@/lib/auth/staff";
 export const metadata: Metadata = { title: "Rewards · Makola Admin" };
 
 /**
- * Admin → Customers → Rewards (M3.5, ADR-079): the Kitchen's points programme. Seen with
+ * Admin → Marketing → Rewards (M3.5, ADR-079): the Kitchen's points programme. Seen with
  * promotions.view, changed with promotions.manage and the authenticator code.
  */
 export default async function RewardsPage() {

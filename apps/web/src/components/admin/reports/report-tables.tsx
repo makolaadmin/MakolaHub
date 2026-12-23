@@ -51,6 +51,11 @@ function minus(currency: string) {
   };
 }
 
+/** A refund's sale: taken out of the order (ADR-090), or on a completed or cancelled part. */
+function saleLabel(r: SalesReport["refunds"]["list"][number]): string {
+  return r.taken_out ? "Item taken out" : r.on_completed_sale ? "Completed" : "Cancelled";
+}
+
 export function reportTabs(report: SalesReport): TabTable[] {
   const m = money(report.outlet.currency);
   const neg = minus(report.outlet.currency);
@@ -162,8 +167,8 @@ export function reportTabs(report: SalesReport): TabTable[] {
       { label: "Order", cell: (r) => r.display_number, csv: (r) => r.order_ref },
       {
         label: "Sale",
-        cell: (r) => (r.on_completed_sale ? "Completed" : "Cancelled"),
-        csv: (r) => (r.on_completed_sale ? "Completed" : "Cancelled"),
+        cell: (r) => saleLabel(r),
+        csv: (r) => saleLabel(r),
       },
       {
         label: "Type",

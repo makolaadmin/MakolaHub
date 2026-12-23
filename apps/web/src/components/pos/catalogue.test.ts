@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PosItem, PosQuote, PosVariant } from "@/lib/pos/types";
-import { addsDirectly, displayPrice, savingLabel, soldOut } from "./catalogue";
+import { addsDirectly, displayPrice, savingLabel, soldOut, searchRank, topCategories } from "./catalogue";
 
 const size = (over: Partial<PosVariant>): PosVariant => ({
   variant_id: "v",
@@ -95,5 +95,31 @@ describe("register tile prices (ADR-079)", () => {
     expect(savingLabel({ ...quote, code: { code: "SAVE5", applied: true, amount_cents: 500 } })).toBe("Code SAVE5");
     expect(savingLabel({ ...quote, reward: { points: 1000, amount_cents: 500 } })).toBe("1,000 points");
     expect(savingLabel(quote)).toBe("Discount");
+  });
+});
+
+describe("searchRank", () => {
+  it("puts names that start with the words typed first, so Enter adds the likely one", () => {
+    const names = ["Beef Fried Rice", "Licorice", "Rice and Beans"];
+    expect([...names].sort((a, b) => searchRank(a, "rice") - searchRank(b, "rice"))).toEqual([
+      "Rice and Beans",
+      "Beef Fried Rice",
+      "Licorice",
+    ]);
+  });
+});
+
+describe("the rail's categories", () => {
+  const list = (codes: string) => [...codes].map((d, i) => ({ id: `${d}${i}`, division_code: d }));
+  const ids = (codes: string) => topCategories(list(codes)).map((c) => c.id);
+
+  it("keeps the first five of one division, in their order", () => {
+    expect(ids("kkkkkkk")).toEqual(["k0", "k1", "k2", "k3", "k4"]);
+    expect(ids("ss")).toEqual(["s0", "s1"]);
+  });
+
+  it("shares the five between two divisions, each division's together", () => {
+    expect(ids("kkkkkkssss")).toEqual(["k0", "k1", "k2", "s6", "s7"]);
+    expect(ids("kkkkkks")).toEqual(["k0", "k1", "k2", "k3", "s6"]);
   });
 });

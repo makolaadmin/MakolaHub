@@ -100,33 +100,27 @@ export interface StockMovement {
 
 export type ActivityKind = "receipt" | "adjustment" | "count" | "sale";
 
-/** Each kind of change has its own page under /kitchen/stock/<slug> and /store/stock/<slug>. */
-export const ACTIVITY_KINDS: ReadonlyArray<{
-  key: ActivityKind;
-  slug: string;
-  label: string;
-  title: string;
-  empty: string;
-}> = [
-  { key: "receipt", slug: "received", label: "Received", title: "Receiving", empty: "No stock received yet." },
-  {
-    key: "adjustment",
-    slug: "adjustments",
-    label: "Adjustments",
-    title: "Adjustments",
-    empty: "No waste or corrections yet.",
-  },
-  { key: "count", slug: "counts", label: "Counts", title: "Stock counts", empty: "No counts yet." },
-  { key: "sale", slug: "sold", label: "Sales", title: "Stock sold", empty: "Nothing tracked has been sold yet." },
-];
-
-export function activityKind(value: unknown): ActivityKind {
-  return ACTIVITY_KINDS.find((k) => k.key === value)?.key ?? "receipt";
+export interface HistoryTab {
+  /** Null: every kind of change. */
+  readonly kind: ActivityKind | null;
+  /** `?show=` on Stock history; the address of the kind's own page before ADR-092. */
+  readonly slug: string;
+  readonly label: string;
+  readonly empty: string;
 }
 
-/** The kind a page slug names, or null for an unknown page. */
-export function kindOfSlug(slug: string): ActivityKind | null {
-  return ACTIVITY_KINDS.find((k) => k.slug === slug)?.key ?? null;
+/** The tabs of Stock history (ADR-092). */
+export const HISTORY_TABS: readonly [HistoryTab, ...HistoryTab[]] = [
+  { kind: null, slug: "all", label: "All", empty: "No stock changes yet." },
+  { kind: "receipt", slug: "received", label: "Received", empty: "No stock received yet." },
+  { kind: "adjustment", slug: "adjustments", label: "Adjustments", empty: "No waste or corrections yet." },
+  { kind: "count", slug: "counts", label: "Counts", empty: "No counts yet." },
+  { kind: "sale", slug: "sold", label: "Sales", empty: "Nothing tracked has been sold yet." },
+];
+
+/** The tab a `?show=` value names; All for none or an unknown one. */
+export function historyTab(slug: unknown): HistoryTab {
+  return HISTORY_TABS.find((t) => t.slug === slug) ?? HISTORY_TABS[0];
 }
 
 type Json = Record<string, unknown>;

@@ -87,7 +87,7 @@ Keys use `module.action[.qualifier]`. **MFA** marks permissions that count only 
 | `settings.view` / `settings.edit` | Outlet settings, hours, fees, prep stations | outlet | / ✔ |
 | `staff.view` | View staff within scope | outlet | |
 | `staff.manage` | Invite, suspend, reset passwords, assign roles. Since ADR-073 it counts only when held everywhere (all divisions and locations): only the admin manages staff | outlet | ✔ |
-| `devices.view` | View devices, health and print status at a location | location | |
+| `devices.view` | Read devices, health and print status at a location. Needed by the two below; by itself it opens no page (ADR-091) | location | |
 | `devices.manage` | Create and pair devices, issue codes, rotate and revoke tokens, configure KDS screens | location | ✔ |
 | `displays.manage` | Add, pair, set up, revoke and delete the Kitchen displays of an outlet; hide tickets from them (ADR-064) | outlet | ✔ |
 | `print.view` | View printers, routes and the print queue | location | |
@@ -408,7 +408,7 @@ A **workspace** is a destination defined in the registry (`@makola/config/worksp
 | `admin.kitchen` | `admin.` `/kitchen` | `admin.access` + any of `catalogue.view`, `orders.view`, `reports.view`, `settings.view`, `staff.view` at a Kitchen outlet | outlet |
 | ~~`admin.kitchen.kds`~~ | ~~`admin.` `/kitchen/kds`~~ (live in M2.6, **removed** by migration 0024, ADR-059: the board runs only on paired screens; Kitchen displays are set up with `admin.location`) | — | — |
 | `admin.store` | `admin.` `/store/…` (M5.1) | as `admin.kitchen`, for a Store outlet | outlet |
-| `admin.location` | `admin.` `/location` (devices, printing) | `admin.access` + `devices.view` or `print.view` | location |
+| `admin.location` | `admin.` `/location`, which opens `/devices` (ADR-091; the page itself needs `devices.manage`, or `displays.manage` at a Kitchen outlet) | `admin.access` + `devices.view` or `print.view` | location |
 | `admin.platform` | `admin.` `/platform` | `admin.access` + `platform.manage` | — |
 | `admin.procurement`, `admin.receiving`, `admin.assets`, `admin.maintenance` | `admin.` paths | `admin.access` + the module's permissions (defined with the module, Q-33; not in the registry yet) | location |
 

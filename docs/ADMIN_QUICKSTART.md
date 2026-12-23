@@ -34,7 +34,7 @@ You land on **Products**. The menu on the left lists every Admin area; the ones 
 3. Pick a **Category**.
 4. **Create product**. You return to the Products table, which confirms the product by name.
 
-**In the Store** (signed in as `smanager`) the same form has **Packs** instead of sizes: a name ("5 lb bag"), a price, and an optional barcode and SKU for each. With a USB scanner, click the Barcode box and scan. New Store products track stock, so receive some under **Inventory → Receiving** before they can be sold. Only fixed packs can be added; loose weighed items stay in the shop. The Products search also finds a scanned barcode.
+**In the Store** (signed in as `smanager`) the same form has **Packs** instead of sizes: a name ("5 lb bag"), a price, and an optional barcode and SKU for each. With a USB scanner, click the Barcode box and scan. New Store products track stock, so receive some under **Inventory → Stock levels** (open the item, then **Receive**) before they can be sold. Only fixed packs can be added; loose weighed items stay in the shop. The Products search also finds a scanned barcode.
 
 To sell loose meat, fish or produce, set **Per** to **lb** beside its price: "8.99 per lb". It sells at the till only, where the cashier types the weight, and its stock is received and counted in lb. **Per** cannot change once saved; remove the row and add another.
 
@@ -51,16 +51,16 @@ It is on the Kitchen menu right away: **http://kitchen.localtest.me:3000**.
 
 ## 4. Pair a kitchen screen
 
-1. Sign in as **gmanager** or **kmanager** (it asks for an authenticator code; the Kitchen manager manages the Kitchen's displays, ADR-064) and open **Orders → Kitchen displays** in the menu.
-2. Choose **Add display**: name it (for example "Pass"), choose Interactive or Display only, Board or List, the orientation, and whether it starts in full screen or kiosk mode.
+1. Sign in as **gmanager** or **kmanager** (it asks for an authenticator code; the Kitchen manager manages the Kitchen's displays, ADR-064) and open **Devices** in the menu.
+2. Choose **Add display** (as gmanager: **Add device** → **Kitchen display**): name it (for example "Pass"), choose Interactive or Display only, Board or List, the orientation, and whether it starts in full screen or kiosk mode.
 3. On the screen, open http://admin.localtest.me:3000/kds/pair and type the 8-character code within 10 minutes.
 4. Tap **Tap to start** to turn on the chime and keep the screen awake.
 
-Admin never shows the board itself. Use **Manage** on a display to change its settings, get a new code or revoke it; the **Queue** tab to hide a ticket nobody marked served; **Settings** for when tickets turn amber and red, and the **missed-order alert** (an email to chosen staff when an order is not accepted after N minutes; locally it lands in Mailpit). Only a location manager (gmanager) can add displays; kmanager sees the page as view only.
+Admin never shows the board itself. Use **Manage** on a display to change its settings, get a new code or revoke it; the order's **⋯** menu on **Orders** to hide a ticket nobody marked served; **Kitchen settings** for when tickets turn amber and red, and the **missed-order alert** (an email to chosen staff when an order is not accepted after N minutes; locally it lands in Mailpit). A Kitchen manager (kmanager) sees the Kitchen's displays only; a location manager (gmanager) or an admin also sees the tills, with a filter by type (ADR-091).
 
 ## 5. Set up a till and sell
 
-1. Signed in as **gmanager**, open **Devices** and choose **Add POS till**. Name it (for example "Front till").
+1. Signed in as **gmanager**, open **Devices** and choose **Add device** → **POS till**. Name it (for example "Front till").
 2. On the computer or tablet that will be the till, open http://pos.localtest.me:3000/pair and type the code.
 3. Sign in there as a cashier:
 
@@ -72,7 +72,7 @@ Admin never shows the board itself. Use **Manage** on a display to change its se
 
 Managers can sell too (`kmanager` the Kitchen, `smanager` the Store, `gmanager` both), with their authenticator code (ADR-087).
 
-Tap dishes to fill the cart, then **Checkout** and **Place Order**. Take payment on the next card, or later from **Unpaid**. To add to an order the kitchen has not finished, open it in **Orders** and choose **Add items**: the extra items go as their own ticket, "Add-on to 1042", paid on their own. After 10 idle minutes the register locks; the cashier's password opens it again. To disconnect a till, use **Revoke** on its row in Devices.
+Tap dishes to fill the cart, then **Checkout** and **Place Order**. Take payment on the next card, or later from **Orders → Unpaid**. To add to an order the kitchen has not finished, open it in **Orders** and choose **Add items**: the extra items go as their own ticket, "Add-on to 1042", paid on their own. After 10 idle minutes the register locks; the cashier's password opens it again. To disconnect a till, use **Revoke** on its row in Devices.
 
 For something sold by weight (Goat Meat in the demo), weigh it on your scale, tap the item, type the weight and press **Add to Order**. Tap the weight in the cart to correct it.
 
@@ -86,7 +86,7 @@ Signed in as **kmanager** (with the authenticator code), open **Location → Bus
 
 ## 7. Customers
 
-Signed in as **kmanager** (with the authenticator code), open **Customers → Customers**, search by name, email or phone and open a customer: their Kitchen orders, a summary, and staff notes every division sees. **Edit contact** corrects a name, phone or (for a guest) email; an account's email is its sign-in address, which only the customer changes. **Block online orders** (with a reason) stops them ordering on the website, as an account or as a guest with the same email; the till still serves them. A guest who later signs up and confirms the email finds their guest orders in **My orders**. `kstaff` sees customers read-only.
+Signed in as **kmanager** (with the authenticator code), open **Marketing → Customers**, search by name, email or phone and open a customer: their Kitchen orders, a summary, and staff notes every division sees. **Edit contact** corrects a name, phone or (for a guest) email; an account's email is its sign-in address, which only the customer changes. **Block online orders** (with a reason) stops them ordering on the website, as an account or as a guest with the same email; the till still serves them. A guest who later signs up and confirms the email finds their guest orders in **My orders**. `kstaff` sees customers read-only.
 
 ## 8. Staff
 
@@ -102,12 +102,12 @@ Signed in as **kmanager** (with the authenticator code), open **Finance → Repo
 
 ## 10. Promotions and rewards
 
-Signed in as **kmanager** (with the authenticator code), open **Customers → Promotions**.
+Signed in as **kmanager** (with the authenticator code), open **Marketing → Promotions**.
 - **New offer:** a name customers see (for example Lunch deal), % or $ off, and which dishes. The menu and the till show the new price at once.
 - **Promo codes → New code:** a code such as WELCOME5, the saving, and optional limits. Customers type it at checkout; cashiers type it in the till's checkout. An order takes a code or points, not both, and a code is only used when it saves more than the offers.
 - **Menu banners → New banner:** a headline, one line, a wide photo and an optional button to a dish or a category. Up to three are on at once. To change their order, use **Move up** and **Move down** in a banner's menu.
 
-To start points, open **Customers → Rewards**, turn **Rewards on** and choose the rates. Signed-in customers then earn points when their order is handed over. A reward can be used with offers but not with a promo code, and points lapse after 12 months without an order. A customer's points, and **Adjust points**, are on their page under **Customers**. `kstaff` sees promotions read-only.
+To start points, open **Marketing → Rewards**, turn **Rewards on** and choose the rates. Signed-in customers then earn points when their order is handed over. A reward can be used with offers but not with a promo code, and points lapse after 12 months without an order. A customer's points, and **Adjust points**, are on their page under **Customers**. `kstaff` sees promotions read-only.
 
 ## 11. Stock
 
@@ -119,7 +119,7 @@ Signed in as **kmanager** (with the authenticator code), open **Inventory → St
 - **Count** with the number on the shelf: the difference is recorded for you.
 - **Low-stock line:** the item shows as Low at or under it.
 
-Sales take stock away by themselves. **Receiving**, **Adjustments** and **Stock counts** list every change.
+Sales take stock away by themselves. **Stock history** lists every change, with tabs for Received, Adjustments, Counts and Sales.
 
 ## 12. Audit log
 

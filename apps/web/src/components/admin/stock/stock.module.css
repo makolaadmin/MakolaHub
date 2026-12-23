@@ -38,8 +38,7 @@
 
 .tab[aria-selected="true"],
 .tab[aria-current="page"] {
-  color: var(--a-text);
-  font-weight: 700;
+  color: var(--a-text); /* the same weight, so choosing a tab moves none of the others */
 }
 
 .tab[aria-selected="true"]::after,

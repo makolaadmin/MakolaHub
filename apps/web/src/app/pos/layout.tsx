@@ -17,7 +17,9 @@ export default async function Layout({ children }: { children: React.ReactNode }
   await connection();
   return (
     <html lang="en" className={`${figtree.variable} ${barlow.variable}`}>
-      <body className={`theme-pos ${styles.app}`}>{children}</body>
+      <body className={`theme-pos ${styles.app}`} data-accent="red">
+        {children}
+      </body>
     </html>
   );
 }

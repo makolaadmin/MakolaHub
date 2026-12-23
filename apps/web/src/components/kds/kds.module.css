@@ -416,6 +416,14 @@
   font-weight: 600;
 }
 
+/* Taken out of the order (ADR-090): small and muted, so nobody makes or packs it. */
+.removed {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .modifier {
   padding-left: 18px;
   font-size: 15px;

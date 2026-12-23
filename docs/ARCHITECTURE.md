@@ -242,7 +242,7 @@ The online checkout, the POS register and future integrations are three callers 
   - nightly stock snapshot (Phase 5).
 
 ### 5.6 Local hardware and KDS
-The KDS is a route tree in `apps/web` (`admin./kds` for paired screens; `admin./kitchen/displays` sets them up, ADR-059). The Local Bridge is a separate deployable (`apps/bridge`), proposed in ADR-029. Both are specified in [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md). Neither has any path that creates orders.
+The KDS is a route tree in `apps/web` (`admin./kds` for paired screens; `admin./devices` sets them up, ADR-059, ADR-091). The Local Bridge is a separate deployable (`apps/bridge`), proposed in ADR-029. Both are specified in [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md). Neither has any path that creates orders.
 
 ## 6. Frontend architecture
 

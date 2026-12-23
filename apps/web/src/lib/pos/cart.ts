@@ -156,10 +156,19 @@ export function methodFor(outlet: PosOutlet, orderType: OrderType): PosMethod | 
   return null;
 }
 
+/** The pickup times every one of these outlets offers; null when there is nothing to collect later. */
+export function sharedSlots(outlets: readonly PosOutlet[]): readonly string[] | null {
+  const [first, ...others] = outlets.map((o) => o.slots);
+  if (!first) return null;
+  if (!others.length) return first;
+  const sets = others.map((slots) => new Set(slots));
+  return first.filter((slot) => sets.every((set) => set.has(slot)));
+}
+
 export interface CustomerChoice {
   /** An existing customer, found by phone or name. */
   readonly id?: string;
-  /** A new customer: created by the order (needs customers.create). */
+  /** A new customer: created by the order (needs customers.create). With `id`, the name for this order only. */
   readonly name?: string;
   readonly phone?: string;
   readonly email?: string;
@@ -209,7 +218,7 @@ export function orderPayload(
     ...(customer
       ? {
           customer: customer.id
-            ? { id: customer.id }
+            ? { id: customer.id, ...(customer.name?.trim() ? { name: customer.name.trim() } : {}) }
             : {
                 ...(customer.name?.trim() ? { name: customer.name.trim() } : {}),
                 ...(customer.phone ? { phone: customer.phone } : {}),
@@ -245,4 +254,21 @@ export function toE164(raw: string): string | null {
   if (digits.length === 10) return `+1${digits}`;
   if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
   return null;
+}
+
+/** A US number the way it is read out: "(713) 555-0142". Anything else stays as it is. */
+export function readablePhone(raw: string): string {
+  const us = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(toE164(raw) ?? "");
+  return us ? `(${us[1]}) ${us[2]}-${us[3]}` : raw;
+}
+
+/**
+ * A month's days (null before the 1st) in at most five weeks, so the pickup calendar keeps one
+ * height. A sixth week is dropped, or the first when the last has days to choose: pickup is
+ * offered 14 days ahead, so never in both.
+ */
+export function fiveWeeks(cells: readonly (string | null)[], canChoose: (day: string) => boolean): (string | null)[] {
+  if (cells.length <= 35) return [...cells];
+  const lastWeekOffered = cells.slice(35).some((day) => day !== null && canChoose(day));
+  return lastWeekOffered ? cells.slice(7) : cells.slice(0, 35);
 }

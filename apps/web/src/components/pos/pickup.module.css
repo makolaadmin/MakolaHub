@@ -1,0 +1,216 @@
+/* Pickup date and time on the till (PosPickup): compact, after the owner's OrderDesk. What is
+   chosen is red. `dialog.` outranks the shared dialog's full-screen form on small windows. */
+
+dialog.dialog {
+  width: min(600px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  border-radius: var(--ui-radius-lg);
+}
+
+.dialog header {
+  align-items: center;
+  padding: 10px 10px 6px 20px;
+  border-bottom: 0;
+}
+
+.dialog header h2 {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.dialog header + div {
+  padding: 4px 20px 16px;
+}
+
+.dialog footer {
+  padding: 12px 20px;
+}
+
+.dialog footer button:last-child {
+  font-weight: 600;
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 28px;
+}
+
+.calendar {
+  display: grid;
+  gap: 8px;
+}
+
+.monthRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.arrow {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--btn-line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.arrow svg {
+  width: 18px;
+  height: 18px;
+}
+
+.arrow:disabled {
+  border-color: var(--line-soft);
+  color: var(--dim);
+  cursor: default;
+}
+
+/* Always five weeks tall (fiveWeeks), so another month moves nothing. Days are 36px with room between them. */
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, 36px);
+  grid-template-rows: 28px repeat(5, 36px);
+  gap: 5px 8px;
+}
+
+.weekday {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 28px;
+  text-align: center;
+}
+
+.day {
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: 400 14px/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.day[data-today] {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.day:disabled {
+  color: var(--dim);
+  cursor: default;
+}
+
+.quick,
+.list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.time {
+  height: 38px;
+  padding: 0 8px;
+  border: 1px solid var(--btn-line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: 400 14px/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.time:disabled {
+  border-color: var(--line-soft);
+  color: var(--dim);
+  cursor: default;
+}
+
+.day:hover:not(:disabled, [aria-pressed="true"]),
+.time:hover:not(:disabled, [aria-pressed="true"]),
+.arrow:hover:not(:disabled) {
+  background: var(--gray-1);
+}
+
+.day[aria-pressed="true"],
+.time[aria-pressed="true"] {
+  border-color: var(--sel);
+  background: var(--sel);
+  color: var(--on-sel);
+  font-weight: 600;
+}
+
+/* The day itself is filled above them: the shortcut to it is only tinted. */
+.quick .time[aria-pressed="true"] {
+  background: var(--sel-soft);
+  color: var(--sel-ink);
+}
+
+.day:focus-visible,
+.time:focus-visible,
+.arrow:focus-visible {
+  outline: 2px solid var(--ui-focus-color);
+  outline-offset: 1px;
+}
+
+/* As tall as the calendar; only the list scrolls. */
+.times {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  contain: size;
+}
+
+.dayName {
+  flex: none;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 36px;
+}
+
+.list {
+  position: relative;
+  flex: 0 1 272px; /* six whole rows */
+  align-content: start;
+  min-height: 0;
+  padding: 2px 4px 2px 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+/* A phone: the times under the calendar. */
+@media (max-width: 560px) {
+  .panel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .calendar {
+    justify-items: center;
+  }
+
+  .monthRow,
+  .quick {
+    width: 300px;
+  }
+
+  .times {
+    height: 180px;
+  }
+}

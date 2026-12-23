@@ -14,21 +14,17 @@ import {
   Gift,
   HandCoins,
   HeartHandshake,
+  History,
   KeyRound,
   Landmark,
   LayoutDashboard,
   LineChart,
-  ListChecks,
-  ListOrdered,
   MapPin,
   MonitorSmartphone,
   Package,
-  PackageCheck,
-  Printer,
   ReceiptText,
   ScrollText,
   Settings,
-  SlidersHorizontal,
   Store,
   Tags,
   Truck,
@@ -39,11 +35,12 @@ import {
   Wrench,
 } from "lucide-react";
 import type { DivisionCode, WorkspaceKey } from "@makola/config";
+import { mayOpenDevices } from "./devices/scope";
 
 /**
  * The modules of Makola Admin, in sidebar order (ADR-050, regrouped by ADR-060).
  * Groups follow the job, not the division: Dashboard and Orders at the top, then
- * Catalogue, Customers, Inventory,
+ * Catalogue, Marketing, Inventory,
  * Finance, Devices, Location, Facilities, Administration. The division (Kitchen or Store) is a
  * switch in the top bar; a module that belongs to a division names its page per
  * division in `byDivision` and is authorized by that division's workspace
@@ -64,13 +61,15 @@ export interface AdminModule {
   readonly workspace?: WorkspaceKey;
   /** The page of this module for each division; the division's workspace authorizes it. */
   readonly byDivision?: Partial<Record<DivisionCode, string>>;
-  /** Never for the Store (dish options, kitchen screens), so it is not listed there. */
+  /** Never for the Store (dish options), so it is not listed there. */
   readonly kitchenOnly?: boolean;
   /** One page for every division (`href`), shown under whichever division is chosen. */
   readonly everyDivision?: boolean;
   readonly soon?: boolean;
   /** Any one of these opens the page (ADR-082); without it, the workspace alone decides. */
   readonly permission?: readonly string[];
+  /** For a page outside the divisions with a rule of its own: who may open it. */
+  readonly opens?: (permissions: DivisionPermissions) => boolean;
 }
 
 /** What the caller may do in each division, from `api.my_access`. */
@@ -120,7 +119,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     ],
   },
   {
-    group: { label: "Customers", icon: HeartHandshake },
+    group: { label: "Marketing", icon: HeartHandshake },
     modules: [
       // Every customer, one list for both divisions; order history is the caller's
       // own outlets' (M3.2, ADR-072).
@@ -146,27 +145,16 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         byDivision: { kitchen: "/kitchen/stock", store: "/store/stock" },
         permission: ["inventory.view"],
       },
+      // What changed it: received, adjusted, counted, sold, as tabs of one page (ADR-092).
+      {
+        label: "Stock history",
+        icon: History,
+        byDivision: { kitchen: "/kitchen/stock/history", store: "/store/stock/history" },
+        permission: ["inventory.view"],
+      },
       { label: "Suppliers", icon: Truck, soon: true },
       { label: "Purchase orders", icon: ClipboardList, soon: true },
-      {
-        label: "Receiving",
-        icon: PackageCheck,
-        byDivision: { kitchen: "/kitchen/stock/received", store: "/store/stock/received" },
-        permission: ["inventory.view"],
-      },
       { label: "Transfers", icon: ArrowLeftRight, soon: true },
-      {
-        label: "Adjustments",
-        icon: SlidersHorizontal,
-        byDivision: { kitchen: "/kitchen/stock/adjustments", store: "/store/stock/adjustments" },
-        permission: ["inventory.view"],
-      },
-      {
-        label: "Stock counts",
-        icon: ListChecks,
-        byDivision: { kitchen: "/kitchen/stock/counts", store: "/store/stock/counts" },
-        permission: ["inventory.view"],
-      },
     ],
   },
   {
@@ -186,16 +174,16 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     ],
   },
   {
-    group: { label: "Devices", icon: MonitorSmartphone },
+    // One page for every device, so a link of its own, not a group (ADR-091).
+    group: null,
     modules: [
       {
-        label: "Kitchen displays",
-        icon: ListOrdered,
-        href: "/kitchen/displays",
+        label: "Devices",
+        icon: MonitorSmartphone,
+        href: "/devices",
         workspace: "admin.location",
-        kitchenOnly: true,
+        opens: mayOpenDevices,
       },
-      { label: "Printers and devices", icon: Printer, href: "/location", workspace: "admin.location" },
     ],
   },
   {
@@ -322,6 +310,7 @@ export function visibleSections(
       .filter((m) => {
         const page = division && m.byDivision ? m.byDivision[division] : m.href;
         if (!page) return mine.has("settings.view");
+        if (m.opens) return m.opens(permissions);
         return !m.permission || m.permission.some((p) => mine.has(p));
       })
       .map((m) => resolveModule(m, division))
@@ -342,7 +331,7 @@ export function switchTarget(pathname: string, to: DivisionCode): string {
   }
   const from = divisionOfPath(pathname);
   if (from) {
-    // The most specific page: /kitchen/stock/counts is Stock counts, not Stock levels.
+    // The most specific page: /kitchen/stock/history is Stock history, not Stock levels.
     const here = ADMIN_SECTIONS.flatMap((s) => s.modules)
       .map((m) => m.byDivision)
       .filter((pages) => {

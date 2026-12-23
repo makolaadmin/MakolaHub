@@ -328,7 +328,8 @@ ALTER TYPE "public"."record_origin" OWNER TO "postgres";
 CREATE TYPE "public"."refund_kind" AS ENUM (
     'late_payment',
     'staff',
-    'provider'
+    'provider',
+    'order_change'
 );
 
 
@@ -1229,10 +1230,14 @@ begin
     raise exception 'MAKOLA_INVALID_INPUT: limit must be 1–100' using errcode = 'P0001';
   end if;
   -- A row whose order or group is gone from the waiting state is withdrawn, not sent.
+  -- Since ADR-090 these are per order (no group): withdrawn once the order is no longer all ready.
   update public.notification_outbox n set status = 'withdrawn'
   where n.status = 'queued' and n.kind in ('order_ready', 'pickup_reminder')
-    and exists (select 1 from public.fulfillment_groups g
-                where g.id = n.fulfillment_group_id and g.status <> 'ready');
+    and ((n.fulfillment_group_id is not null
+          and exists (select 1 from public.fulfillment_groups g
+                      where g.id = n.fulfillment_group_id and g.status <> 'ready'))
+         or (n.fulfillment_group_id is null and n.order_id is not null
+             and not exists (select 1 from private.order_collection(n.order_id))));
   update public.notification_outbox n set status = 'withdrawn'
   where n.status = 'queued' and n.kind = 'kitchen_missed_order'
     and exists (select 1 from public.fulfillment_groups g
@@ -2531,7 +2536,11 @@ begin
     from (
       select o.placed_at, jsonb_build_object(
         'order_ref', o.order_ref, 'display_number', o.display_number, 'status', o.status,
-        'payment_status', o.payment_status, 'placed_at', o.placed_at, 'total_cents', o.total_cents,
+        'payment_status', o.payment_status, 'placed_at', o.placed_at,
+        -- What it costs now; a cancelled order keeps the total it had.
+        'total_cents', case when exists (select 1 from public.fulfillment_groups g
+                                         where g.order_id = o.id and (g.status <> 'cancelled' or g.charge_kept))
+                            then private.order_owed_cents(o.id) else o.total_cents end,
         'item_count', (select coalesce(sum(i.quantity), 0) from public.order_items i
                        join public.fulfillment_groups g on g.id = i.fulfillment_group_id where g.order_id = o.id),
         'summary', (select string_agg(i.product_name, ', ' order by g.label, i.line_number)
@@ -2731,6 +2740,7 @@ begin
     'pay_online', v_order.pay_online,
     'payment_status', v_order.payment_status,
     'total_cents', v_order.total_cents,
+    'owed_cents', private.order_owed_cents(v_order.id),
     'payments', (select coalesce(jsonb_agg(jsonb_build_object(
                    'id', p.id, 'method', p.method, 'status', p.status, 'amount_cents', p.amount_cents,
                    'currency', p.currency, 'card_brand', p.card_brand, 'card_last4', p.card_last4, 'wallet', p.wallet,
@@ -2742,6 +2752,8 @@ begin
     'refunds', (select coalesce(jsonb_agg(jsonb_build_object(
                   'id', r.id, 'kind', r.kind, 'status', r.status, 'amount_cents', r.amount_cents,
                   'currency', r.currency, 'reason', r.reason, 'failure_message', r.failure_message,
+                  'part', (select d.name from public.fulfillment_groups g join public.divisions d on d.id = g.division_id
+                           where g.id = r.fulfillment_group_id),
                   'requested_by', (select s.display_name from public.staff_members s where s.id = r.requested_by_staff_id),
                   'created_at', r.created_at, 'settled_at', r.settled_at,
                   'attempts', a.attempts, 'last_error', a.last_error,
@@ -2755,7 +2767,20 @@ begin
                  from public.payment_disputes d where d.order_id = p_order_id),
     'refundable_cents', case when v_card.id is null then 0
                              else greatest(v_card.amount_cents - private.refund_committed(v_card.id), 0) end,
-    'can_refund', v_card.id is not null and v_outlets <@ private.my_outlets('payments.refund')
+    'can_refund', v_card.id is not null and v_outlets <@ private.my_outlets('payments.refund'),
+    -- The parts this person may refund on their own (ADR-090): each up to what it still holds.
+    'refundable_parts', case when v_card.id is null then '[]'::jsonb else (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'group_id', g.id, 'division', d.name,
+               'refundable_cents', greatest(least(
+                 v_card.amount_cents - private.refund_committed(v_card.id),
+                 g.total_cents - (select r.total_cents from private.group_removed(g.id) r)
+                 - coalesce((select sum(f.amount_cents) from public.refunds f
+                             where f.fulfillment_group_id = g.id and f.order_item_removal_id is null
+                               and f.status in ('requested', 'sent', 'succeeded')), 0)), 0))
+             order by g.label), '[]'::jsonb)
+      from public.fulfillment_groups g join public.divisions d on d.id = g.division_id
+      where g.order_id = p_order_id and g.division_location_id = any (private.my_outlets('payments.refund'))) end
   );
 end;
 $$;
@@ -2793,6 +2818,9 @@ begin
     'released_at', v_group.released_at,
     'started_at', v_group.started_at,
     'cancel_reason', v_group.cancel_reason,
+    'collect_by', private.collect_by(v_group),
+    'paid_at_counter', exists (select 1 from public.payments p where p.order_id = v_order.id
+                               and p.status = 'succeeded' and p.method <> 'card_online'),
     'contact_name', v_order.contact_name,
     'contact_phone', v_order.contact_phone_e164,
     'customer_note', v_order.customer_note,
@@ -2810,8 +2838,7 @@ begin
                         and v_order.payment_status in ('unpaid', 'pending', 'partially_paid')
                         and v_outlets <@ private.my_outlets('orders.fulfill'),
     'amount_due_cents', case when v_outlets <@ private.my_outlets('orders.fulfill') then
-                          v_order.total_cents - (select coalesce(sum(p.amount_cents), 0) from public.payments p
-                                                 where p.order_id = v_order.id and p.status = 'succeeded') end,
+                          private.order_due_cents(v_order.id) end,
     'require_payment_before_handover', (select dl.require_payment_before_handover from public.division_locations dl
                                         where dl.id = v_group.division_location_id),
     'can', jsonb_build_object(
@@ -3685,12 +3712,12 @@ begin
         'can_override_cutoff', private.has_permission('pos.order.override_cutoff', dl.id),
         'can_record_payment', private.has_permission('pos.payment.record', dl.id),
         'can_void', private.has_permission('pos.order.void_unpaid', dl.id),
-        -- Later pickup times today and tomorrow, from the longest prep time, every 15 minutes.
+        -- Pickup times for the next 14 days, from the longest prep time, every 15 minutes.
         'slots', (select coalesce(jsonb_agg(to_jsonb(t) order by t), '[]'::jsonb)
                   from generate_series(
                          to_timestamp(ceil(extract(epoch from now() + make_interval(mins => dl.prep_minutes_max)) / 900)
                                       * 900),
-                         now() + interval '36 hours', interval '15 minutes') t
+                         now() + interval '14 days', interval '15 minutes') t
                   where 'pickup'::public.fulfillment_method = any (dl.allowed_pos_methods) and private.outlet_is_open(dl.id, t)))
         order by d.code)
       from public.division_locations dl
@@ -4035,8 +4062,8 @@ begin
     raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: this order is waiting for its online payment' using errcode = 'P0001';
   end if;
 
-  select v_order.total_cents - coalesce(sum(amount_cents) filter (where status = 'succeeded'), 0)
-  into v_outstanding from public.payments where order_id = p_order_id;
+  -- What is owed now: cancelled parts and items taken out are not paid for (ADR-090).
+  v_outstanding := private.order_due_cents(p_order_id);
   if v_outstanding <= 0 then
     raise exception 'MAKOLA_INVALID_INPUT: the order is already paid' using errcode = 'P0001';
   end if;
@@ -4307,6 +4334,125 @@ $$;
 ALTER FUNCTION "api"."release_group_now"("p_group_id" "uuid", "p_expected_version" integer) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."remove_order_item"("p_item_id" "uuid", "p_quantity" numeric, "p_reason" "text", "p_expected_version" integer) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_staff uuid := private.my_staff_id();
+  v_item public.order_items;
+  v_group public.fulfillment_groups;
+  v_order public.orders;
+  v_reason text := btrim(coalesce(p_reason, ''));
+  v_done numeric;
+  v_left numeric;
+  v_after numeric;
+  v_disc bigint := 0;
+  v_sub bigint;
+  v_off bigint;
+  v_tax bigint;
+  v_id uuid;
+  v_actor record;
+  v_refund bigint;
+  v_label text;
+begin
+  if v_staff is null then
+    raise exception 'MAKOLA_FORBIDDEN: staff only' using errcode = 'P0001';
+  end if;
+  select * into v_item from public.order_items where id = p_item_id;
+  select * into v_group from public.fulfillment_groups where id = v_item.fulfillment_group_id for update;
+  if v_group.id is null or not private.has_permission('orders.view', v_group.division_location_id) then
+    raise exception 'MAKOLA_FORBIDDEN: no such item' using errcode = 'P0001';
+  end if;
+  if not private.has_permission('orders.fulfill', v_group.division_location_id) then
+    raise exception 'MAKOLA_FORBIDDEN: you cannot change this order' using errcode = 'P0001';
+  end if;
+  if p_expected_version is distinct from v_group.version then
+    raise exception 'MAKOLA_STALE: group % is % at version %', v_group.label, v_group.status, v_group.version
+      using errcode = 'P0001',
+            detail = jsonb_build_object('status', v_group.status, 'version', v_group.version)::text;
+  end if;
+  if v_group.status not in ('held', 'pending', 'accepted', 'preparing', 'ready') then
+    raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: this part is already handed over or cancelled' using errcode = 'P0001';
+  end if;
+  if v_group.hold_reason = 'awaiting_payment' then
+    raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: this order is waiting for its online payment' using errcode = 'P0001';
+  end if;
+  if char_length(v_reason) not between 3 and 300 then
+    raise exception 'MAKOLA_INVALID_INPUT: give a reason (3–300 characters)' using errcode = 'P0001';
+  end if;
+
+  select * into v_order from public.orders where id = v_group.order_id for update;
+  if exists (select 1 from public.payments p
+             where p.order_id = v_order.id and p.status = 'succeeded' and p.method <> 'card_online') then
+    raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: this order is already paid at the counter, so nothing can be taken out'
+      using errcode = 'P0001';
+  end if;
+
+  select coalesce(sum(r.quantity), 0) into v_done from public.order_item_removals r where r.order_item_id = v_item.id;
+  v_left := v_item.quantity - v_done;
+  if v_left <= 0 then
+    raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: this item is already taken out' using errcode = 'P0001';
+  end if;
+  if p_quantity is null or p_quantity <= 0 or p_quantity > v_left then
+    raise exception 'MAKOLA_INVALID_INPUT: take out between 1 and % of this item', v_left using errcode = 'P0001';
+  end if;
+  if v_item.unit_of_measure = 'each' and p_quantity <> trunc(p_quantity) then
+    raise exception 'MAKOLA_INVALID_INPUT: take out whole items' using errcode = 'P0001';
+  end if;
+  if v_item.unit_of_measure <> 'each' and p_quantity <> v_left then
+    raise exception 'MAKOLA_INVALID_INPUT: an item sold by weight is taken out whole' using errcode = 'P0001';
+  end if;
+  if not exists (
+    select 1 from public.order_items i
+    where i.fulfillment_group_id = v_group.id
+      and i.quantity - coalesce((select sum(r.quantity) from public.order_item_removals r where r.order_item_id = i.id), 0)
+          - case when i.id = v_item.id then p_quantity else 0 end > 0) then
+    raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: nothing would be left in this part: cancel it instead'
+      using errcode = 'P0001';
+  end if;
+
+  -- The line's amounts for the units taken out so far, less those already taken out.
+  v_after := v_done + p_quantity;
+  v_disc := v_item.line_discount_cents + v_item.order_discount_alloc_cents;
+  v_sub := round(v_item.line_subtotal_cents * v_after / v_item.quantity)
+           - round(v_item.line_subtotal_cents * v_done / v_item.quantity);
+  v_off := round(v_disc * v_after / v_item.quantity) - round(v_disc * v_done / v_item.quantity);
+  v_tax := round(v_item.tax_cents * v_after / v_item.quantity) - round(v_item.tax_cents * v_done / v_item.quantity);
+
+  insert into public.order_item_removals (order_id, fulfillment_group_id, order_item_id, quantity, subtotal_cents,
+                                          discount_cents, tax_cents, total_cents, reason, staff_id)
+  values (v_order.id, v_group.id, v_item.id, p_quantity, v_sub, v_off, v_tax, v_sub - v_off + v_tax, v_reason, v_staff)
+  returning id into v_id;
+
+  update public.fulfillment_groups set version = version + 1 where id = v_group.id returning * into v_group;
+
+  v_label := case when v_item.unit_of_measure = 'each' then trim(to_char(p_quantity, 'FM999990')) || ' × '
+                  else '' end || v_item.product_name
+             || case when v_item.variant_name <> 'Regular' then ' (' || v_item.variant_name || ')' else '' end;
+  select * into v_actor from private.event_actor();
+  insert into public.order_events (order_id, fulfillment_group_id, event_type, actor_kind, actor_id, device_id, note)
+  values (v_order.id, v_group.id, 'item_removed', v_actor.actor_kind, v_actor.actor_id, v_actor.device_id,
+          left(v_label || ': ' || v_reason, 300));
+  perform private.audit('order.item_removed', 'order_item', v_item.id,
+                        jsonb_build_object('quantity', v_left),
+                        jsonb_build_object('removed', p_quantity, 'total_cents', v_sub - v_off + v_tax,
+                                           'reason', v_reason, 'order_id', v_order.id),
+                        v_group.division_id, v_order.location_id);
+
+  v_refund := private.refund_excess(v_order.id, v_group.id, v_id, 'Taken out: ' || v_label);
+  perform private.refresh_payment_status(v_order.id);
+  perform private.queue_order_adjusted(v_order.id);
+  perform private.signal_group(v_group.id);
+  return jsonb_build_object('removal_id', v_id, 'group_id', v_group.id, 'version', v_group.version,
+                            'total_cents', v_sub - v_off + v_tax, 'refund_cents', v_refund);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."remove_order_item"("p_item_id" "uuid", "p_quantity" numeric, "p_reason" "text", "p_expected_version" integer) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."rename_device"("p_device_id" "uuid", "p_name" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -4375,13 +4521,14 @@ $$;
 ALTER FUNCTION "api"."request_device_rotation"("p_device_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "api"."request_refund"("p_order_id" "uuid", "p_reason" "text") RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "api"."request_refund"("p_order_id" "uuid", "p_reason" "text", "p_group_id" "uuid" DEFAULT NULL::"uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
 declare
   v_reason text := btrim(coalesce(p_reason, ''));
   v_outlets uuid[];
+  v_group public.fulfillment_groups;
   v_order public.orders;
   v_pay public.payments;
   v_remaining bigint;
@@ -4390,7 +4537,12 @@ begin
   if private.my_staff_id() is null then
     raise exception 'MAKOLA_FORBIDDEN: staff only' using errcode = 'P0001';
   end if;
-  select array_agg(division_location_id) into v_outlets from public.fulfillment_groups where order_id = p_order_id;
+  if p_group_id is null then
+    select array_agg(division_location_id) into v_outlets from public.fulfillment_groups where order_id = p_order_id;
+  else
+    select * into v_group from public.fulfillment_groups where id = p_group_id and order_id = p_order_id;
+    v_outlets := case when v_group.id is null then null else array[v_group.division_location_id] end;
+  end if;
   if v_outlets is null or not v_outlets <@ private.my_outlets('payments.refund') then
     raise exception 'MAKOLA_FORBIDDEN: refunds need payments.refund for this order' using errcode = 'P0001';
   end if;
@@ -4409,14 +4561,24 @@ begin
     raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: this order has no card payment to refund' using errcode = 'P0001';
   end if;
   v_remaining := v_pay.amount_cents - private.refund_committed(v_pay.id);
+  if v_group.id is not null then
+    -- The part's own total, less what was taken out of it and what was refunded for it.
+    v_remaining := least(v_remaining,
+                         v_group.total_cents - (select r.total_cents from private.group_removed(v_group.id) r)
+                         - coalesce((select sum(f.amount_cents) from public.refunds f
+                                     where f.fulfillment_group_id = v_group.id
+                                       and f.order_item_removal_id is null
+                                       and f.status in ('requested', 'sent', 'succeeded')), 0));
+  end if;
   if v_remaining <= 0 then
     raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: this payment is already refunded' using errcode = 'P0001';
   end if;
 
-  v_id := private.queue_refund(v_pay, 'staff', v_remaining, v_reason, private.my_staff_id());
+  v_id := private.queue_part_refund(v_pay, 'staff', v_remaining, v_reason, private.my_staff_id(), v_group.id, null);
   perform private.audit('payment.refund_requested', 'payment', v_pay.id, null,
                         jsonb_build_object('order_id', p_order_id, 'refund_id', v_id, 'amount_cents', v_remaining,
-                                           'reason', v_reason), null, v_order.location_id);
+                                           'reason', v_reason, 'fulfillment_group_id', v_group.id),
+                        v_group.division_id, v_order.location_id);
   perform private.refresh_payment_status(p_order_id);
   perform private.signal_order(p_order_id);
   return jsonb_build_object('refund_id', v_id, 'amount_cents', v_remaining);
@@ -4424,7 +4586,7 @@ end;
 $$;
 
 
-ALTER FUNCTION "api"."request_refund"("p_order_id" "uuid", "p_reason" "text") OWNER TO "postgres";
+ALTER FUNCTION "api"."request_refund"("p_order_id" "uuid", "p_reason" "text", "p_group_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."restore_kds_group"("p_group_id" "uuid") RETURNS "void"
@@ -4634,7 +4796,7 @@ begin
            'prep_avg_seconds', round(avg(extract(epoch from g.ready_at - g.accepted_at))
                                        filter (where g.accepted_at is not null and g.ready_at >= g.accepted_at))::bigint)
   into v_summary
-  from public.fulfillment_groups g
+  from private.groups_net g
   where g.division_location_id = p_division_location_id and g.status = 'completed'
     and g.completed_at >= v_from and g.completed_at < v_to;
 
@@ -4657,7 +4819,7 @@ begin
            sum(g.total_cents) as total,
            round(avg(extract(epoch from g.ready_at - g.accepted_at))
                    filter (where g.accepted_at is not null and g.ready_at >= g.accepted_at))::bigint as prep
-    from public.fulfillment_groups g
+    from private.groups_net g
     where g.division_location_id = p_division_location_id and g.status = 'completed'
       and g.completed_at >= v_from and g.completed_at < v_to
     group by 1
@@ -4675,8 +4837,8 @@ begin
            sum(i.line_discount_cents + i.order_discount_alloc_cents) as discount_cents,
            sum(i.line_subtotal_cents - i.line_discount_cents - i.order_discount_alloc_cents) as net_cents,
            sum(i.tax_cents) as tax_cents
-    from public.fulfillment_groups g
-    join public.order_items i on i.fulfillment_group_id = g.id
+    from private.groups_net g
+    join private.items_net i on i.fulfillment_group_id = g.id
     where g.division_location_id = p_division_location_id and g.status = 'completed'
       and g.completed_at >= v_from and g.completed_at < v_to
     group by i.product_id, i.variant_id
@@ -4689,7 +4851,7 @@ begin
     select o.channel::text as channel, count(*) as orders,
            sum(g.subtotal_cents - g.discount_cents) as net_cents,
            sum(g.total_cents) as total_cents
-    from public.fulfillment_groups g
+    from private.groups_net g
     join public.orders o on o.id = g.order_id
     where g.division_location_id = p_division_location_id and g.status = 'completed'
       and g.completed_at >= v_from and g.completed_at < v_to
@@ -4701,7 +4863,7 @@ begin
   -- Whatever no payment covers is 'unpaid'.
   with grp as (
     select g.id, g.order_id, g.total_cents
-    from public.fulfillment_groups g
+    from private.groups_net g
     where g.division_location_id = p_division_location_id and g.status = 'completed'
       and g.completed_at >= v_from and g.completed_at < v_to
   ),
@@ -4721,7 +4883,7 @@ begin
     ) pay
     cross join lateral (
       select array_agg(s.id order by s.id) as ids, array_agg(s.total_cents order by s.id) as totals
-      from public.fulfillment_groups s where s.order_id = grp.order_id
+      from private.groups_net s where s.order_id = grp.order_id
     ) sib
   ),
   shares as (
@@ -4755,6 +4917,7 @@ begin
   -- across the order's groups by group total and this outlet keeps its share.
   with r as (
     select f.id, f.amount_cents, f.reason, f.kind::text as kind, f.settled_at, o.order_ref, o.display_number,
+           f.order_item_removal_id is not null as taken_out,
            sib.ids, sib.totals, sib.outlet_ids, sib.statuses
     from public.refunds f
     join public.orders o on o.id = f.order_id
@@ -4762,13 +4925,14 @@ begin
       select array_agg(s.id order by s.id) as ids, array_agg(s.total_cents order by s.id) as totals,
              array_agg(s.division_location_id order by s.id) as outlet_ids,
              array_agg(s.status::text order by s.id) as statuses
-      from public.fulfillment_groups s where s.order_id = f.order_id
+      from public.fulfillment_groups s
+      where s.order_id = f.order_id and (f.fulfillment_group_id is null or s.id = f.fulfillment_group_id)
     ) sib
     where f.status = 'succeeded' and f.settled_at >= v_from and f.settled_at < v_to
       and p_division_location_id = any (sib.outlet_ids)
   ),
   mine as (
-    select r.id, r.reason, r.kind, r.settled_at, r.order_ref, r.display_number,
+    select r.id, r.reason, r.kind, r.settled_at, r.order_ref, r.display_number, r.taken_out,
            sum(part.cents)::bigint as cents,
            bool_or(part.status = 'completed') as on_completed
     from r
@@ -4777,16 +4941,19 @@ begin
       from unnest(private.split_cents(r.amount_cents, r.totals), r.outlet_ids, r.statuses) as u(cents, outlet_id, status)
     ) part
     where part.outlet_id = p_division_location_id
-    group by r.id, r.reason, r.kind, r.settled_at, r.order_ref, r.display_number
+    group by r.id, r.reason, r.kind, r.settled_at, r.order_ref, r.display_number, r.taken_out
   )
   select jsonb_build_object(
-           'completed_cents', coalesce(sum(m.cents) filter (where m.on_completed), 0),
-           'other_cents', coalesce(sum(m.cents) filter (where not m.on_completed), 0),
+           -- Items taken out are already left out of the sales above (ADR-090).
+           'completed_cents', coalesce(sum(m.cents) filter (where m.on_completed and not m.taken_out), 0),
+           'other_cents', coalesce(sum(m.cents) filter (where not m.on_completed and not m.taken_out), 0),
+           'taken_out_cents', coalesce(sum(m.cents) filter (where m.taken_out), 0),
            'count', count(*),
            'list', coalesce((select jsonb_agg(jsonb_build_object(
                                 'refund_id', l.id, 'order_ref', l.order_ref, 'display_number', l.display_number,
                                 'settled_at', l.settled_at, 'kind', l.kind, 'reason', l.reason,
-                                'amount_cents', l.cents, 'on_completed_sale', l.on_completed)
+                                'amount_cents', l.cents, 'on_completed_sale', l.on_completed,
+                                'taken_out', l.taken_out)
                               order by l.settled_at desc, l.id)
                              from (select * from mine order by settled_at desc, id limit 200) l), '[]'::jsonb),
            'truncated', count(*) > 200)
@@ -4803,7 +4970,7 @@ begin
            sum(g.subtotal_cents - g.discount_cents) as net_cents,
            sum(g.total_cents) as total_cents,
            round(sum(g.subtotal_cents - g.discount_cents)::numeric / count(*))::bigint as avg_order_cents
-    from public.fulfillment_groups g
+    from private.groups_net g
     join public.orders o on o.id = g.order_id
     left join public.staff_members sm on sm.id = o.assisted_by_staff_id
     where g.division_location_id = p_division_location_id and g.status = 'completed'
@@ -4822,7 +4989,7 @@ begin
   into v_prep
   from (
     select extract(epoch from g.ready_at - g.accepted_at) as s
-    from public.fulfillment_groups g
+    from private.groups_net g
     where g.division_location_id = p_division_location_id and g.status = 'completed'
       and g.completed_at >= v_from and g.completed_at < v_to
       and g.accepted_at is not null and g.ready_at >= g.accepted_at
@@ -4834,7 +5001,7 @@ begin
            o.order_ref, o.display_number, o.channel::text as channel,
            coalesce(e.actor_kind::text, 'system') as who,
            case e.actor_kind when 'staff' then sm.display_name when 'device' then dv.name end as who_name
-    from public.fulfillment_groups g
+    from private.groups_net g
     join public.orders o on o.id = g.order_id
     left join lateral (
       select ev.actor_kind, ev.actor_id, ev.device_id
@@ -9009,6 +9176,7 @@ CREATE TABLE IF NOT EXISTS "public"."fulfillment_groups" (
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
     "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
+    "charge_kept" boolean DEFAULT false NOT NULL,
     CONSTRAINT "fulfillment_groups_cancel_reason_check" CHECK (("char_length"("cancel_reason") <= 300)),
     CONSTRAINT "fulfillment_groups_check" CHECK (("total_cents" = (((("subtotal_cents" - "discount_cents") + "tax_cents") + "fee_cents") + "tip_cents"))),
     CONSTRAINT "fulfillment_groups_check1" CHECK ((("status" = 'held'::"public"."fulfillment_status") = ("hold_reason" IS NOT NULL))),
@@ -9038,15 +9206,16 @@ COMMENT ON COLUMN "public"."fulfillment_groups"."origin" IS 'Where the row was m
 
 
 
+COMMENT ON COLUMN "public"."fulfillment_groups"."charge_kept" IS 'Cancelled as not collected: the customer still owes for it and nothing is refunded (ADR-052, ADR-090).';
+
+
+
 CREATE OR REPLACE FUNCTION "private"."collect_by"("p_group" "public"."fulfillment_groups") RETURNS timestamp with time zone
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select greatest(p_group.ready_at, coalesce(p_group.scheduled_for, p_group.ready_at))
-         + make_interval(mins => dl.collection_deadline_minutes)
-  from public.division_locations dl
-  where dl.id = p_group.division_location_id
-    and p_group.status = 'ready' and p_group.method = 'pickup' and p_group.ready_at is not null;
+  select c.collect_by from private.order_collection(p_group.order_id) c
+  where p_group.status = 'ready' and p_group.method = 'pickup' and p_group.ready_at is not null;
 $$;
 
 
@@ -9405,6 +9574,8 @@ CREATE OR REPLACE FUNCTION "private"."customer_order_view"("p_order_id" "uuid") 
     'fee_cents', o.fee_cents,
     'tip_cents', o.tip_cents,
     'total_cents', o.total_cents,
+    'owed_cents', private.order_owed_cents(o.id),
+    'due_cents', private.order_due_cents(o.id),
     'can_cancel', private.customer_can_cancel(o.id),
     -- ADR-074: Pay now, its card payment, and refunds.
     'pay_online', o.pay_online,
@@ -9432,10 +9603,12 @@ CREATE OR REPLACE FUNCTION "private"."customer_order_view"("p_order_id" "uuid") 
                    else coalesce(g.accepted_at, g.released_at, o.placed_at)
                         + make_interval(mins => coalesce(g.prep_estimate_minutes, 0)) end,
                  'ready_at', g.ready_at, 'completed_at', g.completed_at, 'cancelled_at', g.cancelled_at,
-                 'total_cents', g.total_cents,
+                 'total_cents', g.total_cents, 'owed_cents', private.group_owed_cents(g),
+                 'cancel_reason', case when g.status = 'cancelled' then g.cancel_reason end,
                  'items', (select jsonb_agg(jsonb_build_object(
                              'name', i.product_name, 'variant_name', i.variant_name, 'quantity', i.quantity,
                              'line_subtotal_cents', i.line_subtotal_cents, 'line_total_cents', i.line_total_cents,
+                             'removed', private.item_removed(i.id),
                              'modifiers', (select coalesce(jsonb_agg(m.option_name order by m.option_name), '[]')
                                            from public.order_item_modifiers m where m.order_item_id = i.id))
                            order by i.line_number)
@@ -9695,6 +9868,7 @@ declare
   v_rp public.reward_programs;
   v_account uuid;
   v_points bigint;
+  v_removed record;
 begin
   if private.sync_applying() then
     return null;
@@ -9707,7 +9881,10 @@ begin
   if v_account is null then
     return null;
   end if;
-  v_points := floor(greatest(new.subtotal_cents - new.discount_cents, 0)::numeric * v_rp.points_per_dollar / 100);
+  select * into v_removed from private.group_removed(new.id);
+  v_points := floor(greatest(new.subtotal_cents - new.discount_cents
+                             - (v_removed.subtotal_cents - v_removed.discount_cents), 0)::numeric
+                    * v_rp.points_per_dollar / 100);
   if v_points > 0 then
     insert into public.reward_ledger (customer_id, division_id, kind, points, order_id, fulfillment_group_id)
     values (v_account, new.division_id, 'earn', v_points, new.order_id, new.id)
@@ -9858,61 +10035,70 @@ CREATE OR REPLACE FUNCTION "private"."expire_uncollected"() RETURNS integer
     SET "search_path" TO ''
     AS $$
 declare
-  v_group public.fulfillment_groups;
+  v_order_id uuid;
   v_order public.orders;
+  v_group public.fulfillment_groups;
   v_due timestamptz;
   v_count integer := 0;
 begin
-  -- One reminder per group, halfway to the deadline, while it is still waiting.
-  insert into public.notification_outbox (kind, recipient, payload, dedupe_key, order_id, fulfillment_group_id)
-  select 'pickup_reminder', o.contact_email,
-         jsonb_build_object('order_id', o.id, 'group_id', g.id, 'collect_by', private.collect_by(g)),
-         'pickup_reminder:' || g.id, o.id, g.id
-  from public.fulfillment_groups g
-  join public.orders o on o.id = g.order_id
-  join public.division_locations dl on dl.id = g.division_location_id
-  where g.status = 'ready' and g.method = 'pickup' and g.ready_at is not null and o.contact_email is not null
-    and now() >= greatest(g.ready_at, coalesce(g.scheduled_for, g.ready_at))
-                 + make_interval(mins => dl.collection_deadline_minutes) / 2
+  insert into public.notification_outbox (kind, recipient, payload, dedupe_key, order_id)
+  select 'pickup_reminder', o.contact_email, jsonb_build_object('order_id', o.id, 'collect_by', c.collect_by),
+         'pickup_reminder:' || o.id, o.id
+  from (select distinct g.order_id from public.fulfillment_groups g
+        where g.status = 'ready' and g.method = 'pickup' and g.ready_at is not null) w
+  join public.orders o on o.id = w.order_id
+  cross join lateral private.order_collection(o.id) c
+  where o.contact_email is not null and now() >= c.starts_at + make_interval(mins => c.minutes) / 2
   on conflict (dedupe_key) do nothing;
 
-  for v_group in
-    select g.* from public.fulfillment_groups g
+  for v_order_id in
+    select distinct g.order_id from public.fulfillment_groups g
     where g.status = 'ready' and g.method = 'pickup' and now() > private.collect_by(g)
-    order by g.id
-    for update skip locked
   loop
-    v_due := private.collect_by(v_group);
-    select * into v_order from public.orders where id = v_group.order_id for update;
+    select * into v_order from public.orders where id = v_order_id for update skip locked;
+    if v_order.id is null then
+      continue;
+    end if;
+    select c.collect_by into v_due from private.order_collection(v_order_id) c;
+    if v_due is null or now() <= v_due then
+      continue;
+    end if;
 
-    update public.fulfillment_groups set
-      status = 'cancelled', version = version + 1, cancelled_at = now(), cancel_reason = 'Not collected'
-    where id = v_group.id;
+    for v_group in
+      select * from public.fulfillment_groups
+      where order_id = v_order_id and status = 'ready' and method = 'pickup'
+      order by label
+      for update
+    loop
+      update public.fulfillment_groups set
+        status = 'cancelled', version = version + 1, cancelled_at = now(), cancel_reason = 'Not collected',
+        charge_kept = true
+      where id = v_group.id;
 
-    insert into public.order_events (order_id, fulfillment_group_id, event_type, from_status, to_status, actor_kind,
-                                     note)
-    values (v_group.order_id, v_group.id, 'status_changed', 'ready', 'cancelled', 'system', 'Not collected');
+      insert into public.order_events (order_id, fulfillment_group_id, event_type, from_status, to_status, actor_kind,
+                                       note)
+      values (v_order_id, v_group.id, 'status_changed', 'ready', 'cancelled', 'system', 'Not collected');
 
-    perform private.audit('order.not_collected', 'fulfillment_group', v_group.id,
-                          jsonb_build_object('status', 'ready'),
-                          jsonb_build_object('status', 'cancelled', 'collect_by', v_due),
-                          v_group.division_id, v_order.location_id);
+      perform private.audit('order.not_collected', 'fulfillment_group', v_group.id,
+                            jsonb_build_object('status', 'ready'),
+                            jsonb_build_object('status', 'cancelled', 'collect_by', v_due),
+                            v_group.division_id, v_order.location_id);
+      perform private.signal_group(v_group.id);
+      v_count := v_count + 1;
+    end loop;
 
-    -- Nothing more to tell the customer about this group.
+    -- Nothing more to tell the customer about this order.
     update public.notification_outbox set status = 'withdrawn'
-    where fulfillment_group_id = v_group.id and status = 'queued'
-      and kind in ('order_ready', 'pickup_reminder');
+    where order_id = v_order_id and status = 'queued' and kind in ('order_ready', 'pickup_reminder');
 
     -- Unpaid: the pending payment is void once nothing is left to collect. Paid stays paid.
     if not exists (select 1 from public.fulfillment_groups
-                   where order_id = v_group.order_id and status not in ('cancelled', 'completed')) then
+                   where order_id = v_order_id and status not in ('cancelled', 'completed')) then
       update public.payments set status = 'cancelled', updated_at = now()
-      where order_id = v_group.order_id and status = 'pending';
+      where order_id = v_order_id and status = 'pending';
     end if;
-    perform private.refresh_payment_status(v_group.order_id);
-    perform private.refresh_order_status(v_group.order_id);
-    perform private.signal_group(v_group.id);
-    v_count := v_count + 1;
+    perform private.refresh_payment_status(v_order_id);
+    perform private.refresh_order_status(v_order_id);
   end loop;
   return v_count;
 end;
@@ -9932,6 +10118,7 @@ CREATE OR REPLACE FUNCTION "private"."group_json"("p_group_id" "uuid", "p_staff"
     'hold_reason', g.hold_reason, 'scheduled_for', g.scheduled_for, 'release_at', g.release_at,
     'version', g.version, 'subtotal_cents', g.subtotal_cents, 'discount_cents', g.discount_cents,
     'tax_cents', g.tax_cents, 'fee_cents', g.fee_cents, 'tip_cents', g.tip_cents, 'total_cents', g.total_cents,
+    'owed_cents', private.group_owed_cents(g), 'charge_kept', g.charge_kept,
     'prep_estimate_minutes', g.prep_estimate_minutes, 'accepted_at', g.accepted_at, 'ready_at', g.ready_at,
     'completed_at', g.completed_at, 'cancelled_at', g.cancelled_at,
     'delivery_address', g.delivery_address,
@@ -9943,6 +10130,7 @@ CREATE OR REPLACE FUNCTION "private"."group_json"("p_group_id" "uuid", "p_staff"
         'modifiers_unit_cents', i.modifiers_unit_cents, 'line_subtotal_cents', i.line_subtotal_cents,
         'discount_cents', i.line_discount_cents + i.order_discount_alloc_cents, 'tax_cents', i.tax_cents,
         'line_total_cents', i.line_total_cents, 'notes', i.notes,
+        'removed', private.item_removed(i.id),
         'requires_preparation', case when p_staff then i.requires_preparation end,
         'prep_station_id', case when p_staff then i.prep_station_id end,
         'modifiers', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
@@ -9959,6 +10147,32 @@ $$;
 
 
 ALTER FUNCTION "private"."group_json"("p_group_id" "uuid", "p_staff" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."group_owed_cents"("p_group" "public"."fulfillment_groups") RETURNS bigint
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select case when p_group.status = 'cancelled' and not p_group.charge_kept then 0::bigint
+              else p_group.total_cents - (select r.total_cents from private.group_removed(p_group.id) r) end;
+$$;
+
+
+ALTER FUNCTION "private"."group_owed_cents"("p_group" "public"."fulfillment_groups") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."group_removed"("p_group_id" "uuid") RETURNS TABLE("quantity" numeric, "subtotal_cents" bigint, "discount_cents" bigint, "tax_cents" bigint, "total_cents" bigint)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(sum(r.quantity), 0), coalesce(sum(r.subtotal_cents), 0)::bigint,
+         coalesce(sum(r.discount_cents), 0)::bigint, coalesce(sum(r.tax_cents), 0)::bigint,
+         coalesce(sum(r.total_cents), 0)::bigint
+  from public.order_item_removals r where r.fulfillment_group_id = p_group_id;
+$$;
+
+
+ALTER FUNCTION "private"."group_removed"("p_group_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."handle_new_auth_user"() RETURNS "trigger"
@@ -10162,6 +10376,21 @@ $$;
 
 
 ALTER FUNCTION "private"."issue_pairing_code"("p_device_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."item_removed"("p_item_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_build_object(
+    'quantity', coalesce(sum(r.quantity), 0),
+    'total_cents', coalesce(sum(r.total_cents), 0),
+    'reason', (array_agg(r.reason order by r.created_at desc, r.id))[1])
+  from public.order_item_removals r where r.order_item_id = p_item_id;
+$$;
+
+
+ALTER FUNCTION "private"."item_removed"("p_item_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."jarray"("p" "jsonb", "k" "text", "max_items" integer DEFAULT 200) RETURNS "jsonb"
@@ -10523,13 +10752,22 @@ CREATE OR REPLACE FUNCTION "private"."kds_ticket"("p_group" "public"."fulfillmen
                      where p.order_id = o.id and p.status = 'pending' order by p.created_at limit 1)),
     'items', coalesce((
       select jsonb_agg(jsonb_build_object(
-        'id', i.id, 'quantity', i.quantity, 'name', coalesce(i.kitchen_name, i.product_name),
+        'id', i.id, 'quantity', i.quantity - (private.item_removed(i.id) ->> 'quantity')::numeric,
+        'name', coalesce(i.kitchen_name, i.product_name),
         'variant', i.variant_name, 'notes', i.notes, 'requires_preparation', i.requires_preparation,
         'modifiers', coalesce((select jsonb_agg(coalesce(m.kitchen_name, m.option_name) order by m.created_at, m.id)
                                from public.order_item_modifiers m where m.order_item_id = i.id), '[]'::jsonb))
         order by i.line_number)
       from public.order_items i
       where i.fulfillment_group_id = p_group.id
+        and (cardinality(p_station_ids) = 0 or i.prep_station_id = any (p_station_ids))
+        and i.quantity > (private.item_removed(i.id) ->> 'quantity')::numeric), '[]'::jsonb),
+    -- Taken out while packing or cooking (ADR-090): shown so nobody makes or packs it.
+    'removed', coalesce((
+      select jsonb_agg(jsonb_build_object('name', coalesce(i.kitchen_name, i.product_name), 'variant', i.variant_name,
+                                          'quantity', r.quantity) order by r.created_at, r.id)
+      from public.order_item_removals r join public.order_items i on i.id = r.order_item_id
+      where r.fulfillment_group_id = p_group.id
         and (cardinality(p_station_ids) = 0 or i.prep_station_id = any (p_station_ids))), '[]'::jsonb),
     'other_station_items', (select count(*) from public.order_items i
                             where i.fulfillment_group_id = p_group.id and cardinality(p_station_ids) > 0
@@ -11171,6 +11409,9 @@ CREATE OR REPLACE FUNCTION "private"."notification_view"("p_row" "public"."notif
     'order', jsonb_build_object(
       'order_ref', o.order_ref, 'display_number', o.display_number, 'contact_name', o.contact_name,
       'placed_at', o.placed_at, 'total_cents', o.total_cents, 'payment_status', o.payment_status,
+      'owed_cents', private.order_owed_cents(o.id), 'due_cents', private.order_due_cents(o.id),
+      'paid_by_card', exists (select 1 from public.payments p where p.order_id = o.id
+                              and p.method = 'card_online' and p.status = 'succeeded'),
       'channel', o.channel),
     'location', jsonb_build_object(
       'name', l.name, 'address', l.address_line1 || ', ' || l.city || ', ' || l.region || ' ' || l.postal_code,
@@ -11185,14 +11426,36 @@ CREATE OR REPLACE FUNCTION "private"."notification_view"("p_row" "public"."notif
                  'alert_minutes', dl.kds_alert_minutes,
                  'items', (select coalesce(jsonb_agg(jsonb_build_object(
                              'name', i.product_name, 'variant_name', i.variant_name, 'quantity', i.quantity,
-                             'line_subtotal_cents', i.line_subtotal_cents) order by i.line_number), '[]'::jsonb)
+                             'line_subtotal_cents', i.line_subtotal_cents,
+                             'removed_quantity', (private.item_removed(i.id) ->> 'quantity')::numeric)
+                             order by i.line_number), '[]'::jsonb)
                            from public.order_items i where i.fulfillment_group_id = g.id))
                  order by g.label), '[]'::jsonb)
                from public.fulfillment_groups g
                join public.divisions d on d.id = g.division_id
                join public.division_locations dl on dl.id = g.division_location_id
                where g.order_id = o.id
-                 and (p_row.fulfillment_group_id is null or g.id = p_row.fulfillment_group_id)))
+                 and (p_row.fulfillment_group_id is null or g.id = p_row.fulfillment_group_id)),
+    -- "Your order has changed" (ADR-090): what changed since the email was queued.
+    'changes', case when p_row.kind = 'order_adjusted' then jsonb_build_object(
+      'removed', (select coalesce(jsonb_agg(jsonb_build_object(
+                    'name', i.product_name, 'variant_name', i.variant_name, 'quantity', r.quantity,
+                    'unit', i.unit_of_measure, 'total_cents', r.total_cents, 'reason', r.reason)
+                    order by r.created_at, r.id), '[]'::jsonb)
+                  from public.order_item_removals r join public.order_items i on i.id = r.order_item_id
+                  where r.order_id = o.id and r.created_at >= (p_row.payload ->> 'since')::timestamptz),
+      'cancelled', (select coalesce(jsonb_agg(jsonb_build_object(
+                      'division', d.name, 'reason', g.cancel_reason, 'total_cents', g.total_cents)
+                      order by g.label), '[]'::jsonb)
+                    from public.fulfillment_groups g join public.divisions d on d.id = g.division_id
+                    where g.order_id = o.id and g.status = 'cancelled' and not g.charge_kept
+                      and g.cancelled_at >= (p_row.payload ->> 'since')::timestamptz),
+      'all_cancelled', not exists (select 1 from public.fulfillment_groups g
+                                   where g.order_id = o.id and g.status <> 'cancelled'),
+      'refund_cents', (select coalesce(sum(f.amount_cents), 0) from public.refunds f
+                       where f.order_id = o.id and f.kind::text = 'order_change'
+                         and f.status in ('requested', 'sent', 'succeeded')
+                         and f.created_at >= (p_row.payload ->> 'since')::timestamptz)) end)
   from public.orders o
   join public.locations l on l.id = o.location_id
   where o.id = p_row.order_id;
@@ -11286,6 +11549,27 @@ $$;
 
 
 ALTER FUNCTION "private"."online_outlets"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."order_collection"("p_order_id" "uuid") RETURNS TABLE("starts_at" timestamp with time zone, "minutes" integer, "collect_by" timestamp with time zone)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select x.s, x.m, x.s + make_interval(mins => x.m)
+  from (
+    select max(greatest(g.ready_at, coalesce(g.scheduled_for, g.ready_at))) as s,
+           max(dl.collection_deadline_minutes) as m
+    from public.fulfillment_groups g
+    join public.division_locations dl on dl.id = g.division_location_id
+    where g.order_id = p_order_id and g.status = 'ready' and g.method = 'pickup' and g.ready_at is not null
+  ) x
+  where x.s is not null
+    and not exists (select 1 from public.fulfillment_groups g
+                    where g.order_id = p_order_id and g.status not in ('ready', 'completed', 'cancelled'));
+$$;
+
+
+ALTER FUNCTION "private"."order_collection"("p_order_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."order_context"("p" "jsonb") RETURNS "jsonb"
@@ -11398,6 +11682,22 @@ $$;
 ALTER FUNCTION "private"."order_context"("p" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."order_due_cents"("p_order_id" "uuid") RETURNS bigint
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select greatest(private.order_owed_cents(p_order_id)
+                  - coalesce((select sum(p.amount_cents) from public.payments p
+                              where p.order_id = p_order_id and p.status = 'succeeded'), 0)
+                  + coalesce((select sum(r.amount_cents) from public.refunds r
+                              where r.order_id = p_order_id and r.status in ('requested', 'sent', 'succeeded')), 0),
+                  0)::bigint;
+$$;
+
+
+ALTER FUNCTION "private"."order_due_cents"("p_order_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."order_options"("p" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
@@ -11422,6 +11722,18 @@ $$;
 
 
 ALTER FUNCTION "private"."order_options"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."order_owed_cents"("p_order_id" "uuid") RETURNS bigint
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(sum(private.group_owed_cents(g)), 0)::bigint
+  from public.fulfillment_groups g where g.order_id = p_order_id;
+$$;
+
+
+ALTER FUNCTION "private"."order_owed_cents"("p_order_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."order_result"("p_order_id" "uuid", "p_token" "text") RETURNS "jsonb"
@@ -11560,6 +11872,8 @@ CREATE OR REPLACE FUNCTION "private"."pos_order_json"("p_order_id" "uuid") RETUR
     'discount_cents', o.discount_cents,
     'tax_cents', o.tax_cents,
     'total_cents', o.total_cents,
+    'owed_cents', private.order_owed_cents(o.id),
+    'due_cents', private.order_due_cents(o.id),
     'paid_cents', (select coalesce(sum(p.amount_cents), 0) from public.payments p
                    where p.order_id = o.id and p.status = 'succeeded'),
     'payments', (select coalesce(jsonb_agg(jsonb_build_object('method', p.method, 'amount_cents', p.amount_cents,
@@ -11573,6 +11887,7 @@ CREATE OR REPLACE FUNCTION "private"."pos_order_json"("p_order_id" "uuid") RETUR
                  'items', (select coalesce(jsonb_agg(jsonb_build_object(
                              'name', i.product_name, 'variant', i.variant_name, 'quantity', i.quantity,
                              'unit', i.unit_of_measure,
+                             'removed_quantity', (private.item_removed(i.id) ->> 'quantity')::numeric,
                              'line_total_cents', i.line_total_cents, 'note', i.notes,
                              'modifiers', (select coalesce(jsonb_agg(m.option_name order by m.id), '[]'::jsonb)
                                            from public.order_item_modifiers m where m.order_item_id = i.id))
@@ -12025,6 +12340,58 @@ $$;
 ALTER FUNCTION "private"."put_staff_details"("p_staff_member_id" "uuid", "p_clean" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."queue_order_adjusted"("p_order_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_order public.orders;
+begin
+  select * into v_order from public.orders where id = p_order_id;
+  if v_order.contact_email is null or exists (
+    select 1 from public.notification_outbox n
+    where n.order_id = p_order_id and n.kind = 'order_adjusted' and n.status = 'queued') then
+    return;
+  end if;
+  insert into public.notification_outbox (kind, recipient, payload, dedupe_key, order_id, send_after)
+  values ('order_adjusted', v_order.contact_email, jsonb_build_object('order_id', p_order_id, 'since', now()),
+          'order_adjusted:' || p_order_id || ':' || gen_random_uuid(), p_order_id, now() + interval '3 minutes');
+end;
+$$;
+
+
+ALTER FUNCTION "private"."queue_order_adjusted"("p_order_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."queue_order_ready"("p_order_id" "uuid", "p_trigger" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_order public.orders;
+begin
+  select * into v_order from public.orders where id = p_order_id;
+  if v_order.contact_email is null or not exists (select 1 from private.order_collection(p_order_id)) then
+    return;
+  end if;
+  if exists (
+    select 1 from public.notification_outbox n
+    where n.order_id = p_order_id and n.kind = 'order_ready' and n.status in ('queued', 'sending', 'sent')
+      and n.created_at >= coalesce((select max(e.created_at) from public.order_events e
+                                    where e.order_id = p_order_id and e.event_type = 'undone'), '-infinity')) then
+    return;
+  end if;
+  insert into public.notification_outbox (kind, recipient, payload, dedupe_key, order_id, send_after)
+  values ('order_ready', v_order.contact_email, jsonb_build_object('order_id', p_order_id),
+          'order_ready:' || p_order_id || ':' || p_trigger, p_order_id, now() + interval '60 seconds')
+  on conflict (dedupe_key) do nothing;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."queue_order_ready"("p_order_id" "uuid", "p_trigger" "text") OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."payments" (
     "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
     "order_id" "uuid" NOT NULL,
@@ -12079,6 +12446,33 @@ COMMENT ON COLUMN "public"."payments"."owner_site_id" IS 'Who may change this ro
 
 COMMENT ON COLUMN "public"."payments"."origin" IS 'Where the row was made; never changes';
 
+
+
+CREATE OR REPLACE FUNCTION "private"."queue_part_refund"("p_payment" "public"."payments", "p_kind" "public"."refund_kind", "p_amount" bigint, "p_reason" "text", "p_staff" "uuid", "p_group_id" "uuid", "p_removal_id" "uuid") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_id uuid;
+  v_actor record;
+begin
+  select * into v_actor from private.event_actor();
+  insert into public.refunds (payment_id, order_id, kind, status, amount_cents, currency, reason, requested_by_staff_id,
+                              fulfillment_group_id, order_item_removal_id)
+  values (p_payment.id, p_payment.order_id, p_kind, 'requested', p_amount, p_payment.currency, left(p_reason, 300),
+          p_staff, p_group_id, p_removal_id)
+  returning id into v_id;
+  insert into private.refund_attempts (refund_id) values (v_id);
+  insert into public.order_events (order_id, fulfillment_group_id, event_type, actor_kind, actor_id, device_id, note)
+  values (p_payment.order_id, p_group_id, 'refund_requested', v_actor.actor_kind, v_actor.actor_id, v_actor.device_id,
+          left(to_char(p_amount / 100.0, 'FM999999990.00') || ' ' || p_payment.currency
+               || coalesce(': ' || p_reason, ''), 300));
+  return v_id;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."queue_part_refund"("p_payment" "public"."payments", "p_kind" "public"."refund_kind", "p_amount" bigint, "p_reason" "text", "p_staff" "uuid", "p_group_id" "uuid", "p_removal_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."queue_refund"("p_payment" "public"."payments", "p_kind" "public"."refund_kind", "p_amount" bigint, "p_reason" "text", "p_staff" "uuid") RETURNS "uuid"
@@ -12178,6 +12572,8 @@ declare
   v_paid bigint;
   v_pending boolean;
   v_refunded bigint;
+  v_owed bigint;
+  v_live boolean;
   v_status public.order_payment_status;
 begin
   select * into v_order from public.orders where id = p_order_id;
@@ -12188,14 +12584,18 @@ begin
          coalesce(bool_or(status in ('pending', 'authorized')), false)
   into v_paid, v_pending
   from public.payments where order_id = p_order_id;
-  -- ADR-074: refunds that succeeded, from the ledger.
   select coalesce(sum(amount_cents), 0) into v_refunded
   from public.refunds where order_id = p_order_id and status = 'succeeded';
+  v_owed := private.order_owed_cents(p_order_id);
+  -- A part still to be handed over, or kept as not collected.
+  v_live := exists (select 1 from public.fulfillment_groups g
+                    where g.order_id = p_order_id and (g.status <> 'cancelled' or g.charge_kept));
 
   v_status := case
     when v_paid > 0 and v_refunded >= v_paid then 'refunded'
     when v_refunded > 0 then 'partially_refunded'
-    when v_paid >= v_order.total_cents and (v_paid > 0 or not v_pending) then 'paid'
+    when v_paid >= v_owed and (v_paid > 0 or not v_pending) and (v_live or v_paid > 0 or v_order.total_cents = 0)
+      then 'paid'
     when v_paid > 0 then 'partially_paid'
     when v_pending then 'pending'
     else 'unpaid'
@@ -12219,6 +12619,43 @@ $$;
 
 
 ALTER FUNCTION "private"."refund_committed"("p_payment_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."refund_excess"("p_order_id" "uuid", "p_group_id" "uuid", "p_removal_id" "uuid", "p_reason" "text") RETURNS bigint
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_pay public.payments;
+  v_excess bigint;
+begin
+  select * into v_pay from public.payments
+  where order_id = p_order_id and method = 'card_online' and status = 'succeeded'
+  order by succeeded_at desc limit 1 for update;
+  if v_pay.id is null then
+    return 0;
+  end if;
+  select coalesce(sum(p.amount_cents), 0) - private.order_owed_cents(p_order_id)
+         - (select coalesce(sum(r.amount_cents), 0) from public.refunds r
+            where r.order_id = p_order_id and r.status in ('requested', 'sent', 'succeeded'))
+  into v_excess
+  from public.payments p where p.order_id = p_order_id and p.status = 'succeeded';
+  v_excess := least(v_excess, v_pay.amount_cents - private.refund_committed(v_pay.id));
+  if v_excess <= 0 then
+    return 0;
+  end if;
+  perform private.queue_part_refund(v_pay, 'order_change', v_excess, p_reason, null, p_group_id, p_removal_id);
+  perform private.audit('payment.refund_requested', 'payment', v_pay.id, null,
+                        jsonb_build_object('order_id', p_order_id, 'amount_cents', v_excess, 'reason', p_reason,
+                                           'automatic', true, 'fulfillment_group_id', p_group_id,
+                                           'order_item_removal_id', p_removal_id),
+                        null, (select o.location_id from public.orders o where o.id = p_order_id));
+  return v_excess;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."refund_excess"("p_order_id" "uuid", "p_group_id" "uuid", "p_removal_id" "uuid", "p_reason" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."refund_status_from_provider"("p_status" "text") RETURNS "public"."refund_status"
@@ -12362,6 +12799,9 @@ begin
             'order_confirmation:' || p_order_id, p_order_id)
     on conflict (dedupe_key) do nothing;
   end if;
+  -- A part cancelled while the payment was on its way is refunded the difference (ADR-090).
+  perform private.refund_excess(p_order_id, null, null, 'Part of the order was cancelled before it was paid');
+  perform private.refresh_payment_status(p_order_id);
   perform private.signal_order(p_order_id);
 end;
 $$;
@@ -13122,7 +13562,7 @@ declare
   v_row record;
   v_take bigint;
 begin
-  if private.sync_applying() then
+  if private.sync_applying() or new.kind::text = 'order_change' then
     return null;
   end if;
   select o.total_cents into v_total from public.orders o where o.id = new.order_id;
@@ -14020,24 +14460,27 @@ begin
                                      true, v_mov.order_item_id, 'cancelled');
     end loop;
     perform private.route_print_jobs('on_cancel', v_group.order_id, v_group.id);
+    -- The customer pays only for the rest (ADR-090): a card payment gets the part back.
+    perform private.refund_excess(v_group.order_id, v_group.id, null,
+                                  'Cancelled: ' || coalesce(v_reason, 'no reason given'));
+    perform private.queue_order_adjusted(v_group.order_id);
+    -- What is left may now all be ready.
+    perform private.queue_order_ready(v_group.order_id, v_group.id || ':' || v_group.version);
   elsif p_to = 'accepted' then
     perform private.route_print_jobs('on_accept', v_group.order_id, v_group.id);
   elsif p_to = 'ready' then
     perform private.route_print_jobs('on_ready', v_group.order_id, v_group.id);
-    if v_group.method = 'pickup' and v_order.contact_email is not null then
-      insert into public.notification_outbox (kind, recipient, payload, dedupe_key, order_id, fulfillment_group_id,
-                                              send_after)
-      values ('order_ready', v_order.contact_email, jsonb_build_object('order_id', v_order.id, 'group_id', v_group.id),
-              'order_ready:' || v_group.id || ':' || v_group.version, v_order.id, v_group.id,
-              now() + interval '60 seconds');
+    if v_group.method = 'pickup' then
+      perform private.queue_order_ready(v_group.order_id, v_group.id || ':' || v_group.version);
     end if;
   end if;
   if v_rule.max_age_seconds is not null then
     -- An undo withdraws a "ready" email that has not gone out yet.
     update public.notification_outbox set status = 'withdrawn'
-    where fulfillment_group_id = v_group.id and kind = 'order_ready' and status = 'queued';
+    where order_id = v_group.order_id and kind = 'order_ready' and status = 'queued';
   end if;
 
+  perform private.refresh_payment_status(v_group.order_id);
   perform private.refresh_order_status(v_group.order_id);
   perform private.signal_group(v_group.id);
   return jsonb_build_object('id', v_group.id, 'status', v_group.status, 'version', v_group.version);
@@ -14276,6 +14719,163 @@ CREATE TABLE IF NOT EXISTS "private"."fulfillment_transitions" (
 
 
 ALTER TABLE "private"."fulfillment_transitions" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "private"."groups_net" AS
+ SELECT "g"."id",
+    "g"."order_id",
+    "g"."division_location_id",
+    "g"."division_id",
+    "g"."label",
+    "g"."method",
+    "g"."status",
+    "g"."hold_reason",
+    "g"."scheduled_for",
+    "g"."release_at",
+    "g"."prep_estimate_minutes",
+    "g"."released_at",
+    "g"."accepted_at",
+    "g"."started_at",
+    "g"."ready_at",
+    "g"."completed_at",
+    "g"."cancelled_at",
+    "g"."cancel_reason",
+    "g"."version",
+    "g"."charge_kept",
+    "g"."created_at",
+    ("g"."subtotal_cents" - "r"."subtotal_cents") AS "subtotal_cents",
+    ("g"."discount_cents" - "r"."discount_cents") AS "discount_cents",
+    ("g"."tax_cents" - "r"."tax_cents") AS "tax_cents",
+    "g"."fee_cents",
+    "g"."tip_cents",
+    ("g"."total_cents" - "r"."total_cents") AS "total_cents"
+   FROM ("public"."fulfillment_groups" "g"
+     CROSS JOIN LATERAL "private"."group_removed"("g"."id") "r"("quantity", "subtotal_cents", "discount_cents", "tax_cents", "total_cents"));
+
+
+ALTER VIEW "private"."groups_net" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."order_item_removals" (
+    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "order_id" "uuid" NOT NULL,
+    "fulfillment_group_id" "uuid" NOT NULL,
+    "order_item_id" "uuid" NOT NULL,
+    "quantity" numeric(12,3) NOT NULL,
+    "subtotal_cents" bigint NOT NULL,
+    "discount_cents" bigint NOT NULL,
+    "tax_cents" bigint NOT NULL,
+    "total_cents" bigint NOT NULL,
+    "reason" "text" NOT NULL,
+    "staff_id" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
+    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
+    CONSTRAINT "order_item_removals_check" CHECK (("total_cents" = (("subtotal_cents" - "discount_cents") + "tax_cents"))),
+    CONSTRAINT "order_item_removals_discount_cents_check" CHECK (("discount_cents" >= 0)),
+    CONSTRAINT "order_item_removals_quantity_check" CHECK (("quantity" > (0)::numeric)),
+    CONSTRAINT "order_item_removals_reason_check" CHECK ((("char_length"("reason") >= 3) AND ("char_length"("reason") <= 300))),
+    CONSTRAINT "order_item_removals_subtotal_cents_check" CHECK (("subtotal_cents" >= 0)),
+    CONSTRAINT "order_item_removals_tax_cents_check" CHECK (("tax_cents" >= 0)),
+    CONSTRAINT "order_item_removals_total_cents_check" CHECK (("total_cents" >= 0))
+);
+
+
+ALTER TABLE "public"."order_item_removals" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."order_item_removals" IS 'Items taken out of an order before it was handed over (M5.4, ADR-090). Append-only; the line itself never changes.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."order_items" (
+    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "fulfillment_group_id" "uuid" NOT NULL,
+    "line_number" integer NOT NULL,
+    "division_id" "uuid" NOT NULL,
+    "product_id" "uuid" NOT NULL,
+    "variant_id" "uuid" NOT NULL,
+    "offering_id" "uuid" NOT NULL,
+    "offering_price_id" "uuid" NOT NULL,
+    "product_name" "text" NOT NULL,
+    "variant_name" "text" NOT NULL,
+    "kitchen_name" "text",
+    "sold_by" "public"."sold_by" NOT NULL,
+    "unit_of_measure" "public"."uom" NOT NULL,
+    "quantity" numeric(12,3) NOT NULL,
+    "unit_price_cents" bigint NOT NULL,
+    "modifiers_unit_cents" bigint DEFAULT 0 NOT NULL,
+    "line_subtotal_cents" bigint NOT NULL,
+    "line_discount_cents" bigint DEFAULT 0 NOT NULL,
+    "order_discount_alloc_cents" bigint DEFAULT 0 NOT NULL,
+    "taxable_cents" bigint NOT NULL,
+    "tax_category_code" "text" NOT NULL,
+    "tax_rate_bps" integer NOT NULL,
+    "tax_cents" bigint NOT NULL,
+    "line_total_cents" bigint NOT NULL,
+    "requires_preparation" boolean NOT NULL,
+    "prep_station_id" "uuid",
+    "notes" "text",
+    "pricing_details" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
+    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
+    CONSTRAINT "order_items_check" CHECK ((("unit_of_measure" <> 'each'::"public"."uom") OR (("quantity" = "trunc"("quantity")) AND (("quantity" >= (1)::numeric) AND ("quantity" <= (99)::numeric))))),
+    CONSTRAINT "order_items_check1" CHECK ((("unit_price_cents" + "modifiers_unit_cents") >= 0)),
+    CONSTRAINT "order_items_check2" CHECK (("taxable_cents" = (("line_subtotal_cents" - "line_discount_cents") - "order_discount_alloc_cents"))),
+    CONSTRAINT "order_items_check3" CHECK (("line_total_cents" = ("taxable_cents" + "tax_cents"))),
+    CONSTRAINT "order_items_line_discount_cents_check" CHECK (("line_discount_cents" >= 0)),
+    CONSTRAINT "order_items_line_number_check" CHECK (("line_number" > 0)),
+    CONSTRAINT "order_items_line_subtotal_cents_check" CHECK (("line_subtotal_cents" >= 0)),
+    CONSTRAINT "order_items_notes_check" CHECK (("char_length"("notes") <= 240)),
+    CONSTRAINT "order_items_order_discount_alloc_cents_check" CHECK (("order_discount_alloc_cents" >= 0)),
+    CONSTRAINT "order_items_quantity_check" CHECK (("quantity" > (0)::numeric)),
+    CONSTRAINT "order_items_tax_cents_check" CHECK (("tax_cents" >= 0)),
+    CONSTRAINT "order_items_tax_rate_bps_check" CHECK ((("tax_rate_bps" >= 0) AND ("tax_rate_bps" <= 10000))),
+    CONSTRAINT "order_items_taxable_cents_check" CHECK (("taxable_cents" >= 0)),
+    CONSTRAINT "order_items_unit_price_cents_check" CHECK (("unit_price_cents" >= 0))
+);
+
+
+ALTER TABLE "public"."order_items" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."order_items"."owner_site_id" IS 'Who may change this row: null = the cloud, otherwise that site (ADR-045, ADR-076)';
+
+
+
+COMMENT ON COLUMN "public"."order_items"."origin" IS 'Where the row was made; never changes';
+
+
+
+CREATE OR REPLACE VIEW "private"."items_net" AS
+ SELECT "i"."id",
+    "i"."fulfillment_group_id",
+    "i"."line_number",
+    "i"."division_id",
+    "i"."product_id",
+    "i"."variant_id",
+    "i"."offering_id",
+    "i"."product_name",
+    "i"."variant_name",
+    "i"."unit_of_measure",
+    "i"."created_at",
+    ("i"."quantity" - "r"."quantity") AS "quantity",
+    (("i"."line_subtotal_cents")::numeric - "r"."subtotal_cents") AS "line_subtotal_cents",
+    ((("i"."line_discount_cents" + "i"."order_discount_alloc_cents"))::numeric - "r"."discount_cents") AS "line_discount_cents",
+    (0)::bigint AS "order_discount_alloc_cents",
+    (("i"."tax_cents")::numeric - "r"."tax_cents") AS "tax_cents"
+   FROM ("public"."order_items" "i"
+     CROSS JOIN LATERAL ( SELECT COALESCE("sum"("x"."quantity"), (0)::numeric) AS "quantity",
+            COALESCE("sum"("x"."subtotal_cents"), (0)::numeric) AS "subtotal_cents",
+            COALESCE("sum"("x"."discount_cents"), (0)::numeric) AS "discount_cents",
+            COALESCE("sum"("x"."tax_cents"), (0)::numeric) AS "tax_cents"
+           FROM "public"."order_item_removals" "x"
+          WHERE ("x"."order_item_id" = "i"."id")) "r")
+  WHERE ("i"."quantity" > "r"."quantity");
+
+
+ALTER VIEW "private"."items_net" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "private"."login_attempts" (
@@ -15045,66 +15645,6 @@ COMMENT ON COLUMN "public"."order_item_modifiers"."origin" IS 'Where the row was
 
 
 
-CREATE TABLE IF NOT EXISTS "public"."order_items" (
-    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
-    "fulfillment_group_id" "uuid" NOT NULL,
-    "line_number" integer NOT NULL,
-    "division_id" "uuid" NOT NULL,
-    "product_id" "uuid" NOT NULL,
-    "variant_id" "uuid" NOT NULL,
-    "offering_id" "uuid" NOT NULL,
-    "offering_price_id" "uuid" NOT NULL,
-    "product_name" "text" NOT NULL,
-    "variant_name" "text" NOT NULL,
-    "kitchen_name" "text",
-    "sold_by" "public"."sold_by" NOT NULL,
-    "unit_of_measure" "public"."uom" NOT NULL,
-    "quantity" numeric(12,3) NOT NULL,
-    "unit_price_cents" bigint NOT NULL,
-    "modifiers_unit_cents" bigint DEFAULT 0 NOT NULL,
-    "line_subtotal_cents" bigint NOT NULL,
-    "line_discount_cents" bigint DEFAULT 0 NOT NULL,
-    "order_discount_alloc_cents" bigint DEFAULT 0 NOT NULL,
-    "taxable_cents" bigint NOT NULL,
-    "tax_category_code" "text" NOT NULL,
-    "tax_rate_bps" integer NOT NULL,
-    "tax_cents" bigint NOT NULL,
-    "line_total_cents" bigint NOT NULL,
-    "requires_preparation" boolean NOT NULL,
-    "prep_station_id" "uuid",
-    "notes" "text",
-    "pricing_details" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
-    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
-    CONSTRAINT "order_items_check" CHECK ((("unit_of_measure" <> 'each'::"public"."uom") OR (("quantity" = "trunc"("quantity")) AND (("quantity" >= (1)::numeric) AND ("quantity" <= (99)::numeric))))),
-    CONSTRAINT "order_items_check1" CHECK ((("unit_price_cents" + "modifiers_unit_cents") >= 0)),
-    CONSTRAINT "order_items_check2" CHECK (("taxable_cents" = (("line_subtotal_cents" - "line_discount_cents") - "order_discount_alloc_cents"))),
-    CONSTRAINT "order_items_check3" CHECK (("line_total_cents" = ("taxable_cents" + "tax_cents"))),
-    CONSTRAINT "order_items_line_discount_cents_check" CHECK (("line_discount_cents" >= 0)),
-    CONSTRAINT "order_items_line_number_check" CHECK (("line_number" > 0)),
-    CONSTRAINT "order_items_line_subtotal_cents_check" CHECK (("line_subtotal_cents" >= 0)),
-    CONSTRAINT "order_items_notes_check" CHECK (("char_length"("notes") <= 240)),
-    CONSTRAINT "order_items_order_discount_alloc_cents_check" CHECK (("order_discount_alloc_cents" >= 0)),
-    CONSTRAINT "order_items_quantity_check" CHECK (("quantity" > (0)::numeric)),
-    CONSTRAINT "order_items_tax_cents_check" CHECK (("tax_cents" >= 0)),
-    CONSTRAINT "order_items_tax_rate_bps_check" CHECK ((("tax_rate_bps" >= 0) AND ("tax_rate_bps" <= 10000))),
-    CONSTRAINT "order_items_taxable_cents_check" CHECK (("taxable_cents" >= 0)),
-    CONSTRAINT "order_items_unit_price_cents_check" CHECK (("unit_price_cents" >= 0))
-);
-
-
-ALTER TABLE "public"."order_items" OWNER TO "postgres";
-
-
-COMMENT ON COLUMN "public"."order_items"."owner_site_id" IS 'Who may change this row: null = the cloud, otherwise that site (ADR-045, ADR-076)';
-
-
-
-COMMENT ON COLUMN "public"."order_items"."origin" IS 'Where the row was made; never changes';
-
-
-
 CREATE TABLE IF NOT EXISTS "public"."order_savings" (
     "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
     "order_id" "uuid" NOT NULL,
@@ -15443,6 +15983,8 @@ CREATE TABLE IF NOT EXISTS "public"."refunds" (
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
     "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
+    "fulfillment_group_id" "uuid",
+    "order_item_removal_id" "uuid",
     CONSTRAINT "refunds_amount_cents_check" CHECK (("amount_cents" > 0)),
     CONSTRAINT "refunds_check" CHECK ((("status" = 'succeeded'::"public"."refund_status") <= ("settled_at" IS NOT NULL))),
     CONSTRAINT "refunds_check1" CHECK ((("kind" = 'staff'::"public"."refund_kind") = ("requested_by_staff_id" IS NOT NULL))),
@@ -15461,6 +16003,10 @@ COMMENT ON COLUMN "public"."refunds"."owner_site_id" IS 'Who may change this row
 
 
 COMMENT ON COLUMN "public"."refunds"."origin" IS 'Where the row was made; never changes';
+
+
+
+COMMENT ON COLUMN "public"."refunds"."fulfillment_group_id" IS 'The part this refund is for (a part cancelled or an item taken out, or a staff refund of one part). Null: the order.';
 
 
 
@@ -16143,6 +16689,11 @@ ALTER TABLE ONLY "public"."order_item_modifiers"
 
 
 
+ALTER TABLE ONLY "public"."order_item_removals"
+    ADD CONSTRAINT "order_item_removals_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."order_items"
     ADD CONSTRAINT "order_items_fulfillment_group_id_line_number_key" UNIQUE ("fulfillment_group_id", "line_number");
 
@@ -16300,6 +16851,11 @@ ALTER TABLE ONLY "public"."promo_codes"
 
 ALTER TABLE ONLY "public"."refunds"
     ADD CONSTRAINT "refunds_idempotency_key_key" UNIQUE ("idempotency_key");
+
+
+
+ALTER TABLE ONLY "public"."refunds"
+    ADD CONSTRAINT "refunds_order_item_removal_id_key" UNIQUE ("order_item_removal_id");
 
 
 
@@ -16782,6 +17338,26 @@ CREATE INDEX "order_item_modifiers_owner_site_idx" ON "public"."order_item_modif
 
 
 
+CREATE INDEX "order_item_removals_group_idx" ON "public"."order_item_removals" USING "btree" ("fulfillment_group_id");
+
+
+
+CREATE INDEX "order_item_removals_item_idx" ON "public"."order_item_removals" USING "btree" ("order_item_id");
+
+
+
+CREATE INDEX "order_item_removals_order_idx" ON "public"."order_item_removals" USING "btree" ("order_id");
+
+
+
+CREATE INDEX "order_item_removals_owner_site_idx" ON "public"."order_item_removals" USING "btree" ("owner_site_id");
+
+
+
+CREATE INDEX "order_item_removals_staff_idx" ON "public"."order_item_removals" USING "btree" ("staff_id");
+
+
+
 CREATE INDEX "order_items_division_idx" ON "public"."order_items" USING "btree" ("division_id");
 
 
@@ -16967,6 +17543,10 @@ CREATE INDEX "promo_codes_created_by_idx" ON "public"."promo_codes" USING "btree
 
 
 CREATE INDEX "promo_codes_division_idx" ON "public"."promo_codes" USING "btree" ("division_id");
+
+
+
+CREATE INDEX "refunds_group_idx" ON "public"."refunds" USING "btree" ("fulfillment_group_id");
 
 
 
@@ -17531,6 +18111,14 @@ CREATE OR REPLACE TRIGGER "order_item_modifiers_immutable" BEFORE DELETE OR UPDA
 
 
 CREATE OR REPLACE TRIGGER "order_item_modifiers_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."order_item_modifiers" FOR EACH ROW EXECUTE FUNCTION "private"."assert_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "order_item_removals_append_only" BEFORE DELETE OR UPDATE ON "public"."order_item_removals" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+
+
+
+CREATE OR REPLACE TRIGGER "order_item_removals_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."order_item_removals" FOR EACH ROW EXECUTE FUNCTION "private"."assert_owner"();
 
 
 
@@ -18292,6 +18880,31 @@ ALTER TABLE ONLY "public"."order_item_modifiers"
 
 
 
+ALTER TABLE ONLY "public"."order_item_removals"
+    ADD CONSTRAINT "order_item_removals_fulfillment_group_id_fkey" FOREIGN KEY ("fulfillment_group_id") REFERENCES "public"."fulfillment_groups"("id");
+
+
+
+ALTER TABLE ONLY "public"."order_item_removals"
+    ADD CONSTRAINT "order_item_removals_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id");
+
+
+
+ALTER TABLE ONLY "public"."order_item_removals"
+    ADD CONSTRAINT "order_item_removals_order_item_id_fkey" FOREIGN KEY ("order_item_id") REFERENCES "public"."order_items"("id");
+
+
+
+ALTER TABLE ONLY "public"."order_item_removals"
+    ADD CONSTRAINT "order_item_removals_owner_site_id_fkey" FOREIGN KEY ("owner_site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "public"."order_item_removals"
+    ADD CONSTRAINT "order_item_removals_staff_id_fkey" FOREIGN KEY ("staff_id") REFERENCES "public"."staff_members"("id");
+
+
+
 ALTER TABLE ONLY "public"."order_items"
     ADD CONSTRAINT "order_items_division_id_fkey" FOREIGN KEY ("division_id") REFERENCES "public"."divisions"("id");
 
@@ -18503,7 +19116,17 @@ ALTER TABLE ONLY "public"."promo_codes"
 
 
 ALTER TABLE ONLY "public"."refunds"
+    ADD CONSTRAINT "refunds_fulfillment_group_id_fkey" FOREIGN KEY ("fulfillment_group_id") REFERENCES "public"."fulfillment_groups"("id");
+
+
+
+ALTER TABLE ONLY "public"."refunds"
     ADD CONSTRAINT "refunds_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id");
+
+
+
+ALTER TABLE ONLY "public"."refunds"
+    ADD CONSTRAINT "refunds_order_item_removal_id_fkey" FOREIGN KEY ("order_item_removal_id") REFERENCES "public"."order_item_removals"("id");
 
 
 
@@ -18959,6 +19582,9 @@ CREATE POLICY "order_item_modifiers_read" ON "public"."order_item_modifiers" FOR
    FROM "public"."order_items" "i"
   WHERE ("i"."id" = "order_item_modifiers"."order_item_id"))));
 
+
+
+ALTER TABLE "public"."order_item_removals" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."order_items" ENABLE ROW LEVEL SECURITY;
@@ -19617,6 +20243,11 @@ GRANT ALL ON FUNCTION "api"."release_group_now"("p_group_id" "uuid", "p_expected
 
 
 
+REVOKE ALL ON FUNCTION "api"."remove_order_item"("p_item_id" "uuid", "p_quantity" numeric, "p_reason" "text", "p_expected_version" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."remove_order_item"("p_item_id" "uuid", "p_quantity" numeric, "p_reason" "text", "p_expected_version" integer) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."rename_device"("p_device_id" "uuid", "p_name" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."rename_device"("p_device_id" "uuid", "p_name" "text") TO "authenticated";
 
@@ -19632,8 +20263,8 @@ GRANT ALL ON FUNCTION "api"."request_device_rotation"("p_device_id" "uuid") TO "
 
 
 
-REVOKE ALL ON FUNCTION "api"."request_refund"("p_order_id" "uuid", "p_reason" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "api"."request_refund"("p_order_id" "uuid", "p_reason" "text") TO "authenticated";
+REVOKE ALL ON FUNCTION "api"."request_refund"("p_order_id" "uuid", "p_reason" "text", "p_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."request_refund"("p_order_id" "uuid", "p_reason" "text", "p_group_id" "uuid") TO "authenticated";
 
 
 
@@ -20425,6 +21056,14 @@ REVOKE ALL ON FUNCTION "private"."group_json"("p_group_id" "uuid", "p_staff" boo
 
 
 
+REVOKE ALL ON FUNCTION "private"."group_owed_cents"("p_group" "public"."fulfillment_groups") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."group_removed"("p_group_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."handle_new_auth_user"() FROM PUBLIC;
 
 
@@ -20474,6 +21113,10 @@ GRANT ALL ON FUNCTION "private"."is_staff_jwt"() TO "authenticated";
 
 
 REVOKE ALL ON FUNCTION "private"."issue_pairing_code"("p_device_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."item_removed"("p_item_id" "uuid") FROM PUBLIC;
 
 
 
@@ -20690,11 +21333,23 @@ GRANT ALL ON FUNCTION "private"."online_outlets"() TO "authenticated";
 
 
 
+REVOKE ALL ON FUNCTION "private"."order_collection"("p_order_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."order_context"("p" "jsonb") FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."order_due_cents"("p_order_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."order_options"("p" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."order_owed_cents"("p_order_id" "uuid") FROM PUBLIC;
 
 
 
@@ -20777,6 +21432,14 @@ REVOKE ALL ON FUNCTION "private"."purge_old_records"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "private"."put_staff_details"("p_staff_member_id" "uuid", "p_clean" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."queue_order_adjusted"("p_order_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."queue_order_ready"("p_order_id" "uuid", "p_trigger" "text") FROM PUBLIC;
 
 
 
@@ -20880,6 +21543,10 @@ GRANT SELECT("origin") ON TABLE "public"."payments" TO "authenticated";
 
 
 
+REVOKE ALL ON FUNCTION "private"."queue_part_refund"("p_payment" "public"."payments", "p_kind" "public"."refund_kind", "p_amount" bigint, "p_reason" "text", "p_staff" "uuid", "p_group_id" "uuid", "p_removal_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."queue_refund"("p_payment" "public"."payments", "p_kind" "public"."refund_kind", "p_amount" bigint, "p_reason" "text", "p_staff" "uuid") FROM PUBLIC;
 
 
@@ -20901,6 +21568,10 @@ REVOKE ALL ON FUNCTION "private"."refresh_payment_status"("p_order_id" "uuid") F
 
 
 REVOKE ALL ON FUNCTION "private"."refund_committed"("p_payment_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."refund_excess"("p_order_id" "uuid", "p_group_id" "uuid", "p_removal_id" "uuid", "p_reason" "text") FROM PUBLIC;
 
 
 
@@ -21253,6 +21924,15 @@ REVOKE ALL ON FUNCTION "private"."workspace_instances_from"("p_staff_member_id" 
 
 
 
+GRANT ALL ON TABLE "public"."order_item_removals" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."order_items" TO "service_role";
+GRANT SELECT ON TABLE "public"."order_items" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."allocation_reservations" TO "service_role";
 
 
@@ -21478,11 +22158,6 @@ GRANT SELECT("origin") ON TABLE "public"."order_events" TO "authenticated";
 
 GRANT ALL ON TABLE "public"."order_item_modifiers" TO "service_role";
 GRANT SELECT ON TABLE "public"."order_item_modifiers" TO "authenticated";
-
-
-
-GRANT ALL ON TABLE "public"."order_items" TO "service_role";
-GRANT SELECT ON TABLE "public"."order_items" TO "authenticated";
 
 
 

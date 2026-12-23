@@ -84,8 +84,7 @@
   align-items: center;
   gap: 14px;
   width: 100%;
-  /* The rows share the height left under the logo; 40px is the least a finger needs. */
-  min-height: clamp(40px, calc((100dvh - 200px) / 16), 48px);
+  min-height: 46px;
   padding: 0 10px;
   border: 0;
   border-radius: var(--ui-radius-md);
@@ -101,8 +100,8 @@
 }
 
 .railItem[aria-pressed="true"] {
-  background: var(--sel);
-  color: var(--on-sel);
+  background: var(--sel-soft);
+  color: var(--sel-ink);
 }
 
 .railItem:focus-visible {
@@ -111,7 +110,7 @@
 }
 
 .railItem[aria-pressed="true"]:focus-visible {
-  outline-color: var(--on-sel);
+  outline-color: var(--sel-ink);
   outline-offset: -4px;
 }
 
@@ -168,7 +167,7 @@
 }
 
 .railFooter {
-  padding: 12px 12px 0;
+  padding: 12px 0 14px;
 }
 
 .user {
@@ -287,6 +286,11 @@
   outline: none;
 }
 
+/* The bar has its own clear button. */
+.searchInput::-webkit-search-cancel-button {
+  display: none;
+}
+
 .searchInput::placeholder {
   color: var(--dim);
   opacity: 1;
@@ -309,7 +313,7 @@
 }
 
 .tile:hover:not([aria-disabled="true"]) {
-  border-color: var(--sel);
+  border-color: var(--hover-line);
   box-shadow: var(--tile-hover-shadow);
 }
 
@@ -381,6 +385,17 @@
   right: 8px;
   background: var(--sel);
   color: var(--on-sel);
+}
+
+[data-accent="red"] .railItem[aria-pressed="true"] {
+  font-weight: 600;
+}
+
+/* White, like the division badge: a tint would be lost on light photos. */
+[data-accent="red"] .popular {
+  background: var(--panel);
+  color: var(--sel-ink);
+  box-shadow: 0 0 0 1px var(--line);
 }
 
 .soldOut {
@@ -649,7 +664,7 @@ button.lineName:focus-visible {
 
 .lineQty {
   min-width: 24px;
-  color: var(--sel);
+  color: var(--text);
   font-size: 14px;
   font-weight: 700;
   line-height: 20px;

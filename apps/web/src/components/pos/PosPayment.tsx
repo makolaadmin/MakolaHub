@@ -44,7 +44,8 @@ export function PosPayment({ order, onClose, onPaid, onFailure }: Props) {
 }
 
 function Body({ order, onPaid, onFailure, onClose }: { order: PosOrder } & Omit<Props, "order">) {
-  const due = order.total_cents - order.paid_cents;
+  // What is still owed now (ADR-090): the database takes exactly this amount.
+  const due = order.due_cents;
   const [method, setMethod] = useState<"cash" | "card_present">("cash");
   const [received, setReceived] = useState("");
   const [pending, setPending] = useState(false);

@@ -198,10 +198,14 @@ export type Database = {
       redeem_workspace_handoff: { Args: { p_secret: string; p_target_app: string }; Returns: Json };
       reissue_pairing_code: { Args: { p_device_id: string }; Returns: Json };
       release_group_now: { Args: { p_expected_version: number; p_group_id: string }; Returns: Json };
+      remove_order_item: {
+        Args: { p_expected_version: number; p_item_id: string; p_quantity: number; p_reason: string };
+        Returns: Json;
+      };
       rename_device: { Args: { p_device_id: string; p_name: string }; Returns: undefined };
       reorder_categories: { Args: { p_division_id: string; p_ids: string[] }; Returns: undefined };
       request_device_rotation: { Args: { p_device_id: string }; Returns: undefined };
-      request_refund: { Args: { p_order_id: string; p_reason: string }; Returns: Json };
+      request_refund: { Args: { p_group_id?: string; p_order_id: string; p_reason: string }; Returns: Json };
       restore_kds_group: { Args: { p_group_id: string }; Returns: undefined };
       resume_online_ordering: { Args: { p_division_location_id: string }; Returns: undefined };
       revoke_device: { Args: { p_device_id: string; p_reason: string }; Returns: undefined };
@@ -1353,6 +1357,7 @@ export type Database = {
           accepted_at: string | null;
           cancel_reason: string | null;
           cancelled_at: string | null;
+          charge_kept: boolean;
           completed_at: string | null;
           created_at: string;
           delivery_address: Json | null;
@@ -1386,6 +1391,7 @@ export type Database = {
           accepted_at?: string | null;
           cancel_reason?: string | null;
           cancelled_at?: string | null;
+          charge_kept?: boolean;
           completed_at?: string | null;
           created_at?: string;
           delivery_address?: Json | null;
@@ -1418,6 +1424,7 @@ export type Database = {
           accepted_at?: string | null;
           cancel_reason?: string | null;
           cancelled_at?: string | null;
+          charge_kept?: boolean;
           completed_at?: string | null;
           created_at?: string;
           delivery_address?: Json | null;
@@ -2601,6 +2608,94 @@ export type Database = {
             columns: ["owner_site_id"];
             isOneToOne: false;
             referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      order_item_removals: {
+        Row: {
+          created_at: string;
+          discount_cents: number;
+          fulfillment_group_id: string;
+          id: string;
+          order_id: string;
+          order_item_id: string;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          quantity: number;
+          reason: string;
+          staff_id: string;
+          subtotal_cents: number;
+          tax_cents: number;
+          total_cents: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          discount_cents: number;
+          fulfillment_group_id: string;
+          id?: string;
+          order_id: string;
+          order_item_id: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          quantity: number;
+          reason: string;
+          staff_id: string;
+          subtotal_cents: number;
+          tax_cents: number;
+          total_cents: number;
+        };
+        Update: {
+          created_at?: string;
+          discount_cents?: number;
+          fulfillment_group_id?: string;
+          id?: string;
+          order_id?: string;
+          order_item_id?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          quantity?: number;
+          reason?: string;
+          staff_id?: string;
+          subtotal_cents?: number;
+          tax_cents?: number;
+          total_cents?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "order_item_removals_fulfillment_group_id_fkey";
+            columns: ["fulfillment_group_id"];
+            isOneToOne: false;
+            referencedRelation: "fulfillment_groups";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_item_removals_order_id_fkey";
+            columns: ["order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_item_removals_order_item_id_fkey";
+            columns: ["order_item_id"];
+            isOneToOne: false;
+            referencedRelation: "order_items";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_item_removals_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_item_removals_staff_id_fkey";
+            columns: ["staff_id"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
             referencedColumns: ["id"];
           },
         ];
@@ -3860,10 +3955,12 @@ export type Database = {
           created_at: string;
           currency: string;
           failure_message: string | null;
+          fulfillment_group_id: string | null;
           id: string;
           idempotency_key: string;
           kind: Database["public"]["Enums"]["refund_kind"];
           order_id: string;
+          order_item_removal_id: string | null;
           origin: Database["public"]["Enums"]["record_origin"];
           owner_site_id: string | null;
           payment_id: string;
@@ -3882,10 +3979,12 @@ export type Database = {
           created_at?: string;
           currency?: string;
           failure_message?: string | null;
+          fulfillment_group_id?: string | null;
           id?: string;
           idempotency_key?: string;
           kind: Database["public"]["Enums"]["refund_kind"];
           order_id: string;
+          order_item_removal_id?: string | null;
           origin?: Database["public"]["Enums"]["record_origin"];
           owner_site_id?: string | null;
           payment_id: string;
@@ -3903,10 +4002,12 @@ export type Database = {
           created_at?: string;
           currency?: string;
           failure_message?: string | null;
+          fulfillment_group_id?: string | null;
           id?: string;
           idempotency_key?: string;
           kind?: Database["public"]["Enums"]["refund_kind"];
           order_id?: string;
+          order_item_removal_id?: string | null;
           origin?: Database["public"]["Enums"]["record_origin"];
           owner_site_id?: string | null;
           payment_id?: string;
@@ -3921,10 +4022,24 @@ export type Database = {
         };
         Relationships: [
           {
+            foreignKeyName: "refunds_fulfillment_group_id_fkey";
+            columns: ["fulfillment_group_id"];
+            isOneToOne: false;
+            referencedRelation: "fulfillment_groups";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "refunds_order_id_fkey";
             columns: ["order_id"];
             isOneToOne: false;
             referencedRelation: "orders";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "refunds_order_item_removal_id_fkey";
+            columns: ["order_item_removal_id"];
+            isOneToOne: true;
+            referencedRelation: "order_item_removals";
             referencedColumns: ["id"];
           },
           {
@@ -4815,7 +4930,7 @@ export type Database = {
       permission_scope: "outlet" | "location" | "platform";
       product_kind: "prepared_food" | "packaged_good" | "fresh_produce" | "beverage" | "household" | "other";
       record_origin: "cloud" | "site";
-      refund_kind: "late_payment" | "staff" | "provider";
+      refund_kind: "late_payment" | "staff" | "provider" | "order_change";
       refund_status: "requested" | "sent" | "succeeded" | "failed" | "canceled";
       role_scope: "platform" | "division" | "any";
       sold_by: "unit" | "weight" | "volume";
@@ -4973,7 +5088,7 @@ export const Constants = {
       permission_scope: ["outlet", "location", "platform"],
       product_kind: ["prepared_food", "packaged_good", "fresh_produce", "beverage", "household", "other"],
       record_origin: ["cloud", "site"],
-      refund_kind: ["late_payment", "staff", "provider"],
+      refund_kind: ["late_payment", "staff", "provider", "order_change"],
       refund_status: ["requested", "sent", "succeeded", "failed", "canceled"],
       role_scope: ["platform", "division", "any"],
       sold_by: ["unit", "weight", "volume"],

@@ -166,6 +166,12 @@ export function ReportsView({ report, range, today, division }: Props) {
               Also refunded on cancelled orders: <Money cents={report.refunds.other_cents} currency={currency} />
             </p>
           ) : null}
+          {report.refunds.taken_out_cents ? (
+            <p className={styles.moneyNote}>
+              Also refunded for items taken out: <Money cents={report.refunds.taken_out_cents} currency={currency} />,
+              already left out of sales
+            </p>
+          ) : null}
           {s.cancelled_count ? (
             <p className={styles.moneyNote}>
               {s.cancelled_count} cancelled, worth{" "}

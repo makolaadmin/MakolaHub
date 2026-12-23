@@ -172,8 +172,9 @@ test("waste needs a reason, a count sets the figure, and Adjustments lists the w
   await expect(manager.getByRole("row").filter({ hasText: ITEM })).toContainText("9");
   await panel.getByRole("button", { name: "Cancel" }).click();
 
-  await manager.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Adjustments" }).click();
-  await expect(manager.getByRole("heading", { level: 1, name: "Adjustments" })).toBeVisible();
+  await manager.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Stock history" }).click();
+  await manager.getByRole("navigation", { name: "Kind of change" }).getByRole("link", { name: "Adjustments" }).click();
+  await expect(manager).toHaveURL(/show=adjustments/);
   await expect(manager.getByRole("row").filter({ hasText: NOTE })).toContainText("−2");
 });
 

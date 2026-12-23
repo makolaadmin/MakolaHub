@@ -102,6 +102,7 @@ const ACTION_LABEL: Record<string, string> = {
   "location.details_saved": "Location details saved",
   "location.till_registration_saved": "Till registration saved",
   "order.contact_phone_changed": "Order phone number changed",
+  "order.item_removed": "Item taken out",
   "order.not_collected": "Marked not collected",
   "order.payment_not_completed": "Payment not completed",
   "order.pickup_time_changed": "Pickup time changed",

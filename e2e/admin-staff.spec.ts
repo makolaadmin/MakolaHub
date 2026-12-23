@@ -280,7 +280,7 @@ test("an extra permission brings its screen, and takes it away again (ADR-082)",
   await page.goto(`${origin("admin")}/kitchen/stock`);
   await expect(page.getByRole("heading", { name: "Stock levels", level: 1 })).toBeVisible();
   const menu = page.getByRole("navigation", { name: "Admin" });
-  await expect(menu.getByRole("link", { name: "Receiving" })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Stock history" })).toBeVisible();
   await expect(menu.getByText("Catalogue")).toHaveCount(0);
   await expect(menu.getByText("Administration")).toHaveCount(0);
   const refused = page.getByRole("heading", { name: "You do not have access to this workspace" });

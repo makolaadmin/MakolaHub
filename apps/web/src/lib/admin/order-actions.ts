@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { makolaErrorCode } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { normalizePhone } from "@/lib/checkout/contact";
-import { runPaymentSweep } from "@/lib/payments/stripe";
+import { runPaymentSweep, stripeConfig } from "@/lib/payments/stripe";
 import { ADMIN_DIVISION_KEYS } from "./division-server";
 import type { GroupStatus } from "./orders";
 
@@ -62,12 +62,48 @@ export async function moveGroup(groupId: string, to: GroupStatus, version: numbe
   if (!MOVES.has(to) || !Number.isInteger(version)) return { ok: false, error: "That step is not possible." };
   const trimmed = reason?.trim().slice(0, 300) || null;
   if (to === "cancelled" && !trimmed) return { ok: false, error: "Give a reason for cancelling." };
-  return call("transition_fulfillment", {
+  const result = await call("transition_fulfillment", {
     p_group_id: groupId,
     p_to: to,
     p_expected_version: version,
     p_reason: trimmed,
   });
+  // A cancelled part of a card-paid order is refunded automatically (ADR-090).
+  if (result.ok && to === "cancelled") await sendRefundsNow();
+  return result;
+}
+
+/**
+ * Takes a missing item out of the order (M5.4, ADR-090; owner decision 2026-12-22): packing
+ * staff with orders.fulfill, with a reason. The database works out its amount (the line's own,
+ * discount and tax included), refunds a card payment that much at once, and emails the
+ * customer a few minutes later.
+ */
+export async function removeItem(itemId: string, quantity: number, reason: string, version: number) {
+  const trimmed = String(reason ?? "")
+    .trim()
+    .slice(0, 300);
+  if (trimmed.length < 3) return { ok: false, error: "Give a reason, such as “Out of stock”." };
+  if (!(quantity > 0) || !Number.isInteger(version)) return { ok: false, error: "Choose how many to take out." };
+  const result = await call("remove_order_item", {
+    p_item_id: itemId,
+    p_quantity: quantity,
+    p_reason: trimmed,
+    p_expected_version: version,
+  });
+  if (result.ok) await sendRefundsNow();
+  return result;
+}
+
+/** A refund queued with a change goes out now when Stripe answers; else the payments job sends it. */
+async function sendRefundsNow() {
+  // No Stripe keys (card payments off): nothing can have been paid by card.
+  if (!stripeConfig().configured) return;
+  try {
+    await runPaymentSweep();
+  } catch (sweepError) {
+    console.error("refund: sending now failed", sweepError instanceof Error ? sweepError.message : sweepError);
+  }
 }
 
 /** "Start now" for a scheduled group. */
@@ -92,13 +128,13 @@ export async function changePickup(groupId: string, version: number, pickupAt: s
 
 /**
  * A full refund of what remains of the order's card payment (ADR-074; owner: Kitchen
- * managers and the admin). The authenticator code is verified first, which gives the
- * session a fresh two-step proof; the database then checks payments.refund at every
- * outlet of the order, that proof (five minutes), the reason and the amount, queues
- * the refund and audits it. It is sent at once when Stripe answers, else by the
- * payments job with the same idempotency key.
+ * managers and the admin), or of one part of it (ADR-090). The authenticator code is
+ * verified first, which gives the session a fresh two-step proof; the database then checks
+ * payments.refund at every outlet of the order (or at the part's outlet only), that proof
+ * (five minutes), the reason and the amount, queues the refund and audits it. It is sent at
+ * once when Stripe answers, else by the payments job with the same idempotency key.
  */
-export async function refundOrder(orderId: string, reason: string, code: string) {
+export async function refundOrder(orderId: string, reason: string, code: string, groupId?: string) {
   const trimmed = String(reason ?? "")
     .trim()
     .slice(0, 300);
@@ -116,15 +152,14 @@ export async function refundOrder(orderId: string, reason: string, code: string)
   });
   if (verifyError) return { ok: false, error: "That code is not valid. Check the time on your phone and try again." };
 
-  const { error } = await context.client.rpc("request_refund", { p_order_id: orderId, p_reason: trimmed });
+  const { error } = await context.client.rpc("request_refund", {
+    p_order_id: orderId,
+    p_reason: trimmed,
+    ...(groupId ? { p_group_id: groupId } : {}),
+  });
   revalidatePath("/admin", "layout");
   if (error) return friendly(error.message);
-  try {
-    await runPaymentSweep();
-  } catch (sweepError) {
-    // Queued: the payments job sends it.
-    console.error("refund: sending now failed", sweepError instanceof Error ? sweepError.message : sweepError);
-  }
+  await sendRefundsNow();
   return { ok: true };
 }
 

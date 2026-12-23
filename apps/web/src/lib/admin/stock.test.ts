@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityKind, formatChange, formatQuantity, parseQuantity, stockState, toStockLevels } from "./stock";
+import { formatChange, formatQuantity, historyTab, parseQuantity, stockState, toStockLevels } from "./stock";
 
 describe("stock (ADR-080)", () => {
   it("says where an item stands", () => {
@@ -44,8 +44,9 @@ describe("stock (ADR-080)", () => {
     expect(levels.canAdjust).toBe(false);
   });
 
-  it("falls back to receiving for an unknown activity kind", () => {
-    expect(activityKind("count")).toBe("count");
-    expect(activityKind("bogus")).toBe("receipt");
+  it("opens Stock history on the tab asked for, else on All (ADR-092)", () => {
+    expect(historyTab("sold").kind).toBe("sale");
+    expect(historyTab(undefined).kind).toBeNull();
+    expect(historyTab("bogus").label).toBe("All");
   });
 });

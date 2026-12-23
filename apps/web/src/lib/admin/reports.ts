@@ -63,6 +63,8 @@ export interface ReportRefund {
   reason: string | null;
   amount_cents: number;
   on_completed_sale: boolean;
+  /** For an item taken out of the order (ADR-090): the sales already leave it out. */
+  taken_out: boolean;
 }
 
 export interface ReportCashier {
@@ -96,7 +98,15 @@ export interface SalesReport {
   items: ReportItem[];
   channels: ReportChannel[];
   payments: ReportPayment[];
-  refunds: { completed_cents: number; other_cents: number; count: number; list: ReportRefund[]; truncated: boolean };
+  refunds: {
+    completed_cents: number;
+    other_cents: number;
+    /** Refunds for items taken out (ADR-090): not subtracted again, as the sales leave those items out. */
+    taken_out_cents: number;
+    count: number;
+    list: ReportRefund[];
+    truncated: boolean;
+  };
   cashiers: ReportCashier[];
   prep: {
     count: number;
@@ -242,6 +252,7 @@ export const REFUND_KIND_LABEL: Record<string, string> = {
   staff: "By staff",
   late_payment: "Late payment",
   provider: "By the card company",
+  order_change: "Order changed",
 };
 
 /** "12m 05s", "1h 02m", "45s"; a dash when there is nothing to time. */

@@ -15,6 +15,7 @@ starts `pnpm start` for you, or reuses a server already running on port 3000.
 | `--project=reports`      | `reports`                                  | Reports (M3.4, ADR-078) as `kmanager` with two-step sign-in: today's key figures, the Money card and the By item CSV equal the order tables; the chart by keyboard; axe on three tabs; a backwards range refused; `kstaff` refused |
 | `--project=promotions`  | `promotions`                               | Promotions (M3.5, ADR-079) as `kmanager` with two-step sign-in: an offer on one dish, a $5 promo code and a menu banner; the menu shows the banner and the offer; checkout applies the code; axe on the admin page and checkout; `kstaff` sees promotions read-only. Every row it makes is deleted |
 | `--project=stock`        | `stock`                                    | Stock and the audit log (M3.7, ADR-080) as `kmanager` and `admin` with two-step sign-in: a drink set to track stock is sold out on the menu, receiving brings it back, waste needs a reason, a count sets the figure, Adjustments lists the waste; the admin finds the receipt in the audit log and the manager cannot open it; axe. The `pos` project also adds items to an open order and finds the add-on ticket on the KDS. |
+| `--project=devices`      | `admin-devices` | Devices (ADR-091) as `kmanager` with two-step sign-in: the Kitchen's displays only; then, with `devices.manage` given for the run, tills and displays in one list with the type filter; a till renamed, given a code and deleted. Every row it makes is deleted. |
 | `--project=store-admin`  | `admin-store` | The Store in Admin (M5.1, ADR-083) as `smanager` with two-step sign-in: only the Store's pages (Kitchen pages refuse it, and the Kitchen's staff are refused the Store), packs with barcode and SKU, a taken code, search by scan, receiving stock, a product both divisions sell keeping its own price, an order the Kitchen never lists. |
 | `--project=a11y`         | `a11y`                                     | axe (WCAG 2.2 AA) on the main customer pages (with reduced motion, so nothing is mid-reveal) and on the staff sign-in and Kitchen pages as `kstaff` (M3.8) |
 | `pnpm test:e2e`          | all                                        | Everything above                                                                                                                                                                                                                                                                                                                                             |
@@ -61,7 +62,7 @@ runs `pnpm check` and `pnpm build`, and then runs these projects against the
 their two-step sign-in):
 
 `hosts`, `security`, `auth`, `behaviour`, `admin`, `kds`, `pos`, `settings`,
-`customers`, `staff`, `reports`, `promotions`, `stock`, `store-admin`, `a11y`, `ui`, `video-chromium`.
+`customers`, `staff`, `reports`, `promotions`, `stock`, `store-admin`, `devices`, `a11y`, `ui`, `video-chromium`.
 
 **Never run two of these at the same time against one database.** `settings`, `stock`, `promotions`,
 `reports` and `pos` change the Kitchen's opening hours and put them back, and several reset the same

@@ -4,22 +4,23 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { History } from "lucide-react";
 import { Button, Money, Notice } from "@makola/ui";
-import { ACTIVITY_KINDS, formatChange, REASON_LABEL, type ActivityKind, type StockMovement } from "@/lib/admin/stock";
+import { formatChange, HISTORY_TABS, historyTab, REASON_LABEL, type StockMovement } from "@/lib/admin/stock";
 import { stockActivity } from "@/lib/admin/stock-actions";
 import adminStyles from "../admin.module.css";
 import { useDivision } from "../useDivision";
 import styles from "./stock.module.css";
 
-/** One kind of stock change, newest first, 50 at a time (M3.7, ADR-080). */
-export function StockActivityView({
+/** Stock history: every change, or one kind of it by tab, newest first, 50 at a time (ADR-080, ADR-092). */
+export function StockHistoryView({
   outletId,
-  kind,
+  show,
   rows: first,
   more: firstMore,
   timeZone,
 }: {
   outletId: string;
-  kind: ActivityKind;
+  /** The tab's `?show=` value. */
+  show: string;
   rows: StockMovement[];
   more: boolean;
   timeZone: string;
@@ -36,28 +37,33 @@ export function StockActivityView({
     hour: "numeric",
     minute: "2-digit",
   });
-  const current = ACTIVITY_KINDS.find((k) => k.key === kind)!;
+  const current = historyTab(show);
 
   const loadMore = () =>
     start(async () => {
-      const result = await stockActivity({ outletId, kind, before: rows[rows.length - 1]?.at });
+      const result = await stockActivity({
+        outletId,
+        kind: current.kind ?? undefined,
+        before: rows[rows.length - 1]?.at,
+      });
       if (!result.ok) return setError(result.error);
       setRows((r) => [...r, ...result.rows]);
       setMore(result.more);
     });
 
   return (
-    <section className={adminStyles.productsCard} aria-label={current.title}>
+    <section className={adminStyles.productsCard} aria-label="Stock history">
       <nav className={styles.tabBar} aria-label="Kind of change">
         <div className={styles.tabs}>
-          {ACTIVITY_KINDS.map((k) => (
+          {HISTORY_TABS.map((t) => (
             <Link
-              key={k.key}
-              href={path(`/stock/${k.slug}`)}
+              key={t.slug}
+              href={path(t.kind ? `/stock/history?show=${t.slug}` : "/stock/history")}
+              scroll={false}
               className={styles.tab}
-              aria-current={k.key === kind ? "page" : undefined}
+              aria-current={t === current ? "page" : undefined}
             >
-              {k.label}
+              {t.label}
             </Link>
           ))}
         </div>
@@ -68,13 +74,15 @@ export function StockActivityView({
             <History />
           </span>
           <h2 className={adminStyles.emptyTitle}>{current.empty}</h2>
-          <p className={styles.emptyBody}>
-            Changes are made on{" "}
-            <Link className={styles.inlineLink} href={path("/stock")}>
-              Stock levels
-            </Link>
-            : open an item, then Receive, Adjust or Count.
-          </p>
+          {current.kind === "sale" ? null : (
+            <p className={styles.emptyBody}>
+              To change stock, open an item on{" "}
+              <Link className={styles.inlineLink} href={path("/stock")}>
+                Stock levels
+              </Link>
+              .
+            </p>
+          )}
         </div>
       ) : (
         <div className={styles.scroll}>
@@ -126,7 +134,7 @@ export function StockActivityView({
                       ) : null}
                     </td>
                     <td className={`${styles.num} ${m.quantity > 0 ? styles.plus : ""}`}>
-                      <strong>{formatChange(m.quantity)}</strong>
+                      <strong>{formatChange(m.quantity, m.unit)}</strong>
                     </td>
                     <td className={styles.wide}>{REASON_LABEL[m.reason]}</td>
                     <td className={`${adminStyles.muted} ${styles.wide}`}>{details}</td>

@@ -51,10 +51,11 @@ async function releasedOrder(
   return { group: rows[0].id, number: rows[0].display_number, name };
 }
 
-/** Adds a Kitchen display in Admin → Kitchen displays (the only place for screens) and returns its pairing code. */
+/** Adds a Kitchen display in Admin → Devices and returns its pairing code. */
 async function addDisplay(name: string): Promise<string> {
-  await manager.goto(`${origin("admin")}/kitchen/displays`);
-  await manager.getByRole("button", { name: "Add display" }).click();
+  await manager.goto(`${origin("admin")}/devices`);
+  await manager.getByRole("button", { name: "Add device" }).click();
+  await manager.getByRole("menuitem", { name: "Kitchen display" }).click();
   const add = manager.getByRole("complementary", { name: "Add a display" });
   await add.getByLabel("Display name").fill(name);
   await add.getByRole("button", { name: "Add display and get code" }).click();
@@ -91,7 +92,7 @@ test.beforeAll(async ({ browser }) => {
     "delete from auth.mfa_factors where user_id = (select auth_user_id from public.staff_members where username = 'gmanager')",
   );
   manager = await browser.newPage();
-  await signInStaff(manager, "admin", "gmanager", "/kitchen/displays");
+  await signInStaff(manager, "admin", "gmanager", "/devices");
   await expect(manager).toHaveURL(/\/mfa/);
   await manager.getByRole("button", { name: "Set up authenticator app" }).click();
   const secret = (await manager
@@ -100,8 +101,8 @@ test.beforeAll(async ({ browser }) => {
     .textContent())!.trim();
   await manager.getByLabel("Authenticator code").fill(totp(secret));
   await manager.getByRole("button", { name: "Verify" }).click();
-  await expect(manager).toHaveURL(`${origin("admin")}/kitchen/displays`);
-  await expect(manager.getByRole("heading", { name: "Kitchen displays", exact: true })).toBeVisible();
+  await expect(manager).toHaveURL(`${origin("admin")}/devices`);
+  await expect(manager.getByRole("heading", { name: "Devices", exact: true })).toBeVisible();
 });
 
 test.afterAll(async () => {
@@ -202,7 +203,7 @@ test("offline: actions are disabled; on reconnect the screen catches up without 
 });
 
 test("a revoked screen is told at once and cannot act", async () => {
-  await manager.goto(`${origin("admin")}/kitchen/displays`);
+  await manager.goto(`${origin("admin")}/devices`);
   // Revoke from the display's panel: one quiet row that opens into the reason.
   await manager.getByRole("button", { name: `Manage Grill ${stamp}` }).click();
   const panel = manager.getByRole("complementary", { name: `Grill ${stamp}` });
@@ -213,9 +214,9 @@ test("a revoked screen is told at once and cannot act", async () => {
     .getByRole("dialog", { name: `Revoke Grill ${stamp}?` })
     .getByRole("button", { name: "Revoke" })
     .click();
-  // It leaves the live list and is listed under Revoked displays (ADR-063).
+  // It leaves the live list and is listed under Revoked devices (ADR-063).
   await expect(manager.getByRole("button", { name: `Actions for Grill ${stamp}` })).toHaveCount(0);
-  await manager.getByRole("button", { name: /^Revoked displays/ }).click();
+  await manager.getByRole("button", { name: /^Revoked devices/ }).click();
   await expect(manager.getByRole("listitem").filter({ hasText: `Grill ${stamp}` })).toContainText("Screen replaced");
   await expect(
     screenB.page.getByRole("heading", { name: "This screen has been disconnected by a manager" }),
@@ -253,26 +254,27 @@ test("a pairing code locks after five wrong tries", async ({ browser }) => {
   await page.close();
 });
 
-test("Admin only sets screens up: the old board address opens Kitchen displays, not a board", async ({ browser }) => {
+test("Admin only sets screens up: the old board address opens Devices, not a board", async ({ browser }) => {
   const response = await manager.goto(`${origin("admin")}/kitchen/kds`);
   expect(response?.status()).toBe(200);
-  await expect(manager).toHaveURL(`${origin("admin")}/kitchen/displays`);
-  await expect(manager.getByRole("heading", { name: "Kitchen displays", exact: true })).toBeVisible();
+  await expect(manager).toHaveURL(`${origin("admin")}/devices`);
+  await expect(manager.getByRole("heading", { name: "Devices", exact: true })).toBeVisible();
   await expect(manager.getByRole("region", { name: "Pending orders" })).toHaveCount(0);
 
   // Kitchen staff have no board in Admin any more: the screen is a paired device.
   const kitchen = await browser.newPage();
   await signInStaff(kitchen, "admin", "kstaff");
   await expect(kitchen).not.toHaveURL(/sign-in/);
-  expect((await kitchen.goto(`${origin("admin")}/kitchen/displays`))?.status()).toBe(403);
+  expect((await kitchen.goto(`${origin("admin")}/devices`))?.status()).toBe(403);
   await kitchen.close();
 });
 
 test("Kitchen displays: add a display-only list screen; kiosk; Orders hides a ready ticket from the screens", async ({
   browser,
 }) => {
-  await manager.goto(`${origin("admin")}/kitchen/displays`);
-  await manager.getByRole("button", { name: "Add display" }).click();
+  await manager.goto(`${origin("admin")}/devices`);
+  await manager.getByRole("button", { name: "Add device" }).click();
+  await manager.getByRole("menuitem", { name: "Kitchen display" }).click();
   const add = manager.getByRole("complementary", { name: "Add a display" });
   await add.getByLabel("Display name").fill(`TV ${stamp}`);
   await add.getByRole("radio", { name: "Display only" }).click();
@@ -309,7 +311,7 @@ test("Kitchen displays: add a display-only list screen; kiosk; Orders hides a re
     [group],
   );
   await sql("select private.signal_group($1)", [group]);
-  // Hiding moved from the Kitchen displays page to the order's menu on Orders (ADR-063).
+  // Hiding moved from the displays page to the order's menu on Orders (ADR-063).
   await manager.goto(`${origin("admin")}/kitchen/orders`);
   const ordered = manager.getByRole("row").filter({ hasText: name });
   await expect(async () => {
@@ -328,7 +330,7 @@ test("Kitchen displays: add a display-only list screen; kiosk; Orders hides a re
   await expect(ordered).not.toContainText("Hidden from kitchen screens");
   await expect(row).toBeVisible({ timeout: 20_000 });
   await tv.context.close();
-  await manager.goto(`${origin("admin")}/kitchen/displays`);
+  await manager.goto(`${origin("admin")}/devices`);
 
   // Kitchen settings: gmanager is also the Kitchen's manager (settings.edit), so may change them.
   await manager.getByRole("button", { name: "Kitchen settings" }).click();
@@ -362,19 +364,18 @@ test("Kitchen displays: add a display-only list screen; kiosk; Orders hides a re
 });
 
 test("a manager adds a POS till: no outlet, and its code pairs on the pos host", async () => {
+  // The old address of the tills still arrives (ADR-091).
   await manager.goto(`${origin("admin")}/location`);
-  // Kitchen screens are not added or listed here (owner request, 2026-12-22).
-  await expect(manager.getByRole("button", { name: /Kitchen display/ })).toHaveCount(0);
-  await expect(manager.getByRole("listitem").filter({ hasText: `TV ${stamp}` })).toHaveCount(0);
-  await manager.getByRole("button", { name: "Add POS till" }).click();
-  const dialog = manager.getByRole("dialog", { name: "Add a POS till" });
-  await expect(dialog.getByLabel("Outlet")).toHaveCount(0);
-  await dialog.getByLabel("Name").fill(`Till ${stamp}`);
-  await dialog.getByRole("button", { name: "Add and get code" }).click();
+  await expect(manager).toHaveURL(`${origin("admin")}/devices`);
+  await manager.getByRole("button", { name: "Add device" }).click();
+  await manager.getByRole("menuitem", { name: "POS till" }).click();
+  const panel = manager.getByRole("complementary", { name: "Add a POS till" });
+  await expect(panel.getByLabel("Outlet")).toHaveCount(0);
+  await panel.getByLabel("Till name").fill(`Till ${stamp}`);
+  await panel.getByRole("button", { name: "Add till and get code" }).click();
   const code = manager.getByRole("dialog", { name: "Pairing code" });
-  await expect(code).toContainText("On the till, open");
+  await expect(code).toContainText(`On the till for Till ${stamp}, open`);
   await expect(code).toContainText(`${origin("pos")}/pair`);
   await code.getByRole("button", { name: "Done" }).click();
-  await manager.reload();
   await expect(manager.getByRole("listitem").filter({ hasText: `Till ${stamp}` })).toContainText("POS till");
 });

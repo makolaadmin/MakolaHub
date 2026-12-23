@@ -362,7 +362,7 @@ Two access modes share one implementation:
 | Mode | URL | Actor | Use |
 |---|---|---|---|
 | **Paired display** | `admin.makolamarketplace.com/kds` | The device (`kds_display`) | Wall or counter screens with nobody signed in |
-| ~~**Staff mode**~~ | ~~`admin.makolamarketplace.com/kitchen/kds`~~ | Retired by ADR-059 (2026-12-21): Admin → Kitchen displays sets screens up and the board runs only on paired screens; the address redirects to the setup page | — |
+| ~~**Staff mode**~~ | ~~`admin.makolamarketplace.com/kitchen/kds`~~ | Retired by ADR-059 (2026-12-21): Admin → Devices sets screens up and the board runs only on paired screens; the address redirects to the setup page | — |
 
 ### 7.2 What a ticket shows
 
@@ -693,7 +693,7 @@ Dependency rules: `apps/bridge → print, domain, config` (never `database/admin
 - `pnpm db:start` → `pnpm bridge:dev`. The bridge runs against local Supabase with the **mock printer** adapter: rendered tickets appear as text and as HTML previews in `.bridge-out/`, and the console shows the lifecycle.
 - `pnpm bridge:printer-emulator` starts a local TCP 9100 server that captures ESC/POS bytes. It can simulate paper-out, offline and slow printing, for integration tests.
 - Pairing in development: create a device in `admin.localtest.me:3000` → `pnpm bridge:dev pair <code>`.
-- **KDS in development:** `http://admin.localhost:3000/kds` (pairing); screens are set up under `/kitchen/displays` (ADR-059). Tablets on the LAN use the tunnel option in [DOMAIN_AND_ENVIRONMENT_SETUP.md §3.7](DOMAIN_AND_ENVIRONMENT_SETUP.md#37-optional-lan-devices-tablets-for-poskds-testing), because Wake Lock and secure cookies need HTTPS on non-localhost hosts.
+- **KDS in development:** `http://admin.localhost:3000/kds` (pairing); screens are set up under `/devices` (ADR-059, ADR-091). Tablets on the LAN use the tunnel option in [DOMAIN_AND_ENVIRONMENT_SETUP.md §3.7](DOMAIN_AND_ENVIRONMENT_SETUP.md#37-optional-lan-devices-tablets-for-poskds-testing), because Wake Lock and secure cookies need HTTPS on non-localhost hosts.
 
 ### 12.3 Testing
 | Level | Coverage |

@@ -1,47 +1,44 @@
 import type { DivisionCode } from "@makola/config";
-import { notFound } from "next/navigation";
 import { Notice } from "@makola/ui";
 import { AdminShell } from "@/components/admin/AdminShell";
 import styles from "@/components/admin/admin.module.css";
-import { StockActivityView } from "@/components/admin/stock/StockActivityView";
+import { StockHistoryView } from "@/components/admin/stock/StockHistoryView";
 import { divisionOutlet } from "@/lib/admin/reports-server";
-import { ACTIVITY_KINDS, kindOfSlug } from "@/lib/admin/stock";
+import { historyTab } from "@/lib/admin/stock";
 import { loadStockActivity } from "@/lib/admin/stock-server";
 import { DIVISION_WORDS } from "@/lib/admin/division";
 import { requireWorkspace } from "@/lib/auth/staff";
 
 /**
- * Admin → Inventory → Receiving, Adjustments and Stock counts (M3.7, ADR-080): one list of
- * stock changes at the division, by kind, newest first. Changes are made on Stock levels.
+ * Admin → Inventory → Stock history (ADR-080, ADR-092): what changed the division's stock,
+ * newest first: received, adjusted, counted, sold, or all of it. Changes are made on Stock levels.
  */
-export async function StockActivityPage({
+export async function StockHistoryPage({
   division,
-  params,
+  searchParams,
 }: {
   division: DivisionCode;
-  params: Promise<{ kind: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const kind = kindOfSlug((await params).kind);
-  if (!kind) notFound();
+  const tab = historyTab((await searchParams).show);
   const { context, instances } = await requireWorkspace(`admin.${division}`);
   const outlet = await divisionOutlet(context.client, instances);
-  const result = outlet ? await loadStockActivity(context.client, outlet.id, { kind }) : null;
-  const title = ACTIVITY_KINDS.find((k) => k.key === kind)!.title;
+  const result = outlet ? await loadStockActivity(context.client, outlet.id, { kind: tab.kind ?? undefined }) : null;
 
   return (
     <AdminShell context={context} canvas>
       <div className={styles.productsPage}>
         <header className={styles.productsHead}>
           <div>
-            <h1 className={styles.productsTitle}>{title}</h1>
+            <h1 className={styles.productsTitle}>Stock history</h1>
             <p className={styles.productsCount}>Stock changes at the {DIVISION_WORDS[division].name}, newest first</p>
           </div>
         </header>
         {result?.ok && outlet ? (
-          <StockActivityView
-            key={kind}
+          <StockHistoryView
+            key={tab.slug}
             outletId={outlet.id}
-            kind={kind}
+            show={tab.slug}
             rows={result.rows}
             more={result.more}
             timeZone={outlet.timeZone}

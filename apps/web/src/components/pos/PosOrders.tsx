@@ -84,7 +84,7 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
     setOrders((current) => current?.map((o) => (o.id === order.id ? order : o)) ?? current);
   const outletOf = (id: string) => info.outlets.find((o) => o.id === id);
   const canPay = (o: PosOrder) =>
-    o.total_cents - o.paid_cents > 0 &&
+    o.due_cents > 0 &&
     o.status !== "cancelled" &&
     o.payment_status !== "voided" &&
     o.groups.every((g) => outletOf(g.division_location_id)?.can_record_payment);
@@ -203,20 +203,37 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
                     <GroupChip group={g} />
                   </div>
                   <ul className={styles.items}>
-                    {g.items.map((item, index) => (
-                      <li key={index}>
-                        <span>
+                    {g.items.map((item, index) => {
+                      // Taken out (ADR-090): a whole line is struck through; some units say how many.
+                      const removed = Number(item.removed_quantity ?? 0);
+                      const gone = removed > 0 && removed >= Number(item.quantity);
+                      const line = (
+                        <>
                           {item.unit === "each" ? `${item.quantity}×` : formatWeight(item.quantity, item.unit)}{" "}
                           {item.name}
                           {item.unit === "each" && item.variant && item.variant !== "Regular"
                             ? ` (${item.variant})`
                             : ""}
-                          {item.modifiers.length ? <small>{item.modifiers.join(", ")}</small> : null}
-                          {item.note ? <small>“{item.note}”</small> : null}
-                        </span>
-                        <Money cents={item.line_total_cents} />
-                      </li>
-                    ))}
+                        </>
+                      );
+                      return (
+                        <li key={index}>
+                          <span>
+                            {gone ? <s>{line}</s> : line}
+                            {item.modifiers.length ? <small>{item.modifiers.join(", ")}</small> : null}
+                            {item.note ? <small>“{item.note}”</small> : null}
+                            {gone ? <small>Taken out</small> : removed > 0 ? <small>−{removed} taken out</small> : null}
+                          </span>
+                          {gone ? (
+                            <s>
+                              <Money cents={item.line_total_cents} />
+                            </s>
+                          ) : (
+                            <Money cents={item.line_total_cents} />
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                   {g.cancel_reason ? <p className={styles.hint}>{g.cancel_reason}</p> : null}
                 </div>
@@ -242,6 +259,16 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
                     </strong>
                   </dd>
                 </div>
+                {selected.owed_cents !== selected.total_cents && selected.status !== "cancelled" ? (
+                  <div>
+                    <dt>Owed now</dt>
+                    <dd>
+                      <strong>
+                        <Money cents={selected.owed_cents} />
+                      </strong>
+                    </dd>
+                  </div>
+                ) : null}
                 {selected.payments.map((p, index) => (
                   <div key={index}>
                     <dt>{p.method === "cash" ? "Cash" : p.method === "card_present" ? "Card" : p.method}</dt>
@@ -254,7 +281,7 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
               <div className={styles.quick}>
                 {canPay(selected) ? (
                   <Button variant="primary" onClick={() => setPaying(selected)}>
-                    Take payment · <Money cents={selected.total_cents - selected.paid_cents} />
+                    Take payment · <Money cents={selected.due_cents} />
                   </Button>
                 ) : null}
                 {canAddTo(selected) ? (

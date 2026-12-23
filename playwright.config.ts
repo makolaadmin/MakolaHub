@@ -78,6 +78,21 @@ export default defineConfig({
       expect: { timeout: 15_000 },
     },
     {
+      // Devices (ADR-091): kmanager enrols two-step sign-in, as the settings project does.
+      name: "devices",
+      testMatch: /admin-devices\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // M5.4: a missing item taken out of a mixed order (sstaff, no two-step sign-in).
+      name: "order-parts",
+      testMatch: /order-parts\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
       // Opening hours and Ordering (M3.1): kmanager enrols two-step sign-in, as auth.spec
       // does, so it runs after the auth project.
       name: "settings",

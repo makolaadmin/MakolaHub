@@ -1109,7 +1109,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 ## ADR-052 — Collection deadline: uncollected pickup orders are cancelled as "Not collected"
 
-**Status.** Accepted (owner decision, 2026-12-20: "Cancel as 'Not collected'"). Part of the owner's brief "Checkout and Payment Improvements", whose aim is to avoid losses from orders nobody collects.
+**Status.** Accepted (owner decision, 2026-12-20: "Cancel as 'Not collected'"). Part of the owner's brief "Checkout and Payment Improvements", whose aim is to avoid losses from orders nobody collects. **Amended by ADR-090 (2026-12-22):** the deadline, the reminder and the "ready" email are per order, from the last part ready; a part not collected keeps its charge (`charge_kept`).
 
 **Context.** Pay at pickup is the only payment option until online payments (M3.6). Food that is made and never collected is a loss, and the owner asked for a simple, configurable deadline. The brief rules out deposits, risk scoring, approvals and loyalty rules.
 
@@ -1292,7 +1292,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Context.** The ADR-050 sidebar mixed two ways of grouping: by division (Business › Kitchen opened only Products) and by job (Orders, Resources). Devices were split across Orders (Kitchen displays), Resources (Devices) and Point of sale (POS devices). Orders sat under `/kitchen`, although one order may hold several divisions (ADR-007, ADR-057). The owner also asked how a cashier given one extra permission, such as receiving stock, would work: under ADR-050 any Admin access sent them to Admin at sign-in, and receipts were part of `inventory.adjust`, which needs MFA.
 
 **Decision.**
-1. **Groups by job.** Dashboard and Orders at the top; Catalogue (Products, Categories, Modifiers); Customers; Inventory; Finance; Devices (Kitchen displays, Printers and devices; the "POS terminals · Soon" item was removed on 2026-12-22, since tills are added on Printers and devices); Location (Opening hours, Pickup settings); Facilities (Assets, Maintenance); Administration (Settings, Notifications, Staff, Roles and permissions, Approvals, Audit log). The Business, Point of sale and Resources groups are gone. A group of one is a top-level link (`components/admin/admin-nav.ts`).
+1. **Groups by job.** Dashboard and Orders at the top; Catalogue (Products, Categories, Modifiers); Customers; Inventory; Finance; Devices (Kitchen displays, Printers and devices; the "POS terminals · Soon" item was removed on 2026-12-22, since tills are added on Printers and devices; *one Devices link since ADR-091*); Location (Opening hours, Pickup settings); Facilities (Assets, Maintenance); Administration (Settings, Notifications, Staff, Roles and permissions, Approvals, Audit log). The Business, Point of sale and Resources groups are gone. A group of one is a top-level link (`components/admin/admin-nav.ts`).
 2. **Division switch.** A Kitchen / Store segmented control in the Admin top bar decides which division Orders and Catalogue show. It appears only for staff who manage more than one division (`admin.kitchen`, `admin.store`). The division comes from the path, else the division last used, by the switch or by opening one of its pages (kept in the page, and in a plain preference cookie for the next load: `mk-admin-division`; not a session, holds only `kitchen` or `store`), else the first. A division without the page yet shows the module as "Soon". The switch is navigation only: each division's pages keep `requireWorkspace` and the database checks every row.
 3. **Landing by role.** Sign-in lands on the first application the caller's **roles** open (Admin before POS). Access that comes only from an individual grant (`staff_permission_grants`) shows in the app switcher but never decides the landing, so a cashier with a receiving grant still lands on the register. `api.my_workspaces()` returns `via_role` per instance (migration 0027); the default workspace still wins when set.
 4. **Continue, not Choose an app.** "Continue" on the sign-in page (already signed in) and on the two-step page (already verified) runs the same landing (`continueToLanding`). Choose an app stays a fallback, linked only from the 403 page.
@@ -1354,7 +1354,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 - **Revoked devices stay on record** (orders, payments, order history and the audit log point to them; only a never-paired screen can be deleted). Kitchen displays and Printers and devices list those revoked in the last 30 days; older ones are counted and found by search.
 - `pnpm db:clean-test` (local only, dry run unless `--apply`) removes what the end-to-end tests leave: `@example.test` orders and devices named with a run stamp, with everything that depends on them, then the test customers with no orders left (`@example.test` or staff sign-in addresses) and their `@example.test` sign-in accounts (never a staff member's; added 2026-12-22); stock movements are given back to stock on hand; the audit log is kept.
 
-**Addendum (2026-12-22, owner decision: "Yes, do it").** Kitchen displays is the only place to add and manage Kitchen screens. Printers and devices (`/location`) lost its "Add Kitchen display" button, its screen-settings dialog and its Kitchen display rows; it lists POS tills (and later printers and the Local Bridge). The link across to Kitchen displays was removed the same day at the owner's request. Both pages still read the same `public.devices` records and call the same device functions; nothing in the database changed.
+**Addendum (2026-12-22, owner decision: "Yes, do it"; *superseded by ADR-091: one Devices page*).** Kitchen displays is the only place to add and manage Kitchen screens. Printers and devices (`/location`) lost its "Add Kitchen display" button, its screen-settings dialog and its Kitchen display rows; it lists POS tills (and later printers and the Local Bridge). The link across to Kitchen displays was removed the same day at the owner's request. Both pages still read the same `public.devices` records and call the same device functions; nothing in the database changed.
 
 ## ADR-064 — Kitchen managers manage the Kitchen's displays
 
@@ -1749,7 +1749,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
     - **Adjust:** waste, add or take away, with a reason that is required (`inventory.adjust`, with the authenticator code). An item that sells out at zero cannot be taken below 0.
     - **Count:** the number on the shelf. The difference becomes one `count` movement (`inventory.adjust`).
     - **Low-stock line:** stored on `inventory_levels.low_stock_at` (`inventory.adjust`).
-  - **Receiving, Adjustments and Stock counts** (Admin → Inventory) are one list of movements by kind, newest first, 50 a page, with Sales as a fourth tab.
+  - **Receiving, Adjustments and Stock counts** (Admin → Inventory) are one list of movements by kind, newest first, 50 a page, with Sales as a fourth tab. *(One Stock history page since ADR-092.)*
   - Suppliers, purchase orders and transfers stay "Soon".
 - **The database decides.**
   - `api.receive_stock`, `api.adjust_stock`, `api.count_stock` and `api.set_low_stock` check the permission at the outlet. They lock the level row, write the movement through `private.apply_movement` and audit (`inventory.received`, `inventory.adjusted`, `inventory.counted`, `inventory.low_stock_set`).
@@ -1853,7 +1853,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 ## ADR-083 — The Kitchen and the Store launch together
 
-**Status: Accepted (owner decision, 2026-12-22). Being built: roadmap Phase 5, moved before the launch (M3.9); M5.1 (Store in Admin), M5.2 (Store site, ADR-084) and M5.3 (joint checkout, ADR-085) are done.** Accepts ADR-057. Changes the owner decision of 2026-12-21 that the Kitchen launches first. Amends ADR-052 (when the collection deadline starts).
+**Status: Accepted (owner decision, 2026-12-22). Being built: roadmap Phase 5, moved before the launch (M3.9); M5.1 (Store in Admin), M5.2 (Store site, ADR-084), M5.3 (joint checkout, ADR-085) and M5.4 (one order, two parts, ADR-090) are done.** Accepts ADR-057. Changes the owner decision of 2026-12-21 that the Kitchen launches first. Amends ADR-052 (when the collection deadline starts).
 
 **Context.** The owner's manager wants more finished before the launch, and the owner decided that groceries are sold online from launch day. The order core already takes one order with one group per division (ADR-007). Checked on 2026-12-22: only three database functions name the Kitchen (`api.save_offering`, `private.check_kitchen_offering`, `private.order_context`), and stock, orders, hours, offers and displays already work per division or per outlet. What is missing is mostly screens: Admin has one Store page with nothing to manage, `store.` shows "Coming soon", and checkout takes Kitchen lines only.
 
@@ -1903,7 +1903,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 6. **The order page is as far along as its slowest part** that is not cancelled. A mixed order shows one tracker per part, and the Store says Packing where the Kitchen says Preparing.
 7. **Old addresses redirect** (307) from `kitchen.` and `store.`: `/checkout`, `/orders/…` and `/track/…`, with the query string. The `mk-orders` cookie is host-only and now belongs to the main site, so a guest's by-reference link from before the move answers 404; the tracking link in the email works. Nothing was in production.
 
-**Consequences.** Emails link to the main site (`MAIN_SITE_URL`; `KITCHEN_SITE_URL` still works through the redirect). Until M5.4, a mixed order still has a collection deadline, a ready email and a reminder **per part**, and a refund takes the whole payment: the Store must not go live before M5.4.
+**Consequences.** Emails link to the main site (`MAIN_SITE_URL`; `KITCHEN_SITE_URL` still works through the redirect). Until M5.4, a mixed order still had a collection deadline, a ready email and a reminder **per part**, and a refund took the whole payment. *(Settled by ADR-090, 2026-12-22.)*
 
 **Tests.** pgTAP `36_joint_checkout` (14); Vitest `pickup.test.ts`; e2e `joint-checkout` (5) and `kitchen-checkout`, which now runs on the main site.
 
@@ -1977,3 +1977,56 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Consequences.** Migration 0075: `api.stock_levels` lists weighed variants and `api.stock_activity` carries `unit`. The pack rows take a second line for barcode and SKU where the panel is narrower than 720px.
 
 **Tests.** pgTAP `29_stock_addons_audit`; Vitest `stock.test.ts`; e2e `admin-store` (a loose price beside packs, and its stock by weight).
+
+## ADR-090 — One order, two parts: one ready email and deadline, items taken out, refunds of a part
+
+**Status: Accepted (owner answers, 2026-12-22). Built (M5.4).** Applies ADR-083. Amends ADR-052 (the deadline is per order, and an order not collected keeps its charge), ADR-074 (a refund can follow a change, and can be for one part) and ADR-085 (its consequence "until M5.4" no longer holds).
+
+**Context.** A mixed order is collected once, but the database judged each part on its own: groceries packed early would be cancelled as "Not collected" while the food was cooking; the customer got a "ready" email and a reminder per part; a cancelled part was still charged at the till, because the amount due was the order's total less what was paid; a refund always took the whole payment; and staff could not take out a grocery item that turned out to be missing. Orders, parts and lines never change once placed (their totals are checked and guarded).
+
+**Decision (owner answers, 2026-12-22).**
+1. **One deadline, one reminder, one ready email per order.** The order is "ready" when every part that is not cancelled is ready (or already handed over). The deadline starts when the last part was ready (or at the pickup time, if later) and lasts the longest of the parts' outlets' settings; the reminder goes halfway. Past the deadline every waiting part is cancelled together as not collected. An undo of "ready" withdraws an unsent email, and the next "ready" sends again.
+2. **Packing staff take out a missing item** (`orders.fulfill` at the part's outlet, with a reason, shown to the customer). Some of a line's units, or a weighed line whole; never the last thing in a part (cancel the part instead); not once the order is paid at the counter, and not while it waits for its online payment. The line stays as it was; `order_item_removals` records what was taken out, at the line's own amounts pro rata by quantity, worked out cumulatively so that a line taken out in steps adds up to the line to the cent. **The customer keeps the discount**: the line's share of it leaves with the line, and offers are not worked out again. Stock is not put back: the item was not there.
+3. **The customer owes only for what is left.** What an order costs now is the sum of its parts: nothing for a cancelled part, unless it was cancelled as not collected (`charge_kept`: the food was made), and each part's total less what was taken out. The till and Admin take what is owed less what was paid and not refunded; the payment status compares what was paid with what is owed.
+4. **A card payment is refunded the difference automatically** when a part is cancelled or an item is taken out (refund kind `order_change`, with the part and the removal it is for). The refund never exceeds what the payment holds beyond what is owed, counting refunds already queued, so a repeated call refunds nothing more. A part cancelled while the online payment was on its way is refunded when the payment arrives; a payment that arrives after the whole order was cancelled is refunded in full by the webhook, as before. Money taken at the counter for a part cancelled afterwards is handed back there.
+5. **The customer is emailed** ("Your order has changed", or "was cancelled" when nothing is left): what was taken out and why, which part was cancelled, the new total, and the refund. One email covers the changes of three minutes, so a packer taking out three items sends one. A customer's own cancellation and an order not collected send none.
+6. **A refund of one part** needs `payments.refund` at that part's outlet only, with the authenticator step-up, and is at most what the part still holds. A refund of the whole order still needs every outlet's.
+7. **Points.** A refund that follows a change takes no points back: a cancelled part earns none, and an item taken out is left out of what the part earns.
+8. **Reports** count completed sales net of what was taken out; a refund for an item taken out is listed but not subtracted again ("Item taken out"); a refund for one part goes to that part's outlet.
+
+**Consequences.** Migrations 0077 (`refund_kind` `order_change`, on its own because a new enum value cannot be used in the transaction that adds it), 0078 (`order_item_removals`, `refunds.fulfillment_group_id` and `order_item_removal_id`, `fulfillment_groups.charge_kept`; what is owed and due; the order core, deadline job and points triggers), 0079 (the views of Admin, the till, the displays, the customer's page, the emails and the reports; `api.request_refund` takes an optional part) and 0080 (`charge_kept` on the mutable-column list; the parts a person may refund). Admin has "Take out" on each line, "Cancel the Store part" on a mixed order and "Refund the Store part" for a manager without the other outlet's refund permission. Packing staff can now cause a refund to the customer's own card without a step-up code; it is limited to the item's own amount, recorded with a reason and audited (`order.item_removed`), and the money can only go back to the card that paid. Cancelling a whole card-paid order also refunds it now, where before staff refunded it separately.
+
+**Tests.** pgTAP `39_order_parts` (35), and `05_orders`, `10_collection_deadline`, `25_launch_readiness` updated for the per-order email and reminder and the new table; e2e `order-parts` (2).
+
+## ADR-091 — One Devices page in Admin
+
+**Status: Accepted (owner request, 2026-12-22). Built.** Amends ADR-060 (the Devices group), and ADR-063 and ADR-064 (two pages, a view-only page).
+
+**Context.** The menu had a Devices group with two pages: Kitchen displays, and Printers and devices, which held only the tills. The owner asked for all devices in one place without a dropdown, on the Kitchen displays design ("i love everything about it"), and for the "Printers and devices" link to go.
+
+**Decision.**
+1. **One link, Devices (`/devices`), with no group.** `/kitchen/displays`, `/kitchen/kds` and `/location` redirect there, so bookmarks and the `admin.location` workspace path keep working.
+2. **One list on the Kitchen displays design,** with a type filter: All, Tills, Kitchen displays, Printers. A till is now added and managed in the same side panel as a display.
+3. **Printers say "Soon"** in the filter and in the Add menu until printing is built (Phase 3b).
+4. **Each person sees only the devices they may manage.** `devices.manage` at the location shows every device; `displays.manage` at a Kitchen outlet shows that Kitchen's displays, without the filter. Anyone else has no link, and the page answers 403. So a Kitchen manager no longer sees the tills, and a Store manager, who manages no device, no longer sees the page (both could look before, not change).
+5. **Kitchen settings** stay on this page, for those who manage the Kitchen's displays.
+
+**Consequences.** No migration: the page reads `api.list_devices` as before and leaves out what the person may not manage; the database still checks every change (`private.require_display_manager`), and still returns every device of the location to a holder of `devices.view`. That permission by itself opens no page. The text shown before pairing a device again now says that the device in use stops at once, which is what `api.reissue_pairing_code` has always done; it said the old one kept working until the new one was paired.
+
+**Tests.** Vitest `scope.test.ts` and `admin-nav.test.ts`; e2e `devices`, `kds` and `store-admin`.
+
+## ADR-092 — One Stock history page in Admin
+
+**Status: Accepted (owner, 2026-12-22: "Yes, merge them"). Built.** Amends ADR-080 (the stock pages).
+
+**Context.** Receiving, Adjustments and Stock counts were three menu links and also tabs of the same list, and Sales was only a tab. Choosing Sales opened a page with no link of its own, so the menu lit up Stock levels and the owner thought they had been sent there. Receiving also did not receive anything: stock is received on Stock levels.
+
+**Decision.**
+1. **Two working links in Inventory:** Stock levels (see, receive, adjust and count) and **Stock history** (`/kitchen/stock/history`, `/store/stock/history`), with the tabs All, Received, Adjustments, Counts and Sales. The tab is `?show=` in the address, so the menu stays on Stock history whichever is chosen.
+2. **All is new and comes first.** The database could already return every kind.
+3. The old addresses (`/stock/received`, `adjustments`, `counts`, `sold`) redirect to their tab.
+4. Suppliers, Purchase orders and Transfers stay "Soon".
+
+**Consequences.** No migration. Weighed items now show their unit in the list ("+12.35 lb"), which ADR-089 promised and the list left out. Known limit, as before: "Show more" continues from the time of the last row, so when more than one change was recorded at the same moment (one order with several tracked items) and the 50th row falls between them, the rest of that moment is not listed.
+
+**Tests.** Vitest `stock.test.ts` and `admin-nav.test.ts`; e2e `store-admin`, `stock` and `staff`.

@@ -4,12 +4,13 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarClock, Check, Phone, Undo2, UserRound, Wallet, X } from "lucide-react";
 import { Badge, Button, Dialog, Field, Input, Money, Panel, Textarea } from "@makola/ui";
-import type { OrderDetail, OrderPayments } from "@/lib/admin/orders";
+import type { OrderDetail, OrderItem, OrderPayments } from "@/lib/admin/orders";
 import {
   changePickup,
   moveGroup,
   recordPayment,
   refundOrder,
+  removeItem,
   startGroupNow,
   type ActionResult,
 } from "@/lib/admin/order-actions";
@@ -28,7 +29,10 @@ function displayPhone(e164: string): string {
   return us ? `(${us[1]}) ${us[2]}-${us[3]}` : e164;
 }
 
-type Open = null | "cancel" | "payment" | "refund";
+type Open = null | "cancel" | "payment" | "refund" | "remove";
+
+/** Units of a line still in the order. */
+const left = (item: OrderItem) => Number(item.quantity) - Number(item.removed?.quantity ?? 0);
 
 /** One division's group (FR-S-02, FR-S-03, FR-S-07, FR-S-08); its outlet's view only (ADR-036). */
 export function OrderDetailView({
@@ -54,8 +58,23 @@ export function OrderDetailView({
   const [received, setReceived] = useState("");
   const [refundReason, setRefundReason] = useState("");
   const [refundCode, setRefundCode] = useState("");
+  const [removing, setRemoving] = useState<OrderItem | null>(null);
+  const [removeCount, setRemoveCount] = useState(1);
+  const [removeReason, setRemoveReason] = useState("Out of stock");
   const card = payments?.payments.findLast((p) => p.method === "card_online") ?? null;
   const canRefund = Boolean(payments?.can_refund && payments.refundable_cents > 0);
+  // Without payments.refund for the whole order, this part alone (ADR-090).
+  const partRefund = canRefund ? null : (payments?.refundable_parts.find((p) => p.group_id === order.id) ?? null);
+  const refundCents = canRefund ? (payments?.refundable_cents ?? 0) : (partRefund?.refundable_cents ?? 0);
+  // Taking a missing item out (M5.4): before handover, and not once paid at the counter.
+  const canTakeOut =
+    order.can.fulfill &&
+    ["held", "pending", "accepted", "preparing", "ready"].includes(order.status) &&
+    order.hold_reason !== "awaiting_payment" &&
+    !order.paid_at_counter &&
+    order.items.reduce((units, item) => units + left(item), 0) > 1;
+  const takenOut = order.status === "cancelled" ? 0 : order.total_cents - order.owed_cents;
+  const mixed = order.other_items > 0;
 
   const tz = order.timezone;
   const time = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
@@ -111,8 +130,8 @@ export function OrderDetailView({
         <Panel className={adminStyles.card} title="Items" headingLevel={2}>
           <ul className={styles.items}>
             {order.items.map((item, index) => (
-              <li key={index}>
-                <span className={styles.qty}>{Number(item.quantity)}×</span>
+              <li key={index} data-removed={left(item) <= 0 || undefined}>
+                <span className={styles.qty}>{left(item) > 0 ? left(item) : Number(item.quantity)}×</span>
                 <span className={styles.itemText}>
                   <span className={styles.itemName}>{item.kitchen_name || item.name}</span>
                   {[
@@ -126,8 +145,30 @@ export function OrderDetailView({
                       </span>
                     ))}
                   {item.notes ? <em className={styles.itemNote}>“{item.notes}”</em> : null}
+                  {item.removed?.quantity ? (
+                    <span className={styles.takenOut}>
+                      {left(item) <= 0 ? "Taken out" : `${Number(item.removed.quantity)} taken out`}
+                      {item.removed.reason ? ` · ${item.removed.reason}` : ""} · −{money(item.removed.total_cents)}
+                    </span>
+                  ) : null}
                 </span>
-                <Money cents={item.line_subtotal_cents} />
+                <span className={styles.itemEnd}>
+                  <Money cents={item.line_subtotal_cents} />
+                  {canTakeOut && item.id && left(item) > 0 ? (
+                    <button
+                      type="button"
+                      className={styles.takeOut}
+                      onClick={() => {
+                        setRemoving(item);
+                        setRemoveCount(1);
+                        setRemoveReason("Out of stock");
+                        setOpen("remove");
+                      }}
+                    >
+                      Take out
+                    </button>
+                  ) : null}
+                </span>
               </li>
             ))}
           </ul>
@@ -145,7 +186,7 @@ export function OrderDetailView({
           {order.other_items ? (
             <p className={styles.mixedNote}>
               Also in this order: {order.other_items} {order.other_items === 1 ? "item" : "items"} from another
-              division, picked up separately.
+              division. The customer collects everything together.
             </p>
           ) : null}
           <dl className={styles.totals}>
@@ -159,8 +200,14 @@ export function OrderDetailView({
             ) : null}
             <dt>Tax</dt>
             <dd>{money(order.tax_cents)}</dd>
-            <dt className={styles.total}>{order.other_items ? `${words.name} total` : "Total"}</dt>
-            <dd className={styles.total}>{money(order.total_cents)}</dd>
+            {takenOut > 0 ? (
+              <>
+                <dt>Taken out</dt>
+                <dd>−{money(takenOut)}</dd>
+              </>
+            ) : null}
+            <dt className={styles.total}>{mixed ? `${words.name} total` : "Total"}</dt>
+            <dd className={styles.total}>{money(order.total_cents - takenOut)}</dd>
           </dl>
         </Panel>
 
@@ -218,7 +265,7 @@ export function OrderDetailView({
             ) : null}
             {canCancel(order.status, order.can) ? (
               <Button fullWidth variant="danger" disabled={pending} onClick={() => setOpen("cancel")}>
-                Cancel order
+                {mixed ? `Cancel the ${words.name} part` : "Cancel order"}
               </Button>
             ) : null}
           </div>
@@ -352,9 +399,9 @@ export function OrderDetailView({
               <Button size="sm" variant="primary" onClick={() => setOpen("payment")}>
                 Take payment
               </Button>
-            ) : canRefund ? (
+            ) : canRefund || (partRefund && partRefund.refundable_cents > 0) ? (
               <Button size="sm" onClick={() => setOpen("refund")}>
-                Refund
+                {canRefund ? "Refund" : `Refund the ${words.name} part`}
               </Button>
             ) : null
           }
@@ -383,11 +430,16 @@ export function OrderDetailView({
                   <span className={styles.refundLine}>
                     <span>
                       Refund {money(r.amount_cents)} · {REFUND_KIND[r.kind]}
+                      {r.part ? ` · ${r.part}` : ""}
                     </span>
                     <Badge tone={REFUND_STATUS[r.status].tone}>{REFUND_STATUS[r.status].label}</Badge>
                   </span>
                   <small>
-                    {[r.requested_by, r.kind === "staff" ? r.reason : null, dayTime.format(new Date(r.created_at))]
+                    {[
+                      r.requested_by,
+                      r.kind === "staff" || r.kind === "order_change" ? r.reason : null,
+                      dayTime.format(new Date(r.created_at)),
+                    ]
                       .filter(Boolean)
                       .join(" · ")}
                   </small>
@@ -426,12 +478,16 @@ export function OrderDetailView({
       <Dialog
         open={open === "cancel"}
         onClose={() => setOpen(null)}
-        title={`Cancel order ${order.label}?`}
-        description="The customer sees it as cancelled. Tracked stock goes back."
+        title={mixed ? `Cancel the ${words.name} part of ${order.label}?` : `Cancel order ${order.label}?`}
+        description={
+          mixed
+            ? "The rest of the order carries on. The customer gets an email, and a card payment is refunded for this part. Tracked stock goes back."
+            : "The customer sees it as cancelled and gets an email. A card payment is refunded. Tracked stock goes back."
+        }
         dismissOnBackdrop={!reason}
         footer={
           <>
-            <Button onClick={() => setOpen(null)}>Keep order</Button>
+            <Button onClick={() => setOpen(null)}>{mixed ? "Keep it" : "Keep order"}</Button>
             <Button
               variant="danger"
               pending={pending}
@@ -443,12 +499,12 @@ export function OrderDetailView({
                 )
               }
             >
-              Cancel order
+              {mixed ? "Cancel this part" : "Cancel order"}
             </Button>
           </>
         }
       >
-        <Field label="Reason" required hint="Shown in the order's history.">
+        <Field label="Reason" required hint="Shown in the order's history and the customer's email.">
           <Textarea value={reason} maxLength={300} rows={3} onChange={(event) => setReason(event.target.value)} />
         </Field>
       </Dialog>
@@ -456,8 +512,12 @@ export function OrderDetailView({
       <Dialog
         open={open === "refund"}
         onClose={() => setOpen(null)}
-        title={`Refund ${money(payments?.refundable_cents ?? 0)}?`}
-        description="Everything not yet refunded goes back to the customer's card. It cannot be undone."
+        title={`Refund ${money(refundCents)}?`}
+        description={
+          canRefund
+            ? "Everything not yet refunded goes back to the customer's card. It cannot be undone."
+            : `What the ${words.name} part still holds goes back to the customer's card. It cannot be undone.`
+        }
         dismissOnBackdrop={!refundReason && !refundCode}
         footer={
           <>
@@ -468,7 +528,7 @@ export function OrderDetailView({
               disabled={refundReason.trim().length < 3 || !/^\d{6}$/.test(refundCode)}
               onClick={() =>
                 run(
-                  () => refundOrder(order.order_id, refundReason, refundCode),
+                  () => refundOrder(order.order_id, refundReason, refundCode, canRefund ? undefined : order.id),
                   () => {
                     setRefundReason("");
                     setRefundCode("");
@@ -500,6 +560,52 @@ export function OrderDetailView({
             />
           </Field>
         </div>
+      </Dialog>
+
+      <Dialog
+        open={open === "remove" && removing !== null}
+        onClose={() => setOpen(null)}
+        title={removing ? `Take out ${removing.kitchen_name || removing.name}?` : "Take out"}
+        description={
+          payments?.pay_online && card?.status === "succeeded"
+            ? "The customer gets an email, and their card is refunded for it at once."
+            : "The customer gets an email and pays less at pickup."
+        }
+        footer={
+          <>
+            <Button onClick={() => setOpen(null)}>Keep it</Button>
+            <Button
+              variant="danger"
+              pending={pending}
+              disabled={removeReason.trim().length < 3}
+              onClick={() =>
+                removing?.id && run(() => removeItem(removing.id!, removeCount, removeReason, order.version))
+              }
+            >
+              Take out
+            </Button>
+          </>
+        }
+      >
+        {removing ? (
+          <div className={styles.dialogFields}>
+            {removing.unit_of_measure === "each" && left(removing) > 1 ? (
+              <Field label="How many" hint={`${left(removing)} in the order`}>
+                <Input
+                  inputMode="numeric"
+                  value={String(removeCount)}
+                  onChange={(event) => {
+                    const n = Number(event.target.value.replace(/\D/g, ""));
+                    setRemoveCount(Math.max(1, Math.min(left(removing), n || 1)));
+                  }}
+                />
+              </Field>
+            ) : null}
+            <Field label="Reason" required hint="Shown to the customer.">
+              <Input value={removeReason} maxLength={300} onChange={(event) => setRemoveReason(event.target.value)} />
+            </Field>
+          </div>
+        ) : null}
       </Dialog>
 
       <Dialog
@@ -579,6 +685,7 @@ const REFUND_KIND: Record<OrderPayments["refunds"][number]["kind"], string> = {
   late_payment: "paid after the order closed",
   staff: "by staff",
   provider: "from Stripe",
+  order_change: "for a change",
 };
 
 const REFUND_STATUS: Record<
@@ -632,6 +739,7 @@ function eventText(event: OrderDetail["events"][number], division: string): stri
   if (event.type === "group_created") return event.to === "held" ? "Scheduled" : `Sent to the ${division}`;
   if (event.type === "released") return `Released to the ${division}`;
   if (event.type === "undone") return "Ready undone";
+  if (event.type === "item_removed") return "Item taken out";
   if (event.type === "details_changed") return event.note ?? "Details changed";
   if (event.type === "payment_recorded") {
     return event.note === "card_online"

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ClipboardList, LayoutGrid, Link2, Lock, LogOut, Plus, ReceiptText, WifiOff } from "lucide-react";
+import { ChevronsUpDown, ClipboardList, LayoutGrid, Link2, Lock, LogOut, Plus, WifiOff } from "lucide-react";
 import { Button, ConfirmDialog, Menu, Notice, SegmentedControl } from "@makola/ui";
 import {
   ActionButton,
@@ -14,7 +14,6 @@ import {
   RailHeading,
   RailItem,
   SearchField,
-  TopBar,
   TotalsBox,
   type TotalsRow,
 } from "@makola/ui/pos";
@@ -28,9 +27,10 @@ import {
   methodFor,
   replaceLine,
   setQuantity,
+  sharedSlots,
   type PosCartLine,
 } from "@/lib/pos/cart";
-import { listOrders, lockRegister, quoteOrder, touchRegister, type PosFailure } from "@/lib/pos/actions";
+import { lockRegister, quoteOrder, touchRegister, type PosFailure } from "@/lib/pos/actions";
 import { formatCents } from "@/lib/catalogue/paths";
 import { signOutStaff } from "@/lib/auth/staff-actions";
 import type {
@@ -43,13 +43,22 @@ import type {
   PosRegisterInfo,
 } from "@/lib/pos/types";
 import { CategoryIcon } from "@/components/kitchen/CategoryIcon";
-import { addsDirectly, displayPrice, savingLabel, soldOut, variantSellable } from "./catalogue";
+import {
+  addsDirectly,
+  displayPrice,
+  savingLabel,
+  searchRank,
+  topCategories,
+  soldOut,
+  variantSellable,
+} from "./catalogue";
 import { PosCheckout } from "./PosCheckout";
 import { PosLock } from "./PosLock";
 import { PosOptionsDialog } from "./PosOptionsDialog";
+import { NO_DETAILS, PosOrderDetails, type DetailField, type OrderDetails } from "./PosOrderDetails";
 import { PosOrders, type OrdersView } from "./PosOrders";
 import { PosSentCard } from "./PosSentCard";
-import { useLive, type LiveSource } from "./useLive";
+import type { LiveSource } from "./useLive";
 import styles from "./register.module.css";
 
 export interface PosTileItem extends PosItem {
@@ -67,6 +76,18 @@ interface Props {
 
 type Panel = "cart" | "checkout" | "sent" | "orders";
 type DivisionFilter = "all" | DivisionCode;
+
+/** One list, so the row above the menu is not redrawn for a new empty one. */
+const NOTHING_WRONG: readonly DetailField[] = [];
+
+/** "Ama Unified" → "AU". */
+const initials = (name: string) => {
+  const words = name.trim().split(/\s+/);
+  return [words[0], words.length > 1 ? words.at(-1) : ""]
+    .map((w) => w?.[0] ?? "")
+    .join("")
+    .toUpperCase();
+};
 
 /** Activity is reported to the server at most this often (the lock itself is server-side). */
 const TOUCH_EVERY_MS = 60_000;
@@ -99,6 +120,10 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
   const [category, setCategory] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [lines, setLines] = useState<PosCartLine[]>([]);
+  // Who the order is for and when they collect it (the row above the menu).
+  const [details, setDetails] = useState<OrderDetails>(NO_DETAILS);
+  const [wrong, setWrong] = useState<readonly DetailField[]>([]);
+  const findRef = useRef<HTMLFormElement>(null);
   const [target, setTarget] = useState<{ item: PosItem; line?: PosCartLine } | null>(null);
   const [panel, setPanel] = useState<Panel>("cart");
   const [sent, setSent] = useState<PosOrder | null>(null);
@@ -109,7 +134,6 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
   const [notice, setNotice] = useState<string | null>(null);
   const [quote, setQuote] = useState<PosQuote | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
-  const [unpaid, setUnpaid] = useState<number | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   // Items added to an open order (FR-C-35, ADR-080): the next order is its add-on.
   const [addon, setAddon] = useState<PosAddon | null>(null);
@@ -186,20 +210,8 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
     router.refresh();
   }, [router]);
 
-  // ── Live data: unpaid count, and fresh stock in the menu ───────────────────
+  // ── Live data: fresh stock in the menu ────────────────────────────────────
   const locationId = info.location?.id ?? "";
-  const loadUnpaid = useCallback(async () => {
-    if (!locationId) return;
-    const result = await listOrders({ locationId, scope: info.can_view_all ? "all" : "mine", unpaid: true, q: "" });
-    if (result.ok) setUnpaid(result.orders.length);
-    else if (result.locked) setLocked(true);
-  }, [locationId, info.can_view_all]);
-  useEffect(() => {
-    // A one-off load on mount; afterwards the live signal and the poll keep it fresh.
-    const timer = window.setTimeout(() => void loadUnpaid(), 0);
-    return () => window.clearTimeout(timer);
-  }, [loadUnpaid]);
-  useLive(live, () => void loadUnpaid(), !locked && !offline, 20_000);
   // Stock and availability: the page reloads its catalogue every minute while visible.
   useEffect(() => {
     if (locked || offline) return;
@@ -220,25 +232,32 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
     const used = new Set(
       items.filter((i) => division === "all" || i.division_code === division).flatMap((i) => i.category_ids),
     );
-    return catalogue.categories.filter((c) => used.has(c.id) && (division === "all" || c.division_code === division));
+    return topCategories(
+      catalogue.categories.filter((c) => used.has(c.id) && (division === "all" || c.division_code === division)),
+    );
   }, [items, catalogue.categories, division]);
 
   const term = search.trim().toLowerCase();
-  const shown = useMemo(
-    () =>
-      [...items]
-        .filter((i) => division === "all" || i.division_code === division)
-        .filter((i) => category === "all" || i.category_ids.includes(category))
-        .filter((i) => !term || i.name.toLowerCase().includes(term))
-        .sort(
-          (a, b) =>
-            Number(soldOut(a)) - Number(soldOut(b)) ||
-            Number(b.is_featured) - Number(a.is_featured) ||
-            a.sort_order - b.sort_order ||
-            a.name.localeCompare(b.name),
-        ),
-    [items, division, category, term],
-  );
+  const shown = useMemo(() => {
+    // The rail lists five categories: any other is found by its name.
+    const named = new Set(
+      term ? catalogue.categories.filter((c) => c.name.toLowerCase().includes(term)).map((c) => c.id) : [],
+    );
+    const byName = (i: PosItem) => i.name.toLowerCase().includes(term);
+    const rank = (i: PosItem) => (byName(i) ? searchRank(i.name, term) : 3);
+    return [...items]
+      .filter((i) => division === "all" || i.division_code === division)
+      .filter((i) => category === "all" || i.category_ids.includes(category))
+      .filter((i) => !term || byName(i) || i.category_ids.some((id) => named.has(id)))
+      .sort(
+        (a, b) =>
+          Number(soldOut(a)) - Number(soldOut(b)) ||
+          (term ? rank(a) - rank(b) : 0) ||
+          Number(b.is_featured) - Number(a.is_featured) ||
+          a.sort_order - b.sort_order ||
+          a.name.localeCompare(b.name),
+      );
+  }, [items, catalogue.categories, division, category, term]);
   const categoryName = category === "all" ? null : (catalogue.categories.find((c) => c.id === category)?.name ?? null);
   const divisionName = (code: DivisionCode) =>
     info.outlets.find((o) => o.division_code === code)?.division_name ?? code;
@@ -276,6 +295,28 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
     setTarget({ item });
   }
 
+  /** Enter in the search adds the first match, so a whole order can be typed without the mouse. */
+  function addFirstMatch() {
+    const first = shown.find((i) => !soldOut(i));
+    if (!term || !first) return;
+    setSearch("");
+    tap(first);
+  }
+
+  // ── Order details ─────────────────────────────────────────────────────────
+  const changeDetails = useCallback(
+    (next: Partial<OrderDetails>) => setDetails((current) => ({ ...current, ...next })),
+    [],
+  );
+  // Collected later: the cart's outlets, or every outlet while it is empty. Store items of a
+  // walk-in sale are handed over at once, so they have no pickup time.
+  const inCart = cartDivisions(lines);
+  const collected = info.outlets.filter(
+    (o) => (!inCart.length || inCart.includes(o.division_code)) && methodFor(o, details.orderType) === "pickup",
+  );
+  const slots = sharedSlots(collected);
+  const pickupAt = Object.fromEntries(info.outlets.map((o) => [o.division_id, details.slot]));
+
   // ── Cart ──────────────────────────────────────────────────────────────────
   const itemByOffering = useMemo(() => new Map(items.map((i) => [i.offering_id, i])), [items]);
   const unavailable = (line: PosCartLine): string | undefined => {
@@ -296,21 +337,22 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
   const count = itemCount(lines);
 
   // The cart's total is the server's quote of a walk-in sale (checkout re-quotes its own choices).
-  const quoteRef = useRef({ lines, info, onFailure });
+  const quoteRef = useRef({ lines, info, onFailure, orderType: details.orderType, pickupAt });
   useEffect(() => {
-    quoteRef.current = { lines, info, onFailure };
+    quoteRef.current = { lines, info, onFailure, orderType: details.orderType, pickupAt };
   });
-  const quoteKey = lines.map((l) => `${l.key}×${l.quantity}`).join(",");
+  const cartKey = lines.map((l) => `${l.key}×${l.quantity}`).join(",");
+  const quoteKey = cartKey && `${cartKey}|${details.orderType}|${details.slot ?? ""}`;
   useEffect(() => {
     if (!quoteKey || locked) return;
     let cancelled = false;
     const timer = window.setTimeout(async () => {
-      const { lines: cart, info: register, onFailure: fail } = quoteRef.current;
+      const { lines: cart, info: register, onFailure: fail, orderType, pickupAt: at } = quoteRef.current;
       const result = await quoteOrder(cart, [...register.outlets], {
         locationId: register.location?.id ?? "",
-        orderType: "pos",
+        orderType,
         customer: null,
-        pickupAt: {},
+        pickupAt: at,
         note: null,
         confirmAfterCutoff: false,
       });
@@ -330,6 +372,11 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
       window.clearTimeout(timer);
     };
   }, [quoteKey, locked]);
+  // An emptied cart forgets its total, so the next order never starts with the last one's.
+  if (!cartKey && (quote || quoteError)) {
+    setQuote(null);
+    setQuoteError(null);
+  }
   const shownQuote = quoteKey ? quote : null;
 
   const totals: TotalsRow[] = shownQuote
@@ -355,6 +402,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
     setConfirmClear(false);
     setLines([]);
     setAddon(null);
+    setDetails(NO_DETAILS);
     if (panel === "checkout") setPanel("cart");
   }
 
@@ -362,12 +410,16 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
     setSent(order);
     setLines([]);
     setAddon(null);
+    setDetails(NO_DETAILS);
     setPanel("sent");
-    void loadUnpaid();
   }
 
   function startAddon(next: PosAddon) {
     setAddon(next);
+    // An add-on keeps the original's pickup time when that time is still offered.
+    const kept = info.outlets.map((o) => next.pickupAt[o.division_id]).find((at) => at !== undefined);
+    const offered = kept && info.outlets.some((o) => o.slots.includes(kept)) ? kept : null;
+    setDetails({ ...NO_DETAILS, slot: offered });
     setSent(null);
     setPanel("cart");
   }
@@ -401,6 +453,30 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
             <PosLogo />
           </div>
         }
+        footer={
+          <Menu
+            className={styles.account}
+            label={`Account of ${info.staff.name}`}
+            align="start"
+            trigger={
+              <>
+                <span className={styles.avatar} aria-hidden="true">
+                  {initials(info.staff.name)}
+                </span>
+                <span className={styles.who}>
+                  <span className={styles.whoName}>{info.staff.name}</span>
+                  <span className={styles.whoTill}>{terminalLabel}</span>
+                </span>
+                <ChevronsUpDown className={styles.whoMore} aria-hidden="true" />
+              </>
+            }
+            items={[
+              { label: "Lock register", icon: <Lock />, onSelect: lockNow },
+              { separator: true },
+              { label: "Sign out", icon: <LogOut />, onSelect: () => startTransition(() => signOutStaff()) },
+            ]}
+          />
+        }
       >
         <RailItem icon={<LayoutGrid />} label="All" pressed={category === "all"} onClick={() => pickCategory("all")} />
         {visibleCategories.map((c, index) => [
@@ -418,58 +494,38 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
         ])}
       </Rail>
 
-      <TopBar className={styles.top}>
-        <div className={styles.topRow}>
-          <div className={styles.searchSlot}>
-            <SearchField label="Search the menu" placeholder="Search menu" value={search} onChange={setSearch} />
-          </div>
-          <Menu
-            label={`Account of ${info.staff.name}`}
-            trigger={
-              <span className={styles.who}>
-                <strong>{info.staff.name}</strong>
-                <span className={styles.whereLine}>
-                  {info.location?.name ?? "No location"} · {terminalLabel}
-                </span>
-              </span>
-            }
-            items={[
-              { label: "Lock register", icon: <Lock />, onSelect: lockNow },
-              { separator: true },
-              { label: "Sign out", icon: <LogOut />, onSelect: () => startTransition(() => signOutStaff()) },
-            ]}
-          />
-          <span className={styles.status} data-state={offline ? "offline" : "online"} role="status">
-            {offline ? "Offline" : "Online"}
-          </span>
+      <PosOrderDetails
+        details={details}
+        onChange={changeDetails}
+        locationId={locationId}
+        canFind={info.can_find_customers}
+        timezone={info.location?.timezone ?? "America/Chicago"}
+        slots={slots}
+        openNow={collected.every((o) => o.open)}
+        wrong={panel === "checkout" ? wrong : NOTHING_WRONG}
+        addon={addon}
+        tools={
           <div className={styles.shortcuts}>
             <button
               type="button"
               className={styles.shortcut}
               aria-label="Orders"
-              aria-pressed={panel === "orders" && ordersView !== "unpaid"}
-              onClick={() => (panel === "orders" && ordersView !== "unpaid" ? setPanel("cart") : openOrders("mine"))}
+              aria-pressed={panel === "orders"}
+              onClick={() => (panel === "orders" ? setPanel("cart") : openOrders("mine"))}
             >
               <ClipboardList aria-hidden="true" />
               <span className={styles.shortcutLabel}>Orders</span>
             </button>
-            <button
-              type="button"
-              className={styles.shortcut}
-              aria-label={unpaid ? `Unpaid orders: ${unpaid}` : "Unpaid orders"}
-              aria-pressed={panel === "orders" && ordersView === "unpaid"}
-              onClick={() => (panel === "orders" && ordersView === "unpaid" ? setPanel("cart") : openOrders("unpaid"))}
-            >
-              <ReceiptText aria-hidden="true" />
-              <span className={styles.shortcutLabel}>Unpaid</span>
-              {/* Always drawn, so the buttons keep their place when the first one comes in. */}
-              <span className={styles.count} aria-hidden="true">
-                {unpaid ?? 0}
-              </span>
-            </button>
           </div>
-        </div>
-      </TopBar>
+        }
+        status={
+          <span className={styles.status} data-state={offline ? "offline" : "online"} role="status">
+            {offline ? "Offline" : "Online"}
+          </span>
+        }
+        onDone={() => findRef.current?.querySelector("input")?.focus()}
+        onFailure={onFailure}
+      />
 
       <div className={styles.banner}>
         {offline ? (
@@ -486,7 +542,13 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
               {addon.customer ? ` · ${addon.customer}` : ""}. It goes to the kitchen as its own ticket and is paid on
               its own.
             </span>
-            <Button size="sm" onClick={() => setAddon(null)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setAddon(null);
+                setDetails(NO_DETAILS);
+              }}
+            >
               Stop adding
             </Button>
           </div>
@@ -500,14 +562,25 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
 
       <section className={styles.menu} aria-labelledby="pos-menu-title">
         <div className={styles.chips}>
-          <h2 id="pos-menu-title" className={styles.menuTitle}>
+          <h2 id="pos-menu-title" className={styles.visuallyHidden}>
             {term
               ? `Results for “${search.trim()}”`
               : (categoryName ?? (division === "all" ? "All items" : divisionName(division)))}
           </h2>
+          <form
+            ref={findRef}
+            className={styles.find}
+            onSubmit={(event) => {
+              event.preventDefault();
+              addFirstMatch();
+            }}
+          >
+            <SearchField label="Search the menu" placeholder="Search items" value={search} onChange={setSearch} />
+          </form>
           {multi ? (
             <SegmentedControl<DivisionFilter>
               label="Division"
+              className={styles.divisions}
               value={division}
               onChange={pickDivision}
               options={[
@@ -584,10 +657,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
               info={info}
               order={sent}
               live={live}
-              onChange={(order) => {
-                setSent(order);
-                void loadUnpaid();
-              }}
+              onChange={setSent}
               onNewOrder={() => {
                 setSent(null);
                 setPanel("cart");
@@ -660,6 +730,9 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
         <PosCheckout
           info={info}
           lines={lines}
+          details={details}
+          onDetails={changeDetails}
+          onWrong={setWrong}
           offline={offline}
           addon={addon}
           onClose={() => setPanel("cart")}
@@ -675,10 +748,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
           view={ordersView}
           focusId={focusId}
           onView={setOrdersView}
-          onClose={() => {
-            setPanel(sent ? "sent" : "cart");
-            void loadUnpaid();
-          }}
+          onClose={() => setPanel(sent ? "sent" : "cart")}
           onFailure={onFailure}
           onAddItems={startAddon}
         />
@@ -701,7 +771,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
       <ConfirmDialog
         open={confirmClear}
         title="Clear this order?"
-        body="Every item is removed from the cart. Nothing has been sent yet."
+        body="The items and the customer's details are removed. Nothing has been sent yet."
         confirmLabel="Clear order"
         cancelLabel="Keep items"
         tone="danger"

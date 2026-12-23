@@ -88,6 +88,13 @@ function quantity(q: number): string {
   return Number.isInteger(Number(q)) ? String(Number(q)) : Number(q).toFixed(2).replace(/0+$/, "");
 }
 
+/** Items staff took out of the order (ADR-090), so nobody makes or packs them; "" when none. */
+function takenOut(t: Ticket): string {
+  return (t.removed ?? [])
+    .map((r) => `${quantity(r.quantity)}× ${r.name}${r.variant ? ` ${r.variant}` : ""}`)
+    .join(", ");
+}
+
 /** Shared state for a ticket card or row. */
 function ticketState(props: TicketProps) {
   const { ticket: t, now } = props;
@@ -140,6 +147,7 @@ export function KdsTicket(props: TicketProps) {
   const { elapsed, tone, buttons } = ticketState(props);
   const cancelled = t.status === "cancelled";
   const pay = payment(t);
+  const removed = takenOut(t);
 
   return (
     <article
@@ -195,6 +203,7 @@ export function KdsTicket(props: TicketProps) {
             </li>
           ))}
         </ul>
+        {removed ? <p className={styles.removed}>Taken out: {removed}</p> : null}
         {t.other_station_items > 0 ? (
           <p className={styles.meta}>
             +{t.other_station_items} item{t.other_station_items === 1 ? "" : "s"} at other stations
@@ -224,6 +233,7 @@ export function KdsListRow(props: TicketProps) {
   const summary = t.items
     .map((i) => `${quantity(i.quantity)}× ${i.name}${i.variant ? ` ${i.variant}` : ""}`)
     .join(", ");
+  const removed = takenOut(t);
 
   return (
     <tr
@@ -243,6 +253,7 @@ export function KdsListRow(props: TicketProps) {
       <td className={styles.rowItems} data-struck={t.status === "cancelled" || undefined}>
         {summary}
         {t.order_note ? <span className={styles.note}> {t.order_note}</span> : null}
+        {removed ? <span className={styles.removed}> Taken out: {removed}</span> : null}
       </td>
       <td>
         <span className={styles.status} data-status={t.status}>

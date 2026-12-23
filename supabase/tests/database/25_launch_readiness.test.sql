@@ -45,7 +45,8 @@ select is(
    from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind in ('r', 'v', 'm') and not has_any_column_privilege('authenticated', c.oid, 'SELECT')),
   array['allocation_reservations', 'customer_notes', 'devices', 'kds_hidden_groups',
-        'kds_screens', 'kitchen_alert_recipients', 'notification_outbox', 'offer_targets', 'offers', 'order_savings',
+        'kds_screens', 'kitchen_alert_recipients', 'notification_outbox', 'offer_targets', 'offers', 'order_item_removals',
+        'order_savings',
         'payment_disputes', 'payment_events', 'promo_banners', 'promo_codes', 'refunds', 'review_flags',
         'reward_ledger', 'reward_programs', 'sites', 'stock_allocations'],
   'these are reached only through api functions');

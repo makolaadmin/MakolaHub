@@ -1,35 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Clock, CreditCard, Link2, Search, ShieldCheck, TicketPercent, UserRound, X } from "lucide-react";
-import {
-  Button,
-  ConfirmDialog,
-  Field,
-  IconButton,
-  Input,
-  Money,
-  Notice,
-  SegmentedControl,
-  Select,
-  Switch,
-  Textarea,
-} from "@makola/ui";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { CreditCard, Link2, ShieldCheck, TicketPercent, X } from "lucide-react";
+import { Button, ConfirmDialog, Field, IconButton, Input, Money, Notice, Switch, Textarea } from "@makola/ui";
 import { ActionButton } from "@makola/ui/pos";
-import {
-  cartDivisions,
-  itemCount,
-  methodFor,
-  toE164,
-  type CheckoutInput,
-  type CustomerChoice,
-  type OrderType,
-  type PosCartLine,
-} from "@/lib/pos/cart";
+import { cartDivisions, itemCount, methodFor, toE164, type CheckoutInput, type PosCartLine } from "@/lib/pos/cart";
 import {
   approveCutoff,
   customerPoints,
-  findCustomers,
   placeOrder,
   quoteOrder,
   type PosFailure,
@@ -37,12 +15,18 @@ import {
 } from "@/lib/pos/actions";
 import { normalizeCode } from "@/lib/checkout/codes";
 import { ApprovalDialog } from "./PosApproval";
-import type { PosAddon, PosCustomer, PosOrder, PosQuote, PosRegisterInfo } from "@/lib/pos/types";
+import { customerOf, type DetailField, type OrderDetails } from "./PosOrderDetails";
+import type { PosAddon, PosOrder, PosQuote, PosRegisterInfo } from "@/lib/pos/types";
 import styles from "./register.module.css";
 
 interface Props {
   readonly info: PosRegisterInfo;
   readonly lines: readonly PosCartLine[];
+  /** Customer, pickup and order type: typed in the row above, which stays in reach. */
+  readonly details: OrderDetails;
+  readonly onDetails: (next: Partial<OrderDetails>) => void;
+  /** Which of them stop the order, so the row can mark them. */
+  readonly onWrong: (fields: readonly DetailField[]) => void;
   readonly offline: boolean;
   /** Items added to an open order (ADR-080): its own ticket, paid on its own. */
   readonly addon?: PosAddon | null;
@@ -50,8 +34,6 @@ interface Props {
   readonly onPlaced: (order: PosOrder) => void;
   readonly onFailure: (failure: PosFailure) => void;
 }
-
-type CustomerMode = "none" | "find" | "new";
 
 /**
  * A version-4 UUID for the idempotency key. crypto.randomUUID needs a secure
@@ -65,40 +47,44 @@ function newKey(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function slotLabel(iso: string, timezone: string): string {
-  const date = new Date(iso);
-  const day = date.toLocaleDateString("en-US", { weekday: "short", timeZone: timezone });
-  const today = new Date().toLocaleDateString("en-US", { weekday: "short", timeZone: timezone });
-  const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: timezone });
-  return day === today ? `Today ${time}` : `${day} ${time}`;
+/** "Ama Mensah · Wed, Dec 23, 10:30 AM": what the row above says, under the title. */
+function summary(details: OrderDetails, timezone: string): string {
+  const who = details.name.trim();
+  const when = details.slot
+    ? new Date(details.slot).toLocaleString("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone: timezone,
+      })
+    : "";
+  return [details.orderType === "phone" ? "Phone order" : "Walk-in order", who, when].filter(Boolean).join(" · ");
 }
 
 /**
- * Checkout (UI_UX §3.4, FR-P-07…10, FR-P-13): customer, fulfillment per division
- * and payment, beside the cart, which stays visible and editable. The total is
+ * Checkout (UI_UX §3.4, FR-P-08…10, FR-P-13): what is left once the row above the menu has the
+ * customer and the pickup: note, savings and payment. It covers the menu only; the row and the
+ * cart stay visible and editable. The total is
  * the server's quote; Place Order sends it as the expected total, and a changed
  * price asks the cashier to confirm the new one. The idempotency key lives until
  * the order is confirmed, so a retry after an unknown outcome cannot send twice.
  */
-export function PosCheckout({ info, lines, offline, addon = null, onClose, onPlaced, onFailure }: Props) {
+export function PosCheckout({
+  info,
+  lines,
+  details,
+  onDetails,
+  onWrong,
+  offline,
+  addon = null,
+  onClose,
+  onPlaced,
+  onFailure,
+}: Props) {
   const timezone = info.location?.timezone ?? "America/Chicago";
-  const [orderType, setOrderType] = useState<OrderType>("pos");
-  const [mode, setMode] = useState<CustomerMode>("none");
-  const [query, setQuery] = useState("");
-  const [found, setFound] = useState<PosCustomer[] | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [picked, setPicked] = useState<PosCustomer | null>(null);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  // An add-on keeps the original's pickup time when that time is still offered.
-  const [pickupAt, setPickupAt] = useState<Record<string, string | null>>(() =>
-    Object.fromEntries(
-      Object.entries(addon?.pickupAt ?? {}).filter(([division, at]) =>
-        info.outlets.some((o) => o.division_id === division && o.slots.includes(at)),
-      ),
-    ),
-  );
+  const { orderType, saved, slot } = details;
   const [note, setNote] = useState("");
   const [confirmCutoff, setConfirmCutoff] = useState(false);
   const [quote, setQuote] = useState<PosQuote | null>(null);
@@ -130,28 +116,34 @@ export function PosCheckout({ info, lines, offline, addon = null, onClose, onPla
     const method = outlet ? methodFor(outlet, orderType) : null;
     return { code, outlet, method, count: itemCount(lines.filter((l) => l.divisionCode === code)) };
   });
-  const phoneE164 = toE164(phone);
-  const customer: CustomerChoice | null = addon
-    ? null
-    : mode === "find" && picked
-      ? { id: picked.id }
-      : mode === "new" && (name.trim() || phone.trim() || email.trim())
-        ? { name: name.trim() || undefined, phone: phoneE164 ?? undefined, email: email.trim() || undefined }
-        : null;
+  const customer = addon ? null : customerOf(details);
+  const pickupAt = Object.fromEntries(outlets.map((o) => [o.division_id, slot]));
 
   const problems: string[] = [];
+  const wrong: DetailField[] = [];
   if (groups.some((g) => !g.method))
     problems.push("Store items are handed over at the counter: they cannot be part of a phone order.");
-  if (orderType === "phone" && !customer) problems.push("A phone order needs the customer's name and phone number.");
-  if (mode === "new" && phone.trim() && !phoneE164) problems.push("Enter the phone number with its area code.");
-  if (mode === "new" && orderType === "phone" && !(name.trim() && phoneE164)) {
-    if (!problems.includes("A phone order needs the customer's name and phone number.")) {
-      problems.push("A phone order needs the customer's name and phone number.");
-    }
+  const phone = details.phone.trim();
+  if (!addon && phone && !toE164(phone)) {
+    problems.push("Enter the phone number with its area code.");
+    wrong.push("phone");
+  } else if (!addon && phone && !saved && !info.can_create_customers) {
+    problems.push("This number is new, and you cannot add customers. Clear it, or ask a manager.");
+    wrong.push("phone");
   }
-  const lateGroups = groups.filter(
-    (g) => g.outlet && !g.outlet.open && !(g.method === "pickup" && pickupAt[g.outlet.division_id]),
-  );
+  if (!addon && orderType === "phone") {
+    const noName = !details.name.trim();
+    if (noName || !phone) problems.push("A phone order needs the customer's name and phone number.");
+    if (noName) wrong.push("name");
+    if (!phone) wrong.push("phone");
+  }
+  const cannotServe = groups.filter((g) => slot && g.method === "pickup" && !g.outlet.slots.includes(slot));
+  if (cannotServe.length) {
+    const names = cannotServe.map((g) => g.outlet.division_name).join(" and ");
+    problems.push(`${names} cannot take that pickup time. Choose another.`);
+    wrong.push("pickup");
+  }
+  const lateGroups = groups.filter((g) => g.outlet && !g.outlet.open && !(g.method === "pickup" && slot));
   const overridesAlone = lateGroups.length > 0 && lateGroups.every((g) => g.outlet.can_override_cutoff);
   const approved =
     !overridesAlone &&
@@ -166,11 +158,15 @@ export function PosCheckout({ info, lines, offline, addon = null, onClose, onPla
         ? "Past the last-order time: confirm the kitchen agreed, or choose a later pickup time."
         : "Past the last-order time: choose a later pickup time, or ask a manager to approve.",
     );
+    if (lateGroups.some((g) => g.method === "pickup")) wrong.push("pickup");
   }
+  const wrongKey = wrong.join(",");
+  const reportWrong = useEffectEvent((key: string) => onWrong(key ? (key.split(",") as DetailField[]) : []));
+  useEffect(() => reportWrong(wrongKey), [wrongKey]);
 
   // Points are for a found customer with an account; the order uses the first cart
   // division with rewards on, as the database does.
-  const pickedId = mode === "find" && picked ? picked.id : null;
+  const pickedId = !addon && saved ? saved.id : null;
   const program =
     pickedId && points?.customerId === pickedId
       ? (lines.map((l) => points.programs.find((p) => p.division_id === l.divisionId)).find((p) => p !== undefined) ??
@@ -285,19 +281,6 @@ export function PosCheckout({ info, lines, offline, addon = null, onClose, onPla
     };
   }, [quoteKey]);
 
-  const search = async () => {
-    if (!info.location || query.trim().length < 2) return;
-    setSearching(true);
-    const result = await findCustomers(info.location.id, query).catch((): PosFailure => ({
-      ok: false,
-      message: "No connection.",
-    }));
-    setSearching(false);
-    if (result.ok) setFound(result.customers);
-    else if (result.locked || result.till) onFailure(result);
-    else setFound([]);
-  };
-
   const send = async (expected: number) => {
     setPlacing(true);
     setPlaceError(null);
@@ -343,8 +326,7 @@ export function PosCheckout({ info, lines, offline, addon = null, onClose, onPla
         <div>
           <h2 id="pos-checkout-title">{addon ? `Add to order ${addon.number}` : "Checkout"}</h2>
           <p className={styles.subline}>
-            {addon ? "Add-on, paid on its own" : orderType === "phone" ? "Phone order" : "Walk-in order"} · {count}{" "}
-            {count === 1 ? "item" : "items"}
+            {addon ? "Add-on, paid on its own" : summary(details, timezone)} · {count} {count === 1 ? "item" : "items"}
           </p>
         </div>
         <div className={styles.amount}>
@@ -366,139 +348,16 @@ export function PosCheckout({ info, lines, offline, addon = null, onClose, onPla
               beside the order; it is paid on its own.
             </p>
           </div>
-        ) : (
-          <div className={styles.step}>
-            <h3>
-              <UserRound aria-hidden="true" />
-              Customer
-            </h3>
-            <SegmentedControl
-              label="Order type"
-              value={orderType}
-              onChange={setOrderType}
-              options={[
-                { value: "pos", label: "Walk-in" },
-                { value: "phone", label: "Phone order" },
-              ]}
-            />
-            <SegmentedControl
-              label="Customer"
-              value={mode}
-              onChange={(next) => {
-                setMode(next);
-                setPicked(null);
-                setUseReward(false);
-              }}
-              options={[
-                { value: "none", label: "No customer" },
-                ...(info.can_find_customers ? [{ value: "find" as const, label: "Find customer" }] : []),
-                ...(info.can_create_customers ? [{ value: "new" as const, label: "New customer" }] : []),
-              ]}
-            />
-            {mode === "find" ? (
-              <>
-                <form
-                  className={styles.row}
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void search();
-                  }}
-                >
-                  <Field label="Phone or name">
-                    <Input
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      leadingIcon={<Search />}
-                      autoComplete="off"
-                    />
-                  </Field>
-                  <Button type="submit" pending={searching} disabled={query.trim().length < 2}>
-                    Find Customer
-                  </Button>
-                </form>
-                {found ? (
-                  found.length === 0 ? (
-                    <p className={styles.hint}>No customer found. Use New customer to add one.</p>
-                  ) : (
-                    <div className={styles.matches}>
-                      {found.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          className={styles.match}
-                          aria-pressed={picked?.id === c.id}
-                          disabled={c.blocked}
-                          onClick={() => {
-                            setPicked(c);
-                            setUseReward(false);
-                          }}
-                        >
-                          {c.name ?? "No name"}
-                          <span>{c.blocked ? "Cannot place orders" : (c.phone ?? c.email ?? "")}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )
-                ) : null}
-              </>
-            ) : null}
-            {mode === "new" ? (
-              <div className={styles.row}>
-                <Field label="Name" required={orderType === "phone"} optional={orderType !== "phone"}>
-                  <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" maxLength={120} />
-                </Field>
-                <Field label="Phone" required={orderType === "phone"} optional={orderType !== "phone"}>
-                  <Input
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    inputMode="tel"
-                    autoComplete="off"
-                    maxLength={20}
-                  />
-                </Field>
-                <Field label="Email" optional>
-                  <Input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="off" />
-                </Field>
-              </div>
-            ) : null}
-          </div>
-        )}
+        ) : null}
 
         <div className={styles.step}>
-          <h3>
-            <Clock aria-hidden="true" />
-            Fulfillment
-          </h3>
-          {groups.map(({ code, outlet, method, count: n }) => (
-            <div key={code} className={styles.groupLine}>
-              <strong>
-                {outlet.division_name} · {n} {n === 1 ? "item" : "items"}
-              </strong>
-              {method === "counter_handover" ? (
-                <p className={styles.hint}>Handed over at the counter now.</p>
-              ) : method === "pickup" ? (
-                <Field label="Pickup time">
-                  <Select
-                    value={pickupAt[outlet.division_id] ?? ""}
-                    onChange={(e) =>
-                      setPickupAt((current) => ({ ...current, [outlet.division_id]: e.target.value || null }))
-                    }
-                  >
-                    <option value="">
-                      As soon as possible ({outlet.prep_minutes_min}–{outlet.prep_minutes_max} min)
-                    </option>
-                    {outlet.slots.map((slot) => (
-                      <option key={slot} value={slot}>
-                        {slotLabel(slot, timezone)}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              ) : (
-                <Notice tone="bad">Store items cannot be part of a phone order.</Notice>
-              )}
-            </div>
-          ))}
+          {groups.some((g) => g.method === "counter_handover") ? (
+            <p className={styles.hint}>
+              {groups.length > 1
+                ? "Store items are handed over at the counter now."
+                : "Handed over at the counter now."}
+            </p>
+          ) : null}
           {lateGroups.length > 0 ? (
             canOverride ? (
               <>
@@ -539,6 +398,17 @@ export function PosCheckout({ info, lines, offline, addon = null, onClose, onPla
           <Field label="Order note" optional>
             <Textarea value={note} maxLength={500} rows={2} onChange={(e) => setNote(e.target.value)} />
           </Field>
+          {/* A new customer's email, kept with their record. */}
+          {!addon && !saved && phone && info.can_create_customers ? (
+            <Field label="Email" optional>
+              <Input
+                value={details.email}
+                onChange={(e) => onDetails({ email: e.target.value })}
+                type="email"
+                autoComplete="off"
+              />
+            </Field>
+          ) : null}
         </div>
 
         <div className={styles.step}>
@@ -582,7 +452,7 @@ export function PosCheckout({ info, lines, offline, addon = null, onClose, onPla
               label={`Use ${program.reward_points.toLocaleString("en-US")} points for $${(program.reward_value_cents / 100).toFixed(2)} off`}
               hint={
                 program.balance >= program.reward_points
-                  ? `${picked?.name ?? "The customer"} has ${program.balance.toLocaleString("en-US")} points.${code ? " Remove the code to use points." : ""}`
+                  ? `${details.name.trim() || "The customer"} has ${program.balance.toLocaleString("en-US")} points.${code ? " Remove the code to use points." : ""}`
                   : `${program.balance.toLocaleString("en-US")} of ${program.reward_points.toLocaleString("en-US")} points: not enough yet.`
               }
               checked={rewardOn && !code}

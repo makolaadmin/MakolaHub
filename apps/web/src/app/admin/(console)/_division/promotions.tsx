@@ -10,7 +10,7 @@ import { requireWorkspace } from "@/lib/auth/staff";
 const TABS: readonly PromotionTab[] = ["offers", "codes", "banners"];
 
 /**
- * Admin → Customers → Promotions (M3.5, FR-M-10, ADR-079): the division's offers, promo
+ * Admin → Marketing → Promotions (M3.5, FR-M-10, ADR-079): the division's offers, promo
  * codes and menu banners. The database checks promotions.view to see them and
  * promotions.manage (with the authenticator code) to change them.
  */

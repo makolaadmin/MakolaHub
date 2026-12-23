@@ -37,6 +37,10 @@ export interface CustomerOrder {
   tax_cents: number;
   fee_cents?: number;
   total_cents: number;
+  /** What the order costs now: cancelled parts and items taken out are not paid for (ADR-090). */
+  owed_cents?: number;
+  /** Still to pay: owed less what was paid and not refunded. */
+  due_cents?: number;
   can_cancel: boolean;
   /** Pay now (ADR-074): the card payment, and what has been refunded. */
   pay_online?: boolean;
@@ -70,11 +74,18 @@ export interface CustomerOrder {
     scheduled_for: string | null;
     ready_estimate: string | null;
     ready_at: string | null;
+    total_cents?: number;
+    owed_cents?: number;
+    /** Why the part was cancelled; only while it is. */
+    cancel_reason?: string | null;
     items: Array<{
       name: string;
       variant_name: string | null;
       quantity: number;
       line_subtotal_cents: number;
+      line_total_cents?: number;
+      /** Taken out by staff (ADR-090): some units, or a weighed line whole; quantity 0 when nothing. */
+      removed?: { quantity: number; total_cents: number; reason: string | null };
       modifiers: string[];
     }>;
   }>;
@@ -133,6 +144,22 @@ const latest = (times: (string | null | undefined)[]) => {
 
 const money = (cents: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+
+type Item = CustomerOrder["groups"][number]["items"][number];
+
+/**
+ * What is left of a line (ADR-090): its units less those taken out, and its price for them.
+ * A line taken out whole is `gone`.
+ */
+function leftOf(item: Item): { quantity: number; removed: number; gone: boolean; cents: number } {
+  const quantity = Number(item.quantity);
+  const removed = Number(item.removed?.quantity ?? 0);
+  const left = Math.max(0, quantity - removed);
+  const gone = removed > 0 && left === 0;
+  const cents =
+    removed > 0 && !gone ? Math.round((item.line_subtotal_cents * left) / quantity) : item.line_subtotal_cents;
+  return { quantity: Number(left.toFixed(3)), removed: Number(removed.toFixed(3)), gone, cents };
+}
 
 interface Props {
   order: CustomerOrder;
@@ -199,22 +226,29 @@ export function OrderView({ order, cancelBy, placed, cancelResult, collectionMin
               ? `${mixed ? "Everything ready" : "Ready"} about ${time.format(readyEstimate)}`
               : null;
 
-  const renderItem = (label: string, item: CustomerOrder["groups"][number]["items"][number], index: number) => {
+  const renderItem = (label: string, item: Item, index: number) => {
     const options = [item.variant_name !== "Regular" ? item.variant_name : null, ...item.modifiers]
       .filter(Boolean)
       .join(" · ");
+    const left = leftOf(item);
+    const reason = item.removed?.reason ? `: ${item.removed.reason}` : "";
     return (
-      <li key={`${label}-${index}`} className={styles.item}>
+      <li key={`${label}-${index}`} className={styles.item} data-removed={left.gone ? "" : undefined}>
         <span className={styles.itemQty}>
-          {Number(item.quantity)}
+          {left.gone ? Number(item.quantity) : left.quantity}
           <span aria-hidden="true">×</span>
           <span className="sr-only"> of</span>
         </span>
         <span className={styles.itemText}>
           <span className={styles.itemName}>{item.name}</span>
           {options ? <span className={styles.itemOptions}>{options}</span> : null}
+          {left.removed > 0 ? (
+            <span className={styles.itemTaken}>
+              {left.gone ? `Taken out${reason}` : `${left.removed} taken out${reason}`}
+            </span>
+          ) : null}
         </span>
-        <span className={styles.itemPrice}>{money(item.line_subtotal_cents)}</span>
+        <span className={styles.itemPrice}>{money(left.cents)}</span>
       </li>
     );
   };
@@ -234,8 +268,11 @@ export function OrderView({ order, cancelBy, placed, cancelResult, collectionMin
             ? "Nothing to pay"
             : awaitingPayment
               ? "Waiting for payment"
-              : `Pay ${money(order.total_cents)} at pickup`;
+              : `Pay ${money(order.due_cents ?? order.total_cents)} at pickup`;
   const payBy = awaitingPayment && card ? time.format(new Date(card.expires_at)) : null;
+  // Items taken out or a part cancelled (ADR-090): the order costs less now.
+  const owed =
+    !cancelled && order.owed_cents !== undefined && order.owed_cents !== order.total_cents ? order.owed_cents : null;
 
   return (
     <main className={styles.page}>
@@ -321,7 +358,11 @@ export function OrderView({ order, cancelBy, placed, cancelResult, collectionMin
                         <span>{headline(g.status, g.division_code)}</span>
                       </h3>
                     ) : null}
-                    {g.status === "cancelled" ? null : <Trail status={g.status} division={g.division_code} />}
+                    {g.status !== "cancelled" ? (
+                      <Trail status={g.status} division={g.division_code} />
+                    ) : g.cancel_reason ? (
+                      <p className={styles.partNote}>{g.cancel_reason}</p>
+                    ) : null}
                   </div>
                 ))}
               </>
@@ -387,11 +428,19 @@ export function OrderView({ order, cancelBy, placed, cancelResult, collectionMin
           <div className={styles.cardBody}>
             {/* Plain lines, as at checkout; long orders fold after four. */}
             {order.groups.map((g) => (
-              <div key={g.label} className={styles.part}>
+              <div
+                key={g.label}
+                className={styles.part}
+                data-cancelled={mixed && g.status === "cancelled" ? "" : undefined}
+              >
                 {mixed ? (
                   <h3 className={styles.partHead}>
                     <span>{PART_NAME[g.division_code]}</span>
-                    <span>{money(g.items.reduce((sum, item) => sum + item.line_subtotal_cents, 0))}</span>
+                    <span>
+                      {g.status === "cancelled"
+                        ? "Cancelled"
+                        : money(g.items.reduce((sum, item) => sum + leftOf(item).cents, 0))}
+                    </span>
                   </h3>
                 ) : null}
                 <ul className={styles.items}>
@@ -433,10 +482,16 @@ export function OrderView({ order, cancelBy, placed, cancelResult, collectionMin
               <dt>Tax</dt>
               <dd>{money(order.tax_cents)}</dd>
             </div>
-            <div data-kind="total">
+            <div data-kind="total" data-changed={owed !== null ? "" : undefined}>
               <dt>Total</dt>
               <dd>{money(order.total_cents)}</dd>
             </div>
+            {owed !== null ? (
+              <div data-kind="now">
+                <dt>Now</dt>
+                <dd>{money(owed)}</dd>
+              </div>
+            ) : null}
           </dl>
           <p className={styles.pay} data-cancelled={cancelled ? "" : undefined}>
             {payText}

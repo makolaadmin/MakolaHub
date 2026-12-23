@@ -24,7 +24,7 @@ Print this page. Tick each box. Do not go to the next block until every box abov
 - [ ] Open `/api/health` on the main site, `kitchen.`, `store.`, `admin.`, `pos.`: each says `"status":"ok"` and `"jobs":"ok"`.
 - [ ] Run `MAKOLA_E2E_ROOT=makolamarketplace.com MAKOLA_E2E_SCHEME=https pnpm test:deployed`: all pass.
 - [ ] Sign up as a test customer on `kitchen.`; the confirmation email arrives; `store.` shows you signed in; `admin.` and `pos.` still ask for a staff sign-in.
-- [ ] Pair each Kitchen display: Admin → Kitchen displays → **Add display** → enter the code at `admin.makolamarketplace.com/kds`.
+- [ ] Pair each Kitchen display: Admin → **Devices** → **Add device** → **Kitchen display** → enter the code at `admin.makolamarketplace.com/kds`.
 - [ ] **Store:** pair the Store display the same way; it shows no Kitchen items.
 - [ ] Pair each till: Admin → Location → **Add POS till** → enter the code at `pos.makolamarketplace.com/pair`. Turn on **Registered tills only**.
 

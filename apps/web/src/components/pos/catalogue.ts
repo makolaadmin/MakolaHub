@@ -59,3 +59,26 @@ export function savingLabel(quote: PosQuote): string {
   if (quote.reward) return `${quote.reward.points.toLocaleString("en-US")} points`;
   return "Discount";
 }
+
+/** How well a name answers the search: it starts with it, one of its words does, or it only contains it. */
+export function searchRank(name: string, term: string): number {
+  const text = name.toLowerCase();
+  if (text.startsWith(term)) return 0;
+  return text.split(/[\s(+-]+/).some((word) => word.startsWith(term)) ? 1 : 2;
+}
+
+/**
+ * The rail's categories (owner request, 2026-12-22): five at most, in Admin's order. With both
+ * divisions showing they take turns, so neither is left out; the rest are found by searching.
+ */
+export function topCategories<T extends { readonly division_code: string }>(categories: readonly T[], max = 5): T[] {
+  const turns = new Map<string, number>();
+  const turnOf = new Map<T, number>();
+  for (const c of categories) {
+    const turn = turns.get(c.division_code) ?? 0;
+    turnOf.set(c, turn);
+    turns.set(c.division_code, turn + 1);
+  }
+  const kept = new Set([...categories].sort((a, b) => turnOf.get(a)! - turnOf.get(b)!).slice(0, max));
+  return categories.filter((c) => kept.has(c));
+}

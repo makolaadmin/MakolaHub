@@ -13,14 +13,19 @@ export type GroupStatus =
   "held" | "pending" | "accepted" | "preparing" | "ready" | "out_for_delivery" | "completed" | "cancelled";
 
 export interface OrderItem {
+  /** Present in a group's full view (api.outlet_order), for taking an item out. */
+  readonly id?: string;
   readonly name: string;
   readonly variant_name: string | null;
   readonly kitchen_name?: string | null;
   readonly quantity: number;
+  readonly unit_of_measure?: string;
   readonly line_subtotal_cents: number;
   readonly line_total_cents: number;
   readonly notes?: string | null;
   readonly modifiers: ReadonlyArray<{ group: string; option: string; kitchen_name?: string }>;
+  /** What was taken out of the line (ADR-090): quantity 0 when nothing. */
+  readonly removed?: { readonly quantity: number; readonly total_cents: number; readonly reason: string | null };
 }
 
 /** One division's group in the list (api.division_orders). */
@@ -64,11 +69,15 @@ export interface OrderDetail extends OrderRow {
   readonly subtotal_cents: number;
   readonly discount_cents: number;
   readonly tax_cents: number;
+  /** What this part costs now: its total less what was taken out; 0 once cancelled (ADR-090). */
+  readonly owed_cents: number;
+  /** Paid at the counter already: nothing can be taken out any more. */
+  readonly paid_at_counter: boolean;
   readonly contact_phone: string | null;
   readonly timezone: string;
   readonly other_items: number;
   readonly can_take_payment: boolean;
-  /** A ready pickup order is cancelled as not collected after this (ADR-052). */
+  /** A ready pickup order is cancelled as not collected after this: one deadline per order (ADR-052, ADR-090). */
   readonly collect_by: string | null;
   readonly amount_due_cents: number | null;
   readonly require_payment_before_handover: boolean;
@@ -89,6 +98,8 @@ export interface OrderPayments {
   readonly pay_online: boolean;
   readonly payment_status: string;
   readonly total_cents: number;
+  /** What the order costs now (ADR-090). */
+  readonly owed_cents: number;
   readonly payments: ReadonlyArray<{
     readonly id: string;
     readonly method: "cash" | "card_present" | "card_online" | string;
@@ -108,12 +119,14 @@ export interface OrderPayments {
   }>;
   readonly refunds: ReadonlyArray<{
     readonly id: string;
-    readonly kind: "late_payment" | "staff" | "provider";
+    readonly kind: "late_payment" | "staff" | "provider" | "order_change";
     readonly status: "requested" | "sent" | "succeeded" | "failed" | "canceled";
     readonly amount_cents: number;
     readonly reason: string | null;
     readonly failure_message: string | null;
     readonly requested_by: string | null;
+    /** The part it was for, by division name; null for the whole order. */
+    readonly part: string | null;
     readonly created_at: string;
     readonly settled_at: string | null;
     readonly attempts: number | null;
@@ -131,6 +144,12 @@ export interface OrderPayments {
   /** What a staff refund would return: the card payment less every refund not failed. */
   readonly refundable_cents: number;
   readonly can_refund: boolean;
+  /** Parts this person may refund on their own (payments.refund at that part's outlet), ADR-090. */
+  readonly refundable_parts: ReadonlyArray<{
+    readonly group_id: string;
+    readonly division: string;
+    readonly refundable_cents: number;
+  }>;
 }
 
 export async function getOrderPayments(client: ApiClient, orderId: string): Promise<OrderPayments | null> {
@@ -176,26 +195,8 @@ export async function getOutletOrder(
 ): Promise<OrderDetail | null> {
   const { data, error } = await client.rpc("outlet_order", { p_group_id: groupId });
   if (error) return null;
-  const detail = data as unknown as Omit<OrderDetail, "collect_by">;
-  if (detail.division_code !== division) return null;
-  return { ...detail, collect_by: await collectBy(client, detail) };
-}
-
-/** The later of ready and the chosen pickup time, plus the outlet's collection deadline. */
-async function collectBy(
-  client: ApiClient,
-  group: Pick<OrderRow, "status" | "method" | "ready_at" | "scheduled_for" | "division_location_id">,
-): Promise<string | null> {
-  if (group.status !== "ready" || group.method !== "pickup" || !group.ready_at) return null;
-  const { data } = await client
-    .schema("public")
-    .from("division_locations")
-    .select("collection_deadline_minutes")
-    .eq("id", group.division_location_id)
-    .maybeSingle();
-  if (!data) return null;
-  const from = Math.max(Date.parse(group.ready_at), group.scheduled_for ? Date.parse(group.scheduled_for) : 0);
-  return new Date(from + data.collection_deadline_minutes * 60_000).toISOString();
+  const detail = data as unknown as OrderDetail;
+  return detail.division_code === division ? detail : null;
 }
 
 /** The division's outlets at the caller's locations, for the realtime topics `outlet:<id>`. */

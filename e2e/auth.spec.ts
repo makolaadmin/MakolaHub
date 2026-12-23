@@ -51,7 +51,7 @@ test.describe("landing after sign-in (§12.3)", () => {
     await expect(rail.getByRole("link", { name: "Orders", exact: true })).not.toHaveAttribute("aria-current", "page");
     // One division: no Kitchen / Store switch.
     await expect(page.getByRole("navigation", { name: "Division" })).toHaveCount(0);
-    for (const hidden of ["Kitchen displays", "Printers and devices", "Settings"]) {
+    for (const hidden of ["Devices", "Settings"]) {
       await expect(rail.getByRole("link", { name: hidden, exact: true })).toHaveCount(0);
     }
     // Every Admin user has a Dashboard, scoped to what they may see.
@@ -92,7 +92,7 @@ test.describe("authorization is enforced by each destination", () => {
   test("a Kitchen-only employee gets 403 for Store, platform and the POS", async ({ page }) => {
     await signInStaff(page, "pos", "kstaff");
     await expect(page).toHaveURL(`${origin("admin")}/kitchen/products`); // handed off: their only workspace
-    for (const path of ["/store", "/platform", "/location"]) {
+    for (const path of ["/store", "/platform", "/devices"]) {
       const response = await page.goto(`${origin("admin")}${path}`);
       expect(response?.status(), path).toBe(403);
       await expect(page.getByRole("heading", { name: "You do not have access to this workspace" })).toBeVisible();

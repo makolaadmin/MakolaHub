@@ -98,11 +98,12 @@ select is((pg_temp.g('fresh')).status::text, 'ready', 'an order within its deadl
 select is((pg_temp.g('later')).status::text, 'ready', 'so does one whose pickup time was later');
 
 select is((select count(*)::int from public.notification_outbox
-           where kind = 'pickup_reminder' and fulfillment_group_id = (pg_temp.g('half')).id),
+           where kind = 'pickup_reminder' and order_id = (pg_temp.g('half')).order_id),
           1, 'halfway through, one reminder is queued');
 select private.expire_uncollected();
 select is((select count(*)::int from public.notification_outbox where kind = 'pickup_reminder'
-           and fulfillment_group_id in (select group_id from t where name in ('half', 'fresh'))),
+           and order_id in (select g.order_id from public.fulfillment_groups g
+                            where g.id in (select group_id from t where name in ('half', 'fresh')))),
           1, 'never twice, and not before halfway');
 
 select * from finish();

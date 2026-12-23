@@ -4,6 +4,7 @@ export type KdsStatus = "held" | "pending" | "accepted" | "preparing" | "ready" 
 
 export interface KdsItem {
   readonly id: string;
+  /** What is left to make or pack: units taken out are not counted (ADR-090). */
   readonly quantity: number;
   readonly name: string;
   readonly variant: string | null;
@@ -40,6 +41,8 @@ export interface KdsTicket {
     readonly due_method: string | null;
   };
   readonly items: readonly KdsItem[];
+  /** Taken out of the order (ADR-090): shown so nobody makes or packs them. */
+  readonly removed?: readonly { readonly name: string; readonly variant: string | null; readonly quantity: number }[];
   readonly other_station_items: number;
   readonly requires_preparation: boolean;
   readonly other_groups: readonly { readonly division: string; readonly items: number }[];

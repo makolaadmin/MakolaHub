@@ -448,15 +448,16 @@ select is(api.transition_fulfillment(:'kgroup', 'ready', 3) ->> 'status', 'ready
 reset role;
 select is((select status from public.orders where id = :'mixed_id'), 'in_progress',
           'order status: Kitchen ready + Store pending → in_progress');
-select is((select count(*) from public.notification_outbox where fulfillment_group_id = :'kgroup'
-           and kind = 'order_ready' and status = 'queued' and send_after > now() + interval '50 seconds'), 1::bigint,
-          'the ready email is queued with a delay');
+-- One "ready" email per order, once every part is ready (ADR-090): 39_order_parts sends it.
+select is((select count(*) from public.notification_outbox where order_id = :'mixed_id'
+           and kind = 'order_ready' and status = 'queued'), 0::bigint,
+          'a mixed order''s ready email waits for its last part');
 select pg_temp.as_user('kstaff');
 set local role authenticated;
 select is(api.transition_fulfillment(:'kgroup', 'preparing', 4) ->> 'status', 'preparing', 'undo within 5 minutes');
 reset role;
-select is((select status from public.notification_outbox where fulfillment_group_id = :'kgroup' and kind = 'order_ready'),
-          'withdrawn', 'undo withdraws the unsent ready email');
+select is((select count(*) from public.notification_outbox where order_id = :'mixed_id' and kind = 'order_ready'
+           and status = 'queued'), 0::bigint, 'after an undo nothing is queued either');
 select pg_temp.as_user('kstaff');
 set local role authenticated;
 select is(api.transition_fulfillment(:'kgroup', 'ready', 5) ->> 'version', '6', 'ready again');

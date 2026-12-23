@@ -17,7 +17,7 @@
 | `landing` | Public brand site and the Makola account pages | `https://makolamarketplace.com` | `http://localtest.me:3000` | Live |
 | `kitchen` | Kitchen online ordering for **customers only** | `https://kitchen.makolamarketplace.com` | `http://kitchen.localtest.me:3000` | Live |
 | `store` | Store online shopping for **customers only** | `https://store.makolamarketplace.com` | `http://store.localtest.me:3000` | Built (M5.2); **holding page** in production until M5.7 |
-| `admin` | Staff back office. Kitchen displays are managed at `/kitchen/displays`; a display screen itself opens `/kds` (pairing at `/kds/pair`) | `https://admin.makolamarketplace.com` | `http://admin.localtest.me:3000` | Live |
+| `admin` | Staff back office. Tills and Kitchen displays are managed at `/devices`; a display screen itself opens `/kds` (pairing at `/kds/pair`) | `https://admin.makolamarketplace.com` | `http://admin.localtest.me:3000` | Live |
 | `pos` | The till (Kitchen and Store products). A till is paired at `/pair` | `https://pos.makolamarketplace.com` | `http://pos.localtest.me:3000` | Live |
 
 `www.makolamarketplace.com` permanently redirects (308) to `https://makolamarketplace.com`.
@@ -121,7 +121,7 @@ pnpm dev                            # next dev on port 3000, all five hosts
 | http://kitchen.localtest.me:3000 | Kitchen storefront (customers); sign-up and sign-in at `/sign-in` |
 | http://store.localtest.me:3000 | Store: groceries (M5.2) |
 | http://admin.localtest.me:3000 | Staff sign-in, then the back office (`/kitchen` for the Kitchen dashboard). Demo staff: README |
-| http://admin.localtest.me:3000/kds | KDS display pairing screen; screens are set up at `/kitchen/displays` |
+| http://admin.localtest.me:3000/kds | KDS display pairing screen; screens are set up at `/devices` |
 | http://pos.localtest.me:3000 | POS staff sign-in |
 | http://127.0.0.1:55323 | Supabase Studio (local database UI) |
 | http://127.0.0.1:55324 | Mailpit (captures every local auth email) |
@@ -752,8 +752,8 @@ Keep one private note (a password manager entry is ideal) with the values you co
     | Staff are separate | Open `admin.staging…` and `pos.staging…` in the same window | Both ask for a staff sign-in |
     | Order email | Place a pickup order on `kitchen.staging…` | The email "Your Makola order … is in" within about a minute |
     | Order management | Admin → Orders | The order is there; accept it |
-    | Kitchen display | Admin → Devices → Kitchen displays → Add display; on another screen open `https://admin.staging.makolamarketplace.com/kds/pair` and type the code | The order appears on the board; mark it ready: the email "Order … is ready for pickup" arrives |
-    | Till | Admin → Devices → Printers and devices → Add POS till; on the till's browser open `https://pos.staging.makolamarketplace.com/pair`, type the code, sign in, sell one item | The ticket appears on the display |
+    | Kitchen display | Admin → Devices → Add device → Kitchen display; on another screen open `https://admin.staging.makolamarketplace.com/kds/pair` and type the code | The order appears on the board; mark it ready: the email "Order … is ready for pickup" arrives |
+    | Till | Admin → Devices → Add device → POS till; on the till's browser open `https://pos.staging.makolamarketplace.com/pair`, type the code, sign in, sell one item | The ticket appears on the display |
     | Staff | Admin → Staff → Invite staff | A temporary password is shown; that person can sign in |
     | Lost phone | Admin → Staff → that person → Access → Reset two-step sign-in | They are signed out; at the next sign-in they set up the authenticator app again |
     | Sales tax | Admin → Location → Business → the **Sales tax** card | Prepared food shows 8.25%, Confirmed |
@@ -829,8 +829,8 @@ Keep one private note (a password manager entry is ideal) with the values you co
     | Sales tax | Location → Business → the **Sales tax** card | Check 8.25% on prepared food. A change applies to orders placed after it; only the admin sees the card |
     | The menu | Catalogue → Categories, Options & extras, Products | Every product needs a price, a category and a tax category. Keep the original photo files: Supabase's database backups do not include photos |
     | Staff | Administration → Staff → Invite staff | Each person gets a temporary password to change at first sign-in. Managers set up the authenticator app (G-6). A lost phone: open the person → Access → **Reset two-step sign-in**; if the phone was stolen, use **Reset password** as well. Give a second trusted person the Admin role: an admin cannot reset their own authenticator, so with only one admin a lost phone means the Supabase dashboard (§10) |
-    | Kitchen displays | Devices → Kitchen displays → Add display; on the screen open `https://admin.makolamarketplace.com/kds/pair` | Then **Settings** there: who gets the missed-order email |
-    | The till | Devices → Printers and devices → Add POS till; on the till open `https://pos.makolamarketplace.com/pair` | The till sells only from a paired device |
+    | Kitchen displays | Devices → Add device → Kitchen display; on the screen open `https://admin.makolamarketplace.com/kds/pair` | Then **Kitchen settings** there: who gets the missed-order email |
+    | The till | Devices → Add device → POS till; on the till open `https://pos.makolamarketplace.com/pair` | The till sells only from a paired device |
 
 44. Prove the staff side works before customers can order: at the till, sell one real item. It must appear on the Kitchen display; mark it ready and handed over; find it under Admin → Orders and in Reports. Then check the tax on that order against step 40.
 
