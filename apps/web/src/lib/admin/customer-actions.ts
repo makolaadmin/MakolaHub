@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { makolaErrorCode } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
+import { ADMIN_DIVISION_KEYS } from "./division-server";
 import { isEmail, normalizePhone } from "@/lib/checkout/contact";
 
 /**
@@ -37,7 +38,7 @@ function friendly(message: string): CustomerActionResult {
 const isId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
 async function rpc(fn: string, args: Record<string, unknown>, customerId: string): Promise<CustomerActionResult> {
-  const { context } = await requireWorkspace("admin.kitchen");
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   const { error } = await context.client.rpc(fn as never, args as never);
   revalidatePath(`/customers/${customerId}`);
   revalidatePath("/customers");

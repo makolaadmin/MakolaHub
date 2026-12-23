@@ -1,9 +1,8 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { revalidatePath } from "next/cache";
-import type { ApiClient } from "@makola/auth/server";
 import { requireWorkspace } from "@/lib/auth/staff";
+import { ADMIN_DIVISION_KEYS, adminDivision, refreshDivisions } from "./division-server";
 import { ImageRejected, processBannerImage } from "./image";
 
 /**
@@ -33,24 +32,12 @@ function friendly(message: string): string {
   }
 }
 
-async function kitchen(): Promise<{ client: ApiClient; divisionId: string } | null> {
-  const { context, instances } = await requireWorkspace("admin.kitchen");
-  const divisionId = instances.find((i) => i.division_id)?.division_id;
-  return divisionId ? { client: context.client, divisionId } : null;
-}
-
-function refresh() {
-  // The menu (offers, banners), checkout (codes, points) and Admin read promotions.
-  revalidatePath("/kitchen", "layout");
-  revalidatePath("/admin/kitchen", "layout");
-}
-
+/** Each write names its offer, code, banner or division; the database checks promotions.manage there. */
 async function call(fn: string, args: Record<string, unknown>): Promise<PromotionActionResult> {
-  const scope = await kitchen();
-  if (!scope) return { ok: false, error: "No Kitchen division is assigned to you." };
-  const { error } = await scope.client.rpc(fn as never, args as never);
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
+  const { error } = await context.client.rpc(fn as never, args as never);
   if (error) return { ok: false, error: friendly(error.message) };
-  refresh();
+  refreshDivisions();
   return { ok: true };
 }
 
@@ -73,9 +60,9 @@ export interface OfferInput {
   readonly isActive: boolean;
 }
 
-export async function saveOffer(input: OfferInput): Promise<PromotionActionResult> {
-  const scope = await kitchen();
-  if (!scope) return { ok: false, error: "No Kitchen division is assigned to you." };
+export async function saveOffer(division: string, input: OfferInput): Promise<PromotionActionResult> {
+  const scope = await adminDivision(division);
+  if ("error" in scope) return { ok: false, error: scope.error };
   const id = idOrNull(input.id);
   return call("save_offer", {
     p: {
@@ -106,9 +93,9 @@ export interface CodeInput {
   readonly isActive: boolean;
 }
 
-export async function savePromoCode(input: CodeInput): Promise<PromotionActionResult> {
-  const scope = await kitchen();
-  if (!scope) return { ok: false, error: "No Kitchen division is assigned to you." };
+export async function savePromoCode(division: string, input: CodeInput): Promise<PromotionActionResult> {
+  const scope = await adminDivision(division);
+  if ("error" in scope) return { ok: false, error: scope.error };
   const id = idOrNull(input.id);
   return call("save_promo_code", {
     p: {
@@ -131,9 +118,9 @@ export async function savePromoCode(input: CodeInput): Promise<PromotionActionRe
  * is processed here (re-encoded, metadata stripped) and stored under the division's
  * banners folder, which only promotions.manage may write (storage policy, 0053).
  */
-export async function saveBanner(form: FormData): Promise<PromotionActionResult> {
-  const scope = await kitchen();
-  if (!scope) return { ok: false, error: "No Kitchen division is assigned to you." };
+export async function saveBanner(division: string, form: FormData): Promise<PromotionActionResult> {
+  const scope = await adminDivision(division);
+  if ("error" in scope) return { ok: false, error: scope.error };
   const field = (name: string, max: number) => textOf(form.get(name), max);
   const id = idOrNull(field("id", 36));
   const linkKind = field("linkKind", 10);
@@ -204,9 +191,9 @@ export interface RewardProgramInput {
   readonly rewardValueCents: number;
 }
 
-export async function saveRewardProgram(input: RewardProgramInput): Promise<PromotionActionResult> {
-  const scope = await kitchen();
-  if (!scope) return { ok: false, error: "No Kitchen division is assigned to you." };
+export async function saveRewardProgram(division: string, input: RewardProgramInput): Promise<PromotionActionResult> {
+  const scope = await adminDivision(division);
+  if ("error" in scope) return { ok: false, error: scope.error };
   return call("save_reward_program", {
     p_division_id: scope.divisionId,
     p: {
@@ -219,13 +206,16 @@ export async function saveRewardProgram(input: RewardProgramInput): Promise<Prom
 }
 
 /** Points by hand on a customer's page (customers.manage, with the authenticator code). */
-export async function adjustRewardPoints(input: {
-  customerId: string;
-  points: number;
-  reason: string;
-}): Promise<PromotionActionResult> {
-  const scope = await kitchen();
-  if (!scope) return { ok: false, error: "No Kitchen division is assigned to you." };
+export async function adjustRewardPoints(
+  division: string,
+  input: {
+    customerId: string;
+    points: number;
+    reason: string;
+  },
+): Promise<PromotionActionResult> {
+  const scope = await adminDivision(division);
+  if ("error" in scope) return { ok: false, error: scope.error };
   if (!idOrNull(input.customerId)) return { ok: false, error: "Reload the page and try again." };
   return call("adjust_reward_points", {
     p_customer_id: input.customerId,

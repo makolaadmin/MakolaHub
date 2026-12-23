@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PosItem, PosQuote, PosVariant } from "@/lib/pos/types";
-import { displayPrice, savingLabel } from "./catalogue";
+import { addsDirectly, displayPrice, savingLabel, soldOut } from "./catalogue";
 
 const size = (over: Partial<PosVariant>): PosVariant => ({
   variant_id: "v",
@@ -39,12 +39,19 @@ describe("register tile prices (ADR-079)", () => {
       from: false,
       compareAt: 1200,
       offer: "Lunch deal",
+      unit: null,
     });
   });
 
   it("keeps a sale's was price without an offer, and nothing to strike through otherwise", () => {
     expect(displayPrice(item([size({ compare_at_cents: 1500 })])).compareAt).toBe(1500);
-    expect(displayPrice(item([size({})]))).toEqual({ cents: 1200, from: false, compareAt: null, offer: null });
+    expect(displayPrice(item([size({})]))).toEqual({
+      cents: 1200,
+      from: false,
+      compareAt: null,
+      offer: null,
+      unit: null,
+    });
   });
 
   it("starts from the cheapest size after offers", () => {
@@ -55,6 +62,23 @@ describe("register tile prices (ADR-079)", () => {
       ]),
     );
     expect(price).toMatchObject({ cents: 800, from: true, compareAt: 1400, offer: "Big deal" });
+  });
+
+  it("prices loose weight per lb, and an item with packs by its packs (ADR-088)", () => {
+    const loose = size({
+      variant_id: "w",
+      name: "Per lb",
+      sold_by: "weight",
+      unit: "lb",
+      price_cents: 899,
+      stock: 20.5,
+    });
+    expect(displayPrice(item([loose]))).toMatchObject({ cents: 899, from: false, unit: "lb" });
+    expect(displayPrice(item([loose, size({ price_cents: 1500 })]))).toMatchObject({ cents: 1500, unit: null });
+    // It can be sold, but never by a bare tap: the weight comes first.
+    expect(soldOut(item([loose]))).toBe(false);
+    expect(addsDirectly(item([loose]))).toBe(false);
+    expect(addsDirectly(item([size({})]))).toBe(true);
   });
 
   it("names the savings row after the code or the points", () => {

@@ -15,7 +15,7 @@
 #
 # Repository secrets and variables (Settings → Secrets and variables → Actions;
 # the full table is in docs/DOMAIN_AND_ENVIRONMENT_SETUP.md §7):
-#   secrets    SUPABASE_ACCESS_TOKEN, VERCEL_TOKEN, SMTP_USER, SMTP_PASS,
+#   secrets    SUPABASE_ACCESS_TOKEN, VERCEL_TOKEN, SMTP_USER, SMTP_PASS, TURNSTILE_SECRET_KEY,
 #              STAGING_NOTIFY_CRON_SECRET, PRODUCTION_NOTIFY_CRON_SECRET,
 #              STAGING_SUPABASE_DB_PASSWORD, PRODUCTION_SUPABASE_DB_PASSWORD (optional)
 #   variables  VERCEL_ORG_ID, VERCEL_PROJECT_ID, SMTP_HOST, SMTP_FROM_ADDRESS,
@@ -65,6 +65,8 @@ jobs:
       SMTP_HOST: ${{ vars.SMTP_HOST }}
       SMTP_USER: ${{ secrets.SMTP_USER }}
       SMTP_PASS: ${{ secrets.SMTP_PASS }}
+      # CAPTCHA protection at Supabase Auth (supabase/config.jsonc, ADR-081).
+      TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
       SMTP_FROM_ADDRESS: ${{ vars.SMTP_FROM_ADDRESS }}
       SMTP_FROM_NAME: ${{ vars.SMTP_FROM_NAME || 'Makola' }}
       NOTIFY_FROM_NAME: ${{ vars.NOTIFY_FROM_NAME || 'Makola Kitchen' }}
@@ -111,7 +113,7 @@ jobs:
           # The project ref and root domain of this target, from the repository.
           node scripts/deploy-target.mjs "$TARGET" >> "$GITHUB_ENV"
           missing=0
-          for name in SUPABASE_ACCESS_TOKEN VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID NOTIFY_CRON_SECRET SMTP_HOST SMTP_USER SMTP_PASS SMTP_FROM_ADDRESS; do
+          for name in SUPABASE_ACCESS_TOKEN VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID NOTIFY_CRON_SECRET SMTP_HOST SMTP_USER SMTP_PASS SMTP_FROM_ADDRESS TURNSTILE_SECRET_KEY; do
             if [ -z "${!name}" ]; then
               label="$name"
               if [ "$name" = NOTIFY_CRON_SECRET ]; then label="$(echo "$TARGET" | tr a-z A-Z)_NOTIFY_CRON_SECRET"; fi
@@ -170,11 +172,11 @@ jobs:
         run: |
           if [ "$TARGET" = production ] && [ "$APEX_ON_VERCEL" != "true" ]; then
             echo "::notice::The root domain is not on Vercel yet (MAKOLA_DNS_EXPECT_LIVE is not true): checking the four app hosts only."
-            node scripts/check-uptime.mjs --root "$MAKOLA_ROOT_DOMAIN" --expect-version "$DEPLOY_SHA" --skip-landing
+            node scripts/check-uptime.mjs --root "$MAKOLA_ROOT_DOMAIN" --expect-version "$DEPLOY_SHA" --expect-turnstile --skip-landing
           else
             pnpm exec playwright install --with-deps chromium
             MAKOLA_E2E_ROOT="$MAKOLA_ROOT_DOMAIN" MAKOLA_E2E_SCHEME=https pnpm exec playwright test --project=hosts
-            node scripts/check-uptime.mjs --root "$MAKOLA_ROOT_DOMAIN" --expect-version "$DEPLOY_SHA"
+            node scripts/check-uptime.mjs --root "$MAKOLA_ROOT_DOMAIN" --expect-version "$DEPLOY_SHA" --expect-turnstile
           fi
       - uses: actions/upload-artifact@v4
         if: failure()

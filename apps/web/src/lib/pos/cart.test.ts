@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { addLine, cartDivisions, lineFor, methodFor, orderPayload, replaceLine, setQuantity, toE164 } from "./cart";
+import {
+  addLine,
+  cartDivisions,
+  formatWeight,
+  itemCount,
+  lineCents,
+  lineFor,
+  methodFor,
+  orderPayload,
+  parseWeight,
+  replaceLine,
+  setQuantity,
+  toE164,
+} from "./cart";
 import type { PosItem, PosOutlet } from "./types";
 
 const jollof: PosItem = {
@@ -189,5 +202,51 @@ describe("POS cart", () => {
     expect(toE164("1 713 555 0100")).toBe("+17135550100");
     expect(toE164("+233 20 123 4567")).toBe("+233201234567");
     expect(toE164("555-01")).toBeNull();
+  });
+});
+
+describe("selling by weight (ADR-088)", () => {
+  const goat: PosItem = {
+    ...jollof,
+    offering_id: "o-goat",
+    division_id: "d-s",
+    division_code: "store",
+    name: "Goat Meat",
+    variants: [
+      {
+        ...jollof.variants[0]!,
+        variant_id: "v-lb",
+        name: "Per lb",
+        sold_by: "weight",
+        unit: "lb",
+        price_cents: 899,
+        stock: 20.5,
+      },
+    ],
+    modifier_groups: [],
+  };
+  const piece = (quantity: number) => lineFor({ item: goat, variantId: "v-lb", modifierIds: [], note: null, quantity });
+
+  it("reads a typed weight with up to two decimals, and nothing else", () => {
+    expect(["1.35", ".5", "2", "2.", " 10.05 "].map(parseWeight)).toEqual([1.35, 0.5, 2, 2, 10.05]);
+    expect(["", "0", "0.00", "1.355", "-1", "1,5", "1.2.3", "1e2", "1000", "lb"].map(parseWeight)).toEqual(
+      Array(10).fill(null),
+    );
+    expect(formatWeight(1.5, "lb")).toBe("1.50 lb");
+  });
+
+  it("prices the weight to the cent, as the order does", () => {
+    expect(lineCents(piece(1.25))).toBe(1124);
+    expect(lineCents(piece(1.35))).toBe(1214);
+  });
+
+  it("keeps every piece on its own line, counts it once and edits only that one", () => {
+    let lines = addLine(addLine(addLine([], piece(1.35)), piece(0.8)), piece(0.8));
+    expect(new Set(lines.map((l) => l.key)).size).toBe(3);
+    expect(itemCount(lines)).toBe(3);
+    lines = replaceLine(lines, lines[1]!.key, piece(2));
+    expect(lines.map((l) => l.quantity)).toEqual([1.35, 2, 0.8]);
+    expect(new Set(lines.map((l) => l.key)).size).toBe(3);
+    expect(setQuantity(lines, lines[0]!.key, 0).map((l) => l.quantity)).toEqual([2, 0.8]);
   });
 });

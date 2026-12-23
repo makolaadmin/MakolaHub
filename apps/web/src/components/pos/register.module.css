@@ -1,8 +1,9 @@
 /* The POS register (UI_UX §3.3–3.7): rail · top bar · menu panel · cart. */
 
 .register {
-  --rail-w: 128px;
-  --cart-w: clamp(380px, 30vw, 460px);
+  /* The Kitchen site's own sizes (UI_UX §5.4): staff and customers see one layout. */
+  --rail-w: 216px;
+  --cart-w: clamp(280px, 22.5vw, 360px);
   display: grid;
   grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--cart-w);
   grid-template-rows: auto auto minmax(0, 1fr);
@@ -22,11 +23,6 @@
 .rail {
   grid-area: rail;
   min-height: 0;
-}
-
-/* The wordmark is drawn for the 216px sidebar; the register's rail is narrower. */
-.railLogo {
-  zoom: 0.8;
 }
 
 .top {
@@ -62,6 +58,7 @@
 }
 
 .status {
+  min-width: 64px; /* "Offline" */
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -132,7 +129,7 @@
 }
 
 .count {
-  min-width: 20px;
+  min-width: 28px;
   height: 20px;
   padding: 0 6px;
   border-radius: 4px;
@@ -171,15 +168,37 @@
   border: 1px solid var(--panel-line);
   border-radius: 10px;
   background: var(--panel);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Only the items scroll. The scrollbar's room is always kept, so a short list does not
+   shift the tiles or the division switch (owner request, 2026-12-22). */
+.menuScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   overscroll-behavior: contain;
 }
 
+.menuScroll,
+.checkoutBody,
+.list,
+.detail,
+.sentPanel {
+  scrollbar-gutter: stable;
+}
+
+@media (pointer: fine) {
+  .menuScroll > .grid {
+    padding-right: 10px;
+  }
+}
+
 .chips {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
@@ -198,6 +217,78 @@
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 14px;
   padding: 16px;
+}
+
+/* The Kitchen menu's item card (UI_UX §5.4): it lifts a little instead of drawing an outline,
+   and a red + sits beside the price. No heart: favorites are the customer's. */
+.tileWrap {
+  position: relative;
+  display: grid;
+  transition: transform 160ms ease;
+}
+
+.tileWrap:hover:has(> button:not([aria-disabled="true"])),
+.tileWrap:has(> button:focus-visible) {
+  z-index: 1;
+  transform: scale(1.03);
+}
+
+.tileWrap > button:hover:not([aria-disabled="true"]) {
+  border-color: var(--tile-line);
+  box-shadow: none;
+}
+
+.tileWrap > button:focus-visible {
+  outline: none;
+}
+
+/* Name and price leave room for the + on the right. */
+.tileWrap > button > span:last-child {
+  padding-right: 56px;
+}
+
+/* Grocery names are long: two lines before the cut. */
+.tileWrap[data-division="store"] > button > span:last-child > span:first-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+.plus {
+  position: absolute;
+  right: 12px;
+  bottom: 14px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--action);
+  color: var(--on-action);
+  /* A tap on it is a tap on the card. */
+  pointer-events: none;
+}
+
+.plus svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.5;
+}
+
+.tileWrap:hover .plus {
+  background: var(--action-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tileWrap {
+    transition: none;
+  }
+
+  .tileWrap:hover:has(> button:not([aria-disabled="true"])),
+  .tileWrap:has(> button:focus-visible) {
+    transform: none;
+  }
 }
 
 .tilePhoto {
@@ -224,6 +315,20 @@
   min-width: 0;
 }
 
+/* As the Kitchen's cart: the name has the full width; price, quantity and remove sit under it. */
+.cartPanel li {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  row-gap: 4px;
+}
+
+.cartPanel li > :first-child {
+  grid-column: 1 / -1;
+}
+
+.cartPanel li > :nth-child(2) {
+  justify-self: start;
+}
+
 .subhead {
   position: sticky;
   top: 0;
@@ -233,7 +338,7 @@
   gap: 8px;
   padding: 8px 16px;
   border-bottom: 1px solid var(--line-soft);
-  background: var(--gray-2);
+  background: var(--panel);
   color: var(--ink-2);
   font: 600 12.5px/1.3 var(--font-ui);
   list-style: none;
@@ -248,7 +353,12 @@
   margin-bottom: 10px;
 }
 
+/* As tall as the totals that replace it. */
 .quoting {
+  display: grid;
+  min-height: 112px;
+  margin: 0;
+  place-items: center;
   color: var(--muted);
 }
 
@@ -483,6 +593,7 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 36px;
+  padding: 4px 0;
   align-items: center;
   border-bottom: 1px solid var(--line-soft);
   font-size: 14px;
@@ -672,30 +783,27 @@
 }
 
 @media (max-width: 1280px) {
-  .register {
-    --rail-w: 104px;
-    --cart-w: clamp(360px, 37vw, 430px);
-  }
-
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  }
-
-  .checkout {
-    left: 16px;
-    width: auto;
   }
 
   .shortcutLabel {
     display: none;
   }
 
-  .railLogo {
-    zoom: 0.66;
-  }
-
   .whereLine {
     display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .register {
+    --rail-w: 184px;
+  }
+
+  .checkout {
+    left: 16px;
+    width: auto;
   }
 }
 
@@ -709,8 +817,7 @@
   }
 
   .register {
-    --rail-w: 88px;
-    --cart-w: 330px;
+    --rail-w: 104px;
   }
 
   .checkout,

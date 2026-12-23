@@ -44,10 +44,7 @@ function phone(e164: string | null): string | null {
   return us ? `(${us[1]}) ${us[2]}-${us[3]}` : e164;
 }
 
-export function renderEmail(
-  n: Notification,
-  kitchenSiteUrl: string,
-): { subject: string; text: string; html: string } | null {
+export function renderEmail(n: Notification, siteUrl: string): { subject: string; text: string; html: string } | null {
   if (n.kind === "kitchen_missed_order") return renderMissedOrder(n);
   if (n.kind === "payment_dispute") return renderPaymentDispute(n);
   const tz = n.location.timezone;
@@ -63,10 +60,10 @@ export function renderEmail(
   const first = n.order.contact_name?.split(/\s+/)[0] ?? "there";
   const number = n.order.display_number;
   const group = n.groups[0];
+  // One pickup for the whole order: when its slowest part is done (ADR-083).
+  const prep = Math.max(0, ...n.groups.map((g) => g.prep_minutes_max)) || 30;
   const paid = n.order.payment_status === "paid";
-  const link = kitchenSiteUrl
-    ? `${kitchenSiteUrl.replace(/\/$/, "")}/orders/${encodeURIComponent(n.order.order_ref)}`
-    : null;
+  const link = siteUrl ? `${siteUrl.replace(/\/$/, "")}/orders/${encodeURIComponent(n.order.order_ref)}` : null;
 
   let subject: string;
   let lead: string;
@@ -76,9 +73,7 @@ export function renderEmail(
     lead = `Thank you, ${first}. We have your order and will start on it ${group?.scheduled_for ? "in time for your pickup" : "shortly"}.`;
     facts.push([
       "Pickup",
-      group?.scheduled_for
-        ? when.format(new Date(group.scheduled_for))
-        : `As soon as possible (about ${group?.prep_minutes_max ?? 30} min)`,
+      group?.scheduled_for ? when.format(new Date(group.scheduled_for)) : `As soon as possible (about ${prep} min)`,
     ]);
   } else if (n.kind === "order_ready") {
     subject = `Order ${number} is ready for pickup`;
@@ -118,7 +113,7 @@ export function renderEmail(
   const html = `<!doctype html><html><body style="margin:0;background:#f6f6f6;font-family:Arial,Helvetica,sans-serif;color:#1f2328">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #dde1e5;border-radius:10px">
-<tr><td style="padding:18px 24px;background:#b3261e;color:#ffffff;border-radius:10px 10px 0 0;font-size:18px;font-weight:bold">Makola Kitchen</td></tr>
+<tr><td style="padding:18px 24px;background:#b3261e;color:#ffffff;border-radius:10px 10px 0 0;font-size:18px;font-weight:bold">Makola Marketplace</td></tr>
 <tr><td style="padding:24px">
 <p style="margin:0 0 16px;font-size:16px">${escape(lead)}</p>
 <p style="margin:0 0 18px;font-size:44px;font-weight:bold;line-height:1">${escape(number)}</p>

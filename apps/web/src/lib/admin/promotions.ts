@@ -4,6 +4,8 @@
  * words the pages use for them. The database decides every value and permission.
  */
 
+import { DIVISION_WORDS } from "./division";
+
 export type PromotionState = "live" | "scheduled" | "ended" | "off" | "used_up";
 export type SavingKind = "percent" | "amount";
 
@@ -171,22 +173,25 @@ export function savingText(kind: SavingKind, value: number): string {
   return kind === "percent" ? `${value}% off` : `${formatMoney(value)} off`;
 }
 
-/** What an offer is for, in words: "All dishes", "Grill, Rice", "3 dishes". */
-export function appliesText(offer: Offer, categories: Promotions["categories"]): string {
-  if (offer.appliesTo === "all") return "All dishes";
+/** What an offer is for, in words: "All dishes", "Grill, Rice", "3 dishes" ("products" in the Store). */
+export function appliesText(
+  offer: Offer,
+  categories: Promotions["categories"],
+  words: { readonly item: string; readonly items: string } = DIVISION_WORDS.kitchen,
+): string {
+  if (offer.appliesTo === "all") return `All ${words.items}`;
   if (offer.appliesTo === "dishes") {
-    return `${offer.offeringIds.length} ${offer.offeringIds.length === 1 ? "dish" : "dishes"}`;
+    return `${offer.offeringIds.length} ${offer.offeringIds.length === 1 ? words.item : words.items}`;
   }
   const names = offer.categoryIds.map((id) => categories.find((c) => c.id === id)?.name).filter(Boolean);
   return names.length ? names.join(", ") : "Categories";
 }
 
-/** A code's limits in words: "Min $20.00 · 2 of 5 used · 1 per customer". */
+/** A code's limits in words, short enough for its column: "Min $20.00 · 2 of 5 used". */
 export function codeLimitsText(code: PromoCode): string {
   return [
     code.minOrderCents > 0 ? `Min ${formatMoney(code.minOrderCents)}` : null,
     code.maxUses === null ? `${code.uses} used` : `${code.uses} of ${code.maxUses} used`,
-    code.usesPerCustomer === null ? null : `${code.usesPerCustomer} per customer`,
   ]
     .filter(Boolean)
     .join(" · ");

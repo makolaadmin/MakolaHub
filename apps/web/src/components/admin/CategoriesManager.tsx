@@ -10,15 +10,18 @@ import { archiveCategory, reorderCategories, saveCategory } from "@/lib/admin/ca
 import { CATEGORY_ICONS, CategoryIcon } from "@/components/kitchen/CategoryIcon";
 import { useAdminFlash } from "./AdminFlash";
 import { PanelSection, SidePanel } from "./SidePanel";
+import { useDivision } from "./useDivision";
 import styles from "./admin.module.css";
 
 /**
- * Categories (ADR-068, owner request 2026-12-21): the Kitchen menu's sections in the
+ * Categories (ADR-068, owner request 2026-12-21): the menu's or the Store's sections in the
  * products page's card. Rows move up and down (the menu's order), a switch hides one
  * from the menu, and one dialog creates or edits a category with its icon.
  */
 export function CategoriesManager({ categories, access }: { categories: AdminCategoryRow[]; access: AdminAccess }) {
   const router = useRouter();
+  const { code, words } = useDivision();
+  const store = code === "store";
   const { flash, region } = useAdminFlash();
   // The order shows at once; the server's order comes back with the refresh.
   const [order, setOrder] = useState<{ base: string; ids: string[] } | null>(null);
@@ -37,7 +40,7 @@ export function CategoriesManager({ categories, access }: { categories: AdminCat
     next.splice(index + by, 0, item!);
     setOrder({ base, ids: next });
     start(async () => {
-      const result = await reorderCategories(next);
+      const result = await reorderCategories(code, next);
       if (!result.ok) {
         setOrder(null);
         flash(result.error ?? "Something went wrong.", "bad");
@@ -51,7 +54,7 @@ export function CategoriesManager({ categories, access }: { categories: AdminCat
         <div>
           <h1 className={styles.productsTitle}>Categories</h1>
           <p className={styles.productsCount}>
-            {categories.length} {categories.length === 1 ? "category" : "categories"} on the Kitchen menu
+            {categories.length} {categories.length === 1 ? "category" : "categories"} {words.place}
           </p>
         </div>
         {canEdit ? (
@@ -81,7 +84,7 @@ export function CategoriesManager({ categories, access }: { categories: AdminCat
                   ) : null}
                   <th scope="col">Category</th>
                   <th scope="col">Products</th>
-                  <th scope="col">On the menu</th>
+                  <th scope="col">{code === "store" ? "In the Store" : "On the menu"}</th>
                   <th scope="col" className={styles.actionsHead}>
                     Actions
                   </th>
@@ -117,7 +120,7 @@ export function CategoriesManager({ categories, access }: { categories: AdminCat
                       <td>
                         <span className={styles.categoryCell}>
                           <span className={styles.categoryIcon}>
-                            <CategoryIcon name={c.icon} />
+                            <CategoryIcon name={c.icon} division={code} />
                           </span>
                           <span className={styles.optionGroupName}>{c.name}</span>
                         </span>
@@ -130,16 +133,18 @@ export function CategoriesManager({ categories, access }: { categories: AdminCat
                           className={styles.toggle}
                           checked={visible}
                           disabled={!canEdit}
-                          aria-label={`Show ${c.name} on the menu`}
+                          aria-label={`Show ${c.name} ${code === "store" ? "in the Store" : "on the menu"}`}
                           onChange={(e) => {
                             const on = e.target.checked;
                             setShown((m) => ({ ...m, [c.id]: on }));
-                            void saveCategory({ id: c.id, name: c.name, icon: c.icon, isVisible: on }).then((r) => {
-                              if (!r.ok) {
-                                setShown((m) => ({ ...m, [c.id]: !on }));
-                                flash(r.error ?? "Something went wrong.", "bad");
-                              } else router.refresh();
-                            });
+                            void saveCategory(code, { id: c.id, name: c.name, icon: c.icon, isVisible: on }).then(
+                              (r) => {
+                                if (!r.ok) {
+                                  setShown((m) => ({ ...m, [c.id]: !on }));
+                                  flash(r.error ?? "Something went wrong.", "bad");
+                                } else router.refresh();
+                              },
+                            );
                           }}
                         />
                       </td>
@@ -190,7 +195,7 @@ export function CategoriesManager({ categories, access }: { categories: AdminCat
           const category = archiving;
           if (!category) return;
           start(async () => {
-            const result = await archiveCategory(category.id);
+            const result = await archiveCategory(code, category.id);
             setArchiving(null);
             if (result.ok) {
               flash(`${category.name} was archived.`);
@@ -198,7 +203,7 @@ export function CategoriesManager({ categories, access }: { categories: AdminCat
             } else flash(result.error ?? "Something went wrong.", "bad");
           });
         }}
-        body="It leaves the menu, and its products stay without it."
+        body={`It leaves the ${store ? "Store" : "menu"}, and its products stay without it.`}
       />
       {region}
     </>
@@ -216,8 +221,10 @@ function CategoryDialog({
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
+  const { code, words } = useDivision();
+  const store = code === "store";
   const [name, setName] = useState(category?.name ?? "");
-  const [icon, setIcon] = useState<string | null>(category?.icon ?? "cooking-pot");
+  const [icon, setIcon] = useState<string | null>(category?.icon ?? (store ? "shopping-basket" : "cooking-pot"));
   const [visible, setVisible] = useState(category?.isVisible ?? true);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -225,7 +232,7 @@ function CategoryDialog({
   const save = () => {
     if (!name.trim()) return setError("Give the category a name.");
     start(async () => {
-      const result = await saveCategory({ id: category?.id ?? null, name, icon, isVisible: visible });
+      const result = await saveCategory(code, { id: category?.id ?? null, name, icon, isVisible: visible });
       if (result.ok) onSaved(category ? `${name.trim()} was saved.` : `${name.trim()} was created.`);
       else setError(result.error ?? "Something went wrong.");
     });
@@ -237,9 +244,9 @@ function CategoryDialog({
       description={
         category
           ? `${category.productCount} ${category.productCount === 1 ? "product" : "products"} · ${
-              category.isVisible ? "on the menu" : "hidden"
+              category.isVisible ? words.place : "hidden"
             }`
-          : "A section of the Kitchen menu."
+          : `A section ${store ? "of the Store" : "of the Kitchen menu"}.`
       }
       onClose={onClose}
       dismissOnBackdrop={false}
@@ -266,14 +273,14 @@ function CategoryDialog({
           <Input
             value={name}
             maxLength={60}
-            placeholder="e.g. Small chops"
+            placeholder={store ? "e.g. Rice & grains" : "e.g. Small chops"}
             readOnly={!canEdit}
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
         <span className={styles.categoryPreview} aria-hidden="true">
           <span className={styles.categoryIcon}>
-            <CategoryIcon name={icon} />
+            <CategoryIcon name={icon} division={code} />
           </span>
           {name.trim() || "Category name"}
         </span>
@@ -298,10 +305,10 @@ function CategoryDialog({
           </div>
         </fieldset>
       </PanelSection>
-      <PanelSection title="Menu">
+      <PanelSection title={store ? "Store" : "Menu"}>
         <Switch
-          label="Show on the menu"
-          hint={visible ? "Customers see it on the Kitchen menu." : "Hidden from customers; its products stay."}
+          label={store ? "Show in the Store" : "Show on the menu"}
+          hint={visible ? `Customers see it ${words.place}.` : "Hidden from customers; its products stay."}
           checked={visible}
           disabled={!canEdit}
           onChange={(e) => setVisible(e.target.checked)}

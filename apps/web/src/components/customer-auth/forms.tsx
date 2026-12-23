@@ -29,7 +29,7 @@ function Feedback({ state }: { state: CustomerFormState }) {
   return null;
 }
 
-export function SignInForm({ next }: { next: string | null }) {
+export function SignInForm({ next, turnstileSiteKey }: { next: string | null; turnstileSiteKey: string | null }) {
   const [state, action, pending] = useActionState<CustomerFormState, FormData>(signInCustomer, {});
   return (
     <form action={action} className={styles.form} noValidate>
@@ -40,6 +40,7 @@ export function SignInForm({ next }: { next: string | null }) {
       <Field label="Password" required error={errorFor(state, "password")}>
         <Input name="password" type="password" autoComplete="current-password" required />
       </Field>
+      <Turnstile siteKey={turnstileSiteKey} action="sign_in" resetKey={state} />
       <Button type="submit" variant="primary" fullWidth pending={pending} pendingLabel="Signing in">
         Sign in
       </Button>
@@ -66,7 +67,7 @@ export function SignUpForm({ turnstileSiteKey }: { turnstileSiteKey: string | nu
       <Field label="Password" hint="At least 8 characters." required error={errorFor(state, "password")}>
         <Input name="password" type="password" autoComplete="new-password" minLength={8} required />
       </Field>
-      <Turnstile siteKey={turnstileSiteKey} action="sign_up" />
+      <Turnstile siteKey={turnstileSiteKey} action="sign_up" resetKey={state} />
       <Button type="submit" variant="primary" fullWidth pending={pending} pendingLabel="Creating account">
         Create account
       </Button>
@@ -74,7 +75,7 @@ export function SignUpForm({ turnstileSiteKey }: { turnstileSiteKey: string | nu
   );
 }
 
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({ turnstileSiteKey }: { turnstileSiteKey: string | null }) {
   const [state, action, pending] = useActionState<CustomerFormState, FormData>(requestPasswordReset, {});
   if (state.message) return <Feedback state={state} />;
   return (
@@ -82,6 +83,7 @@ export function ForgotPasswordForm() {
       <Field label="Email" required error={errorFor(state, "email")}>
         <Input name="email" type="email" autoComplete="email" required />
       </Field>
+      <Turnstile siteKey={turnstileSiteKey} action="reset" resetKey={state} />
       <Button type="submit" variant="primary" fullWidth pending={pending} pendingLabel="Sending">
         Send reset link
       </Button>

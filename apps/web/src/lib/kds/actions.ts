@@ -39,15 +39,15 @@ export interface PairState {
 }
 
 const PAIR_ERRORS: Record<string, string> = {
-  invalid: "That code is not valid. Check it, or ask a manager for a new one.",
-  locked: "That code has had too many wrong tries. Ask a manager for a new one.",
-  rate_limited: "Too many attempts. Wait a few minutes, then try again.",
+  invalid: "That code is not valid. Ask for a new one.",
+  locked: "Too many wrong tries. Ask for a new code.",
+  rate_limited: "Too many attempts. Try again in a few minutes.",
 };
 
 export async function pairScreen(_previous: PairState, form: FormData): Promise<PairState> {
   const raw = form.get("code");
   const code = typeof raw === "string" ? raw.replace(/[\s-]/g, "").toUpperCase().slice(0, 12) : "";
-  if (code.length !== 8) return { error: "Enter the 8-character code from Admin → Devices." };
+  if (code.length !== 8) return { error: "Enter the 8-character code." };
   const userAgent = (await headers()).get("user-agent")?.slice(0, 300) ?? null;
   const { data, error } = await createEphemeralClient().rpc("device_pair", {
     p_code: code,
@@ -55,10 +55,10 @@ export async function pairScreen(_previous: PairState, form: FormData): Promise<
     // A till code is refused untouched: it still pairs the till on pos. (R-50).
     p_expected_kind: "kds_display",
   });
-  if (error) return { error: "Pairing is not available right now. Try again in a moment." };
+  if (error) return { error: "Something went wrong. Try again." };
   const result = data as { ok: boolean; error?: string; token?: string; kind?: string };
   if (result.error === "wrong_kind" || (result.ok && result.kind !== "kds_display")) {
-    return { error: "That code is for a POS till, not a Kitchen display. Ask a manager for a Kitchen display code." };
+    return { error: "That code is for a till, not a Kitchen display." };
   }
   if (!result.ok || !result.token) return { error: PAIR_ERRORS[result.error ?? ""] ?? PAIR_ERRORS.invalid };
   await setDeviceCookie(result.token);

@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { ChevronDown, ExternalLink, LogOut, Menu as MenuIcon } from "lucide-react";
+import { useHoldPageScroll } from "@makola/ui";
 import { signOutStaff } from "@/lib/auth/staff-actions";
 import type { DivisionCode } from "@makola/config";
-import { currentDivision, visibleSections, type ResolvedModule } from "./admin-nav";
+import { visibleSections, type DivisionPermissions, type ResolvedModule } from "./admin-nav";
+import { useCurrentDivision } from "./current-division";
 import styles from "./admin.module.css";
 
 /**
@@ -82,20 +84,24 @@ function ModuleItem({ module: m, current }: { module: ResolvedModule; current: s
 }
 
 export function AdminRail({
-  storefront,
+  storefronts,
   allowed,
   divisions,
   remembered,
+  permissions,
 }: {
-  storefront: string;
+  storefronts: Record<DivisionCode, string>;
   allowed: readonly string[];
   /** The divisions the caller manages, in switch order (ADR-060). */
   divisions: readonly DivisionCode[];
-  /** The division last chosen in the switch, for pages outside any division. */
+  /** The division last used, as the cookie had it when the frame was drawn. */
   remembered: string | null;
+  permissions: DivisionPermissions;
 }) {
   const pathname = usePathname();
   const open = useDrawer();
+  // Only there is it a drawer over the page.
+  useHoldPageScroll(open, "(max-width: 767px)");
   // Groups the person opened or closed; the others follow the current page.
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
 
@@ -108,7 +114,8 @@ export function AdminRail({
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  const sections = visibleSections(allowed, currentDivision(pathname, remembered, divisions));
+  const division = useCurrentDivision(divisions, remembered);
+  const sections = visibleSections(allowed, division, permissions);
   const current = currentHref(pathname, sections);
 
   return (
@@ -149,7 +156,13 @@ export function AdminRail({
           })}
         </ul>
         <div className={styles.railFoot}>
-          <a className={styles.railItem} href={storefront} target="_blank" rel="noreferrer" title="View storefront">
+          <a
+            className={styles.railItem}
+            href={storefronts[division ?? "kitchen"]}
+            target="_blank"
+            rel="noreferrer"
+            title="View storefront"
+          >
             <ExternalLink aria-hidden="true" />
             <span className={styles.railLabel}>View storefront</span>
           </a>

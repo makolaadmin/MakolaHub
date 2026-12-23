@@ -49,8 +49,12 @@ describe("cart cookie", () => {
       ...line,
       variantId: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
     }));
-    // A full cart, every line with two modifiers, still fits in one cookie.
-    expect(decodeCart(encodeCart(many))).toHaveLength(CART_MAX_LINES);
-    expect(encodeCart([...many, { ...line, offeringId: M1 }])).toBeNull();
+    // Twenty dishes with two modifiers each, or a full cart of groceries, fit in one cookie.
+    expect(decodeCart(encodeCart(many.slice(0, 20)))).toHaveLength(20);
+    const groceries = many.map((l) => ({ ...l, modifierIds: [] }));
+    expect(decodeCart(encodeCart(groceries))).toHaveLength(CART_MAX_LINES);
+    expect(encodeCart([...groceries, { ...line, offeringId: M1 }])).toBeNull();
+    // What does not fit is refused, never cut short.
+    expect(encodeCart(many)).toBeNull();
   });
 });

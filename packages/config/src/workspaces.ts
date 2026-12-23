@@ -73,7 +73,16 @@ export const WORKSPACES = [
     instanceScope: "outlet",
     division: "kitchen",
     requiredAll: ["admin.access"],
-    requiredAny: ["catalogue.view", "orders.view", "reports.view", "settings.view", "staff.view"],
+    requiredAny: [
+      "catalogue.view",
+      "customers.view",
+      "inventory.view",
+      "orders.view",
+      "promotions.view",
+      "reports.view",
+      "settings.view",
+      "staff.view",
+    ],
     availability: "live",
     sortOrder: 30,
   },
@@ -86,7 +95,16 @@ export const WORKSPACES = [
     instanceScope: "outlet",
     division: "store",
     requiredAll: ["admin.access"],
-    requiredAny: ["catalogue.view", "orders.view", "reports.view", "settings.view", "staff.view"],
+    requiredAny: [
+      "catalogue.view",
+      "customers.view",
+      "inventory.view",
+      "orders.view",
+      "promotions.view",
+      "reports.view",
+      "settings.view",
+      "staff.view",
+    ],
     availability: "live",
     sortOrder: 50,
   },
@@ -213,10 +231,17 @@ export type LandingDecision =
  * none at all, the "none assigned" screen. Navigation only: the destination
  * re-checks access.
  */
-export function chooseLanding(instances: readonly WorkspaceInstance[], safeNextPath: string | null): LandingDecision {
+export function chooseLanding(
+  instances: readonly WorkspaceInstance[],
+  safeNextPath: string | null,
+  onTill = false,
+): LandingDecision {
   if (safeNextPath && safeNextPath !== "/") return { kind: "next", path: safeNextPath };
   if (instances.length === 0) return { kind: "none" };
   const available = instances.filter((i) => i.status === "available");
+  // A paired till opens the register for whoever may use it, a manager included (ADR-087).
+  const register = onTill ? available.find((i) => i.key === "pos.register") : undefined;
+  if (register) return { kind: "workspace", instance: register };
   const preferred = available.find((i) => i.is_default);
   if (preferred) return { kind: "workspace", instance: preferred };
   // The application of the caller's roles first (ADR-060): a cashier with a

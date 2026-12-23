@@ -24,6 +24,8 @@ export interface CatalogueVariant {
   readonly unit: string;
   readonly isDefault: boolean;
   readonly isAvailable: boolean;
+  /** How many are left, only when it runs low (0068); null otherwise. */
+  readonly left: number | null;
   /** The size's own photo (0034); null shows the item's photo. */
   readonly imageUrl: string | null;
 }
@@ -99,50 +101,82 @@ export function productImageUrl(path: string | null): string | null {
   return `${url}/storage/v1/object/public/product-images/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
+interface SellableRow {
+  offering_id: string;
+  product_id: string;
+  division_code: string;
+  variant_id: string;
+  name: string;
+  variant_name: string;
+  is_default_variant: boolean;
+  sold_by: CatalogueVariant["soldBy"];
+  unit_of_measure: string;
+  price_cents: number;
+  compare_at_cents: number | null;
+  offer_label: string | null;
+  offer_unit_discount_cents: number | null;
+  is_available: boolean;
+  low_stock_left: number | null;
+  image_path: string | null;
+  variant_image_path: string | null;
+  category_ids: string[];
+  is_featured: boolean;
+  sort_order: number;
+}
+
+/** The Data API returns at most this many rows a request (config.jsonc, max_rows). */
+const PAGE = 1000;
+/** Ids travel in the address, which has a length limit. */
+const IDS = 100;
+
+function chunks<T>(list: readonly T[], size: number): T[][] {
+  return Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+}
+
+/** Every row, a page at a time: a grocery list can pass the Data API's limit. */
+async function sellableRows(offeringIds?: readonly string[]): Promise<SellableRow[]> {
+  const rows: SellableRow[] = [];
+  for (let from = 0; ; from += PAGE) {
+    let query = client()
+      .from("sellable_items")
+      .select(
+        "offering_id, product_id, division_code, variant_id, name, variant_name, is_default_variant, sold_by, " +
+          "unit_of_measure, price_cents, compare_at_cents, is_available, low_stock_left, image_path, category_ids, " +
+          "is_featured, sort_order, variant_sort_order, variant_image_path, offer_label, offer_unit_discount_cents",
+      )
+      .eq("available_online", true)
+      .order("sort_order")
+      .order("variant_sort_order")
+      // A full order, so no row falls between two pages.
+      .order("offering_id")
+      .order("variant_id")
+      .order("division_location_id")
+      .range(from, from + PAGE - 1);
+    if (offeringIds) query = query.in("offering_id", [...offeringIds]);
+    const { data, error } = await query;
+    if (error) throw new Error(`catalogue: ${error.message}`);
+    rows.push(...((data ?? []) as unknown as SellableRow[]));
+    if ((data?.length ?? 0) < PAGE) return rows;
+  }
+}
+
 async function loadItems(offeringIds?: readonly string[]): Promise<CatalogueItem[]> {
-  let query = client()
-    .from("sellable_items")
-    .select(
-      "offering_id, product_id, division_code, variant_id, variant_name, is_default_variant, sold_by, unit_of_measure, " +
-        "price_cents, compare_at_cents, is_available, image_path, category_ids, is_featured, sort_order, variant_sort_order, " +
-        "variant_image_path, offer_label, offer_unit_discount_cents",
-    )
-    .eq("available_online", true)
-    .order("sort_order")
-    .order("variant_sort_order");
-  if (offeringIds) query = query.in("offering_id", [...offeringIds]);
-  const { data: rows, error } = await query;
-  if (error) throw new Error(`catalogue: ${error.message}`);
-  const list = (rows ?? []) as unknown as Array<{
-    offering_id: string;
-    product_id: string;
-    division_code: string;
-    variant_id: string;
-    variant_name: string;
-    is_default_variant: boolean;
-    sold_by: CatalogueVariant["soldBy"];
-    unit_of_measure: string;
-    price_cents: number;
-    compare_at_cents: number | null;
-    offer_label: string | null;
-    offer_unit_discount_cents: number | null;
-    is_available: boolean;
-    image_path: string | null;
-    variant_image_path: string | null;
-    category_ids: string[];
-    is_featured: boolean;
-    sort_order: number;
-  }>;
+  const list = await sellableRows(offeringIds);
   if (list.length === 0) return [];
 
-  const productIds = [...new Set(list.map((r) => r.product_id))];
-  const [{ data: products, error: productError }, { data: images }] = await Promise.all([
-    client().from("products").select("id, slug, name, description").in("id", productIds),
-    client().from("product_images").select("storage_path, alt_text").in("product_id", productIds),
-  ]);
-  if (productError) throw new Error(`catalogue: ${productError.message}`);
-  const productById = new Map((products ?? []).map((p) => [p.id, p]));
-  const altByPath = new Map((images ?? []).map((i) => [i.storage_path, i.alt_text]));
+  const productById = new Map<string, { id: string; slug: string; description: string | null }>();
+  const altByPath = new Map<string, string | null>();
+  await Promise.all(
+    chunks([...new Set(list.map((r) => r.product_id))], IDS).map(async (ids) => {
+      const [{ data: products, error }, { data: images }] = await Promise.all([
+        client().from("products").select("id, slug, description").in("id", ids),
+        client().from("product_images").select("storage_path, alt_text").in("product_id", ids),
+      ]);
+      if (error) throw new Error(`catalogue: ${error.message}`);
+      for (const p of products ?? []) productById.set(p.id, p);
+      for (const i of images ?? []) altByPath.set(i.storage_path, i.alt_text);
+    }),
+  );
 
   // One row per outlet × variant: keep the first outlet's row for each variant.
   const byOffering = new Map<string, { first: (typeof list)[number]; variants: Map<string, CatalogueVariant> }>();
@@ -161,6 +195,7 @@ async function loadItems(offeringIds?: readonly string[]): Promise<CatalogueItem
         unit: row.unit_of_measure,
         isDefault: row.is_default_variant,
         isAvailable: row.is_available,
+        left: row.low_stock_left,
         imageUrl: productImageUrl(row.variant_image_path),
       });
     }
@@ -171,22 +206,25 @@ async function loadItems(offeringIds?: readonly string[]): Promise<CatalogueItem
   for (const [offeringId, { first, variants }] of byOffering) {
     const product = productById.get(first.product_id);
     if (!product || !isDivisionCode(first.division_code)) continue;
-    const variantList = [...variants.values()];
+    // Loose weight is sold at the counter only (ADR-083): an item with packs shows its packs.
+    const all = [...variants.values()];
+    const packs = all.filter((v) => v.soldBy === "unit");
+    const variantList = packs.length > 0 ? packs : all;
     const cheapest = variantList.reduce((a, b) => (nowCents(b) < nowCents(a) ? b : a));
     items.push({
       offeringId,
       productId: first.product_id,
       division: first.division_code,
       slug: product.slug,
-      name: product.name,
+      name: first.name,
       description: product.description,
       imageUrl: productImageUrl(first.image_path),
-      imageAlt: (first.image_path && altByPath.get(first.image_path)) || product.name,
+      imageAlt: (first.image_path && altByPath.get(first.image_path)) || first.name,
       isFeatured: first.is_featured,
       sortOrder: first.sort_order,
       categoryIds: first.category_ids ?? [],
       variants: variantList,
-      orderableOnline: variantList.some((v) => v.soldBy === "unit"),
+      orderableOnline: packs.length > 0,
       fromPriceCents: nowCents(cheapest),
       fromWasCents: wasCents(cheapest),
       offerLabel: cheapest.offerLabel ?? variantList.find((v) => v.offerLabel)?.offerLabel ?? null,
@@ -258,14 +296,20 @@ export async function getModifierGroups(offeringId: string): Promise<ModifierGro
 /** Modifier groups of several offerings in three queries (a menu page). */
 export async function getModifierGroupsFor(offeringIds: readonly string[]): Promise<Map<string, ModifierGroup[]>> {
   const result = new Map<string, ModifierGroup[]>();
-  if (offeringIds.length === 0) return result;
-  const { data: links, error } = await client()
-    .from("offering_modifier_groups")
-    .select("offering_id, group_id, sort_order, min_override, max_override")
-    .in("offering_id", [...offeringIds])
-    .order("sort_order");
-  if (error) throw new Error(`catalogue: ${error.message}`);
-  if (!links?.length) return result;
+  const links = (
+    await Promise.all(
+      chunks(offeringIds, IDS).map(async (ids) => {
+        const { data, error } = await client()
+          .from("offering_modifier_groups")
+          .select("offering_id, group_id, sort_order, min_override, max_override")
+          .in("offering_id", ids)
+          .order("sort_order");
+        if (error) throw new Error(`catalogue: ${error.message}`);
+        return data ?? [];
+      }),
+    )
+  ).flat();
+  if (links.length === 0) return result;
   const groupIds = [...new Set(links.map((l) => l.group_id))];
   const [{ data: groups }, { data: options }] = await Promise.all([
     client()

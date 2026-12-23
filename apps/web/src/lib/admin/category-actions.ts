@@ -1,8 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import type { ApiClient } from "@makola/auth/server";
-import { requireWorkspace } from "@/lib/auth/staff";
+import { adminDivision, refreshDivisions } from "./division-server";
 
 /**
  * Category writes (ADR-068). The database checks the permissions (catalogue.edit;
@@ -31,27 +29,25 @@ function friendly(message: string): string {
   }
 }
 
-async function run(fn: string, args: (divisionId: string) => Record<string, unknown>): Promise<CategoryActionResult> {
-  const { context, instances } = await requireWorkspace("admin.kitchen");
-  const divisionId = instances[0]?.division_id;
-  if (!divisionId) return { ok: false, error: "No Kitchen division is assigned to you." };
-  const client: ApiClient = context.client;
-  const { error } = await client.rpc(fn as never, args(divisionId) as never);
+async function run(
+  division: string,
+  fn: string,
+  args: (divisionId: string) => Record<string, unknown>,
+): Promise<CategoryActionResult> {
+  const scope = await adminDivision(division);
+  if ("error" in scope) return { ok: false, error: scope.error };
+  const { error } = await scope.client.rpc(fn as never, args(scope.divisionId) as never);
   if (error) return { ok: false, error: friendly(error.message) };
   // The menu's sidebar, the landing page's tiles and Admin read the categories.
-  revalidatePath("/kitchen", "layout");
-  revalidatePath("/landing", "layout");
-  revalidatePath("/admin/kitchen", "layout");
+  refreshDivisions();
   return { ok: true };
 }
 
-export async function saveCategory(input: {
-  id: string | null;
-  name: string;
-  icon: string | null;
-  isVisible: boolean;
-}): Promise<CategoryActionResult> {
-  return run("save_category", (divisionId) => ({
+export async function saveCategory(
+  division: string,
+  input: { id: string | null; name: string; icon: string | null; isVisible: boolean },
+): Promise<CategoryActionResult> {
+  return run(division, "save_category", (divisionId) => ({
     p: {
       ...(input.id ? { id: input.id } : { division_id: divisionId }),
       name: input.name.trim().slice(0, 60),
@@ -61,10 +57,13 @@ export async function saveCategory(input: {
   }));
 }
 
-export async function reorderCategories(ids: readonly string[]): Promise<CategoryActionResult> {
-  return run("reorder_categories", (divisionId) => ({ p_division_id: divisionId, p_ids: [...ids].slice(0, 200) }));
+export async function reorderCategories(division: string, ids: readonly string[]): Promise<CategoryActionResult> {
+  return run(division, "reorder_categories", (divisionId) => ({
+    p_division_id: divisionId,
+    p_ids: [...ids].slice(0, 200),
+  }));
 }
 
-export async function archiveCategory(id: string): Promise<CategoryActionResult> {
-  return run("archive_category", () => ({ p_category_id: id }));
+export async function archiveCategory(division: string, id: string): Promise<CategoryActionResult> {
+  return run(division, "archive_category", () => ({ p_category_id: id }));
 }

@@ -80,6 +80,67 @@ export async function finishStaffSignIn(attemptId: number, succeeded: boolean): 
   if (error) fail("finishStaffSignIn", error.message);
 }
 
+// ---------------------------------------------------------------------------
+// Password sign-in, sign-up and reset run through this server (ADR-081). With
+// CAPTCHA protection on at Supabase Auth, a request that carries only the
+// publishable key is refused unless it has a Turnstile token, while a request
+// with the server key passes. So the app's throttles and its own Turnstile check
+// cannot be skipped by calling Supabase Auth directly, and the till needs no
+// widget. Each call uses its own client, which is dropped afterwards: the session
+// it receives never stays on a client that holds the server key.
+// ---------------------------------------------------------------------------
+
+export interface PasswordSession {
+  readonly accessToken: string;
+  readonly refreshToken: string;
+}
+
+/**
+ * Checks an email and password with Supabase Auth and returns the new session, or
+ * null when they are wrong. The caller has already applied its sign-in throttle and
+ * still decides what the session may be used for (customer or staff, which host).
+ */
+export async function passwordSignIn(email: string, password: string): Promise<PasswordSession | null> {
+  const { data, error } = await adminClient().auth.signInWithPassword({ email, password });
+  if (error || !data.session) return null;
+  return { accessToken: data.session.access_token, refreshToken: data.session.refresh_token };
+}
+
+/** Ends one session that `passwordSignIn` created and the caller will not keep. */
+export async function endPasswordSession(accessToken: string): Promise<void> {
+  await adminClient()
+    .auth.admin.signOut(accessToken, "local")
+    .catch(() => undefined);
+}
+
+/**
+ * Creates a customer account. Supabase sends the confirmation email; `session` is
+ * set only where confirmation is off (local development). The caller has checked
+ * the address is not a staff login address and has applied Turnstile and its limit.
+ */
+export async function signUpWithPassword(input: {
+  email: string;
+  password: string;
+  displayName: string;
+  emailRedirectTo: string;
+}): Promise<{ ok: boolean; session: PasswordSession | null }> {
+  const { data, error } = await adminClient().auth.signUp({
+    email: input.email,
+    password: input.password,
+    options: { emailRedirectTo: input.emailRedirectTo, data: { display_name: input.displayName } },
+  });
+  if (error) return { ok: false, session: null };
+  return {
+    ok: true,
+    session: data.session ? { accessToken: data.session.access_token, refreshToken: data.session.refresh_token } : null,
+  };
+}
+
+/** Asks Supabase Auth to email a password-reset link. Silent on an unknown address. */
+export async function sendPasswordResetEmail(email: string, redirectTo: string): Promise<void> {
+  await adminClient().auth.resetPasswordForEmail(email, { redirectTo });
+}
+
 export type CustomerAuthKind = "sign_in" | "sign_up" | "reset";
 
 export interface CustomerAuthStart {
@@ -236,9 +297,10 @@ export async function unlockPosSession(sessionId: string): Promise<void> {
 
 // ---------------------------------------------------------------------------
 // Staff accounts (M3.3, ADR-073; SECURITY §8). The admin's own session has already
-// passed the database checks (api.check_new_staff, api.begin_staff_password_reset);
-// these only do what needs the secret key: create the sign-in account and set a
-// password. Each refuses anything but a staff account.
+// passed the database checks (api.check_new_staff, api.begin_staff_password_reset,
+// api.begin_staff_mfa_reset); these only do what needs the secret key: create the
+// sign-in account, set a password and remove an authenticator. Each refuses anything
+// but a staff account.
 // ---------------------------------------------------------------------------
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -291,6 +353,25 @@ export async function setStaffPassword(authUserId: string, password: string): Pr
   await requireStaffAuthUser("setStaffPassword", authUserId);
   const { error } = await adminClient().auth.admin.updateUserById(authUserId, { password });
   if (error) fail("setStaffPassword", error.message);
+}
+
+/**
+ * Removes every authenticator of a staff account, for an employee who lost their phone
+ * (migration 0061). The admin's own session has already passed api.begin_staff_mfa_reset,
+ * which signed the employee out everywhere; they set one up again at next sign-in when
+ * their permissions need it. Through the Auth admin API only, never SQL on auth.mfa_factors.
+ * Returns how many were removed.
+ */
+export async function removeStaffMfaFactors(authUserId: string): Promise<number> {
+  await requireStaffAuthUser("removeStaffMfaFactors", authUserId);
+  const mfa = adminClient().auth.admin.mfa;
+  const { data, error } = await mfa.listFactors({ userId: authUserId });
+  if (error || !data) fail("removeStaffMfaFactors", error?.message ?? "the factors could not be listed");
+  for (const factor of data.factors) {
+    const { error: removeError } = await mfa.deleteFactor({ userId: authUserId, id: factor.id });
+    if (removeError) fail("removeStaffMfaFactors", removeError.message);
+  }
+  return data.factors.length;
 }
 
 /** Records that the employee chose their own password: they become active and their permissions count. */

@@ -1,9 +1,10 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { getAppUrl, readPublicEnv } from "@makola/config";
+import { getAppUrl, isAppLive, readPublicEnv } from "@makola/config";
 import { getModifierGroups, getOfferings, type CatalogueItem, type ModifierGroup } from "@/lib/catalogue/catalogue";
 import { DIVISION_LABEL, productUrl, type DivisionCode } from "@/lib/catalogue/paths";
 import { nowCents } from "@/lib/catalogue/pricing";
+import { variantLabel } from "@/lib/catalogue/shop";
 import { CART_COOKIE, CART_MAX_AGE, decodeCart, encodeCart, lineKey, type CartLine } from "./codec";
 
 /** A cart line as the server prices it now. Never stored. */
@@ -20,12 +21,16 @@ export interface CartViewLine {
   readonly offerLabel: string | null;
   readonly imageUrl: string | null;
   readonly href: string;
+  /** How many are left, only when it runs low; the checkout asks for fewer when needed. */
+  readonly left: number | null;
 }
 
 export interface CartViewGroup {
   readonly division: DivisionCode;
   readonly label: string;
   readonly siteUrl: string;
+  /** The one checkout, on the main site; null while the division's site is not live. */
+  readonly checkoutUrl: string | null;
   readonly lines: readonly CartViewLine[];
   readonly subtotalCents: number;
 }
@@ -81,6 +86,16 @@ export async function checkLine(line: CartLine, groupsFor = getModifierGroups): 
   return problem ? { ok: false, reason: problem } : { ok: true, line, item };
 }
 
+/**
+ * The problem with a line's quantity when the item runs low ("Only 3 left."), or null.
+ * Above its low-stock line the shop's count is not public; the order checks the real stock.
+ */
+export async function lowStockProblem(line: CartLine): Promise<string | null> {
+  const [item] = await getOfferings([line.offeringId]);
+  const left = item?.variants.find((v) => v.variantId === line.variantId)?.left ?? null;
+  return left !== null && line.quantity > left ? `Only ${left} left.` : null;
+}
+
 export function checkModifiers(selected: readonly string[], groups: readonly ModifierGroup[]): string | null {
   const known = new Set(groups.flatMap((g) => g.options.map((o) => o.id)));
   if (selected.some((id) => !known.has(id))) return "That choice is not available.";
@@ -116,7 +131,7 @@ export async function viewCart(lines: readonly CartLine[]): Promise<CartView> {
     const viewLine: CartViewLine = {
       key: lineKey(line),
       name: item.name,
-      variantName: item.variants.length > 1 ? variant.name : null,
+      variantName: variantLabel(item, variant.variantId),
       modifiers: options.map((o) => o.name),
       quantity: line.quantity,
       unitCents,
@@ -125,6 +140,7 @@ export async function viewCart(lines: readonly CartLine[]): Promise<CartView> {
       offerLabel: variant.offerCents > 0 ? variant.offerLabel : null,
       imageUrl: item.imageUrl,
       href: productUrl(item.division, item.slug),
+      left: variant.left,
     };
     byDivision.set(item.division, [...(byDivision.get(item.division) ?? []), viewLine]);
   }
@@ -136,6 +152,8 @@ export async function viewCart(lines: readonly CartLine[]): Promise<CartView> {
         division,
         label: DIVISION_LABEL[division],
         siteUrl: getAppUrl(division),
+        // One checkout for everything, on the main site (ADR-057); nothing before the site is live.
+        checkoutUrl: isAppLive(division) ? getAppUrl("landing", "/checkout") : null,
         lines: groupLines,
         subtotalCents: groupLines.reduce((sum, l) => sum + l.lineCents, 0),
       };

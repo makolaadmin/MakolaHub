@@ -20,8 +20,11 @@ export interface PosCartLine {
   readonly modifierIds: readonly string[];
   readonly modifierNames: readonly string[];
   readonly note: string | null;
+  /** A count, or the weight of something sold by weight. */
   readonly quantity: number;
-  /** Catalogue price of one unit with its options, after its offer, for display only. */
+  /** What the weight is in ("lb"); null for things sold each. */
+  readonly unit: string | null;
+  /** Catalogue price of one (or one lb) with its options, after its offer, for display only. */
   readonly unitCents: number;
 }
 
@@ -35,6 +38,29 @@ export function variantNowCents(v: PosVariant): number {
 }
 
 export const MAX_LINE_QUANTITY = 99;
+
+/** What a variant's quantity is measured in, or null when it is counted (ADR-035). */
+export function weighedIn(v: PosVariant): string | null {
+  return v.sold_by === "unit" ? null : v.unit;
+}
+
+/** A weight as typed at the till: up to two decimals, the step of the scale. Null when it is not one. */
+export function parseWeight(raw: string): number | null {
+  const text = raw.trim();
+  if (!/^(\d{1,3}(\.\d{0,2})?|\.\d{1,2})$/.test(text)) return null;
+  const weight = Number(text);
+  return weight > 0 ? weight : null;
+}
+
+/** "1.35 lb" */
+export function formatWeight(quantity: number, unit: string): string {
+  return `${quantity.toFixed(2)} ${unit}`;
+}
+
+/** The line's price for display, rounded to the cent once, like the order (ADR-035). */
+export function lineCents(line: Pick<PosCartLine, "unitCents" | "quantity">): number {
+  return Math.round((line.unitCents * Math.round(line.quantity * 1000)) / 1000);
+}
 
 export function lineKey(offeringId: string, variantId: string, modifierIds: readonly string[], note: string | null) {
   return [offeringId, variantId, [...modifierIds].sort().join("+"), (note ?? "").trim()].join("|");
@@ -52,6 +78,7 @@ export interface LineChoice {
 export function lineFor({ item, variantId, modifierIds, note, quantity }: LineChoice): PosCartLine {
   const variant = item.variants.find((v) => v.variant_id === variantId) ?? item.variants[0]!;
   const options = item.modifier_groups.flatMap((g) => g.options).filter((o) => modifierIds.includes(o.id));
+  const unit = weighedIn(variant);
   const trimmed = note?.trim() ? note.trim().slice(0, 240) : null;
   return {
     key: lineKey(item.offering_id, variant.variant_id, modifierIds, trimmed),
@@ -64,7 +91,8 @@ export function lineFor({ item, variantId, modifierIds, note, quantity }: LineCh
     modifierIds: [...modifierIds],
     modifierNames: options.map((o) => o.name),
     note: trimmed,
-    quantity: clampQuantity(quantity),
+    quantity: unit ? quantity : clampQuantity(quantity),
+    unit,
     unitCents: variantNowCents(variant) + options.reduce((sum, o) => sum + o.price_delta_cents, 0),
   };
 }
@@ -73,8 +101,16 @@ export function clampQuantity(quantity: number): number {
   return Math.min(MAX_LINE_QUANTITY, Math.max(1, Math.round(quantity)));
 }
 
-/** Adds a line, merging it into an identical one. */
+/** Each weighed piece keeps its own line, so its key is made unique. */
+function ownKey(lines: readonly PosCartLine[], key: string): string {
+  let free = key;
+  for (let n = 2; lines.some((l) => l.key === free); n += 1) free = `${key}#${n}`;
+  return free;
+}
+
+/** Adds a line, merging it into an identical one. Weighed pieces never merge: two are two weighings. */
 export function addLine(lines: readonly PosCartLine[], line: PosCartLine): PosCartLine[] {
+  if (line.unit) return [...lines, { ...line, key: ownKey(lines, line.key) }];
   const existing = lines.find((l) => l.key === line.key);
   if (!existing) return [...lines, line];
   return lines.map((l) => (l.key === line.key ? { ...l, quantity: clampQuantity(l.quantity + line.quantity) } : l));
@@ -84,19 +120,21 @@ export function addLine(lines: readonly PosCartLine[], line: PosCartLine): PosCa
 export function replaceLine(lines: readonly PosCartLine[], key: string, line: PosCartLine): PosCartLine[] {
   const without = lines.filter((l) => l.key !== key);
   const index = lines.findIndex((l) => l.key === key);
-  if (without.some((l) => l.key === line.key)) return addLine(without, line);
+  if (!line.unit && without.some((l) => l.key === line.key)) return addLine(without, line);
   const next = [...without];
-  next.splice(index < 0 ? next.length : index, 0, line);
+  const placed = line.unit ? { ...line, key: ownKey(without, line.key) } : line;
+  next.splice(index < 0 ? next.length : index, 0, placed);
   return next;
 }
 
 export function setQuantity(lines: readonly PosCartLine[], key: string, quantity: number): PosCartLine[] {
   if (quantity <= 0) return lines.filter((l) => l.key !== key);
-  return lines.map((l) => (l.key === key ? { ...l, quantity: clampQuantity(quantity) } : l));
+  return lines.map((l) => (l.key === key ? { ...l, quantity: l.unit ? quantity : clampQuantity(quantity) } : l));
 }
 
+/** How many things are in the cart: a weighed piece is one, whatever it weighs. */
 export function itemCount(lines: readonly PosCartLine[]): number {
-  return lines.reduce((sum, l) => sum + l.quantity, 0);
+  return lines.reduce((sum, l) => sum + (l.unit ? 1 : l.quantity), 0);
 }
 
 /** The cart's divisions in a stable order (Kitchen first). */

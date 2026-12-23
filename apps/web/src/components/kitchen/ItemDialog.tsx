@@ -2,9 +2,11 @@
 
 import { Children, useEffect, useId, useRef, useState } from "react";
 import { Check, Minus, Plus, X } from "lucide-react";
+import { useHoldPageScroll } from "@makola/ui";
 import type { CatalogueItem, ModifierGroup } from "@/lib/catalogue/catalogue";
 import { formatCents } from "@/lib/catalogue/paths";
 import { nowCents } from "@/lib/catalogue/pricing";
+import { SHOP_WORDS, variantLabel } from "@/lib/catalogue/shop";
 import { cartRequest } from "@/components/storefront/cart-client";
 import styles from "./item-dialog.module.css";
 
@@ -45,6 +47,8 @@ export function ItemDialog({ item, groups, onClose, onAdded }: Props) {
   const pressOnBackdrop = useRef(false);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
+
+  useHoldPageScroll(item !== null);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -157,6 +161,15 @@ function ItemSheet({
     .filter((o) => chosen.includes(o.id))
     .reduce((sum, o) => sum + o.priceDeltaCents, 0);
   const unitCents = (variant ? nowCents(variant) : 0) + optionPrice;
+  const words = SHOP_WORDS[item.division];
+  // Never more than what is left, when it runs low.
+  const most = Math.min(MAX_QUANTITY, variant?.left ?? MAX_QUANTITY);
+  const amount = Math.min(quantity, most);
+  // With one pack there is no choice to show it: its name and what is left go under the title.
+  const pack =
+    sellable.length === 1
+      ? [variantLabel(item, variantId), variant?.left ? `Only ${variant.left} left` : null].filter(Boolean).join(" · ")
+      : "";
   const missing = groups.find((g) => (selected[g.id] ?? []).length < g.minSelect);
 
   const register = (id: string, node: HTMLFieldSetElement | null) => {
@@ -205,7 +218,7 @@ function ItemSheet({
       action: "add",
       offeringId: item.offeringId,
       variantId,
-      quantity,
+      quantity: amount,
       modifierIds: chosen,
     });
     setBusy(false);
@@ -214,8 +227,8 @@ function ItemSheet({
         .flatMap((g) => g.options)
         .filter((o) => chosen.includes(o.id))
         .map((o) => o.name);
-      const detail = [sellable.length > 1 ? variant?.name : null, ...names].filter(Boolean).join(" · ");
-      onAdded({ quantity, cents: unitCents * quantity, detail: detail || undefined });
+      const detail = [variantLabel(item, variantId), ...names].filter(Boolean).join(" · ");
+      onAdded({ quantity: amount, cents: unitCents * amount, detail: detail || undefined });
     } else setError(result.message);
   };
 
@@ -261,17 +274,20 @@ function ItemSheet({
                 {variant.offerLabel} · {formatCents(variant.offerCents)} off
               </p>
             ) : null}
+            {pack ? <p className={styles.pack}>{pack}</p> : null}
           </header>
 
           {sellable.length === 0 ? (
-            <p className={styles.notice}>Sold by weight at the counter. Visit the store to buy this item.</p>
+            <p className={styles.notice}>
+              {formatCents(item.fromPriceCents)} / {item.variants[0]?.unit}. Weighed at the counter, in store only.
+            </p>
           ) : null}
 
           {sellable.length > 1 ? (
             <Section
               id="variant"
               register={register}
-              legend="Size"
+              legend={words.size}
               status={variant ? "done" : "required"}
               nudged={nudged === "variant"}
               layout="cards"
@@ -284,6 +300,7 @@ function ItemSheet({
                   name="variant"
                   label={v.name}
                   aside={v.isAvailable ? formatCents(nowCents(v)) : "Sold out"}
+                  note={v.isAvailable && v.left ? `Only ${v.left} left` : null}
                   checked={v.variantId === variantId}
                   disabled={!v.isAvailable}
                   onChange={() => {
@@ -363,17 +380,17 @@ function ItemSheet({
                 <button
                   type="button"
                   aria-label="Decrease quantity"
-                  disabled={quantity <= 1}
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                  disabled={amount <= 1}
+                  onClick={() => setQuantity(Math.max(1, amount - 1))}
                 >
                   <Minus aria-hidden="true" />
                 </button>
-                <output aria-live="polite">{quantity}</output>
+                <output aria-live="polite">{amount}</output>
                 <button
                   type="button"
                   aria-label="Increase quantity"
-                  disabled={quantity >= MAX_QUANTITY}
-                  onClick={() => setQuantity((q) => Math.min(MAX_QUANTITY, q + 1))}
+                  disabled={amount >= most}
+                  onClick={() => setQuantity(Math.min(most, amount + 1))}
                 >
                   <Plus aria-hidden="true" />
                 </button>
@@ -389,8 +406,8 @@ function ItemSheet({
                   <span>Choose {missing.name.toLowerCase()}</span>
                 ) : (
                   <>
-                    <span>{busy ? "Adding…" : "Add to Order"}</span>
-                    <span className={styles.addTotal}>{formatCents(unitCents * quantity)}</span>
+                    <span>{busy ? "Adding…" : words.add}</span>
+                    <span className={styles.addTotal}>{formatCents(unitCents * amount)}</span>
                   </>
                 )}
               </button>
@@ -466,6 +483,7 @@ function Choice({
   name,
   label,
   aside,
+  note,
   checked,
   disabled,
   onChange,
@@ -475,6 +493,8 @@ function Choice({
   name: string;
   label: string;
   aside: string | null;
+  /** A second quiet line on a card: "Only 3 left". */
+  note?: string | null;
   checked: boolean;
   disabled?: boolean;
   onChange: () => void;
@@ -486,6 +506,7 @@ function Choice({
         {input}
         <span className={styles.cardName}>{label}</span>
         {aside ? <span className={styles.cardAside}>{aside}</span> : null}
+        {note ? <span className={styles.cardNote}>{note}</span> : null}
       </label>
     );
   }

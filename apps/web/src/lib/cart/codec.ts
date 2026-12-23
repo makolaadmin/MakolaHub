@@ -8,7 +8,8 @@
  */
 
 export const CART_COOKIE = "mk-cart";
-export const CART_MAX_LINES = 20;
+/** Enough for a grocery shop. Dishes with many extras can fill the cookie sooner: then the cart is full. */
+export const CART_MAX_LINES = 40;
 /** Browsers keep cookies up to about 4 KB; the cart stays well under that. */
 export const CART_MAX_ENCODED = 3600;
 export const CART_MAX_QUANTITY = 99;

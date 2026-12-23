@@ -30,6 +30,8 @@ export interface CspInput {
   readonly turnstile: boolean;
   /** Continue with Google is on (customer hosts only): the sign-in form posts on to Supabase, then Google. */
   readonly googleSignIn: boolean;
+  /** The main site, whose address links open Google's map in a window (LocationMap). */
+  readonly maps: boolean;
   /** Origins of the staff applications: the workspace handoff posts a form to the other staff host. */
   readonly staffOrigins: readonly string[];
 }
@@ -45,6 +47,7 @@ const STRIPE = {
 };
 
 const TURNSTILE = "https://challenges.cloudflare.com";
+const GOOGLE_MAPS = "https://www.google.com";
 const GOOGLE_ACCOUNTS = "https://accounts.google.com";
 
 function origin(url: string | null): string | null {
@@ -110,7 +113,7 @@ export function buildCsp(input: CspInput): string {
         input.development && "ws:",
       ),
     ],
-    ["frame-src", list(...(pay ? STRIPE.frame : []), turnstile && TURNSTILE) || "'none'"],
+    ["frame-src", list(...(pay ? STRIPE.frame : []), turnstile && TURNSTILE, input.maps && GOOGLE_MAPS) || "'none'"],
     ["worker-src", "'self' blob:"],
     ["manifest-src", "'self'"],
     ["object-src", "'none'"],

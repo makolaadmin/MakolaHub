@@ -1,5 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { origin } from "./env";
+import { IS_LOCAL, origin } from "./env";
 import { signInStaff } from "./auth-helpers";
 
 /**
@@ -70,7 +71,7 @@ test("staff hosts may post forms only to the staff applications; customer hosts 
 test("Stripe is allowed on the Pay page only", async ({ request }) => {
   const menu = (await request.get(`${origin("kitchen")}/`)).headers()["content-security-policy"];
   expect(menu).not.toContain("stripe.com");
-  const pay = (await request.get(`${origin("kitchen")}/orders/MK-000000-0000/pay`, { maxRedirects: 0 })).headers()[
+  const pay = (await request.get(`${origin(null)}/orders/MK-000000-0000/pay`, { maxRedirects: 0 })).headers()[
     "content-security-policy"
   ];
   expect(pay).toContain("frame-src https://js.stripe.com https://hooks.stripe.com");
@@ -84,7 +85,7 @@ test("customer pages load with no CSP violation", async ({ page }) => {
   // Hydrated: a tap adds to the cart (an inline script blocked by the CSP would leave it dead).
   await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
   await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
-  await visit(page, `${origin("kitchen")}/checkout`, () =>
+  await visit(page, `${origin(null)}/checkout`, () =>
     expect(page.getByRole("heading", { name: "Checkout", level: 1 })).toBeVisible(),
   );
   await visit(page, `${origin("kitchen")}/sign-in`, () => expect(page.getByLabel("Email")).toBeVisible());
@@ -135,4 +136,44 @@ test("the privacy notice and terms are linked from the landing footer and sign-u
   await page.goto(`${origin("kitchen")}/sign-up`);
   await expect(page.getByRole("link", { name: "terms" })).toHaveAttribute("href", `${origin(null)}/terms`);
   await expect(page.getByRole("link", { name: "privacy notice" })).toHaveAttribute("href", `${origin(null)}/privacy`);
+});
+
+/** A value from the server's environment, as Next loads it: .env.local wins over .env. */
+function serverEnv(name: string): string | null {
+  if (process.env[name]) return process.env[name] ?? null;
+  for (const file of [".env.local", ".env"]) {
+    if (!existsSync(file)) continue;
+    const line = readFileSync(file, "utf8").match(new RegExp(`^${name}=(.*)$`, "m"));
+    if (line) return (line[1] ?? "").trim().replace(/^["']|["']$/g, "");
+  }
+  return null;
+}
+
+test("Supabase Auth refuses a password sign-in, sign-up or reset that does not come from the server (ADR-081)", async ({
+  request,
+}) => {
+  test.skip(!IS_LOCAL, "reads the local Supabase address from .env.local");
+  const url = serverEnv("NEXT_PUBLIC_SUPABASE_URL");
+  const key = serverEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
+  expect(url && key, "the Supabase URL and publishable key are in .env.local").toBeTruthy();
+  const headers = { apikey: key ?? "", "content-type": "application/json" };
+  // With CAPTCHA protection on (supabase/config.jsonc), the publishable key alone is
+  // not enough: the app's throttles and Turnstile cannot be skipped by calling
+  // Supabase Auth directly. The app's own sign-in tests prove the server still can.
+  for (const [path, data] of [
+    ["token?grant_type=password", { email: "nobody@example.test", password: "not-a-real-password" }],
+    ["signup", { email: "nobody@example.test", password: "not-a-real-password" }],
+    ["recover", { email: "nobody@example.test" }],
+  ] as const) {
+    const response = await request.post(`${url}/auth/v1/${path}`, { headers, data });
+    expect(response.status(), path).toBe(400);
+    expect(((await response.json()) as { error_code?: string }).error_code, path).toBe("captcha_failed");
+  }
+});
+
+test("Google's map may be framed on the main site only", async ({ request }) => {
+  const csp = async (url: string) => (await request.get(url)).headers()["content-security-policy"];
+  expect(await csp(`${origin(null)}/`)).toMatch(/frame-src [^;]*https:\/\/www\.google\.com/);
+  expect(await csp(`${origin("kitchen")}/`)).not.toContain("www.google.com");
+  expect(await csp(`${origin("admin")}/sign-in`)).not.toContain("www.google.com");
 });

@@ -1,7 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { requireWorkspace } from "@/lib/auth/staff";
+import { ADMIN_DIVISION_KEYS, refreshDivisions } from "./division-server";
 import type { ActivityKind, StockMovement } from "./stock";
 import { loadStockActivity } from "./stock-server";
 
@@ -39,12 +39,11 @@ async function call(fn: string, p: Record<string, unknown>): Promise<StockAction
   if (!UUID.test(String(p.outlet_id)) || !UUID.test(String(p.variant_id))) {
     return { ok: false, error: "Reload the page and try again." };
   }
-  const { context } = await requireWorkspace("admin.kitchen");
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   const { data, error } = await context.client.rpc(fn as "receive_stock", { p: p as never });
   if (error) return { ok: false, error: friendly(error.message) };
-  revalidatePath("/admin/kitchen/stock", "layout");
-  // A sold-out item comes back on the menu and the till, or goes off them.
-  revalidatePath("/kitchen", "layout");
+  // A sold-out item comes back on the menu, the Store and the till, or goes off them.
+  refreshDivisions();
   const onHand = (data as { on_hand?: number } | null)?.on_hand;
   return { ok: true, ...(onHand !== undefined ? { onHand: Number(onHand) } : {}) };
 }
@@ -95,12 +94,12 @@ export async function setLowStock(input: {
   lowStockAt: number | null;
 }): Promise<StockActionResult> {
   if (!UUID.test(input.outletId) || !UUID.test(input.variantId)) return { ok: false, error: "Reload the page." };
-  const { context } = await requireWorkspace("admin.kitchen");
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   const { error } = await context.client.rpc("set_low_stock", {
     p: { outlet_id: input.outletId, variant_id: input.variantId, low_stock_at: input.lowStockAt },
   });
   if (error) return { ok: false, error: friendly(error.message) };
-  revalidatePath("/admin/kitchen/stock", "layout");
+  refreshDivisions();
   return { ok: true };
 }
 
@@ -115,7 +114,7 @@ export async function stockActivity(input: {
     return { ok: false, error: "Reload the page." };
   }
   if (input.before && Number.isNaN(Date.parse(input.before))) return { ok: false, error: "Reload the page." };
-  const { context } = await requireWorkspace("admin.kitchen");
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   const result = await loadStockActivity(context.client, input.outletId, input);
   return result.ok ? result : { ok: false, error: "The history could not be loaded." };
 }

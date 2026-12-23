@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState, type Ref } from "react";
-import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@makola/ui";
 import { ActionButton, CartLine, CartPanel, TotalsBox } from "@makola/ui/pos";
 import type { CartView } from "@/lib/cart/cart";
+import type { DivisionCode } from "@/lib/catalogue/paths";
+import { PART_NAME, SHOP_WORDS } from "@/lib/catalogue/shop";
 import { CART_EVENT, cartRequest } from "@/components/storefront/cart-client";
 import styles from "./kitchen.module.css";
 
@@ -22,6 +23,8 @@ export function useKitchenCart(): CartView | null {
 }
 
 interface Props {
+  /** The site it is on; the cart itself is the same everywhere. */
+  division: DivisionCode;
   cart: CartView | null;
   /** A change the server refused (sold out, closed): the page shows it. */
   onProblem: (message: string) => void;
@@ -29,16 +32,16 @@ interface Props {
   className?: string;
 }
 
-/** The "Order Cart" column of every Kitchen page (UI_UX §3.3). */
-export function KitchenCart({ cart, onProblem, ref, className }: Props) {
+/** The "Order Cart" column of every Kitchen and Store page (UI_UX §3.3). */
+export function KitchenCart({ division, cart, onProblem, ref, className }: Props) {
   const [confirmClear, setConfirmClear] = useState(false);
-  const router = useRouter();
   const count = cart?.count ?? 0;
   const subtotal = cart?.groups.reduce((sum, g) => sum + g.subtotalCents, 0) ?? 0;
   const mixed = (cart?.groups.length ?? 0) > 1;
-  // Checkout here orders the Kitchen lines; Store lines wait for the Store's own checkout (Phase 5).
-  const kitchenSubtotal = cart?.groups.find((g) => g.division === "kitchen")?.subtotalCents ?? 0;
-  const hasKitchen = kitchenSubtotal > 0;
+  // One checkout on the main site takes every division that sells online (ADR-057).
+  const payable = cart?.groups.filter((g) => g.checkoutUrl) ?? [];
+  const waiting = cart?.groups.filter((g) => !g.checkoutUrl) ?? [];
+  const checkoutUrl = payable[0]?.checkoutUrl ?? null;
 
   const change = async (body: Record<string, unknown>) => {
     const result = await cartRequest(body);
@@ -50,6 +53,7 @@ export function KitchenCart({ cart, onProblem, ref, className }: Props) {
       <CartPanel
         count={count}
         className={styles.cart}
+        empty={SHOP_WORDS[division].cartEmpty}
         footer={
           <>
             {/* Clear sits here, not in the header: the header's corner is next to the top
@@ -61,12 +65,18 @@ export function KitchenCart({ cart, onProblem, ref, className }: Props) {
               </button>
             ) : null}
             <TotalsBox rows={[{ label: "Subtotal", cents: subtotal }]} />
-            {hasKitchen ? null : <p className={styles.checkoutNote}>Add a dish to check out.</p>}
+            {waiting.length > 0 ? (
+              <p className={styles.checkoutNote}>
+                {waiting.map((g) => PART_NAME[g.division]).join(" and ")} checkout opens soon.
+              </p>
+            ) : null}
             <ActionButton
               label="Checkout"
-              totalCents={hasKitchen ? kitchenSubtotal : undefined}
-              disabled={!hasKitchen}
-              onClick={() => router.push("/checkout")}
+              totalCents={checkoutUrl ? payable.reduce((sum, g) => sum + g.subtotalCents, 0) : undefined}
+              disabled={!checkoutUrl}
+              onClick={() => {
+                if (checkoutUrl) window.location.assign(checkoutUrl);
+              }}
             />
           </>
         }

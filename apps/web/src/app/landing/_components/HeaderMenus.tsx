@@ -2,7 +2,7 @@
 
 import { ChefHat, House, ShoppingBasket, TrendingUp, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ArrowRightIcon, ChevronDownIcon, MenuIcon, UserIcon } from "./icons";
+import { ChevronDownIcon, MenuIcon, UserIcon } from "./icons";
 import { signOutCustomer } from "@/lib/auth/customer-actions";
 import { SignInLink, SignInProvider, useSignIn, type CustomerMe } from "@/components/customer-auth/SignIn";
 import type { BrowseIcon } from "../content";
@@ -132,18 +132,19 @@ function firstName(me: CustomerMe): string {
 /**
  * The account entry (ADR-051). The page itself is cached and never reads the
  * session; the signed-in state comes from `/api/me` once the page has loaded
- * (SECURITY §7.2). Signed out, it offers the main site's Makola account pages;
- * signed in, it greets the customer and offers their account and sign-out.
+ * (SECURITY §7.2). Signed out, it offers sign-in and a new account, both in the
+ * modal, and nothing that needs an account; signed in, it greets the customer and offers their account and sign-out.
  */
-export function AccountMenu({ staffSignInUrl, google }: { staffSignInUrl: string; google: boolean }) {
+export function AccountMenu({ google, turnstileSiteKey }: { google: boolean; turnstileSiteKey: string | null }) {
   return (
-    <SignInProvider staffSignInUrl={staffSignInUrl} google={google}>
+    <SignInProvider google={google} turnstileSiteKey={turnstileSiteKey} marketUrl="/">
       <AccountDropdown />
     </SignInProvider>
   );
 }
 
-function AccountDropdown() {
+/** The account menu alone, for a page with its own SignInProvider. `next` is where signing in comes back to. */
+export function AccountDropdown({ next = "/" }: { next?: string }) {
   const { me } = useSignIn();
   const signedIn = me?.signedIn === true;
   const name = signedIn ? firstName(me) : null;
@@ -184,20 +185,20 @@ function AccountDropdown() {
           </>
         ) : (
           <>
-            <p className={styles.accountTitle}>Your Makola account</p>
-            <p className={styles.accountBody}>Get a Makola account</p>
+            <p className={styles.accountTitle}>Welcome to Makola</p>
+            <p className={styles.accountBody}>One account for every Makola site.</p>
             <div className={styles.accountActions}>
-              <SignInLink className={styles.accountPrimary} href="/sign-in?next=%2F" next="/">
+              <SignInLink
+                className={styles.accountPrimary}
+                href={`/sign-in?next=${encodeURIComponent(next)}`}
+                next={next}
+              >
                 Sign in
               </SignInLink>
-              <a className={styles.accountSecondary} href="/sign-up">
+              <SignInLink className={styles.accountSecondary} href="/sign-up" next={next} view="sign-up">
                 Create account
-              </a>
+              </SignInLink>
             </div>
-            <a className={styles.panelFoot} href="/account">
-              My account
-              <ArrowRightIcon />
-            </a>
           </>
         )}
       </Dropdown>

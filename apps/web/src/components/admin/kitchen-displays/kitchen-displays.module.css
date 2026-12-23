@@ -669,6 +669,7 @@
 }
 .toggleWide [role="radiogroup"] {
   display: grid;
+  justify-self: stretch;
   grid-template-columns: 1fr 1fr;
 }
 

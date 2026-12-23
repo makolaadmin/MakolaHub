@@ -3,7 +3,7 @@
 -- only at the till for an open order, and the audit log for the admin only.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(61);
+select plan(64);
 
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
@@ -53,6 +53,7 @@ $$;
 
 select pg_temp.add_staff('kmgr', 'division_manager', 'kitchen');
 select pg_temp.add_staff('kstaff', 'division_staff', 'kitchen');
+select pg_temp.add_staff('smgr', 'division_manager', 'store');
 select pg_temp.add_staff('lmgr', 'location_manager', null);
 select pg_temp.add_staff('admin', 'platform_admin', null);
 select pg_temp.add_staff('kcash', 'cashier', 'kitchen', 'pos');
@@ -102,6 +103,17 @@ select ok((select bool_and((i ->> 'mode') = 'tracked') and count(*) = 1
 select ok(not exists (select 1 from jsonb_array_elements(api.stock_levels(pg_temp.id('a0c1')) -> 'items') i
                       where i ->> 'offering_id' = pg_temp.id('d0006')::text),
           'an untracked dish is not listed');
+-- Loose weight is stock like any other (0075, ADR-089): goat meat, d0004 / c0031, per lb.
+select pg_temp.as_staff('smgr');
+select is((select i ->> 'unit' from jsonb_array_elements(api.stock_levels(pg_temp.id('a0c2')) -> 'items') i
+           where i ->> 'variant_id' = pg_temp.id('c0031')::text), 'lb', 'an item sold by weight is listed, in lb');
+select lives_ok($$ select api.receive_stock(jsonb_build_object('outlet_id', pg_temp.id('a0c2'),
+                     'variant_id', pg_temp.id('c0031'), 'quantity', 12.35)) $$, 'its weight is received');
+select is((select jsonb_build_array(r ->> 'unit', (r ->> 'quantity')::numeric::float)
+           from jsonb_array_elements(api.stock_activity(jsonb_build_object('outlet_id', pg_temp.id('a0c2'),
+                  'variant_id', pg_temp.id('c0031'), 'kind', 'receipt')) -> 'rows') r
+           order by r ->> 'at' desc limit 1), '["lb", 12.35]'::jsonb, 'and the change says lb');
+select pg_temp.as_staff('kmgr');
 select is(pg_temp.available(), false, 'a tracked item with nothing on hand is sold out on the menu');
 select throws_like($$ select api.receive_stock(jsonb_build_object('outlet_id', pg_temp.id('a0c1'),
                       'variant_id', pg_temp.id('c0051'), 'quantity', 1)) $$,

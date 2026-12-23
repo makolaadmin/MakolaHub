@@ -6,37 +6,75 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: var(--ui-bg);
+  /* Admin's grey page; the POS theme's own background is already grey. */
+  background: var(--a-subtle, var(--ui-bg));
 }
 
 .card {
-  width: min(420px, 100%);
+  width: min(400px, 100%);
   display: grid;
-  gap: 20px;
-  padding: 32px 28px;
+  gap: 24px;
+  padding: 36px 32px 28px;
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-lg);
   box-shadow: var(--ui-shadow-pop);
+
+  /* White fields and medium labels; only the title and the mark are bold. */
+  --ui-field-h: 46px;
+  --ui-field-bg: var(--ui-surface);
+  --ui-field-border: var(--ui-border-strong);
+  --ui-field-radius: 10px;
+  --ui-label-font: 500 14px/20px var(--ui-font);
+  --ui-control-font: 500 14px/20px var(--ui-font);
+  --ui-focus-color: var(--ui-text);
 }
 
-.wide {
-  width: min(760px, 100%);
+/* The mark */
+.logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 0;
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--ui-action-bg);
+  color: var(--ui-action-fg);
+  font-size: 21px;
+  font-weight: 800;
+}
+
+.logoText {
+  display: grid;
+}
+
+.logoName {
+  font-size: 20px;
+  line-height: 22px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+}
+
+.logoApp {
+  color: var(--ui-text-muted);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
 }
 
 .brand {
   display: grid;
   gap: 4px;
-}
-
-.eyebrow {
-  margin: 0;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ui-text-muted);
+  text-align: center;
 }
 
 .title {
@@ -44,26 +82,85 @@
   font-size: 22px;
   line-height: 28px;
   font-weight: 800;
+  text-wrap: balance;
 }
 
 .lead {
   margin: 0;
   color: var(--ui-text-muted);
+  text-align: center;
 }
 
+/* Room under each field for its one-line error: the card never grows. */
 .form {
   display: grid;
-  gap: 16px;
+  gap: 24px;
 }
 
-.footer {
-  margin: 0;
-  font-size: 13px;
+.foot {
+  display: flex;
+  justify-content: center;
+  margin-top: -8px;
   color: var(--ui-text-muted);
+  font-size: 13px;
 }
 
-.footer a {
-  color: var(--ui-accent-ink);
+.foot a {
+  color: var(--ui-text);
+  font-weight: 500;
+}
+
+/* A line that opens the form sits close under the title. */
+.form > .lead:first-of-type {
+  margin-top: -20px;
+}
+
+/* A code of six digits or eight letters, large and centred */
+.codeField {
+  --ui-field-h: 56px;
+  --ui-field-font: 500 22px/28px var(--ui-font);
+}
+
+.codeField input {
+  letter-spacing: 0.24em;
+  text-align: center;
+}
+
+/* Words in small type, so an empty box never looks filled in. */
+.codeField input::placeholder {
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.codeField [role="alert"] {
+  text-align: center;
+}
+
+/* The code and its button: stacked, or one row beside the QR code on a computer. */
+.codeEntry {
+  display: grid;
+  gap: 24px;
+}
+
+@media (min-width: 640px) {
+  .codeEntry[data-row] {
+    position: relative;
+    grid-template-columns: 1fr 120px;
+    align-items: end;
+    gap: 10px;
+  }
+
+  /* The error runs under the whole row. */
+  .codeEntry[data-row] .codeField {
+    position: static;
+  }
+
+  .codeEntry[data-row] > button {
+    min-height: 56px;
+    padding-inline: 12px;
+    border-radius: var(--ui-field-radius);
+  }
 }
 
 /* Workspace selector */
@@ -107,82 +204,70 @@
 }
 
 .workspaceName {
-  font-weight: 700;
+  font-weight: 500;
 }
 
-.workspaceMeta {
-  grid-column: 1;
-  font-size: 13px;
+.workspace svg {
+  width: 18px;
+  height: 18px;
   color: var(--ui-text-muted);
 }
 
-.workspaceTags {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  display: flex;
-  gap: 8px;
-}
-
-/* Signed-in shell */
-.shell {
-  min-height: 100vh;
-  display: grid;
-  grid-template-rows: auto 1fr;
-  background: var(--ui-bg);
-}
-
-.bar {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 20px;
-  background: var(--ui-surface);
-  border-bottom: 1px solid var(--ui-border);
-}
-
-.barTitle {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 800;
-}
-
-.barCurrent {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ui-text-muted);
-}
-
-.barSpacer {
-  flex: 1;
-}
-
-.barUser {
-  font-size: 13px;
-  color: var(--ui-text-muted);
-}
-
-.main {
-  padding: 24px 20px 48px;
-  display: grid;
-  align-content: start;
-  gap: 20px;
-  max-width: 1100px;
-  width: 100%;
-  margin: 0 auto;
-}
-
-.qr {
+/* The QR code, or in its place the key to type: both share one box, so switching moves nothing. */
+.scan {
   justify-self: center;
-  width: 192px;
-  height: 192px;
-  padding: 8px;
+  display: grid;
+}
+
+.qr,
+.key {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 184px;
+  height: 184px;
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
 }
 
-.code {
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+.qr {
+  padding: 8px;
+}
+
+.key {
+  display: grid;
+  place-content: center;
+  padding: 16px;
+  color: var(--ui-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 16px;
+  line-height: 28px;
+  letter-spacing: 0.12em;
+  text-align: center;
   word-break: break-all;
-  font-size: 13px;
+  user-select: all;
+}
+
+.scan[data-view="qr"] .key,
+.scan[data-view="key"] .qr {
+  visibility: hidden;
+}
+
+.scanToggle {
+  justify-self: center;
+  margin-top: -12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-text-muted);
+  font: 400 13px/20px var(--ui-font);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.scanToggle:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--ui-focus-color);
+  outline-offset: 2px;
 }

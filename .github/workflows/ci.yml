@@ -75,7 +75,7 @@ jobs:
           --project=hosts --project=security --project=auth --project=behaviour
           --project=admin --project=kds --project=pos
           --project=settings --project=customers --project=staff --project=reports
-          --project=promotions --project=stock
+          --project=promotions --project=stock --project=store-admin
           --project=a11y --project=ui --project=video-chromium
       - uses: actions/upload-artifact@v4
         if: failure()

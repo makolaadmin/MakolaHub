@@ -64,10 +64,17 @@ export interface AdminModule {
   readonly workspace?: WorkspaceKey;
   /** The page of this module for each division; the division's workspace authorizes it. */
   readonly byDivision?: Partial<Record<DivisionCode, string>>;
+  /** Never for the Store (dish options, kitchen screens), so it is not listed there. */
+  readonly kitchenOnly?: boolean;
   /** One page for every division (`href`), shown under whichever division is chosen. */
   readonly everyDivision?: boolean;
   readonly soon?: boolean;
+  /** Any one of these opens the page (ADR-082); without it, the workspace alone decides. */
+  readonly permission?: readonly string[];
 }
+
+/** What the caller may do in each division, from `api.my_access`. */
+export type DivisionPermissions = Partial<Record<DivisionCode, readonly string[]>>;
 
 export interface AdminSection {
   /** A collapsible group in the sidebar; without one, the modules sit at the top level. */
@@ -80,15 +87,36 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     group: null,
     modules: [
       { label: "Dashboard", icon: LayoutDashboard, href: "/", soon: true },
-      { label: "Orders", icon: ReceiptText, byDivision: { kitchen: "/kitchen/orders" } },
+      {
+        label: "Orders",
+        icon: ReceiptText,
+        byDivision: { kitchen: "/kitchen/orders", store: "/store/orders" },
+        permission: ["orders.view"],
+      },
     ],
   },
   {
     group: { label: "Catalogue", icon: BookOpen },
     modules: [
-      { label: "Products", icon: Package, byDivision: { kitchen: "/kitchen/products" } },
-      { label: "Categories", icon: FolderTree, byDivision: { kitchen: "/kitchen/categories" } },
-      { label: "Options & extras", icon: Tags, byDivision: { kitchen: "/kitchen/options" } },
+      {
+        label: "Products",
+        icon: Package,
+        byDivision: { kitchen: "/kitchen/products", store: "/store/products" },
+        permission: ["catalogue.view"],
+      },
+      {
+        label: "Categories",
+        icon: FolderTree,
+        byDivision: { kitchen: "/kitchen/categories", store: "/store/categories" },
+        permission: ["catalogue.view"],
+      },
+      {
+        label: "Options & extras",
+        icon: Tags,
+        byDivision: { kitchen: "/kitchen/options" },
+        kitchenOnly: true,
+        permission: ["catalogue.view"],
+      },
     ],
   },
   {
@@ -96,10 +124,15 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     modules: [
       // Every customer, one list for both divisions; order history is the caller's
       // own outlets' (M3.2, ADR-072).
-      { label: "Customers", icon: Users, href: "/customers", everyDivision: true },
+      { label: "Customers", icon: Users, href: "/customers", everyDivision: true, permission: ["customers.view"] },
       // Offers, promo codes and menu banners; points (M3.5, ADR-079).
-      { label: "Promotions", icon: BadgePercent, byDivision: { kitchen: "/kitchen/promotions" } },
-      { label: "Rewards", icon: Gift, byDivision: { kitchen: "/kitchen/rewards" } },
+      {
+        label: "Promotions",
+        icon: BadgePercent,
+        byDivision: { kitchen: "/kitchen/promotions", store: "/store/promotions" },
+        permission: ["promotions.view"],
+      },
+      { label: "Rewards", icon: Gift, byDivision: { kitchen: "/kitchen/rewards" }, permission: ["promotions.view"] },
     ],
   },
   {
@@ -107,13 +140,33 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     modules: [
       // Simple stock for the items that track it (M3.7, ADR-080). Suppliers, purchase
       // orders and transfers come later.
-      { label: "Stock levels", icon: Boxes, byDivision: { kitchen: "/kitchen/stock" } },
+      {
+        label: "Stock levels",
+        icon: Boxes,
+        byDivision: { kitchen: "/kitchen/stock", store: "/store/stock" },
+        permission: ["inventory.view"],
+      },
       { label: "Suppliers", icon: Truck, soon: true },
       { label: "Purchase orders", icon: ClipboardList, soon: true },
-      { label: "Receiving", icon: PackageCheck, byDivision: { kitchen: "/kitchen/stock/received" } },
+      {
+        label: "Receiving",
+        icon: PackageCheck,
+        byDivision: { kitchen: "/kitchen/stock/received", store: "/store/stock/received" },
+        permission: ["inventory.view"],
+      },
       { label: "Transfers", icon: ArrowLeftRight, soon: true },
-      { label: "Adjustments", icon: SlidersHorizontal, byDivision: { kitchen: "/kitchen/stock/adjustments" } },
-      { label: "Stock counts", icon: ListChecks, byDivision: { kitchen: "/kitchen/stock/counts" } },
+      {
+        label: "Adjustments",
+        icon: SlidersHorizontal,
+        byDivision: { kitchen: "/kitchen/stock/adjustments", store: "/store/stock/adjustments" },
+        permission: ["inventory.view"],
+      },
+      {
+        label: "Stock counts",
+        icon: ListChecks,
+        byDivision: { kitchen: "/kitchen/stock/counts", store: "/store/stock/counts" },
+        permission: ["inventory.view"],
+      },
     ],
   },
   {
@@ -124,22 +177,43 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       { label: "Refunds", icon: Undo2, soon: true },
       { label: "Payouts", icon: HandCoins, soon: true },
       // Sales for a range of local days; managers and admins (M3.4, ADR-078).
-      { label: "Reports", icon: FileBarChart, byDivision: { kitchen: "/kitchen/reports" } },
+      {
+        label: "Reports",
+        icon: FileBarChart,
+        byDivision: { kitchen: "/kitchen/reports", store: "/store/reports" },
+        permission: ["reports.view"],
+      },
     ],
   },
   {
     group: { label: "Devices", icon: MonitorSmartphone },
     modules: [
-      { label: "Kitchen displays", icon: ListOrdered, href: "/kitchen/displays", workspace: "admin.location" },
+      {
+        label: "Kitchen displays",
+        icon: ListOrdered,
+        href: "/kitchen/displays",
+        workspace: "admin.location",
+        kitchenOnly: true,
+      },
       { label: "Printers and devices", icon: Printer, href: "/location", workspace: "admin.location" },
     ],
   },
   {
     group: { label: "Location", icon: MapPin },
     modules: [
-      // Kitchen outlet settings (M3.1, ADR-066); the Store gets its pages in Phase 5.
-      { label: "Business", icon: Clock, byDivision: { kitchen: "/kitchen/hours" } },
-      { label: "Ordering", icon: Store, byDivision: { kitchen: "/kitchen/ordering" } },
+      // Each division's outlet settings (M3.1, ADR-066; the Store since M5.1).
+      {
+        label: "Business",
+        icon: Clock,
+        byDivision: { kitchen: "/kitchen/hours", store: "/store/hours" },
+        permission: ["settings.view", "orders.view"],
+      },
+      {
+        label: "Ordering",
+        icon: Store,
+        byDivision: { kitchen: "/kitchen/ordering", store: "/store/ordering" },
+        permission: ["settings.view", "orders.view"],
+      },
     ],
   },
   {
@@ -156,8 +230,9 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       { label: "Notifications", icon: Bell, soon: true },
       // People are not per division: one list for the location. The admin manages;
       // managers see their outlets' staff (M3.3, ADR-073).
-      { label: "Staff", icon: UserCog, href: "/staff", everyDivision: true },
-      { label: "Roles and permissions", icon: KeyRound, soon: true },
+      { label: "Staff", icon: UserCog, href: "/staff", everyDivision: true, permission: ["staff.view"] },
+      // The admin's own roles (ADR-082).
+      { label: "Roles and permissions", icon: KeyRound, href: "/roles", workspace: "admin.platform" },
       { label: "Approvals", icon: BadgeCheck, soon: true },
       // Who changed what, for the admin only, with the authenticator code (M3.7, ADR-080).
       { label: "Audit log", icon: ScrollText, href: "/audit", workspace: "admin.platform" },
@@ -216,6 +291,7 @@ export interface ResolvedModule {
 }
 
 export function resolveModule(m: AdminModule, division: DivisionCode | null): ResolvedModule | null {
+  if (m.kitchenOnly && division === "store") return null;
   if (m.byDivision) {
     // A division module needs a division the caller manages.
     if (!division) return null;
@@ -229,11 +305,25 @@ export function resolveModule(m: AdminModule, division: DivisionCode | null): Re
   return { label: m.label, icon: m.icon, href: m.href ?? null, workspace: m.workspace ?? null, soon: m.soon === true };
 }
 
-/** The sections the caller sees: modules they may not open are left out, empty groups too. */
-export function visibleSections(allowed: readonly string[], division: DivisionCode | null) {
+/**
+ * The sections the caller sees: modules they may not open are left out, empty groups too.
+ * Modules still to come ("Soon", no page) are for those who see the settings: other staff
+ * see only what they can use (ADR-082).
+ */
+export function visibleSections(
+  allowed: readonly string[],
+  division: DivisionCode | null,
+  permissions: DivisionPermissions,
+) {
+  const mine = new Set(division ? permissions[division] : Object.values(permissions).flat());
   return ADMIN_SECTIONS.map((section) => ({
     group: section.group,
     modules: section.modules
+      .filter((m) => {
+        const page = division && m.byDivision ? m.byDivision[division] : m.href;
+        if (!page) return mine.has("settings.view");
+        return !m.permission || m.permission.some((p) => mine.has(p));
+      })
       .map((m) => resolveModule(m, division))
       .filter((m): m is ResolvedModule => m !== null && (!m.workspace || allowed.includes(m.workspace))),
   })).filter((section) => section.modules.length > 0);
@@ -252,21 +342,26 @@ export function switchTarget(pathname: string, to: DivisionCode): string {
   }
   const from = divisionOfPath(pathname);
   if (from) {
-    for (const section of ADMIN_SECTIONS) {
-      for (const m of section.modules) {
-        const page = m.byDivision?.[from];
-        if (page && (pathname === page || pathname.startsWith(`${page}/`)) && m.byDivision?.[to]) {
-          return m.byDivision[to]!;
-        }
-      }
-    }
+    // The most specific page: /kitchen/stock/counts is Stock counts, not Stock levels.
+    const here = ADMIN_SECTIONS.flatMap((s) => s.modules)
+      .map((m) => m.byDivision)
+      .filter((pages) => {
+        const page = pages?.[from];
+        return page && (pathname === page || pathname.startsWith(`${page}/`));
+      })
+      .sort((a, b) => b![from]!.length - a![from]!.length)[0];
+    if (here?.[to]) return here[to];
   }
   return ADMIN_DIVISIONS.find((d) => d.code === to)!.home;
 }
 
 /** The first module the caller may open (the brand mark leads there). */
-export function adminHome(allowed: readonly string[], division: DivisionCode | null): string {
-  for (const section of visibleSections(allowed, division)) {
+export function adminHome(
+  allowed: readonly string[],
+  division: DivisionCode | null,
+  permissions: DivisionPermissions,
+): string {
+  for (const section of visibleSections(allowed, division, permissions)) {
     for (const m of section.modules) if (m.href && m.workspace) return m.href;
   }
   return "/workspaces";

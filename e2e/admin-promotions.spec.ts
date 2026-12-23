@@ -61,8 +61,12 @@ test.afterAll(async () => {
 
 test("the manager makes an offer on one dish", async () => {
   await expect(manager.getByRole("heading", { level: 1, name: "Promotions" })).toBeVisible();
-  await manager.getByRole("button", { name: "New offer" }).click();
   const panel = manager.getByRole("dialog", { name: "New offer" });
+  // Retried: a click before hydration is lost.
+  await expect(async () => {
+    await manager.getByRole("button", { name: "New offer" }).click();
+    await expect(panel).toBeVisible({ timeout: 1_000 });
+  }).toPass();
   await panel.getByLabel("Name").fill(OFFER);
   await panel.getByLabel("Percent off").fill("20");
   await panel.getByRole("radio", { name: "Dishes", exact: true }).click();
@@ -100,6 +104,61 @@ test("the manager makes a $5 promo code and a menu banner", async () => {
   await manager.emulateMedia({ reducedMotion: "reduce" });
   const results = await new AxeBuilder({ page: manager }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(results.violations).toEqual([]);
+});
+
+test("switching tabs moves nothing, and a problem shows under its field without growing the panel", async () => {
+  // Each tab has one row now (from the tests above): the same places in all three.
+  const places = () =>
+    manager.evaluate(() =>
+      [...document.querySelectorAll("#main header button, [role=tab], #promo-panel, #promo-panel th")].map((el) => {
+        const { x, y, width } = el.getBoundingClientRect();
+        return [x, y, width].map(Math.round);
+      }),
+    );
+  await manager.getByRole("tab", { name: /^Offers/ }).click();
+  const offers = await places();
+  for (const name of [/^Promo codes/, /^Menu banners/]) {
+    await manager.getByRole("tab", { name }).click();
+    expect(await places()).toEqual(offers);
+  }
+
+  await manager.getByRole("tab", { name: /^Offers/ }).click();
+  const panel = manager.getByRole("dialog", { name: "New offer" });
+  // Retried: a click before hydration is lost.
+  await expect(async () => {
+    await manager.getByRole("button", { name: "New offer" }).click();
+    await expect(panel).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  const height = () => panel.locator("[data-panel-body]").evaluate((el) => el.scrollHeight);
+  const before = await height();
+  await panel.getByRole("button", { name: "Create offer" }).click();
+  await expect(panel.getByText("Enter a name")).toBeVisible();
+  await expect(panel.getByLabel("Name")).toBeFocused();
+  expect(await height()).toBe(before);
+  await panel.getByLabel("Name").fill("Lunch");
+  await expect(panel.getByText("Enter a name")).toBeHidden();
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await expect(panel).toBeHidden();
+});
+
+test("the rewards card says what the numbers give, and a problem moves nothing", async () => {
+  await manager.goto(`${origin("admin")}/kitchen/rewards`);
+  const card = manager.getByRole("region", { name: "Rewards settings" });
+  await expect(card).toBeVisible();
+  const height = () => card.evaluate((el) => el.getBoundingClientRect().height);
+  const before = await height();
+  const rate = card.getByLabel("Points per $1");
+  await expect(async () => {
+    await rate.fill("0");
+    await expect(card.getByText("From 1 to 100")).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(card.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(await height()).toBe(before);
+  await rate.fill("2");
+  await expect(card.getByText(/^Spend \$.* off$/)).toBeVisible();
+  const results = await new AxeBuilder({ page: manager }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(results.violations).toEqual([]);
+  // Nothing is saved: the page is left as it was.
 });
 
 test("the menu shows the banner and the offer, and checkout takes the code", async ({ page }) => {

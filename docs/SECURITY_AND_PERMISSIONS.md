@@ -99,7 +99,7 @@ Keys use `module.action[.qualifier]`. **MFA** marks permissions that count only 
 - **Application entry permissions** (`admin.access`, `pos.access`) only open an application's shell. They never imply any module. Holding Kitchen permissions does not give `admin.access`, `pos.access` or any Store permission (ADR-047).
 - **Approvable permissions** (column `approvable`, ADR-047): `orders.cancel.after_accept`, `pos.order.override_cutoff`, `pos.order.void_unpaid`, `payments.refund`, and future discount overrides. For one action they can be satisfied by a manager's approval (§12.6).
 - New modules add their own keys in their migration, for example `procurement.view`, `procurement.order.create`, `procurement.order.approve`, `receiving.record`, `assets.view`, `assets.manage`, `maintenance.manage`. They are defined when those modules are specified (Q-33).
-- The catalogue is seeded by migration. Adding a key is a migration.
+- The catalogue is seeded by migration. Adding a key is a migration, with its `label`, `needs` and `apps` (ADR-082).
 - A pgTAP test checks that every key referenced in `api.*` function bodies exists. A Vitest test checks that the TypeScript `PermissionKey` union (generated) matches.
 
 ### 3.1 Device capabilities (not permissions)
@@ -111,7 +111,7 @@ Keys use `module.action[.qualifier]`. **MFA** marks permissions that count only 
 |---|---|---|
 | `platform_admin` | platform | Everything, all divisions and locations (MFA required) |
 | `location_manager` | platform-scope role assigned to one location | `orders.view.all`, `devices.*`, `print.*`, `reports.view` for the location (`audit.view` removed by ADR-080) |
-| `division_manager` | division | All `catalogue.*`, `orders.*` except `orders.view.all`, `customers.*`, `inventory.*`, `payments.*`, `reports.view`, `promotions.*` (ADR-079), `settings.*`, `staff.view` (not `staff.manage` since ADR-073), `print.reprint` for the division's outlets; `devices.view` and `print.view` for their locations; `displays.manage` for the division's outlets (ADR-064). `audit.view` removed by ADR-080 |
+| `division_manager` | division | All `catalogue.*`, `orders.*` except `orders.view.all`, `customers.*`, `inventory.*`, `payments.*`, `reports.view`, `promotions.*` (ADR-079), `settings.*`, `staff.view` (not `staff.manage` since ADR-073), `print.reprint` for the division's outlets; `devices.view` and `print.view` for their locations; `displays.manage` for the division's outlets (ADR-064); the till as a POS supervisor of the division, `pos.*`, with `customers.create` (ADR-087). `audit.view` removed by ADR-080 |
 | `division_staff` (e.g. Kitchen staff) | division | `catalogue.view`, `catalogue.availability`, `orders.view`, `orders.fulfill`, `orders.cancel`, `orders.pause_online` (ADR-069), `customers.view`, `promotions.view` (ADR-079), `print.reprint` |
 | `cashier` | division (assign for each division the cashier may sell) | `pos.access`, `pos.order.create`, `pos.payment.record`, `customers.view`, `customers.create`, `orders.view`, `print.reprint` |
 | `pos_supervisor` | platform (location-scoped) or division | cashier + `orders.view.all` (platform scope only), `pos.order.override_cutoff`, `pos.order.void_unpaid`, `orders.cancel` |
@@ -134,11 +134,13 @@ How scopes combine (migration 0003, verified by the pgTAP matrix in `supabase/te
 - **Division-wide writes** (an offering's fields, a division default price) need the permission at every active outlet of the division. Outlet writes (availability, a location price override) need it at that outlet (DATABASE_DESIGN §4.2).
 - A customer JWT, a staff JWT without `account_type = staff`, a suspended or invited staff member, a revoked assignment, a signed-out session and a session older than 12 hours all get an empty set.
 
-Custom roles (owner-defined combinations) are supported by the schema (`roles.is_system = false`). Their management UI is Phase 3.
+**Custom roles (ADR-082).** The admin makes roles in Admin → Roles and permissions (`roles.is_system = false`; `api.save_role`, `api.archive_role`). They are given like the ready-made ones, in any division or all of them (never one division when they hold a permission that covers every division). They cannot hold `staff.manage`, `platform.manage` or `audit.view` (`permissions.admin_only`; not given as extra permissions either). Changes are audited (`role.created`, `role.updated`, `role.archived`) and count at once.
+
+**Every permission comes with its screen (ADR-082).** `permissions.needs` and `permissions.apps` say what a permission is useless without. Saving a role or giving an extra permission adds what is missing, and removing the extra permission removes what came with it (`staff_permission_grants.added_with`).
 
 Guard rules, enforced in the staff API (ADR-073: `api.assign_staff_role`, `api.revoke_staff_role`, `api.set_staff_status` and the rest):
 - Only the admin changes staff: `staff.manage` held everywhere, with MFA (`private.require_staff_admin`). Division managers see their outlets' staff (`staff.view`) and change nothing.
-- Nobody can change their own access.
+- Nobody can change their own access, nor a custom role they have themselves.
 - The last active `platform_admin` cannot be revoked or suspended.
 - Suspending a staff member also revokes their refresh tokens via `auth.admin.signOut(user, 'global')` through the server.
 
@@ -146,7 +148,7 @@ Guard rules, enforced in the staff API (ADR-073: `api.assign_staff_role`, `api.r
 
 - A customer sees only their own `customers` row, addresses and orders (RLS on `auth.uid()`).
 - **Guests** get a 256-bit random token at order placement. Only its SHA-256 is stored. `api.get_order_by_token` returns a minimal projection: status per group, items, totals and pickup information. It never returns email, phone or address beyond what the guest entered. Tokens are rate-limited per IP.
-- **Guest order pages** (M2.4): after placing an order, the browser keeps `{order_ref, token}` for its last five guest orders in the host-only HttpOnly cookie `mk-orders` on `kitchen.`, so the confirmation URL (`/orders/<ref>`) carries no token; another browser gets 404. The emailed tracking link `/track/<token>` is a capability for that one order (not a session); the page sends `Referrer-Policy: no-referrer` and is never indexed. Customers cancel only through `api.cancel_my_order` (owner) or `api.cancel_order_by_token`, inside the outlet's window and only while unpaid. **Not built yet:** the per-IP rate limit on token lookups (R-38, M3.8).
+- **Guest order pages** (M2.4): after placing an order, the browser keeps `{order_ref, token}` for its last five guest orders in the host-only HttpOnly cookie `mk-orders` on the main site (ADR-085; `kitchen.` and `store.` redirect there), so the confirmation URL (`/orders/<ref>`) carries no token; another browser gets 404. The emailed tracking link `/track/<token>` is a capability for that one order (not a session); the page sends `Referrer-Policy: no-referrer` and is never indexed. Customers cancel only through `api.cancel_my_order` (owner) or `api.cancel_order_by_token`, inside the outlet's window and only while unpaid. **Not built yet:** the per-IP rate limit on token lookups (R-38, M3.8).
 - Customers cannot modify orders after placement. They can cancel within the window (`api.cancel_order`, while every group is `pending`/`held` and nothing is paid), or place an add-on order (ADR-034).
 - **POS customer lookup** (`api.find_customers`):
   - requires `customers.view` and at least 7 digits or 3 name characters;
@@ -157,6 +159,8 @@ Guard rules, enforced in the staff API (ADR-073: `api.assign_staff_role`, `api.r
 - **Error reports and logs** (ADR-048): Sentry receives no cookies, request headers, bodies or user objects, no query strings or fragments (auth links, handoff and guest-tracking secrets), and masked email addresses and opaque path tokens (`lib/observability/sentry-options.ts`, unit-tested). Deploy workflows never dump the database into CI artifacts.
 - **Customers in Admin (ADR-072):** staff notes are read and written only through the API (no table grant), so customers never see them. Blocking is enforced in the database on every online order, including a guest checkout with a blocked customer's email. Guest orders join an account only when the account's email is **confirmed** (email confirmation is on in staging and production; R-56), so nobody can claim someone else's guest orders by signing up with their address.
 - **Deletion requests:** `api.anonymise_customer` replaces PII on `customers` and order contact snapshots with placeholders and keeps financial totals. Phase 3; needs owner sign-off on the retention policy (Q-11).
+- **Staff ids are not readable through the Data API (0058, ADR-081).** A staff id is half of a staff login address (§8). Column grants hide `offering_prices.created_by` from everyone, and `orders.assisted_by_staff_id`, `order_events.actor_id` and `payments.collected_by_staff_id` from signed-in customers. pgTAP `25_launch_readiness` and `30_first_admin_hardening` check the column privileges.
+- **Retention jobs (pg_cron).** Finished emails (sent, failed, withdrawn) are deleted 90 days after they were created; the order keeps everything the business needs (0059). Customer sign-in, sign-up and reset attempts are deleted after one day (0049), staff sign-in attempts after 30 days (0010), pairing failures after a day (0059), order idempotency records after 7 days and scheduled-job history after 7 days (0058). Orders, payments and the audit log are never purged.
 
 ### 5.1 Who sees what of an order (ADR-036)
 
@@ -174,14 +178,14 @@ Guard rules, enforced in the staff API (ADR-073: `api.assign_staff_role`, `api.r
 
 | Operation | Controls |
 |---|---|
-| Order creation | `api.place_order` only. The server reprices; idempotency key. Rate limits, enforced on the table for every caller (0051, ADR-077): 8 online orders an hour per customer, email or phone; 60 till orders per 10 minutes per cashier. No per-address limit for guests, because every guest reaches the database from the app server's address (R-66). Turnstile on guest checkout is built and switched off (ADR-077); it protects the page, not the API. POS orders come from a registered terminal (ADR-031, proposed). |
+| Order creation | `api.place_order` only. The server reprices; idempotency key. Rate limits, enforced on the table for every caller (0051, ADR-077): 8 online orders an hour per customer, email or phone; 60 till orders per 10 minutes per cashier. No per-address limit for guests, because every guest reaches the database from the app server's address (R-66). Turnstile on guest checkout is on for launch (ADR-081); it protects the page, not the API. POS orders come from a registered terminal (ADR-031, proposed). |
 | Price changes | `catalogue.price` + MFA. Effective-dated rows (history kept). Audit log entry. |
 | Availability toggles | `catalogue.availability`. Audited (lightweight). |
 | Cancellation after acceptance | `orders.cancel.after_accept` + MFA + reason. Audited. Inventory compensation movements. |
 | Voiding unpaid POS orders | `pos.order.void_unpaid` + reason. Audited. |
 | Refunds | `payments.refund` + MFA + step-up re-authentication (`amr` TOTP within the last 5 minutes). Total refunded ≤ paid (row lock). Item quantities ≤ sold. Audited. **Built for online card payments (2026-12-21, ADR-074):** Kitchen managers and the admin refund what remains of a card payment from the order page with a reason and an authenticator code; the server verifies the code first, then `api.request_refund` checks the permission at every outlet of the order and the fresh `amr` entry (`private.recent_totp`), and refuses with `STEP_UP_REQUIRED` otherwise. Item refunds come after the launch. |
-| Staff and role changes | `staff.manage` + MFA. Guard rules in §4. Audited. |
-| Settings and fees | `settings.edit` + MFA. Audited. Opening hours, special days, ordering settings and pausing online orders (ADR-066) are read with `settings.view` or `orders.view` at the outlet (Kitchen staff see them read-only) and changed with `settings.edit`; pausing and reopening online orders also with `orders.pause_online` (Kitchen staff, ADR-069). Delivery fees by distance (ADR-070) use a map point on the address that only the server sets: customers have no column grant on it, and editing the address clears it. |
+| Staff and role changes | `staff.manage` + MFA. Guard rules in §4. Audited. An admin can reset another employee's two-step sign-in (`api.begin_staff_mfa_reset`, 0061; §8). The first admin of a new project is made with the secret key, once (0057; §8). |
+| Settings and fees | `settings.edit` + MFA. Audited. Opening hours, special days, ordering settings and pausing online orders (ADR-066) are read with `settings.view` or `orders.view` at the outlet (Kitchen staff see them read-only) and changed with `settings.edit`; pausing and reopening online orders also with `orders.pause_online` (Kitchen staff, ADR-069). Delivery fees by distance (ADR-070) use a map point on the address that only the server sets: customers have no column grant on it, and editing the address clears it. **Sales tax (0060, ADR-081):** `platform.manage` + MFA, so the admin only, in Admin → Location → Business → Sales tax. A new rate starts from now and the old row is closed, so history is kept and past orders keep the rate they were charged; confirming a rate or changing its note updates the row in place. Audited (`tax.rate_changed`, `tax.rate_confirmed`). |
 | Device pairing and revocation | `devices.manage` (or `displays.manage` at the outlet, for a Kitchen display) + MFA. One-time codes, valid 10 minutes, 5 attempts. Audited. Immediate revocation. |
 | Printer and route configuration | `print.configure` + MFA. Server-side validation (private network addresses only). Audited. |
 | Reprints | `print.reprint` (staff) or `kds.reprint` (KDS, kitchen tickets of its outlet). A reason is required. "REPRINT" banner. Audited; receipt reprints visible in reports. |
@@ -200,7 +204,7 @@ One Supabase Auth project with **two kinds of session**: one shared **customer**
 | `mk-cust` (Supabase session, custom name) | the main site, `kitchen.`, `store.` (ADR-051) | **Parent**: `.makolamarketplace.com` (the configured root without its port) | `/` | **Yes** | Yes outside development | Lax | One customer sign-in for every customer site |
 | `mk-staff` (Supabase session, custom name) | each staff host (`admin.`, `pos.`) | **None** (host-only) | `/` | **Yes** | Yes outside development | Lax | Staff session per host; all of one sign-in's sessions form a **session family** joined by handoff (§12.4, ADR-047) |
 | `mk-device` (device token) | `admin.` (KDS) and `pos.` (terminal, ADR-031) | None | `/kds` on admin; `/` on pos | Yes | Yes outside development | Strict | Device identity, read only by server code, sent to the database as the `x-makola-device-token` header with the publishable key (ADR-056) |
-| `mk_preview_app` | preview deployments only | None | `/` | Yes | Yes | Lax | Preview app selector (DOMAIN §7.5) |
+| `mk_preview_app` | preview deployments only | None | `/` | Yes | Yes | Lax | Preview app selector (DOMAIN §2) |
 
 Why every session cookie is HttpOnly:
 - **Customer sites** use Supabase **only from the server**: Server Components, Server Actions and route handlers. No browser Supabase client holds a customer session. Tracking and order pages poll through the server.
@@ -228,7 +232,7 @@ The hardening rules:
 
 ### 7.4 Redirect and callback safety
 - `redirectTo` for auth emails is always `getAppUrl(currentApp, "/auth/confirm")`, where `currentApp` comes from the resolved host. Customer emails return to the customer site that sent them (the main site, `kitchen.` or `store.`); staff accounts receive no auth emails.
-- The `next` parameter after sign-in must be a relative path that starts with `/` and not `//`, with no backslashes and no scheme. Anything else becomes `/`.
+- The `next` parameter after sign-in must be a relative path that starts with `/` and not `//`, with no backslashes and no scheme. A path whose dot segments resolve to `//host` (such as `/.//evil.example`) is refused too (fixed 2026-12-22). Anything else becomes `/`.
 - **Continue with Google (ADR-055):** server-side PKCE only. The code verifier and the return path sit in HttpOnly cookies, and the callback (`/auth/callback` on customer hosts) puts the session in `mk-cust`; no token is ever in a URL or browser storage. Staff accounts are signed out and refused. A callback without the verifier cookie fails (e2e).
 - Clearing session cookies never passes the `name` option to `cookies().set`: it renamed every chunk (`mk-cust.0`, `mk-cust.1`) to the base name, and a large session survived sign-out (fixed 2026-12-20; e2e).
 - Supabase redirect allowlists list exact URLs per environment ([DOMAIN_AND_ENVIRONMENT_SETUP.md §5](DOMAIN_AND_ENVIRONMENT_SETUP.md#5-supabase-configuration)).
@@ -247,7 +251,7 @@ Built in M3.8 (ADR-077). Headers on every host:
   - Stripe only on the Pay page `/orders/<ref>/pay` of a customer host: `js.stripe.com` (script and frame), `hooks.stripe.com` (frame), `api.stripe.com` (connect), `*.stripe.com` (images);
   - Turnstile (`challenges.cloudflare.com`) only on customer hosts, and only when both Turnstile keys are set;
   - `form-action 'self'`, plus the admin and POS origins on staff hosts (the handoff, §12.4), plus the Supabase origin and `accounts.google.com` on customer hosts when Google sign-in is on;
-  - `frame-src 'none'` except Stripe's frames on the Pay page and Turnstile's when on; `frame-ancestors 'none'`, `base-uri 'none'`, `object-src 'none'`, `upgrade-insecure-requests` over HTTPS;
+  - `frame-src 'none'` except Stripe's frames on the Pay page, Turnstile's when on, and `www.google.com` on the main site only, for the map window (no key, sandboxed, no referrer; loaded only when a visitor opens it); `frame-ancestors 'none'`, `base-uri 'none'`, `object-src 'none'`, `upgrade-insecure-requests` over HTTPS;
   - `report-uri /api/csp-report`: the endpoint logs `csp-violation` with the directive, the blocked origin and the path (tokens scrubbed), stores nothing, and refuses bodies over 16 KB.
 - **`Strict-Transport-Security: max-age=63072000`** (production).
 - **`X-Content-Type-Options: nosniff`**, **`Referrer-Policy: strict-origin-when-cross-origin`**, **`X-Frame-Options: DENY`**.
@@ -262,8 +266,8 @@ Because of the nonce, **every page renders per request**: the root layouts call 
 
 | Actor | Method |
 |---|---|
-| Customer | Email + password on `kitchen.` / `store.` (shared session); Continue with Google when switched on (ADR-055). Sign-in throttled per email and per network address, sign-up and reset per email and address (ADR-077). Turnstile on sign-up and guest checkout, built and switched off. Magic links and phone OTP later. |
-| Kitchen staff and managers | **Username + password** at `admin.makolamarketplace.com/sign-in`. Throttled. |
+| Customer | Email + password on `kitchen.` / `store.` (shared session); Continue with Google when switched on (ADR-055). Sign-in throttled per email and per network address, sign-up and reset per email and address (ADR-077). Turnstile on sign-in, sign-up, password reset and guest checkout, on for launch (ADR-081; below). Magic links and phone OTP later. |
+| Kitchen staff and managers | **Username + password** at `admin.makolamarketplace.com/sign-in`. Throttled (below). No Turnstile widget: a till must not depend on Cloudflare. |
 | Managers, location managers, platform admins | Password + TOTP MFA (`aal2`) required before any MFA-marked permission counts. Enrolment is forced at first sign-in for those roles. |
 | Cashiers (POS v1, ADR-013 accepted) | **Username + password** on `pos.`. Session capped at 12 h. A 10-minute idle lock requires the password again. Phase 6 adds PIN unlock and cashier switching. |
 | POS terminal (ADR-031, proposed) | Paired once as a `pos_terminal` device; the httpOnly cookie identifies the station. It does not replace staff sign-in. |
@@ -272,25 +276,45 @@ Because of the nonce, **every page renders per request**: the root layouts call 
 
 **Username sign-in** does not reveal whether a username exists: the response is uniform and padded to at least 900 ms, the same pattern as the reference app. Throttling is per username and per IP hash, stored in `private.login_attempts`.
 
+**Staff throttle (`private.login_throttled`, 0059, ADR-081).** Sign-in, the till unlock and manager approval share it:
+- An address the person has signed in from in the last 30 days is **known**. It gets its own five wrong tries in 15 minutes, counted since its own last success, and its tries count against nobody else.
+- Every other address shares one limit: five wrong tries for that username in 15 minutes. A success elsewhere does not reset it, so a busy till gives a guesser no extra tries.
+- One address, any username: 20 wrong tries in 15 minutes.
+- So an outsider who knows a username can no longer lock that person out or keep their till locked (the rule before 0059). Limits of the rule: R-76.
+
+**Password calls reach Supabase Auth only from the server (ADR-081).**
+- Supabase Auth has **CAPTCHA protection** on (Turnstile), locally and hosted. It refuses a password sign-in, a sign-up or a password reset that carries only the publishable key and no valid Turnstile token (`captcha_failed`). Session refresh and email-link verification are not affected.
+- The app makes those calls with the server key, through `passwordSignIn`, `signUpWithPassword` and `sendPasswordResetEmail` in `packages/database/src/admin.ts`. A request with the server key passes without a token. Each call uses its own client, dropped afterwards, so a session never stays on a client that holds the server key. The caller applies its throttle first and still checks the account type before any cookie is set.
+- So the app's throttles, and its Turnstile check, cannot be skipped by calling Supabase Auth directly. Before this, R-38's app-side throttle could be.
+- **Turnstile** runs on customer sign-in, sign-up, password reset and guest checkout; the server verifies the token before it tries a password, creates an account, sends an email or places a guest order. The widget asks for a new token after every server answer, because a token works once. Staff flows have no widget.
+- Locally and in CI the secret is Cloudflare's test secret that refuses every token, so the sign-in tests prove no path depends on a token. **No test, script or helper may call `auth.signInWithPassword`, sign-up or reset with the publishable key.**
+- A guest order is not a Supabase Auth call: `api.place_order` can still be called directly (R-66).
+
 **Staff session cap.**
 - Staff permissions count only while the JWT's session belongs to a live session family that started less than 12 hours ago (ADR-047, §12.4; before M1.8 the session's own `created_at`). `private.staff_session_is_fresh()` enforces this inside `my_grants()`, so direct API calls are covered.
 - The app signs staff out at the cap and applies the POS idle lock.
 - Customer sessions follow the project's normal refresh policy. The project-wide session time-box is **not** used, because it would also log customers out (review F-26).
 
 **Staff invitations (built, ADR-073).** The admin's request does the following:
-1. `api.check_new_staff` validates username, name and roles with the admin's session;
+1. `api.check_new_staff` validates username, name, details and roles with the admin's session;
 2. the server creates the auth user with the secret key (`createStaffAuthUser`): the synthetic login address, `app_metadata.account_type = 'staff'`, a generated temporary password;
 3. `api.create_staff_member`, with the admin's session, verifies that account and creates the `staff_members` row (`invited`, `must_change_password`) and its roles; on failure the unused auth user is deleted;
 4. the admin sees the temporary password once. It is never stored or emailed.
 
+**Staff details (built, ADR-086).** Email, phone and work details are seen by the admin and by managers for their own staff. Emergency contact, date of birth, address and private notes are returned only to the admin with two-step sign-in. They are kept in `private.staff_details`, which no session can read; the audit log records which details changed, not their values. ID numbers and bank details are not collected.
+
 The staff member changes the password at first sign-in (`must_change_password`): until then `my_grants()` is empty and every staff page redirects to the change. The change goes through the employee's own session, so it keeps that session; `api.staff_password_changed` (service role) clears the flag. MFA enrolment follows for privileged roles. Staff accounts receive no auth emails.
+
+**The first admin of a new project (0057, ADR-081).** `scripts/create-first-admin.mjs`, run once from the owner's PC, asks for the project's secret key (typed hidden, never stored), creates the sign-in account through the Auth admin API and calls `api.create_first_admin`. That function runs only for the secret key and only while no staff member has signed in; it uses the same checks as an invitation and writes `staff.first_admin_created` to the audit log. It prints a temporary password once. From the first sign-in on, every account is made in Admin → Staff ([DOMAIN §7.8 and §7.10](DOMAIN_AND_ENVIRONMENT_SETUP.md#78-staging)).
+
+**Reset two-step sign-in (0061, ADR-081).** For a lost or replaced phone. In Admin → Staff, on an employee who has an authenticator, an admin (`staff.manage` + MFA) chooses "Reset two-step sign-in". `api.begin_staff_mfa_reset` checks the admin's own session, refuses the admin's own account, ends all of the employee's sessions and writes `staff.mfa_reset`; the server then removes the authenticator through the Auth admin API (`removeStaffMfaFactors`). The employee sets one up again at the next sign-in when their permissions need it. The password is not changed: after a stolen phone the admin also resets the password. The only admin losing their phone is fixed in the Supabase dashboard (R-75).
 
 **Device authentication.** Pairing codes, token hashing, rotation, revocation and capability checks: ADR-027 and [hardware doc §5](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#5-device-registration-and-authentication). Devices never receive a Supabase session, the secret key, or table access.
 
 ## 9. Secrets management
 
-- Secrets live only in `.env.local` (development) and Vercel encrypted environment variables (staging and production).
-- `SUPABASE_SECRET_KEY` is imported only by `packages/database/src/admin.ts`. That file starts with `import "server-only"` and exports named functions (`createStaffAuthUser`, `setStaffPassword`, `recordStaffPasswordChanged`, `deleteStorageObject`, `applyPaymentEvent`, …), not a client.
+- Secrets live only in `.env.local` (development), Vercel encrypted environment variables (the app, staging and production) and GitHub repository secrets (the `Deploy` workflow: the Supabase access token, the Vercel token, the SMTP account, the Turnstile secret and the order-email secrets; [DOMAIN §4](DOMAIN_AND_ENVIRONMENT_SETUP.md#4-environment-variables-and-secrets)). A non-development build fails without a valid Supabase URL, publishable key and secret key.
+- `SUPABASE_SECRET_KEY` is imported only by `packages/database/src/admin.ts`. That file starts with `import "server-only"` and exports named functions (`createStaffAuthUser`, `setStaffPassword`, `recordStaffPasswordChanged`, `passwordSignIn`, `signUpWithPassword`, `sendPasswordResetEmail`, `removeStaffMfaFactors`, `deleteStorageObject`, `applyPaymentEvent`, …), not a client.
 - **Order emails (ADR-053):** the `notify-outbox` Edge Function holds the SMTP credentials and its shared secret `NOTIFY_CRON_SECRET` as function secrets (`supabase/functions/.env` locally, gitignored). It answers only a POST carrying that secret (constant-time check, otherwise 404). pg_cron reads the URL and secret from Vault. `api.claim_notifications` and `api.complete_notification` are executable by `service_role` only (pgTAP). The outbox stores no guest token, only its hash.
 - The **Local Bridge and KDS hold no Supabase secret**. They use the public publishable key plus their own device token.
 - Device tokens and pairing codes are high-entropy and stored only as SHA-256 hashes, so no server-side signing secret is needed for them.
@@ -316,6 +340,7 @@ The staff member changes the password at first sign-in (`must_change_password`):
 - **Access matrix** (pgTAP `25_launch_readiness`, M3.8): the exact tables anon may read, those only signed-in users may read, those no API role reads; the `api` functions anon may call and those only the server may call; no grant on any `private`, `sync` or `api` table; every view runs with the caller's rights; a customer reads only their own orders, customer row and payments. A new table or function fails the test until it is added on purpose.
 - **Rate limits under load** (`pnpm load:rate-limits`, CI): 40 parallel tries against each sign-in, sign-up, reset and pairing limit; none may let through more than its limit (ADR-077, 0050). Order limits: pgTAP `26`.
 - **CSP and accessibility** (Playwright `security` and `a11y` projects): no CSP violation on the main pages; axe (WCAG 2.2 AA) on the main customer and staff screens.
+- **Deploy checks (ADR-081):** `/api/health` reports `server` ("down" when the secret key is missing or refused, so nobody could sign in) and `turnstile` ("on" when both Turnstile keys are set). The `Deploy` smoke test fails unless every host answers with the deployed commit, `server: ok` and `turnstile: on`. `e2e/security.spec.ts` proves that Supabase Auth refuses a direct password sign-in, sign-up and reset; pgTAP `30` to `33` cover the first admin, the column grants, the lockout rule, the retention jobs, sales tax and the authenticator reset.
 - **Pre-launch review (M3.8, 2026-12-21):** done for the web platform: RLS and grants (access matrix above), dependency audit (`pnpm audit`: no known vulnerabilities), CSP, rate limits (four found not to hold under parallel requests and fixed in 0050; order limits found missing and added in 0051), pairing (R-50 fixed: a code of the wrong kind is refused before it is used; the platform-wide pairing limit is R-65). Device pairing and the bridge are reviewed again before the bridge pilot.
 
 ## 11. Security of the Local Operations Server (ADR-044; approved, built after K1)
@@ -354,12 +379,12 @@ This section is the specification. M1.8 builds the cloud part and Phase L the lo
 
 **Built in M1.8 (2026-12-20):** migration `0010_staff_identity`, `@makola/auth`, the sign-in, MFA, selector and handoff routes on both staff hosts, and customer sign-in on `kitchen.` and `store.`. Where the build differs from the first draft of this section, the text below describes the build. Not built yet, with the milestone that brings it:
 - the first-sign-in password change, staff invitations, the individual-grant API and the default-workspace screen: built in M3.3 (ADR-073);
-- custom roles and the Roles and permissions page: later (FR-A-03);
+- custom roles and the Roles and permissions page: built on 2026-12-22 (FR-A-03, ADR-082);
 - manager approval with TOTP: when the first MFA-approvable action reaches the till (R-54); the password approval UI is built (M2.8, ADR-062);
 - the POS idle lock: built in M2.7 (ADR-058, enforced by the database);
 - `app_unavailable` and `offline_unavailable` workspace states: Phase L (the health check built in M3.8 reports the database and jobs, not per-app availability);
 - the CSP `form-action` restriction on the handoff page: built in M3.8 (§7.6);
-- Turnstile on customer sign-up and guest checkout: built and switched off (ADR-077); turned on with two environment variables when bot traffic appears. Customer magic-link sign-in: when demand appears.
+- Turnstile on customer sign-in, sign-up, password reset and guest checkout: on for launch, with CAPTCHA protection at Supabase Auth (ADR-081, §8). Customer magic-link sign-in: when demand appears.
 
 ### 12.1 Applications and entry points
 
@@ -367,7 +392,7 @@ This section is the specification. M1.8 builds the cloud part and Phase L the lo
 |---|---|---|
 | `admin.makolamarketplace.com` | Staff | `/sign-in`. Every management module is a path: `/kitchen`, `/store`, `/platform`, `/location`, later `/procurement`, `/receiving`, `/assets`, `/maintenance` |
 | `pos.makolamarketplace.com` | Staff | `/sign-in` |
-| `kitchen.makolamarketplace.com`, `store.makolamarketplace.com` | **Customers only** (ADR-040, ADR-042) | A "Staff sign-in" link to `getAppUrl("admin", "/sign-in")`. No staff page, staff cookie or staff API is ever served on these hosts (Q-34) |
+| `kitchen.makolamarketplace.com`, `store.makolamarketplace.com` | **Customers only** (ADR-040, ADR-042) | None: customer sites do not link to staff sign-in (owner request, 2026-12-22); staff open `admin.` or `pos.` directly. No staff page, staff cookie or staff API is ever served on these hosts (Q-34) |
 | Location hosts (Phase L) | Staff | `/sign-in` on `pos.<site>.<ops-domain>` and `admin.<site>.<ops-domain>` |
 
 Both staff sign-in pages use the same component and server code (`@makola/auth`). Signing in on either one signs the employee in to every staff application they are authorized for (§12.4).
@@ -382,7 +407,7 @@ A **workspace** is a destination defined in the registry (`@makola/config/worksp
 | `admin.dashboard` | `admin.` `/` (cross-division dashboard) | `admin.access` + `orders.view.all` | location |
 | `admin.kitchen` | `admin.` `/kitchen` | `admin.access` + any of `catalogue.view`, `orders.view`, `reports.view`, `settings.view`, `staff.view` at a Kitchen outlet | outlet |
 | ~~`admin.kitchen.kds`~~ | ~~`admin.` `/kitchen/kds`~~ (live in M2.6, **removed** by migration 0024, ADR-059: the board runs only on paired screens; Kitchen displays are set up with `admin.location`) | — | — |
-| `admin.store` | `admin.` `/store` (Phase 5; placeholder now) | as `admin.kitchen`, for a Store outlet | outlet |
+| `admin.store` | `admin.` `/store/…` (M5.1) | as `admin.kitchen`, for a Store outlet | outlet |
 | `admin.location` | `admin.` `/location` (devices, printing) | `admin.access` + `devices.view` or `print.view` | location |
 | `admin.platform` | `admin.` `/platform` | `admin.access` + `platform.manage` | — |
 | `admin.procurement`, `admin.receiving`, `admin.assets`, `admin.maintenance` | `admin.` paths | `admin.access` + the module's permissions (defined with the module, Q-33; not in the registry yet) | location |
@@ -394,7 +419,7 @@ Examples from the brief:
 | Employee | Holds | Lands on |
 |---|---|---|
 | Kitchen cashier | `cashier@kitchen` | `pos.register` (Kitchen) directly: their only workspace |
-| Kitchen manager | `division_manager@kitchen` | `admin.kitchen` (Admin opens on its first module they may use); with a POS role too, still Admin unless their default says otherwise |
+| Kitchen manager | `division_manager@kitchen` | `admin.kitchen` (Admin opens on its first module they may use); on a paired till, `pos.register` (ADR-087) |
 | Store cashier | `cashier@store` | `pos.register` (Store); `admin.store` too if also given Store staff duties |
 | Procurement officer, receiving clerk, asset manager | The module roles (when specified) | `admin.procurement`, `admin.receiving`, `admin.assets` |
 | General manager | `location_manager` + `division_manager` in both divisions | `admin.dashboard` (their default) |
@@ -404,7 +429,7 @@ Examples from the brief:
 
 ### 12.3 Redirect after sign-in
 
-1. If `next` is a safe relative path on **this** host (§7.4) and the caller may open it, go there.
+1. If `next` is a safe relative path on **this** host (§7.4) and the caller may open it, go there. Then, on a **paired till** (`pos.` with a device cookie), the register opens for anyone who may use it, a manager included, before any default (ADR-087).
 2. Otherwise go to the **default** workspace if it is still authorized and available.
 3. Otherwise open the first **application the caller's roles open**, **Makola Admin before Makola POS** (ADR-050, ADR-059). Access that comes only from an individual grant (`staff_permission_grants`) never decides the landing: a cashier given a receiving grant lands on the POS and finds Admin in the app switcher (`via_role` in `api.my_workspaces()`, migration 0027). With nothing from roles, the first application they may open at all. Each opens on its entry workspace: the default if it belongs to that application, else its first available workspace in registry order (Admin: the dashboard, then the modules). Administrators therefore land on the Admin dashboard, never on a selection screen.
    "Continue" on the sign-in page (already signed in) and on the two-step page (already verified) runs this same landing (ADR-060); only the 403 page links to Choose an app.
@@ -511,7 +536,7 @@ See [OFFLINE_FIRST §13.3–13.4](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHIT
   - sign in once on `admin.`, then switch to `pos.` with no credential prompt;
   - sign-out on `pos.` signs out `admin.` too;
   - a cashier lands directly on the register; an employee with Admin and the POS lands in Admin and sees the app switcher; an employee with one application sees no switcher, and the Admin sidebar shows only the modules they may open;
-  - a Kitchen manager cannot open `/store`, `/platform` or `pos.` (403 page, not only a hidden link);
+  - a Kitchen manager cannot open `/store`, `/platform` or the Store's register (403 page, not only a hidden link); Kitchen staff cannot open `pos.` at all;
   - a handoff POST from a customer host or a foreign origin is refused;
   - a replayed handoff secret is refused;
   - no `mk-staff` cookie is ever set on `kitchen.` or `store.`;

@@ -10,8 +10,15 @@ import {
   isStaffClaims,
   type MakolaClaims,
 } from "@makola/auth/server";
-import { beginCustomerAuth, finishCustomerAuth } from "@makola/database/admin";
-import { verifyTurnstile } from "@/lib/security/turnstile";
+import {
+  beginCustomerAuth,
+  endPasswordSession,
+  finishCustomerAuth,
+  passwordSignIn,
+  sendPasswordResetEmail,
+  signUpWithPassword,
+} from "@makola/database/admin";
+import { TURNSTILE_MESSAGE, verifyTurnstile } from "@/lib/security/turnstile";
 import { currentCustomerApp, requireCustomer } from "./customer";
 import { clientIpHash, emailHash, padResponse } from "./request";
 
@@ -50,6 +57,9 @@ export async function signInCustomer(_previous: CustomerFormState, form: FormDat
     await padResponse(started, 400);
     return { error: INCORRECT, field: "password", email };
   }
+  if ((await verifyTurnstile(form.get("cf-turnstile-response"))) !== "ok") {
+    return { error: TURNSTILE_MESSAGE, field: "password", email };
+  }
 
   const attempt = await beginCustomerAuth("sign_in", emailHash(email), await clientIpHash());
   if (!attempt.allowed) {
@@ -58,19 +68,19 @@ export async function signInCustomer(_previous: CustomerFormState, form: FormDat
   }
 
   // Sign in without cookies first, so a staff account never gets a customer cookie.
-  const ephemeral = createEphemeralClient();
-  const { data, error } = await ephemeral.auth.signInWithPassword({ email, password });
-  await finishCustomerAuth(attempt.attemptId, !error && Boolean(data.session));
-  if (error || !data.session) return { error: INCORRECT, field: "password", email };
-  const { data: verified } = await ephemeral.auth.getClaims(data.session.access_token);
+  // The check goes through the server key (ADR-081), so it works with CAPTCHA on.
+  const session = await passwordSignIn(email, password);
+  await finishCustomerAuth(attempt.attemptId, Boolean(session));
+  if (!session) return { error: INCORRECT, field: "password", email };
+  const { data: verified } = await createEphemeralClient().auth.getClaims(session.accessToken);
   if (isStaffClaims((verified?.claims ?? null) as MakolaClaims | null)) {
-    await ephemeral.auth.signOut({ scope: "local" });
+    await endPasswordSession(session.accessToken);
     return { error: INCORRECT, field: "password", email };
   }
   const client = await createSessionClient("customer");
   const { error: storeError } = await client.auth.setSession({
-    access_token: data.session.access_token,
-    refresh_token: data.session.refresh_token,
+    access_token: session.accessToken,
+    refresh_token: session.refreshToken,
   });
   if (storeError) return { error: "Something went wrong. Try again.", field: "password", email };
   redirect(next ?? "/account");
@@ -89,26 +99,31 @@ export async function signUpCustomer(_previous: CustomerFormState, form: FormDat
   }
   if (password.length < 8) return { error: "Use at least 8 characters.", field: "password" };
   if ((await verifyTurnstile(form.get("cf-turnstile-response"))) !== "ok") {
-    return { error: "We could not check you are not a robot. Try again.", field: "password" };
+    return { error: TURNSTILE_MESSAGE, field: "password" };
   }
   // Each sign-up sends an email: limit them per address and per connection (R-38).
   if (!(await beginCustomerAuth("sign_up", emailHash(email), await clientIpHash())).allowed) {
     return { error: SIGN_UP_THROTTLED, field: "password" };
   }
 
-  const client = await createSessionClient("customer");
-  const { data, error } = await client.auth.signUp({
+  const created = await signUpWithPassword({
     email,
     password,
-    options: {
-      emailRedirectTo: getAppUrl(app, "/auth/confirm"),
-      data: { display_name: name },
-    },
+    displayName: name,
+    emailRedirectTo: getAppUrl(app, "/auth/confirm"),
   });
-  if (error) {
+  if (!created.ok) {
     return { error: "Could not create the account. Try signing in.", field: "email" };
   }
-  if (data.session) redirect("/account");
+  // Only where email confirmation is off (local development): signed in at once.
+  if (created.session) {
+    const client = await createSessionClient("customer");
+    const { error: storeError } = await client.auth.setSession({
+      access_token: created.session.accessToken,
+      refresh_token: created.session.refreshToken,
+    });
+    if (!storeError) redirect("/account");
+  }
   return { message: `We sent a confirmation link to ${email}. Open it to finish creating your account.` };
 }
 
@@ -118,12 +133,16 @@ export async function requestPasswordReset(_previous: CustomerFormState, form: F
   const started = Date.now();
   // Staff accounts never receive auth email (synthetic addresses, ADR-040).
   // Throttled requests get the same answer, so the limit reveals nothing (R-38).
+  if (EMAIL.test(email) && (await verifyTurnstile(form.get("cf-turnstile-response"))) !== "ok") {
+    await padResponse(started, 600);
+    return { error: TURNSTILE_MESSAGE, field: "email" };
+  }
   if (
     EMAIL.test(email) &&
     !isStaffLoginEmail(email, readPublicEnv()) &&
     (await beginCustomerAuth("reset", emailHash(email), await clientIpHash())).allowed
   ) {
-    await createEphemeralClient().auth.resetPasswordForEmail(email, { redirectTo: getAppUrl(app, "/auth/confirm") });
+    await sendPasswordResetEmail(email, getAppUrl(app, "/auth/confirm"));
   }
   await padResponse(started, 600);
   return { message: "If an account uses that address, we have sent it a link to choose a new password." };

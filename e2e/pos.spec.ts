@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { DEV_PASSWORD, openAllDay, resetThrottling, signInStaff, sql } from "./auth-helpers";
+import { DEV_PASSWORD, openAllDay, resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
 
 /**
@@ -86,7 +86,7 @@ test("a device that is not a till cannot sell; a till pairs with its own code on
   await page.goto(`${origin("pos")}/`);
   await expect(page.getByRole("heading", { name: "This device is not a till" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Enter a pairing code" }).click();
+  await page.getByRole("button", { name: "Enter till code" }).click();
   await expect(page).toHaveURL(`${origin("pos")}/pair`);
   await page.getByLabel("Pairing code").fill(await deviceCode("kds_display", `Wrong ${stamp}`));
   await page.getByRole("button", { name: "Pair till" }).click();
@@ -108,6 +108,60 @@ test("a device that is not a till cannot sell; a till pairs with its own code on
 });
 
 let mixed: { id: string; number: string };
+
+test("goat meat is sold by weight: the weight is typed, priced per lb and taken off the stock", async () => {
+  const page = till.page;
+  const goat = `where variant_id = '${id("c0031")}'`;
+  const onHand = async () => Number((await sql(`select on_hand from public.inventory_levels ${goat}`)).rows[0].on_hand);
+  const before = await onHand();
+  const tile = page.getByRole("button", { name: /Goat Meat.*\/ lb/ });
+  await expect(tile).toContainText("$8.99/ lb");
+  await tile.click();
+  const dialog = page.getByRole("dialog", { name: "Goat Meat" });
+  const weight = dialog.getByLabel("Weight");
+  // The scale's number is all there is to type, so the box is ready for it.
+  await expect(weight).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Enter the weight" })).toBeDisabled();
+  await weight.fill("999");
+  await expect(dialog.getByText(/^Only [\d.]+ lb left\.$/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /^Add to Order/ })).toBeDisabled();
+  await weight.fill("1.53");
+  await weight.press("Enter");
+  await expect(dialog).toBeHidden();
+
+  // A wrong weight is corrected from the cart.
+  const cart = page.getByRole("region", { name: "Order Cart (1)" });
+  await cart.getByRole("button", { name: "Weight of Goat Meat, 1.53 lb" }).click();
+  await expect(weight).toHaveValue("1.53");
+  await weight.fill("1.35");
+  await dialog.getByRole("button", { name: "Update Order · $12.14" }).click();
+  await expect(cart).toContainText("$8.99 / lb");
+  await expect(cart.getByRole("button", { name: "Weight of Goat Meat, 1.35 lb" })).toBeVisible();
+
+  await page.getByRole("button", { name: /^Checkout/ }).click();
+  await page.getByRole("button", { name: /^Place Order/ }).click();
+  await expect(page.getByRole("heading", { name: "Order sent" })).toBeVisible();
+  const { rows } = await sql(
+    `select i.quantity::float as quantity, i.unit_of_measure::text as unit, i.line_subtotal_cents::int as cents
+     from public.order_items i
+     join public.fulfillment_groups g on g.id = i.fulfillment_group_id
+     join public.orders o on o.id = g.order_id
+     join public.devices d on d.id = o.pos_device_id and d.name = $1
+     where i.variant_id = $2`,
+    [`Till ${stamp}`, id("c0031")],
+  );
+  expect(rows).toEqual([{ quantity: 1.35, unit: "lb", cents: 1214 }]);
+  expect(await onHand()).toBeCloseTo(before - 1.35, 3);
+
+  // Orders says the weight, not a count.
+  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  await page
+    .getByRole("button", { name: /Walk-in.*\$12\.14/ })
+    .first()
+    .click();
+  await expect(page.getByRole("listitem").filter({ hasText: "1.35 lb Goat Meat" }).last()).toContainText("$12.14");
+  await page.getByRole("button", { name: "Close orders" }).click();
+});
 
 test("one mixed order: one number, a Kitchen and a Store group, and the Kitchen part on the KDS", async () => {
   const page = till.page;
@@ -313,4 +367,33 @@ test("after the idle minutes the register locks; only the cashier's password ope
   // The cart was kept under the lock, and the server quotes it again.
   await expect(page.getByRole("region", { name: /Order Cart/ })).toContainText("Bottled Water");
   await expect(page.getByRole("button", { name: /^Checkout/ })).toBeEnabled();
+});
+
+test("a manager signs in on a till and stays on it, with their own division's items (ADR-087)", async () => {
+  // `smanager`, whom `store-admin` uses too: never run the two at once.
+  const clearAuthenticator = () =>
+    sql(
+      "delete from auth.mfa_factors where user_id = (select auth_user_id from public.staff_members where username = 'smanager')",
+    );
+  const page = till.page;
+  await signOut(page, "Abena Supervisor");
+  await clearAuthenticator();
+  try {
+    await signInStaff(page, "pos", "smanager");
+    await expect(page).toHaveURL(/\/mfa/);
+    await page.getByRole("button", { name: "Set up authenticator app" }).click();
+    const secret = (await page
+      .locator("span", { hasText: /^[A-Z2-7]{16,}$/ })
+      .first()
+      .textContent())!.trim();
+    await page.getByLabel("Authenticator code").fill(totp(secret));
+    await page.getByRole("button", { name: "Verify" }).click();
+    // Admin is theirs too, but this is a till: the register opens.
+    await expect(page).toHaveURL(`${origin("pos")}/?division=store`);
+    await expect(page.getByRole("heading", { name: "All items" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Goya Sweet Plantain/ }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /Jollof Rice/ })).toHaveCount(0);
+  } finally {
+    await clearAuthenticator();
+  }
 });

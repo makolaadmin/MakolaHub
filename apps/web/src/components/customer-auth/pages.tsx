@@ -13,7 +13,7 @@ import { turnstileSiteKey } from "@/lib/security/turnstile";
 /**
  * Customer account pages shared by the main site, `kitchen.` and `store.`
  * (ADR-040, ADR-051). Staff never
- * sign in here: the link sends them to the staff sign-in on `admin.` (Q-34).
+ * sign in here, and these screens do not mention staff (owner request, 2026-12-22).
  */
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -46,14 +46,11 @@ export async function CustomerSignInPage({ searchParams }: { searchParams: Searc
         <Notice tone="warn">Google sign-in did not finish. Try again, or sign in with your email.</Notice>
       ) : null}
       <GoogleButton next={next} />
-      <SignInForm next={next} />
+      <SignInForm next={next} turnstileSiteKey={turnstileSiteKey()} />
       <p className={styles.links}>
         <a href="/forgot-password">Forgot your password?</a>
         <span>
           New here? <a href="/sign-up">Create an account</a>
-        </span>
-        <span>
-          Makola staff? <a href={getAppUrl("admin", "/sign-in")}>Staff sign-in</a>
         </span>
       </p>
     </AuthCard>
@@ -83,7 +80,7 @@ export async function CustomerSignUpPage() {
 export async function CustomerForgotPasswordPage() {
   return (
     <AuthCard site={await siteLabel()} title="Reset your password">
-      <ForgotPasswordForm />
+      <ForgotPasswordForm turnstileSiteKey={turnstileSiteKey()} />
       <p className={styles.links}>
         <a href="/sign-in">Back to sign-in</a>
       </p>
@@ -104,7 +101,7 @@ export async function CustomerAccountPage({ searchParams }: { searchParams: Sear
         <dd>{customer.email ?? "—"}</dd>
       </dl>
       <YourPoints programs={await myRewards(customer.client)} />
-      <RecentOrders orders={await recentOrders(customer.client)} />
+      <RecentOrders orders={await recentOrders(customer.client)} app={await currentCustomerApp()} />
       <p className={styles.links}>
         <a href="/account/password">Change password</a>
         <span>{ALSO_WORKS[await currentCustomerApp()]}</span>
@@ -229,7 +226,13 @@ const ORDER_STATUS: Record<string, string> = {
 };
 
 /** FR-C-48: the latest orders, each linking to its tracking page on the Kitchen site. */
-function RecentOrders({ orders }: { orders: OrderSummary[] }) {
+function RecentOrders({
+  orders,
+  app,
+}: {
+  orders: OrderSummary[];
+  app: Awaited<ReturnType<typeof currentCustomerApp>>;
+}) {
   const date = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
   const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
   return (
@@ -237,13 +240,14 @@ function RecentOrders({ orders }: { orders: OrderSummary[] }) {
       <h2 id="recent-orders">Recent orders</h2>
       {orders.length === 0 ? (
         <p className={styles.ordersEmpty}>
-          No orders yet. <a href={getAppUrl("kitchen")}>Order from the Kitchen</a>
+          No orders yet.{" "}
+          {app === "store" ? <a href="/">Shop groceries</a> : <a href={getAppUrl("kitchen")}>Order from the Kitchen</a>}
         </p>
       ) : (
         <ul>
           {orders.map((o) => (
             <li key={o.order_ref}>
-              <a href={getAppUrl("kitchen", `/orders/${encodeURIComponent(o.order_ref)}`)}>
+              <a href={getAppUrl("landing", `/orders/${encodeURIComponent(o.order_ref)}`)}>
                 <span>
                   <strong>Order {o.display_number}</strong>
                   <small>

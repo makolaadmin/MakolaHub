@@ -117,6 +117,22 @@ test("the heart saves a dish and the Favorites chip lists it", async ({ page }) 
   );
 });
 
+test("Account pressed before the site knows who is signed in still opens the modal", async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  const asked = page.waitForRequest((r) => r.url().endsWith("/api/me"));
+  await page.route("**/api/me", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${origin("kitchen")}/`);
+  await asked;
+  await page.getByRole("complementary").getByRole("link", { name: "Account", exact: true }).click();
+  answer();
+  await expect(page.getByRole("dialog", { name: "Sign in" })).toBeVisible();
+  await expect(page).toHaveURL(`${origin("kitchen")}/`);
+});
+
 test("signed out, Account opens sign-in as a modal over the menu (like the main site)", async ({ page, browser }) => {
   // An account to sign in with, made in its own browser.
   const email = `kmodal-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
@@ -141,15 +157,14 @@ test("signed out, Account opens sign-in as a modal over the menu (like the main 
   const dialog = page.getByRole("dialog", { name: "Sign in" });
   await expect(dialog).toBeVisible();
   await expect(page).toHaveURL(`${origin("kitchen")}/`);
-  await expect(dialog.getByRole("link", { name: "Staff sign-in" })).toHaveAttribute(
-    "href",
-    `${origin("admin")}/sign-in`,
-  );
+  // Customer sign-in never mentions staff (owner request, 2026-12-22).
+  await expect(dialog.getByText(/staff/i)).toHaveCount(0);
 
   // Google appears here exactly when the sign-in page shows it (MAKOLA_GOOGLE_SIGN_IN).
   const page2 = await page.context().newPage();
   await page2.goto(`${origin("kitchen")}/sign-in`);
   const onPage = await page2.getByRole("button", { name: "Continue with Google" }).count();
+  await expect(page2.getByText(/staff/i)).toHaveCount(0);
   await page2.close();
   await expect(dialog.getByRole("button", { name: "Continue with Google" })).toHaveCount(onPage);
 

@@ -2,6 +2,7 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import { getAppUrl } from "@makola/config";
 import { googleSignInEnabled } from "@/lib/auth/google-callback";
+import { turnstileSiteKey } from "@/lib/security/turnstile";
 import { business } from "@/app/landing/content";
 import { computeOpenStatus, zonedDayAndMinutes } from "@/app/landing/open-status";
 import {
@@ -14,10 +15,12 @@ import {
   type MenuBanner,
   type ModifierGroup,
 } from "@/lib/catalogue/catalogue";
+import type { DivisionCode } from "@/lib/catalogue/paths";
 import { KitchenRegister } from "./KitchenRegister";
+import type { KitchenLinks } from "./KitchenTopBar";
 
-/** Read once per request: the menu and the sidebar of every Kitchen page use it. */
-export const loadKitchenMenu = cache(async function load(): Promise<{
+/** Read once per request: the menu and the sidebar of every page of the site use it. */
+export const loadMenu = cache(async function load(division: DivisionCode): Promise<{
   items: CatalogueItem[];
   categories: CatalogueCategory[];
   groups: Record<string, ModifierGroup[]>;
@@ -25,11 +28,11 @@ export const loadKitchenMenu = cache(async function load(): Promise<{
 }> {
   try {
     const [items, categories, banners] = await Promise.all([
-      listDivisionCatalogue("kitchen"),
-      listCategories("kitchen"),
+      listDivisionCatalogue(division),
+      listCategories(division),
       // A banner problem never hides the menu.
-      listLiveBanners("kitchen").catch((error: unknown) => {
-        console.error("kitchen: banners unavailable", error);
+      listLiveBanners(division).catch((error: unknown) => {
+        console.error(`${division}: banners unavailable`, error);
         return [];
       }),
     ]);
@@ -38,12 +41,23 @@ export const loadKitchenMenu = cache(async function load(): Promise<{
   } catch (error) {
     // The page must render even if the catalogue cannot be read (it is also
     // prerendered at build time); it then shows an empty menu.
-    console.error("kitchen: catalogue unavailable", error);
+    console.error(`${division}: catalogue unavailable`, error);
     return { items: [], categories: [], groups: {}, banners: [] };
   }
 });
 
-/** Sidebar categories: only those with dishes on the menu. */
+/** The links and sign-in settings every page of the site needs. */
+export function shopLinks(division: DivisionCode): KitchenLinks {
+  return {
+    division,
+    marketplace: getAppUrl("landing"),
+    other: getAppUrl(division === "kitchen" ? "store" : "kitchen"),
+    googleSignIn: googleSignInEnabled(),
+    turnstileSiteKey: turnstileSiteKey(),
+  };
+}
+
+/** Sidebar categories: only those with products to show. */
 export function menuCategories(items: CatalogueItem[], categories: CatalogueCategory[]): CatalogueCategory[] {
   return categories.filter((c) => items.some((i) => i.categoryIds.includes(c.id)));
 }
@@ -51,10 +65,11 @@ export function menuCategories(items: CatalogueItem[], categories: CatalogueCate
 /**
  * The Kitchen customer menu (ADR-049, owner request 2026-12-20): the register
  * layout cashiers use on the POS (UI_UX §3.3) with the storefront sidebar
- * (UI_UX §5.4). `openSlug` opens that dish's options, for /menu/<slug> links.
+ * (UI_UX §5.4). The Store's site is the same with its own products (ADR-084).
+ * `openSlug` opens that item, for /menu/<slug> and /products/<slug> links.
  */
-export async function KitchenMenu({ openSlug }: { openSlug?: string }) {
-  const { items, categories, groups, banners } = await loadKitchenMenu();
+export async function KitchenMenu({ division = "kitchen", openSlug }: { division?: DivisionCode; openSlug?: string }) {
+  const { items, categories, groups, banners } = await loadMenu(division);
   if (openSlug && !items.some((i) => i.slug === openSlug)) notFound();
   const { day, minutes } = zonedDayAndMinutes(new Date(), business.timeZone);
   const status = computeOpenStatus(day, minutes);
@@ -66,12 +81,7 @@ export async function KitchenMenu({ openSlug }: { openSlug?: string }) {
       banners={banners}
       openSlug={openSlug ?? null}
       status={status}
-      links={{
-        marketplace: getAppUrl("landing"),
-        store: getAppUrl("store"),
-        staffSignIn: getAppUrl("admin", "/sign-in"),
-        googleSignIn: googleSignInEnabled(),
-      }}
+      links={shopLinks(division)}
     />
   );
 }

@@ -9,12 +9,13 @@ starts `pnpm start` for you, or reuses a server already running on port 3000.
 | `pnpm test:ui`           | `ui`                                       | The component gallery on `admin./_gallery` (M1.7): axe WCAG 2.2 AA in each design language, keyboard and screen-reader behaviour of every interactive primitive, and 404 on the other hosts                                                                                                                                                                  |
 | `pnpm test:auth`         | `auth`                                     | Sign-in and sessions (M1.8, SECURITY §12.9): landing after sign-in, the selector and the none-assigned screen, safe `next`, uniform errors, 403 pages, one sign-in across `admin.` and `pos.` and one sign-out for both, handoff refusals (customer or foreign `Origin`, replay), the realtime token, TOTP enrolment and challenge, the customer reset email |
 | `pnpm test:auth-cookies` | `auth-cookies-chrome`, `-edge`, `-firefox` | Cookie rules in three browsers (DOMAIN §3.8): one customer sign-in on `kitchen.` and `store.`, staff hosts ignore it, staff cookies host-only, all session cookies HttpOnly, staff cannot sign in on a customer site                                                                                                                                         |
-| `pnpm test:landing`      | `behaviour`, `video-*`                     | Landing page behaviour (UI_UX §2.3) and the hero video playing in Chromium, installed Chrome, installed Edge, Firefox and WebKit                                                                                                                                                                                                                             |
+| `pnpm test:landing`      | `behaviour`, `video-*`                     | Landing page behaviour (UI_UX §2.3), the Kitchen menu and checkout, the Store site (M5.2), and the hero video playing in Chromium, installed Chrome, installed Edge, Firefox and WebKit                                                                                                                                                                                                                             |
 | `pnpm test:visual`       | `visual`                                   | Retired for this app by ADR-049 (the landing page no longer reproduces the reference). Runs only with `MAKOLA_VISUAL_TARGET` pointing at the reference page; otherwise every test is skipped                                                                                                                                                                 |
 | `--project=security`     | `security`                                 | The enforced CSP (M3.8, ADR-077): headers and a fresh nonce per host, `form-action`, Stripe only on the Pay page, no CSP violation on the main customer and staff pages (collected across every navigation), the report endpoint, the legal pages and their links. Run it against a production build too (`MAKOLA_E2E_ROOT=localtest.me:3100` with `next build` and `next start --port 3100`), because `next dev` allows eval |
 | `--project=reports`      | `reports`                                  | Reports (M3.4, ADR-078) as `kmanager` with two-step sign-in: today's key figures, the Money card and the By item CSV equal the order tables; the chart by keyboard; axe on three tabs; a backwards range refused; `kstaff` refused |
 | `--project=promotions`  | `promotions`                               | Promotions (M3.5, ADR-079) as `kmanager` with two-step sign-in: an offer on one dish, a $5 promo code and a menu banner; the menu shows the banner and the offer; checkout applies the code; axe on the admin page and checkout; `kstaff` sees promotions read-only. Every row it makes is deleted |
 | `--project=stock`        | `stock`                                    | Stock and the audit log (M3.7, ADR-080) as `kmanager` and `admin` with two-step sign-in: a drink set to track stock is sold out on the menu, receiving brings it back, waste needs a reason, a count sets the figure, Adjustments lists the waste; the admin finds the receipt in the audit log and the manager cannot open it; axe. The `pos` project also adds items to an open order and finds the add-on ticket on the KDS. |
+| `--project=store-admin`  | `admin-store` | The Store in Admin (M5.1, ADR-083) as `smanager` with two-step sign-in: only the Store's pages (Kitchen pages refuse it, and the Kitchen's staff are refused the Store), packs with barcode and SKU, a taken code, search by scan, receiving stock, a product both divisions sell keeping its own price, an order the Kitchen never lists. |
 | `--project=a11y`         | `a11y`                                     | axe (WCAG 2.2 AA) on the main customer pages (with reduced motion, so nothing is mid-reveal) and on the staff sign-in and Kitchen pages as `kstaff` (M3.8) |
 | `pnpm test:e2e`          | all                                        | Everything above                                                                                                                                                                                                                                                                                                                                             |
 
@@ -51,6 +52,49 @@ nothing. Without `MAKOLA_VISUAL_TARGET` the spec always checks this app.
 The remaining differences come from the product and category photos, which this
 app serves through `next/image` (AVIF/WebP at quality 75) instead of the original
 JPEGs. Text, layout and header states match exactly.
+
+## In CI
+
+`.github/workflows/ci.yml` starts the local Supabase stack, writes `.env.local` from it,
+runs `pnpm check` and `pnpm build`, and then runs these projects against the
+**production build**, with **one worker** (the staff tests share the demo accounts and
+their two-step sign-in):
+
+`hosts`, `security`, `auth`, `behaviour`, `admin`, `kds`, `pos`, `settings`,
+`customers`, `staff`, `reports`, `promotions`, `stock`, `store-admin`, `a11y`, `ui`, `video-chromium`.
+
+**Never run two of these at the same time against one database.** `settings`, `stock`, `promotions`,
+`reports` and `pos` change the Kitchen's opening hours and put them back, and several reset the same
+account's authenticator. Side by side, one saves the other's temporary hours and the Kitchen stays open all
+day afterwards (pgTAP `01_business_structure` then fails).
+
+Not run in CI: `visual` (retired, ADR-049), the `auth-cookies-*` and other `video-*`
+projects (they need installed Chrome, Edge, Firefox or WebKit) and `payments`
+(they need Stripe test keys). Run locally the same way: add `--workers=1` when a run
+includes staff projects.
+
+A page compiled on first visit by the dev server can be slower than a test expects;
+a production build has no such delay. A test that acts before the page has hydrated
+retries the action (`expect(async () => { … }).toPass()`).
+
+## Sign-in in tests: CAPTCHA protection is on
+
+The local Supabase Auth has CAPTCHA protection on, with Cloudflare's test secret that
+refuses every token (`supabase/config.jsonc`, ADR-081). The app signs in, signs up and
+resets passwords with the server key, which passes; a call with only the publishable key
+is refused. So:
+
+- **No test, helper or script may call `auth.signInWithPassword`, `auth.signUp` or
+  `resetPasswordForEmail` with the publishable key.** Sign in through the app's own pages
+  (`e2e/auth-helpers.ts`).
+- Every sign-in test therefore proves that no sign-in path depends on a Turnstile token.
+- `security` has the opposite check: a direct password sign-in, sign-up and reset sent to
+  Supabase Auth are each refused with `captcha_failed`.
+
+Tests added with ADR-081: `settings` changes a sales tax rate as the admin and back, and
+shows a manager has no tax section; `staff` resets a manager's two-step sign-in, after
+which the manager sets up an authenticator again.
+
 
 ## Other environments
 

@@ -2,17 +2,8 @@
 
 import { useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import {
-  ArrowDown,
-  ArrowUp,
-  BadgePercent,
-  Eye,
-  GalleryHorizontal,
-  MoreVertical,
-  Plus,
-  TicketPercent,
-} from "lucide-react";
-import { Badge, Button, ConfirmDialog, Menu } from "@makola/ui";
+import { BadgePercent, Eye, GalleryHorizontal, MoreVertical, Plus, TicketPercent } from "lucide-react";
+import { Badge, Button, ConfirmDialog, Menu, type MenuEntry } from "@makola/ui";
 import {
   appliesText,
   codeLimitsText,
@@ -29,6 +20,7 @@ import {
 import { archivePromotion, moveBanner, setPromotionActive } from "@/lib/admin/promotion-actions";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
+import { useDivision } from "../useDivision";
 import { BannerPanel, CodePanel, OfferPanel } from "./PromotionPanels";
 import styles from "./promotions.module.css";
 
@@ -49,11 +41,14 @@ type Editing =
 /**
  * Promotions (M3.5, ADR-079, owner request: clean and clear). Three tabs in one card:
  * offers (automatic, on the menu), promo codes (typed at checkout or the till) and
- * menu banners (up to three). Each row has its state, an on/off switch and a menu;
- * one side panel creates or edits. Staff without promotions.manage see it read-only.
+ * menu banners (up to three). Each row has an on/off switch with its state, and a menu;
+ * one side panel creates or edits. The tabs share one set of columns and one smallest
+ * height, so switching tabs moves nothing (owner request, 2026-12-22). Staff without promotions.manage see it read-only.
  */
 export function PromotionsView({ promotions, initialTab }: { promotions: Promotions; initialTab: PromotionTab }) {
   const router = useRouter();
+  const { code, words } = useDivision();
+  const store = code === "store";
   const { flash, region } = useAdminFlash();
   const [tab, setTab] = useState<PromotionTab>(initialTab);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -108,24 +103,28 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
           : { kind: "banner", item: null },
     );
 
-  const onSwitch = (kind: Kind, id: string, name: string, isActive: boolean) => (
-    <input
-      type="checkbox"
-      role="switch"
-      className={adminStyles.toggle}
-      checked={switched[id] ?? isActive}
-      disabled={!canManage}
-      aria-label={`${name} on`}
-      onChange={(e) => toggle(kind, id, e.target.checked)}
-    />
+  const status = (kind: Kind, id: string, name: string, isActive: boolean, state: PromotionState) => (
+    <span className={styles.status}>
+      <input
+        type="checkbox"
+        role="switch"
+        className={adminStyles.toggle}
+        checked={switched[id] ?? isActive}
+        disabled={!canManage}
+        aria-label={`${name} on`}
+        onChange={(e) => toggle(kind, id, e.target.checked)}
+      />
+      <Badge tone={STATE_TONE[state]}>{STATE_LABEL[state]}</Badge>
+    </span>
   );
-  const actions = (name: string, open: () => void, kind: Kind, id: string) => (
+  const actions = (name: string, open: () => void, kind: Kind, id: string, order: readonly MenuEntry[] = []) => (
     <Menu
       label={`Actions for ${name}`}
       iconOnly
       trigger={<MoreVertical size={16} />}
       items={[
         { label: canManage ? "Edit" : "Open", onSelect: open },
+        ...(canManage ? order : []),
         ...(canManage
           ? [{ label: "Archive…", tone: "danger" as const, onSelect: () => setArchiving({ kind, id, name }) }]
           : []),
@@ -137,21 +136,15 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
   const counts: Record<PromotionTab, string> = {
     offers: String(promotions.offers.length),
     codes: String(promotions.codes.length),
-    banners: `${liveBanners}/3 on`,
+    banners: `${liveBanners}/3`,
   };
 
   return (
     <>
-      <header className={adminStyles.productsHead}>
-        <div>
-          <h1 className={adminStyles.productsTitle}>Promotions</h1>
-          <p className={adminStyles.productsCount}>
-            Offers price dishes on the menu and at the till. At checkout an order can also take one promo code or
-            points, never both.
-          </p>
-        </div>
+      <header className={`${adminStyles.productsHead} ${styles.head}`}>
+        <h1 className={adminStyles.productsTitle}>Promotions</h1>
         {canManage ? (
-          <Button variant="primary" onClick={newItem}>
+          <Button variant="primary" className={styles.newButton} onClick={newItem}>
             <Plus size={16} aria-hidden="true" /> New {current.noun}
           </Button>
         ) : (
@@ -179,35 +172,32 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
                 className={styles.tab}
                 onClick={() => chooseTab(t.key)}
               >
-                {t.label}
+                {t.key === "banners" && store ? "Banners" : t.label}
                 <span className={styles.tabCount}>{counts[t.key]}</span>
               </button>
             ))}
           </div>
         </div>
 
-        <div id="promo-panel" role="tabpanel" aria-labelledby={`promo-tab-${tab}`}>
+        <div id="promo-panel" className={styles.panel} role="tabpanel" aria-labelledby={`promo-tab-${tab}`}>
           {tab === "offers" ? (
             promotions.offers.length === 0 ? (
               <Empty
                 icon={<BadgePercent />}
                 title="No offers yet"
-                body="An offer takes money off dishes on the menu and at the till, for all dishes, some categories or some dishes, between two dates."
+                body={`Money off ${words.items}, ${store ? "online" : "on the menu"} and at the till.`}
               />
             ) : (
-              <Table head={["Offer", "For", "When", "Status", "On", ""]}>
+              <Table head={["Offer", "For", "When", "Status", ""]}>
                 {promotions.offers.map((o) => (
                   <tr key={o.id} onClick={() => setEditing({ kind: "offer", item: o })}>
                     <td>
                       <span className={styles.name}>{o.label}</span>
                       <span className={styles.sub}>{savingText(o.kind, o.value)}</span>
                     </td>
-                    <td className={adminStyles.muted}>{appliesText(o, promotions.categories)}</td>
-                    <td className={adminStyles.muted}>{datesText(o.startsAt, o.endsAt)}</td>
-                    <td>
-                      <StateBadge state={o.state} />
-                    </td>
-                    <td onClick={(e) => e.stopPropagation()}>{onSwitch("offer", o.id, o.label, o.isActive)}</td>
+                    <td className={styles.detail}>{appliesText(o, promotions.categories, words)}</td>
+                    <td className={styles.when}>{datesText(o.startsAt, o.endsAt)}</td>
+                    <td onClick={(e) => e.stopPropagation()}>{status("offer", o.id, o.label, o.isActive, o.state)}</td>
                     <td className={adminStyles.actionsCell} onClick={(e) => e.stopPropagation()}>
                       {actions(o.label, () => setEditing({ kind: "offer", item: o }), "offer", o.id)}
                     </td>
@@ -222,22 +212,19 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
               <Empty
                 icon={<TicketPercent />}
                 title="No promo codes yet"
-                body="A code takes money off an order when a customer types it at checkout or tells the cashier. The order gets the code or its offers, whichever saves more."
+                body="Money off an order when a customer gives the code."
               />
             ) : (
-              <Table head={["Code", "Limits", "When", "Status", "On", ""]}>
+              <Table head={["Code", "Limits", "When", "Status", ""]}>
                 {promotions.codes.map((c) => (
                   <tr key={c.id} onClick={() => setEditing({ kind: "code", item: c })}>
                     <td>
                       <span className={`${styles.name} ${styles.code}`}>{c.code}</span>
                       <span className={styles.sub}>{savingText(c.kind, c.value)}</span>
                     </td>
-                    <td className={adminStyles.muted}>{codeLimitsText(c)}</td>
-                    <td className={adminStyles.muted}>{datesText(c.startsAt, c.endsAt)}</td>
-                    <td>
-                      <StateBadge state={c.state} />
-                    </td>
-                    <td onClick={(e) => e.stopPropagation()}>{onSwitch("code", c.id, c.code, c.isActive)}</td>
+                    <td className={styles.detail}>{codeLimitsText(c)}</td>
+                    <td className={styles.when}>{datesText(c.startsAt, c.endsAt)}</td>
+                    <td onClick={(e) => e.stopPropagation()}>{status("code", c.id, c.code, c.isActive, c.state)}</td>
                     <td className={adminStyles.actionsCell} onClick={(e) => e.stopPropagation()}>
                       {actions(c.code, () => setEditing({ kind: "code", item: c }), "code", c.id)}
                     </td>
@@ -251,58 +238,42 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
             promotions.banners.length === 0 ? (
               <Empty
                 icon={<GalleryHorizontal />}
-                title="No menu banners yet"
-                body="Up to three banners turn above the dishes on the menu: a headline, a line of text, a photo and a button to a dish or a category."
+                title={store ? "No banners yet" : "No menu banners yet"}
+                body={`Up to three, above the ${words.items} ${store ? "in the Store" : "on the menu"}.`}
               />
             ) : (
-              <Table head={[canManage ? "Order" : null, "Banner", "Button", "When", "Status", "On", ""]}>
+              <Table head={["Banner", "Button", "When", "Status", ""]}>
                 {promotions.banners.map((b, index) => (
                   <tr key={b.id} onClick={() => setEditing({ kind: "banner", item: b })}>
-                    {canManage ? (
-                      <td className={adminStyles.orderCell} onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          className={adminStyles.orderButton}
-                          aria-label={`Move ${b.title} up`}
-                          disabled={index === 0 || pending}
-                          onClick={() => move(b.id, -1)}
-                        >
-                          <ArrowUp aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          className={adminStyles.orderButton}
-                          aria-label={`Move ${b.title} down`}
-                          disabled={index === promotions.banners.length - 1 || pending}
-                          onClick={() => move(b.id, 1)}
-                        >
-                          <ArrowDown aria-hidden="true" />
-                        </button>
-                      </td>
-                    ) : null}
                     <td>
                       <span className={styles.bannerCell}>
-                        <span className={styles.bannerThumb} data-photo={b.imageUrl ? "" : undefined}>
+                        <span className={styles.bannerThumb}>
                           {b.imageUrl ? (
                             // Banner photos are stored processed (1600×500 WebP).
                             // eslint-disable-next-line @next/next/no-img-element
                             <img src={b.imageUrl} alt="" width={96} height={30} />
-                          ) : null}
+                          ) : (
+                            <GalleryHorizontal aria-hidden="true" />
+                          )}
                         </span>
-                        <span>
+                        <span className={styles.bannerText}>
                           <span className={styles.name}>{b.title}</span>
                           {b.body ? <span className={styles.sub}>{b.body}</span> : null}
                         </span>
                       </span>
                     </td>
-                    <td className={adminStyles.muted}>{buttonText(b, promotions)}</td>
-                    <td className={adminStyles.muted}>{datesText(b.startsAt, b.endsAt)}</td>
-                    <td>
-                      <StateBadge state={b.state} />
-                    </td>
-                    <td onClick={(e) => e.stopPropagation()}>{onSwitch("banner", b.id, b.title, b.isActive)}</td>
+                    <td className={styles.detail}>{buttonText(b, promotions, words.item)}</td>
+                    <td className={styles.when}>{datesText(b.startsAt, b.endsAt)}</td>
+                    <td onClick={(e) => e.stopPropagation()}>{status("banner", b.id, b.title, b.isActive, b.state)}</td>
                     <td className={adminStyles.actionsCell} onClick={(e) => e.stopPropagation()}>
-                      {actions(b.title, () => setEditing({ kind: "banner", item: b }), "banner", b.id)}
+                      {actions(b.title, () => setEditing({ kind: "banner", item: b }), "banner", b.id, [
+                        { label: "Move up", disabled: index === 0 || pending, onSelect: () => move(b.id, -1) },
+                        {
+                          label: "Move down",
+                          disabled: index === promotions.banners.length - 1 || pending,
+                          onSelect: () => move(b.id, 1),
+                        },
+                      ])}
                     </td>
                   </tr>
                 ))}
@@ -373,10 +344,10 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
         }}
         body={
           archiving?.kind === "banner"
-            ? "It leaves the menu."
+            ? `It leaves the ${store ? "Store" : "menu"}.`
             : archiving?.kind === "code"
               ? "Customers can no longer use it. Orders that used it keep it."
-              : "Dishes go back to their usual price. Orders that had it keep it."
+              : "Prices go back to usual. Orders that had it keep it."
         }
       />
       {region}
@@ -384,9 +355,9 @@ export function PromotionsView({ promotions, initialTab }: { promotions: Promoti
   );
 }
 
-function buttonText(banner: Banner, promotions: Promotions): string {
+function buttonText(banner: Banner, promotions: Promotions, item: string): string {
   if (banner.linkKind === "dish") {
-    const dish = promotions.dishes.find((d) => d.id === banner.linkOfferingId)?.name ?? "a dish";
+    const dish = promotions.dishes.find((d) => d.id === banner.linkOfferingId)?.name ?? `a ${item}`;
     return `${banner.buttonLabel ?? ""} → ${dish}`;
   }
   if (banner.linkKind === "category") {
@@ -396,40 +367,22 @@ function buttonText(banner: Banner, promotions: Promotions): string {
   return "None";
 }
 
-function StateBadge({ state }: { state: PromotionState }) {
-  return <Badge tone={STATE_TONE[state]}>{STATE_LABEL[state]}</Badge>;
-}
-
-function Table({ head, children }: { head: ReadonlyArray<string | null>; children: ReactNode }) {
+/** Every tab has the same columns at the same widths, so nothing jumps between tabs. */
+function Table({ head, children }: { head: readonly [string, string, string, string, string]; children: ReactNode }) {
+  const columns = [styles.nameCol, styles.detail, styles.when, styles.statusCol, adminStyles.actionsHead];
   return (
-    <div className={styles.scroll}>
-      <table className={adminStyles.table}>
-        <thead>
-          <tr>
-            {head.map((label, i) =>
-              label === null ? null : (
-                <th
-                  key={i}
-                  scope="col"
-                  className={
-                    label === "" ? adminStyles.actionsHead : label === "Order" ? adminStyles.orderHead : undefined
-                  }
-                >
-                  {label === "" ? (
-                    <span className="sr-only">Actions</span>
-                  ) : label === "Order" ? (
-                    <span className="sr-only">Order</span>
-                  ) : (
-                    label
-                  )}
-                </th>
-              ),
-            )}
-          </tr>
-        </thead>
-        <tbody>{children}</tbody>
-      </table>
-    </div>
+    <table className={`${adminStyles.table} ${styles.table}`}>
+      <thead>
+        <tr>
+          {head.map((label, i) => (
+            <th key={i} scope="col" className={columns[i]}>
+              {label || <span className="sr-only">Actions</span>}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>{children}</tbody>
+    </table>
   );
 }
 

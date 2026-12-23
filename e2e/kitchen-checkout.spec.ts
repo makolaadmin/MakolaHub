@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { origin } from "./env";
 
 /**
- * Kitchen checkout (roadmap M2.4): guest and signed-in pickup orders, the
+ * Checkout of a Kitchen order, on the main site (roadmap M2.4 and M5.3): guest and signed-in pickup orders, the
  * "Prices changed" confirmation, one order per idempotency key, confirmation,
  * tracking and cancellation (FR-C-14…20, FR-C-30, FR-C-32, FR-C-34, FR-C-48).
  */
@@ -17,8 +17,10 @@ async function addSoboloAndCheckout(page: Page) {
   await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
   await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: /^Checkout/ }).click();
-  await expect(page).toHaveURL(`${origin("kitchen")}/checkout`);
+  await expect(page).toHaveURL(`${origin(null)}/checkout`);
   await expect(page.getByRole("heading", { name: "Checkout", level: 1 })).toBeVisible();
+  // The cart in the bar is read in the browser, so its count says the page listens to taps.
+  await expect(page.getByTestId("cart-button")).toHaveAccessibleName(/\d items?$/);
 }
 
 const place = (page: Page) => page.getByRole("button", { name: /^Place Order/ });
@@ -45,7 +47,7 @@ test("a guest places a pickup order, sees it, and can cancel it", async ({ page 
   await expect((await page.request.get(`${origin("kitchen")}/api/cart`)).json()).resolves.toMatchObject({ count: 0 });
 
   // The guest's tracking token is in an HttpOnly cookie, never in the URL.
-  const cookies = await page.context().cookies(origin("kitchen"));
+  const cookies = await page.context().cookies(origin(null));
   expect(cookies.find((c) => c.name === "mk-orders")?.httpOnly).toBe(true);
   expect(page.url()).not.toMatch(/[0-9a-f]{64}/);
 
@@ -116,7 +118,7 @@ test("a signed-in customer: a changed total must be confirmed, and a double subm
 
   // A tampered total is not trusted: the server's total is shown for confirmation (FR-C-19).
   await page.locator('input[name="expectedTotal"]').evaluate((input: HTMLInputElement) => (input.value = "1"));
-  await page.locator("#kitchen-checkout").evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await page.locator("#checkout-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
   const dialog = page.getByRole("dialog", { name: "Prices changed" });
   await expect(dialog).toContainText("Your total is now $4.87");
   await dialog.getByRole("button", { name: "Place Order" }).click();
@@ -125,7 +127,7 @@ test("a signed-in customer: a changed total must be confirmed, and a double subm
   // Two submits with one idempotency key, as a double click or a retry sends them: one order (FR-C-18).
   await addSoboloAndCheckout(page);
   await page.getByLabel("Phone").fill("(713) 555-0144");
-  await page.locator("#kitchen-checkout").evaluate((form: HTMLFormElement) => {
+  await page.locator("#checkout-form").evaluate((form: HTMLFormElement) => {
     form.requestSubmit();
     form.requestSubmit();
   });

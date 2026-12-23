@@ -20,7 +20,7 @@ All of them run on one Supabase backend. Customers have one sign-in for the Kitc
 
 `localtest.me` and its subdomains resolve to `127.0.0.1` through public DNS. Browsers refuse a shared customer cookie on `localhost`, so local development uses this name instead; `http://localhost:3000` redirects there (ADR-049) ([DOMAIN §3.8](docs/DOMAIN_AND_ENVIRONMENT_SETUP.md#38-development-root-domain-localtestme-r-30); offline, see the hosts-file fallback there).
 
-**Status: Phase 1 started (2026-12-19).** The workspace, hostname routing for all five hosts, the landing page reproduction and the database for the business structure, staff permissions, catalogue, inventory, customers and the order core (pricing, order placement, fulfillment states, counter payments), the UI foundations (themes, primitives, POS shell; a component gallery at `admin.localtest.me:3000/_gallery`) and sign-in (customer accounts shared by Kitchen and Store; one staff sign-in across the back office and the POS, with workspaces, handoff between staff hosts and TOTP for managers; 351 pgTAP tests in total) are built and tested locally. The apps behind sign-in show placeholder pages; there is no ordering or catalogue screen yet. CI and the staging and production deployment workflows are written but have not run: the repository has no remote and the hosted accounts do not exist yet (checklist in [DOMAIN §7.7](docs/DOMAIN_AND_ENVIRONMENT_SETUP.md#77-provisioning-checklist-owner-m19)). Progress: [roadmap](docs/IMPLEMENTATION_ROADMAP.md#progress-2026-12-20). Start with [docs/PROJECT_MASTER.md](docs/PROJECT_MASTER.md).
+**Status: Phase 1 started (2026-12-19).** The workspace, hostname routing for all five hosts, the landing page reproduction and the database for the business structure, staff permissions, catalogue, inventory, customers and the order core (pricing, order placement, fulfillment states, counter payments), the UI foundations (themes, primitives, POS shell; a component gallery at `admin.localtest.me:3000/_gallery`) and sign-in (customer accounts shared by Kitchen and Store; one staff sign-in across the back office and the POS, with workspaces, handoff between staff hosts and TOTP for managers; 351 pgTAP tests in total) are built and tested locally. The apps behind sign-in show placeholder pages; there is no ordering or catalogue screen yet. CI and the staging and production deployment workflows are written but not yet proven on the hosted services: the hosted accounts do not exist yet (the numbered deployment guide is [DOMAIN §7](docs/DOMAIN_AND_ENVIRONMENT_SETUP.md#7-deployment-guide-from-no-accounts-to-live-and-checked)). Progress: [roadmap](docs/IMPLEMENTATION_ROADMAP.md#progress-2026-12-20). Start with [docs/PROJECT_MASTER.md](docs/PROJECT_MASTER.md).
 
 ## Getting started
 
@@ -48,8 +48,9 @@ pnpm db:test                    # pgTAP tests
 | `unified` | Cashier, Kitchen and Store | The POS register (Kitchen first) |
 | `kstaff` | Kitchen staff | Admin, Kitchen products |
 | `kshift` | Kitchen staff and cashier | Admin, Kitchen products; **Switch app** opens the POS |
-| `sstaff` | Store staff | Admin, Store (placeholder) |
+| `sstaff` | Store staff | Admin, Store products (view only) |
 | `kmanager` | Kitchen manager | TOTP enrolment first (MFA), then Admin, Kitchen products |
+| `smanager` | Store manager | TOTP enrolment first (MFA), then Admin, Store products |
 | `gmanager` | Location manager and both division managers | The Admin dashboard after TOTP enrolment |
 | `admin` | Platform administrator | TOTP enrolment, then the Admin dashboard |
 | `nobody` | None | "No app has been assigned to you" |

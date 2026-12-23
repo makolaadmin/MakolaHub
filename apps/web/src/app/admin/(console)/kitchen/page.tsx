@@ -1,8 +1,12 @@
 import { redirect } from "next/navigation";
-import { requireWorkspace } from "@/lib/auth/staff";
+import { adminHome } from "@/components/admin/admin-nav";
+import { getMyPermissions, requireWorkspace } from "@/lib/auth/staff";
 
-/** Workspace admin.kitchen (SECURITY §12.2). Products is the first shipped module (M2.2). */
+/** Workspace admin.kitchen (SECURITY §12.2): Products, or the first page the caller may open (ADR-082). */
 export default async function Page() {
   await requireWorkspace("admin.kitchen");
-  redirect("/kitchen/products");
+  const mine = await getMyPermissions();
+  redirect(
+    mine.kitchen?.includes("catalogue.view") ? "/kitchen/products" : adminHome(["admin.kitchen"], "kitchen", mine),
+  );
 }

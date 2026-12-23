@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ClipboardList, LayoutGrid, Link2, Lock, LogOut, ReceiptText, WifiOff } from "lucide-react";
+import { ClipboardList, LayoutGrid, Link2, Lock, LogOut, Plus, ReceiptText, WifiOff } from "lucide-react";
 import { Button, ConfirmDialog, Menu, Notice, SegmentedControl } from "@makola/ui";
 import {
   ActionButton,
@@ -21,7 +21,9 @@ import {
 import {
   addLine,
   cartDivisions,
+  formatWeight,
   itemCount,
+  lineCents,
   lineFor,
   methodFor,
   replaceLine,
@@ -29,6 +31,7 @@ import {
   type PosCartLine,
 } from "@/lib/pos/cart";
 import { listOrders, lockRegister, quoteOrder, touchRegister, type PosFailure } from "@/lib/pos/actions";
+import { formatCents } from "@/lib/catalogue/paths";
 import { signOutStaff } from "@/lib/auth/staff-actions";
 import type {
   DivisionCode,
@@ -139,6 +142,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
   }, []);
 
   // ── Idle lock (FR-P-16) ───────────────────────────────────────────────────
+  const menuRef = useRef<HTMLDivElement>(null);
   const activity = useRef({ last: 0, touched: 0 });
   useEffect(() => {
     activity.current = { last: Date.now(), touched: Date.now() };
@@ -240,9 +244,15 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
     info.outlets.find((o) => o.division_code === code)?.division_name ?? code;
   const divisionLabel = (code: DivisionCode) => divisionName(code).replace(/^Makola\s+/, "");
 
+  /** Each category opens at its first item, whatever the last one was scrolled to. */
+  function pickCategory(id: string) {
+    setCategory(id);
+    menuRef.current?.scrollTo({ top: 0 });
+  }
+
   function pickDivision(next: DivisionFilter) {
     setDivision(next);
-    setCategory("all");
+    pickCategory("all");
   }
 
   function startEditing() {
@@ -273,7 +283,13 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
     const variant = item?.variants.find((v) => v.variant_id === line.variantId);
     if (!item || !variant || !variant.is_available) return "No longer available";
     if (!variantSellable(variant)) return "Sold out";
-    if (variant.stock !== null && variant.stock < line.quantity) return `Only ${variant.stock} left`;
+    // Two lines of one item (two weighings, or different notes) share its stock.
+    const wanted = lines.reduce(
+      (sum, l) => sum + (l.variantId === line.variantId && l.offeringId === line.offeringId ? l.quantity : 0),
+      0,
+    );
+    if (variant.stock !== null && variant.stock < Math.round(wanted * 1000) / 1000)
+      return `Only ${variant.stock}${line.unit ? ` ${line.unit}` : ""} left`;
     return undefined;
   };
   const blocked = lines.some((l) => unavailable(l));
@@ -386,7 +402,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
           </div>
         }
       >
-        <RailItem icon={<LayoutGrid />} label="All" pressed={category === "all"} onClick={() => setCategory("all")} />
+        <RailItem icon={<LayoutGrid />} label="All" pressed={category === "all"} onClick={() => pickCategory("all")} />
         {visibleCategories.map((c, index) => [
           // In the all-divisions view, each division's categories sit under its name.
           multi && division === "all" && visibleCategories[index - 1]?.division_code !== c.division_code ? (
@@ -397,7 +413,7 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
             icon={<CategoryIcon name={c.icon} />}
             label={c.name}
             pressed={category === c.id}
-            onClick={() => setCategory(c.id)}
+            onClick={() => pickCategory(c.id)}
           />,
         ])}
       </Rail>
@@ -446,7 +462,10 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
             >
               <ReceiptText aria-hidden="true" />
               <span className={styles.shortcutLabel}>Unpaid</span>
-              {unpaid ? <span className={styles.count}>{unpaid}</span> : null}
+              {/* Always drawn, so the buttons keep their place when the first one comes in. */}
+              <span className={styles.count} aria-hidden="true">
+                {unpaid ?? 0}
+              </span>
             </button>
           </div>
         </div>
@@ -498,48 +517,64 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
             />
           ) : null}
         </div>
-        {shown.length ? (
-          <div className={styles.grid}>
-            {shown.map((item) => {
-              const price = displayPrice(item);
-              return (
-                <ProductTile
-                  key={item.offering_id}
-                  name={item.name}
-                  priceCents={price.cents}
-                  fromPrice={price.from}
-                  compareAtCents={price.compareAt ?? undefined}
-                  offer={price.offer ?? undefined}
-                  popular={item.is_featured}
-                  soldOut={soldOut(item)}
-                  division={multi && division === "all" ? divisionLabel(item.division_code) : undefined}
-                  photo={
-                    item.image_url ? (
-                      // Storage images are already sized (900px WebP).
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={item.image_url}
-                        alt=""
-                        loading="lazy"
-                        width={450}
-                        height={450}
-                        className={styles.tilePhoto}
-                      />
-                    ) : undefined
-                  }
-                  placeholderIcon={
-                    <CategoryIcon
-                      name={catalogue.categories.find((c) => item.category_ids.includes(c.id))?.icon ?? null}
+        <div ref={menuRef} className={styles.menuScroll}>
+          {shown.length ? (
+            <div className={styles.grid}>
+              {shown.map((item) => {
+                const price = displayPrice(item);
+                const only = item.variants.length === 1 ? item.variants[0] : undefined;
+                return (
+                  <div key={item.offering_id} className={styles.tileWrap} data-division={item.division_code}>
+                    <ProductTile
+                      name={item.name}
+                      priceCents={price.cents}
+                      fromPrice={price.from}
+                      compareAtCents={price.compareAt ?? undefined}
+                      offer={price.offer ?? undefined}
+                      unit={price.unit ?? undefined}
+                      detail={
+                        only && !price.unit && item.division_code === "store" && only.name !== "Regular"
+                          ? only.name
+                          : undefined
+                      }
+                      popular={item.is_featured}
+                      soldOut={soldOut(item)}
+                      division={multi && division === "all" ? divisionLabel(item.division_code) : undefined}
+                      photo={
+                        item.image_url ? (
+                          // Storage images are already sized (900px WebP).
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={item.image_url}
+                            alt=""
+                            loading="lazy"
+                            width={450}
+                            height={450}
+                            className={styles.tilePhoto}
+                          />
+                        ) : undefined
+                      }
+                      placeholderIcon={
+                        <CategoryIcon
+                          name={catalogue.categories.find((c) => item.category_ids.includes(c.id))?.icon ?? null}
+                        />
+                      }
+                      onSelect={() => tap(item)}
                     />
-                  }
-                  onSelect={() => tap(item)}
-                />
-              );
-            })}
-          </div>
-        ) : (
-          <p className={styles.empty}>{term ? "Nothing on the menu matches that search." : "Nothing here yet."}</p>
-        )}
+                    {/* The Kitchen's round +: the whole card is the button, so this only shows it. */}
+                    {soldOut(item) ? null : (
+                      <span className={styles.plus} aria-hidden="true">
+                        <Plus />
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className={styles.empty}>{term ? "Nothing on the menu matches that search." : "Nothing here yet."}</p>
+          )}
+        </div>
       </section>
 
       <div className={styles.cart}>
@@ -563,6 +598,8 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
           </div>
         ) : (
           <CartPanel
+            className={styles.cartPanel}
+            empty={multi ? "Tap an item to start the order." : undefined}
             count={count}
             onClear={() => setConfirmClear(true)}
             footer={
@@ -574,14 +611,13 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
                     </Notice>
                   ) : null}
                   {shownQuote ? <TotalsBox rows={totals} /> : <p className={styles.quoting}>Working out the total…</p>}
-                  {panel !== "checkout" ? (
-                    <ActionButton
-                      label={addon ? `Add to ${addon.number}` : "Checkout"}
-                      totalCents={shownQuote?.total_cents}
-                      disabled={blocked || offline || !shownQuote}
-                      onClick={() => setPanel("checkout")}
-                    />
-                  ) : null}
+                  {/* Stays, switched off, while checkout is open: the totals must not drop. */}
+                  <ActionButton
+                    label={addon ? `Add to ${addon.number}` : "Checkout"}
+                    totalCents={panel === "checkout" ? undefined : shownQuote?.total_cents}
+                    disabled={panel === "checkout" || blocked || offline || !shownQuote}
+                    onClick={() => setPanel("checkout")}
+                  />
                 </>
               ) : null
             }
@@ -597,15 +633,17 @@ export function PosRegister({ info, catalogue, live, initialDivision = null }: P
               ) : null,
               ...group.lines.map((line) => {
                 const item = itemByOffering.get(line.offeringId);
-                const options = [line.variantName, ...line.modifierNames].filter(Boolean).join(", ");
+                const each = line.unit ? `${formatCents(line.unitCents)} / ${line.unit}` : null;
+                const options = [each, line.variantName, ...line.modifierNames].filter(Boolean).join(", ");
                 return (
                   <CartLine
                     key={line.key}
                     name={line.name}
                     options={options || undefined}
                     note={line.note ?? undefined}
-                    priceCents={line.unitCents * line.quantity}
+                    priceCents={lineCents(line)}
                     quantity={line.quantity}
+                    measure={line.unit ? formatWeight(line.quantity, line.unit) : undefined}
                     unavailableReason={unavailable(line)}
                     onQuantityChange={(q) => setLines((current) => setQuantity(current, line.key, q))}
                     onRemove={() => setLines((current) => setQuantity(current, line.key, 0))}

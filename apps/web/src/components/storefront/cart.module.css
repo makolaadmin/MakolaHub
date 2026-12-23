@@ -32,127 +32,189 @@
   font-size: 14px;
 }
 
-/* The rich trigger (landing header, UI_UX §2.7): a red circle with a
-   shopping cart and a count badge. */
+/* The rich trigger (landing header, UI_UX §2.7): a twin of the account button. */
 .rich {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   height: 48px;
-  padding: 0;
+  padding: 0 4px;
   border: 0;
-  border-radius: 50%;
-  background: var(--sf-brand);
-  color: var(--sf-on-brand);
+  border-radius: var(--ui-control-radius);
+  background: transparent;
+  color: var(--sf-text);
   cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-.rich:hover {
-  background: var(--sf-brand-hover);
-  box-shadow: var(--sf-shadow-float);
 }
 .rich:focus-visible {
   outline: 3px solid var(--sf-text);
   outline-offset: 2px;
 }
 .richIcon {
-  width: 23px;
-  height: 23px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--sf-chip);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.rich:hover .richIcon {
+  background: var(--sf-primary-tint);
+  color: var(--sf-primary-text);
+}
+.richIcon svg {
+  width: 20px;
+  height: 20px;
   /* The cart's wheels sit low: nudge it so it looks centred in the circle. */
   transform: translate(-1px, 1px);
 }
+.richText {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 46px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.richText small {
+  color: var(--sf-text-subdued);
+  font-size: 12px;
+  font-weight: 500;
+}
+@media (max-width: 1000px) {
+  .richText {
+    display: none;
+  }
+}
 .badge {
   position: absolute;
-  top: -4px;
-  right: -6px;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
+  top: -3px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   display: grid;
   place-items: center;
   border-radius: 9999px;
-  background: var(--sf-text);
-  color: var(--sf-bg);
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
   box-shadow: 0 0 0 2px var(--sf-bg);
-  font-size: 12px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 500;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  animation: badgePop 0.3s cubic-bezier(0.2, 0.8, 0.2, 1.4);
+}
+.badge::before {
+  content: attr(data-count);
+}
+.badge[data-pop] {
+  animation: badgePop 0.3s ease-out;
 }
 @keyframes badgePop {
-  from {
-    transform: scale(0.4);
+  40% {
+    transform: scale(1.35);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .badge {
+  .badge[data-pop] {
     animation: none;
   }
 }
 
+/* The cart panel, in the style of Admin's side panels (owner request, 2026-12-22): a white
+   card on the right over a dark backdrop; only the items scroll, Checkout stays put. */
 .panel {
-  margin: 0 0 0 auto;
-  width: min(440px, 100vw);
-  max-width: 100vw;
-  height: 100dvh;
-  max-height: 100dvh;
+  width: min(440px, calc(100vw - 48px));
+  max-width: none;
+  height: calc(100dvh - 48px);
+  max-height: none;
+  margin: 24px 24px 24px auto;
   padding: 0;
+  overflow: hidden;
   border: 0;
+  border-radius: 12px;
   background: var(--sf-bg);
   color: var(--sf-text);
-  box-shadow: var(--sf-shadow-pop);
+  box-shadow: var(--sf-shadow-dialog);
+}
+.panel[open] {
+  animation: panelIn 0.2s ease;
 }
 .panel::backdrop {
   background: var(--sf-overlay);
+  animation: backdropIn 0.2s ease;
+}
+@keyframes panelIn {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+@keyframes backdropIn {
+  from {
+    opacity: 0;
+  }
 }
 .panelInner {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-height: 100%;
-  padding: 20px;
+  height: 100%;
   font-family: var(--ui-font);
+  font-size: 15px;
+  line-height: 20px;
 }
 .panelHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding: 16px 16px 16px 24px;
+  border-bottom: 1px solid var(--sf-border);
 }
 .panelHead h2 {
   margin: 0;
-  font-size: 24px;
-  line-height: 30px;
+  font-size: 20px;
   font-weight: 800;
+  line-height: 26px;
 }
 .close {
-  width: 40px;
-  height: 40px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
   border: 0;
-  border-radius: 9999px;
-  background: var(--sf-chip);
+  border-radius: 50%;
+  background: transparent;
   color: var(--sf-text);
-  font-size: 24px;
-  line-height: 1;
   cursor: pointer;
 }
 .close:hover {
-  background: var(--sf-chip-hover);
+  background: var(--sf-chip);
 }
-.shared {
-  margin: 0;
-  color: var(--sf-text-subdued);
-  font-size: 14px;
+.close svg {
+  width: 20px;
+  height: 20px;
+}
+.panelBody {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  padding: 20px 24px 24px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
 }
 .error,
 .notice {
   margin: 0;
   padding: 10px 12px;
   border-radius: 8px;
-  font-weight: 600;
+  font-size: 14px;
 }
 .error {
   background: var(--sf-danger-tint);
@@ -163,62 +225,60 @@
   color: var(--sf-warning);
 }
 .empty {
-  margin-top: 24px;
-  padding: 28px 20px;
-  border-radius: 16px;
-  background: var(--sf-banner-bg);
-  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin: auto;
+  color: var(--sf-text-subdued);
+}
+.empty svg {
+  width: 40px;
+  height: 40px;
 }
 .empty p {
-  margin: 0 0 6px;
-}
-.empty p:first-child {
-  font-size: 18px;
-  font-weight: 800;
-}
-.groups {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.group {
-  padding: 16px;
-  border: 1px solid var(--sf-border);
-  border-radius: 16px;
+  margin: 0;
 }
 .groupTitle {
-  display: inline-block;
-  margin: 0 0 8px;
-  padding: 2px 12px;
-  border-radius: 9999px;
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 14px;
+  color: var(--sf-text-subdued);
   font-size: 13px;
-  font-weight: 800;
-  background: var(--sf-primary-tint);
-  color: var(--sf-primary-text);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
-.groupTitle[data-division="store"] {
-  background: var(--sf-positive-tint);
-  color: var(--sf-positive-ink);
+.groupTitle span {
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.group + .group {
+  padding-top: 20px;
+  border-top: 1px solid var(--sf-border);
 }
 .lines {
-  list-style: none;
+  display: grid;
+  gap: 18px;
   margin: 0;
   padding: 0;
+  list-style: none;
 }
 .line {
   display: grid;
-  grid-template-columns: 56px 1fr auto;
-  gap: 12px;
-  align-items: start;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--sf-border);
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 14px;
 }
 .thumb {
-  width: 56px;
-  height: 56px;
-  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
   overflow: hidden;
+  border-radius: 10px;
   background: var(--sf-chip);
+  color: var(--sf-text-muted);
+  text-decoration: none;
 }
 .thumb img {
   width: 100%;
@@ -229,77 +289,106 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 0;
 }
 .lineName {
   color: var(--sf-text);
-  font-weight: 700;
   text-decoration: none;
 }
 .lineName:hover {
-  text-decoration: underline;
+  color: var(--sf-primary-text);
 }
 .lineMeta {
   color: var(--sf-text-subdued);
   font-size: 13px;
+  line-height: 18px;
 }
-.linePrice {
-  font-weight: 800;
+.lineEnd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
 }
 .stepper {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 10px;
-  width: fit-content;
-  padding: 2px;
-  border-radius: var(--ui-control-radius);
+  border-radius: 9999px;
   background: var(--sf-chip);
 }
+.stepper > span {
+  min-width: 20px;
+  text-align: center;
+}
 .stepper button {
-  width: 28px;
-  height: 28px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 0;
-  border-radius: var(--ui-control-radius);
-  background: var(--sf-bg);
+  border-radius: 50%;
+  background: transparent;
   color: var(--sf-text);
-  font-weight: 800;
   cursor: pointer;
+}
+.stepper button:hover:enabled {
+  background: var(--sf-chip-hover);
 }
 .stepper button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.groupFoot {
-  display: flex;
-  justify-content: space-between;
-  padding-top: 12px;
-  font-size: 16px;
-}
-.checkoutNote {
-  margin: 8px 0;
-  color: var(--sf-text-subdued);
-  font-size: 13px;
-}
-.continue {
-  display: inline-flex;
-  align-items: center;
-  height: 40px;
-  padding: 0 16px;
-  border-radius: var(--ui-control-radius);
-  background: var(--sf-text);
-  color: var(--sf-bg);
-  font-weight: 700;
-  text-decoration: none;
-}
-.continue:hover {
-  background: var(--sf-text-subdued);
+.stepper svg {
+  width: 15px;
+  height: 15px;
 }
 .clear {
-  align-self: flex-start;
+  align-self: center;
+  padding: 6px 10px;
   border: 0;
   background: none;
-  color: var(--sf-danger);
-  font-weight: 700;
-  text-decoration: underline;
+  color: var(--sf-text-subdued);
+  font-size: 14px;
   cursor: pointer;
+}
+.clear:hover {
+  color: var(--sf-danger);
+}
+.panelFoot {
+  padding: 16px 24px 20px;
+  border-top: 1px solid var(--sf-border);
+}
+.panelFoot p {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 14px;
+  font-variant-numeric: tabular-nums;
+}
+.checkout {
+  display: grid;
+  place-items: center;
+  height: 48px;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font-weight: 500;
+  text-decoration: none;
+}
+.checkout:hover {
+  background: var(--sf-brand-hover);
+}
+@media (width <= 640px) {
+  .panel {
+    width: 100%;
+    height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel[open],
+  .panel::backdrop {
+    animation: none;
+  }
 }

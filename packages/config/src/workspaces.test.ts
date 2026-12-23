@@ -144,6 +144,12 @@ describe("chooseLanding (SECURITY §12.3)", () => {
       instance: { key: "admin.dashboard" },
     });
   });
+  it("stays on the register on a paired till, whatever else the caller may open (ADR-087)", () => {
+    const preferred = { ...kitchen, is_default: true };
+    expect(chooseLanding([register, preferred], null, true)).toMatchObject({ instance: { key: "pos.register" } });
+    // Someone who may not sell still goes to their own application.
+    expect(chooseLanding([preferred], null, true)).toMatchObject({ instance: { key: "admin.kitchen" } });
+  });
   it("lands a cashier on the POS", () => {
     expect(chooseLanding([register], null)).toMatchObject({ kind: "workspace", instance: { key: "pos.register" } });
   });

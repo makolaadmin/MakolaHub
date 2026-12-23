@@ -1,13 +1,12 @@
 import { redirect } from "next/navigation";
-import { UserX } from "lucide-react";
 import { safeNextPath } from "@makola/auth";
-import { Button, EmptyState } from "@makola/ui";
+import { Button } from "@makola/ui";
 import { signOutStaff } from "@/lib/auth/staff-actions";
 import { appEntries, workspaceInstanceId } from "@makola/config";
 import { getMyWorkspaces, getStaffContext, requireStaff } from "@/lib/auth/staff";
 import { ChangePasswordPanel } from "./ChangePasswordPanel";
 import { MfaPanel } from "./MfaPanel";
-import { StaffShell } from "./StaffShell";
+import { StaffCard } from "./StaffCard";
 import { StaffSignIn } from "./StaffSignIn";
 import { AppChooser } from "./AppChooser";
 import styles from "./staff.module.css";
@@ -21,10 +20,19 @@ function first(value: string | string[] | undefined): string | undefined {
 }
 
 const SIGN_IN_NOTICES: Record<string, string> = {
-  signed_out: "You are signed out of every Makola staff site.",
-  handoff: "That workspace link has expired. Sign in again to continue.",
-  expired: "Your session has ended. Sign in again.",
+  handoff: "That link has expired.",
+  expired: "Your session has ended.",
 };
+
+function SignOut() {
+  return (
+    <form action={signOutStaff}>
+      <Button type="submit" variant="ghost" size="sm">
+        Sign out
+      </Button>
+    </form>
+  );
+}
 
 export async function StaffSignInPage({ appLabel, searchParams }: { appLabel: string; searchParams: SearchParams }) {
   const params = await searchParams;
@@ -51,20 +59,13 @@ export async function StaffMfaPage({ appLabel, searchParams }: { appLabel: strin
   const factor = data?.totp.find((f) => f.status === "verified") ?? null;
   return (
     <main className={styles.centered}>
-      <div className={styles.card}>
-        <div className={styles.brand}>
-          <p className={styles.eyebrow}>{appLabel}</p>
-          <h1 className={styles.title}>
-            {verified ? "Two-step sign-in complete" : factor ? "Enter your code" : "Set up two-step sign-in"}
-          </h1>
-        </div>
+      <StaffCard
+        appLabel={appLabel}
+        title={verified ? "You are signed in" : factor ? "Enter your code" : "Two-step sign-in"}
+        foot={<SignOut />}
+      >
         <MfaPanel factorId={factor?.id ?? null} next={next} verified={verified} />
-        <form action={signOutStaff}>
-          <Button type="submit" variant="ghost" size="sm">
-            Sign out
-          </Button>
-        </form>
-      </div>
+      </StaffCard>
     </main>
   );
 }
@@ -83,18 +84,9 @@ export async function StaffChangePasswordPage({
   if (!session.must_change_password) redirect(next ?? "/");
   return (
     <main className={styles.centered}>
-      <div className={styles.card}>
-        <div className={styles.brand}>
-          <p className={styles.eyebrow}>{appLabel}</p>
-          <h1 className={styles.title}>Choose your password</h1>
-        </div>
+      <StaffCard appLabel={appLabel} title="Choose your password" foot={<SignOut />}>
         <ChangePasswordPanel next={next} />
-        <form action={signOutStaff}>
-          <Button type="submit" variant="ghost" size="sm">
-            Sign out
-          </Button>
-        </form>
-      </div>
+      </StaffCard>
     </main>
   );
 }
@@ -112,30 +104,25 @@ export async function StaffWorkspacesPage({
   const apps = appEntries(instances).map((e) => ({
     app: e.app,
     label: e.label,
-    description: e.description,
     instanceId: workspaceInstanceId(e.instance),
   }));
   return (
-    <StaffShell appLabel={appLabel} current="Apps" context={context}>
-      <div className={`${styles.card} ${styles.wide}`}>
-        <div className={styles.brand}>
-          <h1 className={styles.title}>Choose an app</h1>
-        </div>
-        {instances.length === 0 ? (
-          <EmptyState icon={<UserX aria-hidden="true" />} title="No app has been assigned to you" headingLevel={2}>
-            Ask your manager to assign you a role.
-          </EmptyState>
-        ) : apps.length === 0 ? (
-          <EmptyState icon={<UserX aria-hidden="true" />} title="Your apps are not available yet" headingLevel={2}>
-            They open when their screens arrive. Ask your manager if you need access sooner.
-          </EmptyState>
-        ) : (
+    <main className={styles.centered}>
+      <StaffCard
+        appLabel={appLabel}
+        title={
+          apps.length > 0 ? "Choose an app" : instances.length > 0 ? "No apps yet" : "No app has been assigned to you"
+        }
+        lead={apps.length > 0 ? context.session.display_name : "Ask a manager."}
+        foot={<SignOut />}
+      >
+        {apps.length > 0 ? (
           <AppChooser
             apps={apps}
             error={first(params.error) === "switch" ? "That app could not be opened. Try again." : null}
           />
-        )}
-      </div>
-    </StaffShell>
+        ) : null}
+      </StaffCard>
+    </main>
   );
 }

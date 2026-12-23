@@ -37,7 +37,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-L-01 | Reproduce the reference landing page's layout, content (as-is, including card labels), typography, colours, images, video hero, animations, sticky/condensing/tucking header, filters, search, toast and responsive behaviour ([UI_UX §2](UI_UX_DESIGN_SYSTEM.md)) | B | Phase 1 |
 | FR-L-02 | Open-status indicator computed in America/Chicago from the documented hours | B (as-is) | Phase 1 |
 | FR-L-03 | "Our Restaurant" links to the Kitchen app through `getAppUrl("kitchen")` | B (ADR-018 accepted) | Phase 1 |
-| FR-L-04 | "Groceries" links to the Store app (`getAppUrl("store")`). Owner decision 2026-12-20: it links there now, and shows the Store holding page until Phase 5 | A | Phase 1 (done 2026-12-20) |
+| FR-L-04 | "Groceries" links to the Store app (`getAppUrl("store")`). Owner decision 2026-12-20: it links there now, and shows the Store holding page in production until M5.7 | A | Phase 1 (done 2026-12-20) |
 | FR-L-05 | Opening hours and phone number shown on the landing page come from the database (outlet hours) instead of hard-coded copy | A | Phase 3 (optional) |
 | FR-L-06 | Lighthouse ≥ 90 for performance, accessibility and best practices on mobile, with no visual change | A | Phase 1 |
 | FR-L-07 | The hero video loads on case-sensitive hosting and plays in Chrome, Edge, Firefox and Safari. All media files have lowercase names in `apps/web/public/media/landing/`. The HEVC original is transcoded to H.264 MP4 and VP9 WebM (UI_UX §2.6). **Verified locally 2026-12-19:** plays in Chrome, Edge, Firefox and Playwright WebKit. Safari (macOS, iOS) and Linux hosting are still to be checked (M1.6, M1.9). | B | Phase 1 (M1.6) |
@@ -103,7 +103,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-P-02 | Unified catalogue across **every outlet the cashier may sell for**, with a division filter (All / Kitchen / Store), category rail, search, and "Popular" and "Deals" quick filters | B | P1 |
 | FR-P-03 | Each tile shows the product name, **division badge**, and that division's price. A product sold by two divisions appears once per division. | B | P1 |
 | FR-P-04 | When the division context is ambiguous, the cashier must choose the division; the POS never chooses silently | B | P1 |
-| FR-P-05 | Tap to add; items with options open the options dialog (variants, modifiers, notes, quantity; weight entry for weighed items from Phase 5) | B/R | P1 |
+| FR-P-05 | Tap to add; items with options open the options dialog (variants, modifiers, notes, quantity; weight entry for weighed items, ADR-088) | B/R | P1 |
 | FR-P-06 | Cart: adjust quantity, edit options, remove, clear (with confirmation). Lines are grouped by division when more than one is present. Totals come from `api.quote_cart`. | B | P1 |
 | FR-P-07 | Customer step: walk-in (no customer), find a customer by phone (needs `customers.view`), or create one (needs `customers.create`). Order type is walk-in or phone. | B/R | P1 |
 | FR-P-08 | Fulfillment per division group, from the outlet's allowed POS methods. Kitchen = pickup (ASAP or scheduled). Store = handed over at the counter (`counter_handover`, created `completed`). Delivery from the POS is Phase 6. | A (ADR-033) | P1 |
@@ -123,7 +123,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-P-22 | **Registered terminal:** the POS works only on tablets paired as POS terminals by a location manager. Orders and payments record the terminal (receipt routing, audit). | A (ADR-031, **proposed**, Q-24) | P1 if approved |
 | FR-P-23 | Print or reprint a customer receipt for an order (`print.reprint`), when printing is enabled | B | 3b |
 
-**Status (2026-12-21, M2.7, ADR-058):** FR-P-01…16, FR-P-21 and FR-P-22 are built and covered by pgTAP and the e2e `pos` project. Exceptions: weight entry (FR-P-05) waits for Phase 5; FR-P-12 shows no print status until printing exists; manager approval for voids and overrides (FR-ID-08) comes with M2.8. *(Built 2026-12-21, ADR-062: a manager approves at the till with username and password.)*
+**Status (2026-12-21, M2.7, ADR-058):** FR-P-01…16, FR-P-21 and FR-P-22 are built and covered by pgTAP and the e2e `pos` project. Exceptions: weight entry (FR-P-05) came on 2026-12-22 (ADR-088); FR-P-12 shows no print status until printing exists; manager approval for voids and overrides (FR-ID-08) comes with M2.8. *(Built 2026-12-21, ADR-062: a manager approves at the till with username and password.)*
 
 ## 5. Kitchen staff features (`admin.makolamarketplace.com/kitchen`)
 
@@ -193,7 +193,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-M-08 | Price history per offering (who, when, old → new) | A | K1 |
 | FR-M-09 | Cancel accepted orders (with reason; MFA) | B | K1 |
 | FR-M-10 | Customers: list, search, detail with order history; add notes; block (Phase 3). Built in M3.2 (ADR-072): a block stops online orders only | B | K1 (block Phase 3) |
-| FR-M-11 | Staff: invite Kitchen staff and cashiers (username + temporary password), reset passwords, assign Kitchen-scoped roles, suspend; cannot grant Store or platform roles. Owner decision (ADR-073): only the admin manages staff; managers see their staff read-only. Built in M3.3 | B | K1 |
+| FR-M-11 | Staff: invite Kitchen staff and cashiers (username + temporary password), reset passwords, assign Kitchen-scoped roles, suspend; cannot grant Store or platform roles. Owner decision (ADR-073): only the admin manages staff; managers see their staff read-only. Built in M3.3. **Added 2026-12-22 (0061, ADR-081):** the admin can reset an employee's two-step sign-in after a lost phone. **Added 2026-12-22 (0071, ADR-086):** first and last name, contact, work and personal details; only the admin sees the personal ones | B | K1 |
 | FR-M-12 | Reports: sales by day, item, channel (online / POS) and outlet, using allocated amounts; average prep time; cancellations; CSV export. Built for the Kitchen in M3.4 (ADR-078): sales counted when handed over, plus payment methods, refunds and sales per cashier | B | K1 (basic), Phase 3 (full) |
 | FR-M-13 | Settings: hours and special hours, last-order cutoff, pickup/delivery on or off, delivery fee, minimum and free-delivery threshold, prep time estimate, auto-accept, payment-before-handover, prep stations, KDS screens | B/R | K1 |
 | FR-M-14 | Audit log view. **Built 2026-12-22 (M3.7, ADR-080) for the admin only**, with the authenticator code: filters by area, person and dates; each entry's before and after | B | Built (M3.7) |
@@ -206,8 +206,8 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | ID | Requirement | Src | Release |
 |---|---|---|---|
 | FR-A-01 | Everything above, for all divisions | B | K1 |
-| FR-A-02 | Manage tax categories and rates (effective-dated, per location) | A | K1 |
-| FR-A-03 | Assign platform roles and roles in any division or location; create custom roles. Assignment built in M3.3 (ADR-073); custom roles later | B | K1 (custom roles Phase 3) |
+| FR-A-02 | Manage tax categories and rates (effective-dated, per location). **Rates built 2026-12-22 (0060, ADR-081):** Admin → Location → Business → Sales tax, for the admin with the authenticator code: change or confirm a rate; history kept. Adding a tax category still needs a migration | A | K1 |
+| FR-A-03 | Assign platform roles and roles in any division or location; create custom roles. Assignment built in M3.3 (ADR-073); custom roles, and permissions that bring the screen they need, built on 2026-12-22 (ADR-082) | B | K1 |
 | FR-A-04 | Activate a division's online ordering (the Store, at Phase 5) and POS selling per outlet | B | Phase 5 (online), P1 (POS per Q-14) |
 | FR-A-05 | Platform settings (brand name, support contact); location settings (order prefix, first daily number, registered-terminal requirement) | A | K1 |
 | FR-A-06 | The platform console lives at `admin.makolamarketplace.com/platform` | A (ADR-042) | K1 |
@@ -293,7 +293,7 @@ The manager saves, then clicks Publish (status active). The item appears on `kit
 
 | ID | Requirement |
 |---|---|
-| FR-ST-01 | Store storefront at `store.`, sharing the customer account and session with the Kitchen (ADR-040). Design system decided at Phase 4 (default: the same customer design system as the Kitchen). Retail browsing: category tree, filters, brand, pack sizes. |
+| FR-ST-01 | Store storefront at `store.`, sharing the customer account and session with the Kitchen (ADR-040). The Kitchen's customer design system and frame (ADR-084). **Built (M5.2):** home, categories, search, product links, packs, low stock. Left: a category tree, filters and brand. |
 | FR-ST-02 | Variant-rich products (sizes, packs) with SKU and barcode; weighed goods priced per unit of measure |
 | FR-ST-03 | Stock-tracked offerings; out-of-stock blocks sale; low-stock alerts |
 | FR-ST-04 | Store checkout through the same order core (pickup first; delivery later) |

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Plus, X } from "lucide-react";
 import { Button, Field, IconButton, Input, Notice, Panel, Select, Switch, Textarea } from "@makola/ui";
@@ -10,6 +10,7 @@ import type { AdminOptionGroup } from "@/lib/admin/options";
 import type { AdminAccess, AdminCategory, AdminProduct, InventoryMode, TaxCategory } from "@/lib/admin/catalogue";
 import { saveProduct, type ProductFormState } from "@/lib/admin/catalogue-actions";
 import { PageHeader } from "./PageHeader";
+import { useDivision } from "./useDivision";
 import styles from "./admin.module.css";
 
 type EditableStatus = "active" | "draft" | "hidden";
@@ -21,11 +22,22 @@ interface SizeRow {
   price: string;
   /** The size's own photo: stored, or a local preview of a new file (0034). */
   photo: string | null;
+  /** Store packs only (M5.1). */
+  sku: string;
+  barcode: string;
+  /** What the price is for: "pack", or "lb" for loose weight sold at the counter (ADR-089). */
+  per: string;
 }
+
+const NEW_SIZE = { id: "", name: "", price: "", photo: null, sku: "", barcode: "", per: "pack" };
 
 const toPrice = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
 
-/** Create or edit a Kitchen product (FR-M-01, FR-M-02, FR-M-07). One form, one Save. */
+/**
+ * Create or edit a product (FR-M-01, FR-M-02, FR-M-07). One form, one Save. The Kitchen
+ * sells sizes of a dish, with a prep time and options; the Store sells packs, each with
+ * its own SKU and barcode (M5.1, ADR-083).
+ */
 export function ProductEditor({
   product,
   categories,
@@ -44,6 +56,8 @@ export function ProductEditor({
   attachedGroupIds: string[];
 }) {
   const router = useRouter();
+  const { code, words, path } = useDivision();
+  const store = code === "store";
   const [state, action, pending] = useActionState<ProductFormState, FormData>(saveProduct, {});
   const [status, setStatus] = useState<EditableStatus>(
     product && product.status !== "archived" ? product.status : "active",
@@ -56,10 +70,16 @@ export function ProductEditor({
           name: v.name,
           price: toPrice(v.priceCents),
           photo: v.imageUrl,
+          sku: v.sku ?? "",
+          barcode: v.barcode ?? "",
+          per: v.soldBy === "unit" ? "pack" : v.unit,
         }))
-      : [{ key: 0, id: "", name: "Regular", price: "", photo: null }],
+      : [{ ...NEW_SIZE, key: 0, name: "Regular" }],
   );
-  const [inventoryMode, setInventoryMode] = useState<InventoryMode>(product?.inventoryMode ?? "untracked");
+  const [inventoryMode, setInventoryMode] = useState<InventoryMode>(
+    // Groceries are counted; most dishes are made to order.
+    product?.inventoryMode ?? (store ? "tracked" : "untracked"),
+  );
   const [preview, setPreview] = useState<string | null>(product?.imageUrl ?? null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [groupIds, setGroupIds] = useState<string[]>(attachedGroupIds);
@@ -68,15 +88,32 @@ export function ProductEditor({
   const multiple = sizes.length > 1;
   const nextKey = () => Math.max(...sizes.map((s) => s.key)) + 1;
   const title = product ? product.name : "New product";
+  const setSize = (key: number, change: Partial<SizeRow>) =>
+    setSizes((rows) => rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
+  // The Store names its one pack too ("5 lb bag"); a dish's one size needs no name.
+  const named = multiple || store;
+  const label = (index: number, text: string) =>
+    index === 0 ? text : <span className={store ? styles.packLabel : "sr-only"}>{text}</span>;
 
   return (
-    <form className={styles.editorPage} action={action} noValidate>
+    <form
+      className={styles.editorPage}
+      action={action}
+      noValidate
+      onSubmit={(event) => {
+        // Sent by hand: React clears a form after its action, which would lose what was
+        // typed whenever the save is refused (a barcode already in use, a missing price).
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        startTransition(() => action(data));
+      }}
+    >
       <PageHeader
         sticky
         title={title}
         actions={
           <>
-            <Button type="button" variant="ghost" onClick={() => router.push("/kitchen/products")}>
+            <Button type="button" variant="ghost" onClick={() => router.push(path("/products"))}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" pending={pending} pendingLabel="Saving" disabled={readOnly}>
@@ -96,6 +133,7 @@ export function ProductEditor({
       ) : null}
 
       {product ? <input type="hidden" name="offeringId" value={product.offeringId} /> : null}
+      <input type="hidden" name="division" value={code} />
       <input type="hidden" name="status" value={status} />
 
       <fieldset disabled={readOnly} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
@@ -114,7 +152,7 @@ export function ProductEditor({
 
             <Panel
               className={styles.card}
-              title="Price"
+              title={store ? "Packs" : "Price"}
               actions={
                 <Button
                   type="button"
@@ -124,24 +162,29 @@ export function ProductEditor({
                   onClick={() =>
                     setSizes((rows) => [
                       ...rows.map((r) => (rows.length === 1 && r.name === "Regular" ? { ...r, name: "" } : r)),
-                      { key: nextKey(), id: "", name: "", price: "", photo: null },
+                      { ...NEW_SIZE, key: nextKey() },
                     ])
                   }
                 >
-                  Add size
+                  Add {words.size}
                 </Button>
               }
             >
-              <div className={styles.sizes}>
+              <div className={styles.sizes} data-packs={store || undefined}>
                 {sizes.map((size, index) => (
-                  <div key={size.key} className={styles.sizeRow} data-single={!multiple || undefined}>
+                  <div
+                    key={size.key}
+                    className={styles.sizeRow}
+                    data-single={!multiple || undefined}
+                    data-pack={store || undefined}
+                  >
                     <input type="hidden" name="sizeId" value={size.id} />
                     {multiple ? (
                       // A photo for this size (0034), optional: without one it shows the product's photo.
                       <label
                         className={styles.sizePhoto}
                         data-has-image={size.photo ? true : undefined}
-                        title={size.photo ? "Replace this size's photo" : "Add a photo for this size"}
+                        title={size.photo ? `Replace this ${words.size}'s photo` : `Add a photo for this ${words.size}`}
                       >
                         {size.photo ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -153,7 +196,7 @@ export function ProductEditor({
                           type="file"
                           name="sizePhoto"
                           accept="image/jpeg,image/png,image/webp"
-                          aria-label={`Photo for ${size.name || "this size"}`}
+                          aria-label={`Photo for ${size.name || `this ${words.size}`}`}
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
@@ -164,29 +207,30 @@ export function ProductEditor({
                             }
                             setPhotoError(null);
                             const url = URL.createObjectURL(file);
-                            setSizes((rows) => rows.map((r) => (r.key === size.key ? { ...r, photo: url } : r)));
+                            setSize(size.key, { photo: url });
                           }}
                         />
                       </label>
                     ) : null}
-                    {multiple ? (
-                      <Field label={index === 0 ? "Size" : <span className="sr-only">Size</span>}>
+                    {named ? (
+                      <Field
+                        className={store ? styles.packName : undefined}
+                        label={label(index, store ? "Pack" : "Size")}
+                      >
                         <Input
                           name="sizeName"
-                          value={size.name}
-                          placeholder={index === 0 ? "Regular" : "Large"}
-                          maxLength={80}
-                          onChange={(e) =>
-                            setSizes((rows) =>
-                              rows.map((r) => (r.key === size.key ? { ...r, name: e.target.value } : r)),
-                            )
+                          value={!multiple && size.name === "Regular" ? "" : size.name}
+                          placeholder={
+                            store ? (index === 0 ? "5 lb bag" : "10 lb bag") : index === 0 ? "Regular" : "Large"
                           }
+                          maxLength={80}
+                          onChange={(e) => setSize(size.key, { name: e.target.value })}
                         />
                       </Field>
                     ) : (
                       <input type="hidden" name="sizeName" value={size.name || "Regular"} />
                     )}
-                    <Field label={multiple && index === 0 ? "Price" : <span className="sr-only">Price</span>}>
+                    <Field className={store ? styles.packPrice : undefined} label={label(named ? index : 1, "Price")}>
                       <Input
                         name="sizePrice"
                         prefix="$"
@@ -194,28 +238,85 @@ export function ProductEditor({
                         placeholder="0.00"
                         value={size.price}
                         readOnly={!access.canPrice}
-                        onChange={(e) =>
-                          setSizes((rows) =>
-                            rows.map((r) => (r.key === size.key ? { ...r, price: e.target.value } : r)),
-                          )
-                        }
+                        onChange={(e) => setSize(size.key, { price: e.target.value })}
                       />
                     </Field>
+                    {store ? (
+                      <>
+                        <input type="hidden" name="sizePer" value={size.per} />
+                        <Field className={styles.packPer} label={label(index, "Per")}>
+                          <Select
+                            value={size.per}
+                            // Its stock is counted in this, so it stays once saved: remove the row and add another.
+                            disabled={Boolean(size.id)}
+                            title={
+                              size.id
+                                ? "Set when it was created. To change it, remove it and add a new one."
+                                : undefined
+                            }
+                            onChange={(e) => {
+                              const per = e.target.value;
+                              const unnamed = !size.name || size.name === "Regular" || size.name === "Per lb";
+                              setSize(size.key, { per, ...(unnamed ? { name: per === "lb" ? "Per lb" : "" } : {}) });
+                            }}
+                          >
+                            <option value="pack">pack</option>
+                            <option value={size.per === "pack" ? "lb" : size.per}>
+                              {size.per === "pack" ? "lb" : size.per}
+                            </option>
+                          </Select>
+                        </Field>
+                        <Field className={styles.packBarcode} label={label(index, "Barcode")}>
+                          <Input
+                            name="sizeBarcode"
+                            placeholder="Barcode"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            value={size.barcode}
+                            maxLength={20}
+                            onChange={(e) => setSize(size.key, { barcode: e.target.value })}
+                            // A scanner types the code and presses Enter: that must not save the form.
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") e.preventDefault();
+                            }}
+                          />
+                        </Field>
+                        <Field className={styles.packSku} label={label(index, "SKU")}>
+                          <Input
+                            name="sizeSku"
+                            placeholder="SKU"
+                            autoComplete="off"
+                            value={size.sku}
+                            maxLength={64}
+                            onChange={(e) => setSize(size.key, { sku: e.target.value })}
+                          />
+                        </Field>
+                      </>
+                    ) : null}
                     {multiple ? (
                       <IconButton
-                        label={`Remove ${size.name || "size"}`}
+                        label={`Remove ${size.name || words.size}`}
                         icon={<X aria-hidden="true" />}
                         onClick={() => setSizes((rows) => rows.filter((r) => r.key !== size.key))}
                       />
                     ) : null}
                   </div>
                 ))}
-                {state.fields?.sizes ? <p className={styles.fieldError}>{state.fields.sizes}</p> : null}
+                {state.fields?.sizes ? (
+                  <p className={styles.fieldError} role="alert">
+                    {state.fields.sizes}
+                  </p>
+                ) : null}
+                {sizes.some((s) => s.per !== "pack") ? (
+                  <p className={styles.stockHint}>
+                    Sold by weight at the till only: the cashier types the weight. Online needs a fixed pack.
+                  </p>
+                ) : null}
               </div>
             </Panel>
 
             <Panel className={styles.card} title="Organize">
-              <div className={`${styles.fields} ${styles.organize}`}>
+              <div className={`${styles.fields} ${styles.organize}`} data-pair={store || undefined}>
                 <Field label="Category">
                   <Select name="categoryId" defaultValue={product?.categoryIds[0] ?? ""}>
                     <option value="">None</option>
@@ -226,14 +327,16 @@ export function ProductEditor({
                     ))}
                   </Select>
                 </Field>
-                <Field label="Prep time (min)" optional>
-                  <Input
-                    name="prepMinutes"
-                    inputMode="numeric"
-                    defaultValue={product?.prepMinutes ?? ""}
-                    maxLength={3}
-                  />
-                </Field>
+                {store ? null : (
+                  <Field label="Prep time (min)" optional>
+                    <Input
+                      name="prepMinutes"
+                      inputMode="numeric"
+                      defaultValue={product?.prepMinutes ?? ""}
+                      maxLength={3}
+                    />
+                  </Field>
+                )}
                 <Field label="Tax">
                   <Select name="taxCategoryId" defaultValue={product?.taxCategoryId ?? defaultTaxId}>
                     {taxCategories.map((t) => (
@@ -247,52 +350,56 @@ export function ProductEditor({
             </Panel>
 
             {/* Options & extras (ADR-067): the groups this dish offers, in the order shown. */}
-            <Panel
-              className={styles.card}
-              title="Options & extras"
-              actions={
-                <Link className={styles.cardLink} href="/kitchen/options">
-                  Manage groups
-                </Link>
-              }
-            >
-              <input type="hidden" name="optionGroupsShown" value="1" />
-              {groupIds.map((id) => (
-                <input key={id} type="hidden" name="optionGroupId" value={id} />
-              ))}
-              {optionGroups.length === 0 ? (
-                <p className={styles.optionEmpty}>
-                  No option groups yet. Create Protein, Extras or Sauces under Manage groups, then tick them here.
-                </p>
-              ) : (
-                <ul className={styles.optionPick}>
-                  {[
-                    ...groupIds.map((id) => optionGroups.find((g) => g.id === id)).filter((g) => g !== undefined),
-                    ...optionGroups.filter((g) => !groupIds.includes(g.id)),
-                  ].map((g) => {
-                    const on = groupIds.includes(g.id);
-                    return (
-                      <li key={g.id}>
-                        <label className={styles.optionPickRow} data-on={on || undefined}>
-                          <input
-                            type="checkbox"
-                            className={styles.check}
-                            checked={on}
-                            onChange={() => setGroupIds((ids) => (on ? ids.filter((x) => x !== g.id) : [...ids, g.id]))}
-                          />
-                          <span className={styles.optionPickText}>
-                            <span className={styles.optionPickName}>{g.name}</span>
-                            <span className={styles.optionPickMeta}>
-                              {ruleLabel(g.minSelect, g.maxSelect)} · {g.options.map((o) => o.name).join(", ")}
+            {store ? null : (
+              <Panel
+                className={styles.card}
+                title="Options & extras"
+                actions={
+                  <Link className={styles.cardLink} href={path("/options")}>
+                    Manage groups
+                  </Link>
+                }
+              >
+                <input type="hidden" name="optionGroupsShown" value="1" />
+                {groupIds.map((id) => (
+                  <input key={id} type="hidden" name="optionGroupId" value={id} />
+                ))}
+                {optionGroups.length === 0 ? (
+                  <p className={styles.optionEmpty}>
+                    No option groups yet. Create Protein, Extras or Sauces under Manage groups, then tick them here.
+                  </p>
+                ) : (
+                  <ul className={styles.optionPick}>
+                    {[
+                      ...groupIds.map((id) => optionGroups.find((g) => g.id === id)).filter((g) => g !== undefined),
+                      ...optionGroups.filter((g) => !groupIds.includes(g.id)),
+                    ].map((g) => {
+                      const on = groupIds.includes(g.id);
+                      return (
+                        <li key={g.id}>
+                          <label className={styles.optionPickRow} data-on={on || undefined}>
+                            <input
+                              type="checkbox"
+                              className={styles.check}
+                              checked={on}
+                              onChange={() =>
+                                setGroupIds((ids) => (on ? ids.filter((x) => x !== g.id) : [...ids, g.id]))
+                              }
+                            />
+                            <span className={styles.optionPickText}>
+                              <span className={styles.optionPickName}>{g.name}</span>
+                              <span className={styles.optionPickMeta}>
+                                {ruleLabel(g.minSelect, g.maxSelect)} · {g.options.map((o) => o.name).join(", ")}
+                              </span>
                             </span>
-                          </span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </Panel>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </Panel>
+            )}
           </div>
 
           <div className={styles.column}>
@@ -379,7 +486,9 @@ export function ProductEditor({
               </Select>
               <p id="stock-hint" className={styles.stockHint}>
                 {inventoryMode === "untracked"
-                  ? "For dishes made to order."
+                  ? store
+                    ? "Always shows as available."
+                    : "For dishes made to order."
                   : inventoryMode === "tracked"
                     ? "Shows Sold out online and at the till when none are left. Count it in Inventory → Stock levels."
                     : "Keeps selling when the count reaches zero and flags it in Stock levels."}
@@ -388,7 +497,11 @@ export function ProductEditor({
 
             <Panel className={styles.card} title="Sold on">
               <div className={`${styles.switches} ${styles.plainSwitches}`}>
-                <Switch name="online" label="Online menu" defaultChecked={product?.availableOnline ?? true} />
+                <Switch
+                  name="online"
+                  label={store ? "Online store" : "Online menu"}
+                  defaultChecked={product?.availableOnline ?? true}
+                />
                 <Switch name="pos" label="POS" defaultChecked={product?.availablePos ?? true} />
                 <Switch name="featured" label="Featured" defaultChecked={product?.isFeatured ?? false} />
               </div>

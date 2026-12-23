@@ -1,4 +1,5 @@
 import type { BadgeTone } from "@makola/ui";
+import type { AccessItem, PermissionInfo } from "./permissions";
 
 /**
  * Admin → Staff (M3.3, ADR-073): the shapes `api.staff_list`, `api.staff_member` and
@@ -39,7 +40,9 @@ export interface StaffList {
 export interface PermissionGrant {
   readonly id: string;
   readonly permission_key: string;
-  readonly description: string;
+  readonly label: string;
+  /** What came along because the permission needs it (ADR-082). */
+  readonly includes: readonly string[];
   readonly division_id: string | null;
   readonly division: string | null;
   readonly location_id: string | null;
@@ -59,13 +62,92 @@ export interface WorkspaceChoice {
   readonly location: string | null;
 }
 
+/** What anyone who sees the employee may read (ADR-086). */
+export interface StaffWorkDetails {
+  readonly first_name: string | null;
+  readonly last_name: string | null;
+  readonly email: string | null;
+  readonly phone: string | null;
+  readonly job_title: string | null;
+  readonly start_date: string | null;
+  readonly employment_type: EmploymentType | null;
+  readonly staff_number: string | null;
+}
+
+/** What only the admin may read. */
+export interface StaffPersonalDetails {
+  readonly emergency_name: string | null;
+  readonly emergency_phone: string | null;
+  readonly emergency_relationship: string | null;
+  readonly date_of_birth: string | null;
+  readonly address: string | null;
+  readonly notes: string | null;
+}
+
+export type EmploymentType = "full_time" | "part_time" | "temporary";
+
+export const EMPLOYMENT: Record<EmploymentType, string> = {
+  full_time: "Full-time",
+  part_time: "Part-time",
+  temporary: "Temporary",
+};
+
+/** The longest each detail may be, as the database has it. */
+export const DETAIL_LIMITS = {
+  first_name: 39,
+  last_name: 39,
+  email: 254,
+  phone: 30,
+  job_title: 80,
+  start_date: 10,
+  employment_type: 20,
+  staff_number: 30,
+  emergency_name: 80,
+  emergency_phone: 30,
+  emergency_relationship: 40,
+  date_of_birth: 10,
+  address: 300,
+  notes: 1000,
+} as const;
+
+export type DetailKey = keyof typeof DETAIL_LIMITS;
+export type DetailsInput = Partial<Record<DetailKey, string>>;
+
+/** What is wrong with a detail, in one short line; null when it is fine or empty. */
+export function detailProblem(key: DetailKey, raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return null;
+  if (key === "email") return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) ? null : "Check the email.";
+  if (key === "phone" || key === "emergency_phone") {
+    const digits = v.replace(/\D/g, "").length;
+    return /^\+?[0-9 ().-]+$/.test(v) && digits >= 7 && digits <= 15 ? null : "Check the phone number.";
+  }
+  return null;
+}
+
+/** Only known details, as text; the database checks each one. */
+export function cleanDetails(raw: unknown): DetailsInput {
+  if (typeof raw !== "object" || raw === null) return {};
+  const out: DetailsInput = {};
+  for (const key of Object.keys(DETAIL_LIMITS) as DetailKey[]) {
+    const value = (raw as Record<string, unknown>)[key];
+    if (typeof value === "string") out[key] = value.trim().slice(0, DETAIL_LIMITS[key]);
+  }
+  return out;
+}
+
 export interface StaffDetail extends Omit<StaffRow, "roles"> {
+  readonly details: StaffWorkDetails;
+  /** Null for everyone but the admin. */
+  readonly personal: StaffPersonalDetails | null;
   readonly mfa_enrolled: boolean;
   readonly mfa_required: boolean;
   readonly can_manage: boolean;
   readonly is_last_admin: boolean;
   readonly roles: readonly RoleAssignment[];
   readonly grants: readonly PermissionGrant[];
+  /** Every permission, where it comes from and what is missing to use it (ADR-082). */
+  readonly access: readonly AccessItem[];
   readonly default_workspace: { key: string; division_id: string | null; location_id: string | null } | null;
   /** The apps this employee may open, for the default choice (admin only). */
   readonly workspaces: readonly WorkspaceChoice[] | null;
@@ -75,13 +157,7 @@ export type RoleScope = "platform" | "division" | "any";
 
 export interface StaffOptions {
   readonly roles: readonly { key: string; name: string; scope: RoleScope; description: string | null }[];
-  readonly permissions: readonly {
-    key: string;
-    module: string;
-    description: string;
-    scope: string;
-    requires_mfa: boolean;
-  }[];
+  readonly permissions: readonly PermissionInfo[];
   readonly divisions: readonly { id: string; name: string }[];
   readonly locations: readonly { id: string; name: string }[];
 }
@@ -110,11 +186,11 @@ export function divisionRule(scope: RoleScope): "required" | "optional" | "none"
   return scope === "division" ? "required" : scope === "platform" ? "none" : "optional";
 }
 
-/** A username as the database accepts it, or why not. */
+/** A username as the database accepts it, or why not, in one short line (it shows under the field). */
 export function usernameProblem(raw: string): string | null {
   const u = raw.trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(u)) {
-    return "Use 3 to 32 lower-case letters, digits, dots, dashes or underscores, starting with a letter or digit.";
+    return "Use 3 to 32 letters, numbers, dots or dashes.";
   }
   return null;
 }

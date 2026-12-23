@@ -6,7 +6,7 @@ import { defineConfig, devices } from "@playwright/test";
  * - `hosts`: hostname routing for the five apps (DOMAIN §2).
  * - `visual`: landing page screenshots against the reference baselines in
  *   e2e/reference (M1.6). See e2e/README.md for how baselines are captured.
- * - `behaviour`: landing page behaviour checklist (UI_UX §2.3) and the Kitchen menu register (ADR-049).
+ * - `behaviour`: landing page behaviour checklist (UI_UX §2.3), the Kitchen menu register (ADR-049) and the Store site (M5.2).
  * - `video-*`: the hero video plays in each browser engine (FR-L-07). The
  *   chrome and msedge projects use the installed browsers.
  * - `ui`: the component gallery on admin./_gallery: axe (WCAG 2.2 AA) per
@@ -68,6 +68,13 @@ export default defineConfig({
       testMatch: /pos\.spec\.ts/,
       dependencies: ["kds"],
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // The Store in Admin (M5.1): smanager enrols two-step sign-in, and no other spec uses it.
+      name: "store-admin",
+      testMatch: /admin-store\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
       expect: { timeout: 15_000 },
     },
     {
@@ -153,7 +160,7 @@ export default defineConfig({
     { name: "auth-cookies-firefox", testMatch: /auth-cookies\.spec\.ts/, use: { ...devices["Desktop Firefox"] } },
     {
       name: "behaviour",
-      testMatch: /(landing-behaviour|kitchen-register|kitchen-checkout)\.spec\.ts/,
+      testMatch: /(landing-behaviour|reader|kitchen-register|kitchen-checkout|joint-checkout|store-site)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     { name: "video-chromium", testMatch: /landing-video\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },

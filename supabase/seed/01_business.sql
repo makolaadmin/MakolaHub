@@ -48,13 +48,18 @@ insert into public.prep_stations (division_location_id, code, name, is_default, 
 values ('00000000-0000-4000-8000-00000000a0c1', 'main', 'Main kitchen', true, 0);
 
 -- Tax rates (Q-04, launch gate G-1): 8.25% on prepared food and general merchandise,
--- none on exempt groceries. A placeholder until the accountant confirms it; there is
--- no Admin screen for tax yet, so the confirmed rate is set with SQL (DOMAIN §7).
--- Without a rate for an item's tax category, orders for it are refused.
+-- none on exempt groceries. The owner confirmed 8.25% on prepared food (Houston:
+-- Texas 6.25% + city 1% + METRO 1%) on 2026-12-22. The Store's categories stay
+-- unconfirmed until the Store opens. Rates are changed and confirmed afterwards in
+-- Admin → Location → Business → Sales tax. Without a rate for an item's tax category, orders
+-- for it are refused.
 insert into public.tax_rates (location_id, tax_category_id, rate_bps, effective, is_confirmed, note)
 select '00000000-0000-4000-8000-000000000001', tc.id,
        case tc.code when 'prepared_food' then 825 when 'general_merchandise' then 825 else 0 end,
-       tstzrange('2026-01-01', null), false, 'Placeholder pending accountant confirmation (Q-04)'
+       tstzrange('2026-01-01', null),
+       tc.code = 'prepared_food',
+       case when tc.code = 'prepared_food' then 'Confirmed by the owner, 2026-12-22 (Q-04)'
+            else 'Placeholder pending confirmation before the Store opens (Q-04)' end
 from public.tax_categories tc;
 
 -- One default stock location per outlet.

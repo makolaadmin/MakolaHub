@@ -137,6 +137,11 @@
   white-space: nowrap;
 }
 /* The offer on the chosen size (ADR-079), green like every saving. */
+.pack {
+  margin: 8px 0 0;
+  color: var(--sf-text-subdued);
+  font-size: 14px;
+}
 .offer {
   display: inline-block;
   margin: 10px 0 0;
@@ -262,6 +267,10 @@
 .cardName,
 .choiceLabel {
   min-width: 0;
+}
+.cardNote {
+  color: var(--sf-text-subdued);
+  font-size: 12.5px;
 }
 .cardAside,
 .choiceAside {

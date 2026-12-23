@@ -4,6 +4,8 @@ import type { CartView } from "@/lib/cart/cart";
 
 /** Browser side of /api/cart. The response is the server's priced view. */
 export const CART_EVENT = "makola:cart";
+/** Asks the page's cart button to open its panel (Edit at checkout). */
+export const CART_OPEN_EVENT = "makola:cart-open";
 
 export type CartResult = { ok: true; cart: CartView } | { ok: false; message: string };
 

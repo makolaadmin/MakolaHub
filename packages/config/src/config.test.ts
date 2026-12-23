@@ -116,6 +116,11 @@ describe("routeRequest", () => {
     expect(routeRequest({ host: "kitchen.localhost:3000", pathname: "/administrator" }, dev)).toMatchObject({
       kind: "rewrite",
     });
+    // A backslash in the link never fails the request: it goes to the division's home.
+    expect(routeRequest({ host: "kitchen.localhost:3000", pathname: "/admin", search: "?x=\\" }, dev)).toMatchObject({
+      kind: "redirect",
+      location: "http://admin.localhost:3000/kitchen",
+    });
   });
 
   it("passes platform API routes through on known hosts", () => {

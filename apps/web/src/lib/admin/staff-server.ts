@@ -1,5 +1,6 @@
 import "server-only";
 import type { StaffContext } from "@/lib/auth/staff";
+import type { RoleInfo } from "./permissions";
 import type { StaffDetail, StaffList, StaffOptions, StaffStatus } from "./staff";
 
 /**
@@ -29,4 +30,10 @@ export async function getStaffMember(client: StaffContext["client"], id: string)
 export async function getStaffOptions(client: StaffContext["client"]): Promise<StaffOptions | null> {
   const { data, error } = await client.rpc("staff_options");
   return error || !data ? null : (data as unknown as StaffOptions);
+}
+
+/** Every role, what it gives and who has it (ADR-082); null unless the caller is the admin. */
+export async function listRoles(client: StaffContext["client"]): Promise<RoleInfo[] | null> {
+  const { data, error } = await client.rpc("staff_roles");
+  return error || !data ? null : (data as unknown as RoleInfo[]);
 }

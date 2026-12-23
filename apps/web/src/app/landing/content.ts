@@ -18,6 +18,9 @@ export const business = {
   phoneHref: "tel:+17139954343",
   addressLines: ["9051 West Bellfort Ave", "Houston, TX 77031"],
   mapsHref: "https://www.google.com/maps/search/?api=1&query=9051+West+Bellfort+Ave+Houston+TX+77031",
+  /** The map in the address window (LocationMap): no key needed; it pins the address. */
+  mapEmbedHref: "https://www.google.com/maps?q=9051+West+Bellfort+Ave,+Houston,+TX+77031&z=16&output=embed",
+  directionsHref: "https://www.google.com/maps/dir/?api=1&destination=9051+West+Bellfort+Ave+Houston+TX+77031",
   timeZone: "America/Chicago",
 } as const;
 
@@ -132,7 +135,7 @@ export const productsSection = {
     { filter: "kitchen", label: "Restaurant" },
     { filter: "store", label: "Groceries" },
   ] satisfies ReadonlyArray<{ filter: FilterKey; label: string }>,
-  empty: "No matching items found. Try another filter or search.",
+  empty: "Nothing here yet. Try another filter.",
   unavailable: "Our online menu is being updated. Call us or visit the market.",
 };
 

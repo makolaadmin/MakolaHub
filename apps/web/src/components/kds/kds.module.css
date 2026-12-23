@@ -652,6 +652,12 @@
   font-size: 16px;
   color: var(--muted);
 }
+.coverCard .pairError {
+  color: var(--bad);
+}
+.startButton:disabled {
+  cursor: default;
+}
 
 .startButton {
   min-height: 60px;
@@ -659,7 +665,7 @@
   padding: 0 32px;
   font: inherit;
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 500;
   border: 0;
   border-radius: var(--ui-control-radius, 6px);
   background: var(--action);
@@ -672,7 +678,7 @@
   min-height: 64px;
   font: inherit;
   font-size: 34px;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.3em;
   text-align: center;
   text-transform: uppercase;
@@ -680,6 +686,14 @@
   background: var(--field);
   border: 1px solid var(--line-strong);
   border-radius: var(--ui-control-radius, 6px);
+}
+
+/* Words in small type, so an empty box never looks filled in. */
+.codeInput::placeholder {
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .codeInput:focus-visible {
@@ -693,13 +707,9 @@
   gap: 16px;
 }
 
+/* One line, always there, so an error does not make the card grow. */
 .pairError {
-  margin: 0;
-  padding: 10px 12px;
-  font-size: 16px;
-  font-weight: 600;
-  border-radius: 8px;
-  background: var(--bad-soft);
+  min-height: 22px;
   color: var(--bad);
 }
 

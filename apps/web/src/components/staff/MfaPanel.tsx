@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Button, Field, Input, Notice } from "@makola/ui";
 import {
   continueToLanding,
@@ -28,6 +28,7 @@ export function MfaPanel({
   const [enrolment, enrol, enrolling] = useActionState<EnrolmentState, FormData>(startTotpEnrolment, {});
   const [state, verify, verifying] = useActionState<EnrolmentState, FormData>(verifyTotp, {});
   const [onward, continueAction, continuing] = useActionState<StaffFormState, FormData>(continueToLanding, {});
+  const [showKey, setShowKey] = useState(false);
 
   if (state.handoff) return <HandoffSubmit {...state.handoff} />;
   if (onward.handoff) return <HandoffSubmit {...onward.handoff} />;
@@ -36,7 +37,7 @@ export function MfaPanel({
     return (
       <form action={continueAction} className={styles.form}>
         <input type="hidden" name="next" value={next ?? ""} />
-        <Button type="submit" variant="primary" fullWidth pending={continuing} pendingLabel="Opening">
+        <Button type="submit" variant="action" size="lg" fullWidth pending={continuing} pendingLabel="Opening">
           Continue
         </Button>
       </form>
@@ -53,11 +54,8 @@ export function MfaPanel({
             {enrolment.error}
           </Notice>
         ) : null}
-        <p className={styles.lead}>
-          Your role needs a second step at sign-in. Install an authenticator app (for example Google Authenticator or
-          Microsoft Authenticator) on your phone, then set it up here.
-        </p>
-        <Button type="submit" variant="primary" fullWidth pending={enrolling} pendingLabel="Preparing">
+        <p className={styles.lead}>Use an authenticator app on your phone.</p>
+        <Button type="submit" variant="action" size="lg" fullWidth pending={enrolling} pendingLabel="Preparing">
           Set up authenticator app
         </Button>
       </form>
@@ -66,33 +64,42 @@ export function MfaPanel({
 
   return (
     <form action={verify} className={styles.form} noValidate>
-      {state.error ? (
-        <Notice tone="bad" live>
-          {state.error}
-        </Notice>
-      ) : null}
       {enrolment.qrCode ? (
         <>
-          <p className={styles.lead}>
-            Scan this code with your authenticator app, then enter the 6-digit code it shows.
-          </p>
-          {/* eslint-disable-next-line @next/next/no-img-element -- an SVG data URL from Supabase Auth */}
-          <img className={styles.qr} src={enrolment.qrCode} alt="QR code for your authenticator app" />
-          <p className={styles.footer}>
-            Cannot scan? Enter this key: <span className={styles.code}>{enrolment.secret}</span>
-          </p>
+          <p className={styles.lead}>{showKey ? "Type this key into the app." : "Scan with your authenticator app."}</p>
+          {/* The key takes the QR code's place, so the card keeps its size and never moves. */}
+          <div className={styles.scan} data-view={showKey ? "key" : "qr"}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- an SVG data URL from Supabase Auth */}
+            <img className={styles.qr} src={enrolment.qrCode} alt="QR code for your authenticator app" />
+            <span className={styles.key}>{enrolment.secret}</span>
+          </div>
+          <button type="button" className={styles.scanToggle} onClick={() => setShowKey(!showKey)}>
+            {showKey ? "Show the QR code" : "Cannot scan?"}
+          </button>
         </>
-      ) : (
-        <p className={styles.lead}>Enter the 6-digit code from your authenticator app.</p>
-      )}
+      ) : null}
       <input type="hidden" name="factorId" value={activeFactor} />
       <input type="hidden" name="next" value={next ?? ""} />
-      <Field label="Authenticator code" required>
-        <Input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*" maxLength={6} required />
-      </Field>
-      <Button type="submit" variant="primary" fullWidth pending={verifying} pendingLabel="Checking">
-        Verify
-      </Button>
+      <div className={styles.codeEntry} data-row={enrolment.qrCode ? true : undefined}>
+        <Field
+          label={<span className="sr-only">Authenticator code</span>}
+          error={state.error}
+          className={styles.codeField}
+        >
+          <Input
+            name="code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]*"
+            maxLength={6}
+            placeholder="6-digit code"
+            required
+          />
+        </Field>
+        <Button type="submit" variant="action" size="lg" fullWidth pending={verifying} pendingLabel="Checking">
+          Verify
+        </Button>
+      </div>
     </form>
   );
 }

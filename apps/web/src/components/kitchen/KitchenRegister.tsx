@@ -6,6 +6,8 @@ import { Chip } from "@makola/ui";
 import { ProductTile } from "@makola/ui/pos";
 import type { CatalogueCategory, CatalogueItem, MenuBanner, ModifierGroup } from "@/lib/catalogue/catalogue";
 import type { OpenStatus } from "@/app/landing/open-status";
+import { searchItems } from "@/lib/catalogue/search";
+import { SHOP_WORDS, shopSections, variantLabel } from "@/lib/catalogue/shop";
 import { cartRequest } from "@/components/storefront/cart-client";
 import { CategoryIcon } from "./CategoryIcon";
 import { favoritesServerSnapshot, favoritesSnapshot, subscribeFavorites, toggleFavorite } from "./favorites";
@@ -30,6 +32,11 @@ interface Props {
   links: KitchenLinks;
 }
 
+/** Tiles drawn at a time, and how many each category shows on a big shop's home. */
+const PAGE = 60;
+const PICK = 4;
+
+/** The menu of the Kitchen's site and of the Store's (`links.division`, ADR-084). */
 export function KitchenRegister(props: Props) {
   return <Register {...props} />;
 }
@@ -56,6 +63,11 @@ function Register({ items, categories, groups, banners, openSlug, status, links 
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<CatalogueItem | null>(() => items.find((i) => i.slug === openSlug) ?? null);
   const cart = useKitchenCart();
+  const { division } = links;
+  const words = SHOP_WORDS[division];
+  /** How many tiles are drawn; "Show more" adds a page. */
+  const [shown, setShown] = useState(PAGE);
+  const panelRef = useRef<HTMLDivElement>(null);
   const cartRef = useRef<HTMLDivElement>(null);
   const registerRef = useRef<HTMLDivElement>(null);
 
@@ -92,18 +104,32 @@ function Register({ items, categories, groups, banners, openSlug, status, links 
   const selectCategory = (id: string) => {
     setCategory(id);
     setView("all");
+    setShown(PAGE);
+    panelRef.current?.scrollTo({ top: 0 });
     const slug = categories.find((c) => c.id === id)?.slug;
     window.history.replaceState(null, "", slug ? `/#${slug}` : "/");
   };
 
+  const search = (text: string) => {
+    // A grocery search looks through the whole shop, not only the open category.
+    if (division === "store" && text.trim() && category !== "all") selectCategory("all");
+    setShown(PAGE);
+    setQuery(text);
+  };
+
   const term = query.trim().toLowerCase();
-  const visible = items.filter(
+  const listed = items.filter(
     (item) =>
       (category === "all" || item.categoryIds.includes(category)) &&
       (view !== "popular" || item.isFeatured) &&
-      (view !== "favorites" || favorites.includes(item.offeringId)) &&
-      (!term || `${item.name}\n${item.description ?? ""}`.toLowerCase().includes(term)),
+      (view !== "favorites" || favorites.includes(item.offeringId)),
   );
+  const visible = term ? searchItems(listed, term) : listed;
+  // The Store's home, once it is big: a short pick from each category.
+  const sections =
+    division === "store" && category === "all" && view === "all" && !term
+      ? shopSections(items, categories, PICK)
+      : null;
 
   /** A banner's button: its dish, or its category (when it still has dishes on the menu). */
   const bannerTarget = (banner: MenuBanner) =>
@@ -147,6 +173,7 @@ function Register({ items, categories, groups, banners, openSlug, status, links 
         ? {
             kind: "added",
             name: item.name,
+            detail: variantLabel(item, item.variants[0]!.variantId) ?? undefined,
             quantity: 1,
             cents: item.fromPriceCents,
             imageUrl: item.imageUrl,
@@ -157,16 +184,62 @@ function Register({ items, categories, groups, banners, openSlug, status, links 
 
   const closeDialog = () => {
     setOpen(null);
-    // /menu/<slug> becomes the menu once the dish is closed.
+    // /menu/<slug> and /products/<slug> become the menu once the item is closed.
     if (window.location.pathname !== "/") window.history.replaceState(null, "", "/");
   };
 
   const count = cart?.count ?? 0;
 
+  const tile = (item: CatalogueItem) => {
+    const soldOut = !item.variants.some((v) => v.isAvailable);
+    const saved = favorites.includes(item.offeringId);
+    const only = item.variants.length === 1 ? item.variants[0] : undefined;
+    return (
+      <div key={item.offeringId} className={styles.tileWrap} data-division={item.division}>
+        <ProductTile
+          name={item.name}
+          priceCents={item.fromPriceCents}
+          compareAtCents={item.fromWasCents ?? undefined}
+          offer={soldOut ? undefined : (item.offerLabel ?? undefined)}
+          fromPrice={item.variants.length > 1}
+          detail={only && item.orderableOnline ? (variantLabel(item, only.variantId) ?? undefined) : undefined}
+          unit={item.orderableOnline ? undefined : only?.unit}
+          note={item.orderableOnline ? (only?.left ? `Only ${only.left} left` : undefined) : "In store only"}
+          popular={item.isFeatured}
+          soldOut={soldOut}
+          photo={
+            item.imageUrl ? (
+              // Storage images are already sized (900px WebP).
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={item.imageUrl} alt="" loading="lazy" width={450} height={450} />
+            ) : undefined
+          }
+          placeholderIcon={<CategoryIcon name={iconFor(item)} division={item.division} />}
+          onSelect={() => setOpen(item)}
+        />
+        <button
+          type="button"
+          className={styles.heart}
+          aria-pressed={saved}
+          aria-label={`Save ${item.name} to Favorites`}
+          onClick={() => favorite(item)}
+        >
+          <Heart aria-hidden="true" />
+        </button>
+        {soldOut || !item.orderableOnline ? null : (
+          <button type="button" className={styles.add} aria-label={`Add ${item.name}`} onClick={() => void add(item)}>
+            <Plus aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <SignInProvider staffSignInUrl={links.staffSignIn} google={links.googleSignIn}>
+    <SignInProvider google={links.googleSignIn} turnstileSiteKey={links.turnstileSiteKey} marketUrl={links.marketplace}>
       <div className={styles.page}>
         <KitchenSidebar
+          division={division}
           categories={categories}
           selected={view === "favorites" ? "favorites" : category === "all" ? "home" : category}
           onCategory={selectCategory}
@@ -175,9 +248,10 @@ function Register({ items, categories, groups, banners, openSlug, status, links 
 
         <div ref={registerRef} className={`theme-pos ${styles.register}`}>
           {/* The top bar runs the full width, over the dishes and the cart (ADR-049 §7). */}
-          <KitchenTopBar links={links} query={query} onQuery={setQuery} />
+          <KitchenTopBar links={links} query={query} onQuery={search} />
           <div className={styles.main}>
-            <section className={styles.menuPanel} aria-label="Dishes">
+            <section className={styles.menuPanel} aria-label={words.region}>
+              <h1 className="sr-only">{words.title}</h1>
               <div className={styles.chipBar}>
                 <Chip icon={<LayoutGrid />} pressed={view === "all"} onClick={() => setView("all")}>
                   All<span className={styles.wideOnly}> Items</span>
@@ -193,77 +267,63 @@ function Register({ items, categories, groups, banners, openSlug, status, links 
                   {status.text}
                 </p>
               </div>
-              {showBanners ? (
-                <MenuBanners
-                  banners={banners}
-                  onOpen={openBanner}
-                  canOpen={(banner) => {
-                    const target = bannerTarget(banner);
-                    return Boolean(target.item ?? target.category);
-                  }}
-                />
-              ) : null}
-              {visible.length === 0 ? (
-                <p className={styles.empty}>
-                  {items.length === 0
-                    ? "The menu is not available right now. Please check back soon."
-                    : view === "favorites"
-                      ? "No favorites yet. Tap the heart on a dish to save it here."
-                      : "No dishes match."}
-                </p>
-              ) : (
-                <div className={styles.tiles}>
-                  {visible.map((item) => {
-                    const soldOut = !item.variants.some((v) => v.isAvailable);
-                    const saved = favorites.includes(item.offeringId);
-                    return (
-                      <div key={item.offeringId} className={styles.tileWrap}>
-                        <ProductTile
-                          name={item.name}
-                          priceCents={item.fromPriceCents}
-                          compareAtCents={item.fromWasCents ?? undefined}
-                          offer={item.offerLabel ?? undefined}
-                          fromPrice={item.variants.length > 1}
-                          popular={item.isFeatured}
-                          soldOut={soldOut}
-                          photo={
-                            item.imageUrl ? (
-                              // Storage images are already sized (900px WebP).
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={item.imageUrl} alt="" loading="lazy" width={450} height={450} />
-                            ) : undefined
-                          }
-                          placeholderIcon={<CategoryIcon name={iconFor(item)} />}
-                          onSelect={() => setOpen(item)}
-                        />
+              <div ref={panelRef} className={styles.menuScroll}>
+                {showBanners ? (
+                  <MenuBanners
+                    banners={banners}
+                    onOpen={openBanner}
+                    canOpen={(banner) => {
+                      const target = bannerTarget(banner);
+                      return Boolean(target.item ?? target.category);
+                    }}
+                  />
+                ) : null}
+                {sections ? (
+                  sections.map((section) => (
+                    <section
+                      key={section.id ?? "more"}
+                      className={styles.shelf}
+                      aria-labelledby={`shelf-${section.id}`}
+                    >
+                      <h2 id={`shelf-${section.id}`}>{section.name}</h2>
+                      {section.id && section.total > section.items.length ? (
                         <button
                           type="button"
-                          className={styles.heart}
-                          aria-pressed={saved}
-                          aria-label={`Save ${item.name} to Favorites`}
-                          onClick={() => favorite(item)}
+                          aria-label={`See all ${section.name}`}
+                          onClick={() => selectCategory(section.id!)}
                         >
-                          <Heart aria-hidden="true" />
+                          See all {section.total}
                         </button>
-                        {soldOut ? null : (
-                          <button
-                            type="button"
-                            className={styles.add}
-                            aria-label={`Add ${item.name}`}
-                            onClick={() => void add(item)}
-                          >
-                            <Plus aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+                      ) : null}
+                      <div className={styles.tiles}>{section.items.map(tile)}</div>
+                    </section>
+                  ))
+                ) : visible.length === 0 ? (
+                  <p className={styles.empty}>
+                    {items.length === 0
+                      ? words.unavailable
+                      : view === "favorites" && !term
+                        ? words.noFavorites
+                        : words.noMatch}
+                  </p>
+                ) : (
+                  <div className={styles.tiles}>{visible.slice(0, shown).map(tile)}</div>
+                )}
+                {!sections && visible.length > shown ? (
+                  <button type="button" className={styles.showMore} onClick={() => setShown(shown + PAGE)}>
+                    Show more
+                  </button>
+                ) : null}
+              </div>
             </section>
           </div>
 
-          <KitchenCart ref={cartRef} cart={cart} onProblem={(message) => flash({ kind: "problem", message })} />
+          <KitchenCart
+            ref={cartRef}
+            division={division}
+            cart={cart}
+            onProblem={(message) => flash({ kind: "problem", message })}
+          />
         </div>
 
         {/* Phones: the app-style tab bar (UI_UX §5.4) replaces the sidebar links. */}

@@ -167,9 +167,18 @@ test("two screens on one order: the first move wins, the other sees Already upda
   await sql("update public.fulfillment_groups set version = version + 1 where id = $1", [group]);
   await ticket(screenB.page, number, name).getByRole("button", { name: "Accept" }).click();
   await expect(ticket(screenB.page, number, name).getByRole("alert")).toHaveText("Already updated by another screen.");
+  // Screen A reloads on a slow line. A tap waits for the scripts, so it is never lost.
+  await screenA.page.route(/\.js(\?|$)/, async (route) => {
+    await new Promise((done) => setTimeout(done, 700));
+    await route.continue();
+  });
+  await screenA.page.reload({ waitUntil: "commit" });
+  const start = screenA.page.getByRole("button", { name: "Tap to start" });
+  await expect(start).toBeDisabled();
+  await start.click();
+  await expect(start).toBeHidden();
+  await screenA.page.unrouteAll({ behavior: "wait" });
   // After the refetch, screen A accepts with the current version.
-  await screenA.page.reload();
-  await screenA.page.getByRole("button", { name: "Tap to start" }).click();
   await ticket(screenA.page, number, name).getByRole("button", { name: "Accept" }).click();
   await expect(ticket(screenA.page, number, name).getByRole("button", { name: "Start" })).toBeVisible();
   await expect(ticket(screenB.page, number, name).getByRole("button", { name: "Start" })).toBeVisible({
@@ -236,10 +245,10 @@ test("a pairing code locks after five wrong tries", async ({ browser }) => {
       )
       .toBe(i + 1);
   }
-  await expect(page.locator("#kds-code-error")).toContainText("too many wrong tries");
+  await expect(page.locator("#kds-code-error")).toContainText(/too many wrong tries/i);
   await page.getByLabel("Pairing code").fill(code);
   await page.getByRole("button", { name: "Pair screen" }).click();
-  await expect(page.locator("#kds-code-error")).toContainText("too many wrong tries");
+  await expect(page.locator("#kds-code-error")).toContainText(/too many wrong tries/i);
   await expect(page).toHaveURL(`${origin("admin")}/kds/pair`);
   await page.close();
 });

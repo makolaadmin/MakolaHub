@@ -21,6 +21,7 @@ import { moveGroup, startGroupNow } from "@/lib/admin/order-actions";
 import { DateFilter } from "./DateFilter";
 import { CHANNEL, STATUS, TABS, itemSummary, nextStep, type Tab } from "./order-status";
 import adminStyles from "../admin.module.css";
+import { useDivision } from "../useDivision";
 import styles from "./orders.module.css";
 
 interface Props {
@@ -70,9 +71,10 @@ function chime() {
   }
 }
 
-/** The Kitchen's order list (FR-S-01): every channel, by status, date, channel and search; new-order alert. */
+/** A division's order list (FR-S-01): every channel, by status, date, channel and search; new-order alert. */
 export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
   const router = useRouter();
+  const { path } = useDivision();
   const [tab, setTab] = useState<Tab>(() => (rows.some((r) => r.status === "pending") ? "new" : "active"));
   const [channel, setChannel] = useState("all");
   const [query, setQuery] = useState("");
@@ -125,7 +127,7 @@ export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
     setChannel("all");
     setTab("all");
     setShown(PAGE);
-    if (date !== today) router.push("/kitchen/orders");
+    if (date !== today) router.push(path("/orders"));
   };
 
   /** Takes a ticket off the kitchen screens, or puts it back; the order is unchanged. */
@@ -216,7 +218,7 @@ export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
           <DateFilter
             value={date}
             today={today}
-            onChange={(value) => router.push(value !== today ? `/kitchen/orders?date=${value}` : "/kitchen/orders")}
+            onChange={(value) => router.push(path(value !== today ? `/orders?date=${value}` : "/orders"))}
           />
           <span className={adminStyles.filterSelect}>
             <select value={channel} onChange={(event) => setChannel(event.target.value)} aria-label="Channel">
@@ -277,7 +279,7 @@ export function OrdersBoard({ rows, timeZone, date, today, screens }: Props) {
               <tbody>
                 {visible.slice(0, shown).map((row) => {
                   const step = nextStep(row.status, row.method);
-                  const href = `/kitchen/orders/${row.id}`;
+                  const href = path(`/orders/${row.id}`);
                   const items = itemSummary(row.items);
                   return (
                     <tr

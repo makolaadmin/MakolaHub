@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { APPS, getAppOrigin } from "@makola/config";
 import { checkSameOrigin } from "@makola/auth";
 import { getCurrentApp } from "@/lib/current-app";
-import { checkLine, readCartLines, viewCart, writeCartLines } from "@/lib/cart/cart";
+import { checkLine, lowStockProblem, readCartLines, viewCart, writeCartLines } from "@/lib/cart/cart";
 import { applyCartChange, isQuantity, isUuid, lineKey, type CartChange } from "@/lib/cart/codec";
 
 /**
@@ -79,6 +79,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not_in_cart" }, { status: 404, headers: NO_STORE });
   }
   const next = applyCartChange(lines, change);
+  if (change.action === "add" || change.action === "set") {
+    const key = change.action === "add" ? lineKey(change.line) : change.key;
+    const before = lines.find((l) => lineKey(l) === key)?.quantity ?? 0;
+    const after = next.find((l) => lineKey(l) === key);
+    // Taking some away is always allowed, even when the rest is still above what is left.
+    const problem = after && after.quantity > before ? await lowStockProblem(after) : null;
+    if (problem) return NextResponse.json({ error: "low_stock", message: problem }, { status: 422, headers: NO_STORE });
+  }
   if (!(await writeCartLines(next))) {
     return NextResponse.json(
       { error: "cart_full", message: "Your cart is full. Remove an item to add another." },

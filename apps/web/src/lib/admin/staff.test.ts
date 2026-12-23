@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  cleanDetails,
+  detailProblem,
   divisionRule,
   roleChoices,
   roleLabel,
@@ -37,6 +39,21 @@ describe("staff", () => {
     expect(usernameProblem("ama k")).not.toBeNull();
     expect(usernameProblem(".ama")).not.toBeNull();
     expect(usernameProblem("a".repeat(33))).not.toBeNull();
+  });
+
+  it("checks contact details as the database does", () => {
+    expect(detailProblem("email", "ama@example.test")).toBeNull();
+    expect(detailProblem("email", "")).toBeNull();
+    expect(detailProblem("email", "ama@")).not.toBeNull();
+    expect(detailProblem("phone", "+1 (713) 555-0100")).toBeNull();
+    expect(detailProblem("phone", "call me")).not.toBeNull();
+    expect(detailProblem("emergency_phone", "12")).not.toBeNull();
+  });
+
+  it("passes on only known details, trimmed and within their length", () => {
+    expect(cleanDetails({ first_name: " Ama ", status: "active", phone: 5 })).toEqual({ first_name: "Ama" });
+    expect(cleanDetails({ notes: "x".repeat(1200) }).notes).toHaveLength(1000);
+    expect(cleanDetails(null)).toEqual({});
   });
 
   it("reads the list filters safely", () => {

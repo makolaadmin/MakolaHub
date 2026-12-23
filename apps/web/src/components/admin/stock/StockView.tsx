@@ -19,6 +19,7 @@ import {
 import { adjustStock, countStock, receiveStock, setLowStock, stockActivity } from "@/lib/admin/stock-actions";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
+import { useDivision } from "../useDivision";
 import { PanelSection, SidePanel } from "../SidePanel";
 import styles from "./stock.module.css";
 
@@ -34,12 +35,13 @@ const FILTERS: ReadonlyArray<{ key: Filter; label: string }> = [
 const itemName = (item: Pick<StockItem, "name" | "size">) => (item.size ? `${item.name} (${item.size})` : item.name);
 
 /**
- * Stock levels (M3.7, FR-M-15, ADR-080): the Kitchen's items that track stock, with what is
+ * Stock levels (M3.7, FR-M-15, ADR-080): a division's items that track stock, with what is
  * on hand. A row opens its panel: receive, adjust or count, the low-stock line and the
  * latest changes. Sales take stock away on their own.
  */
 export function StockView({ levels, timeZone }: { levels: StockLevels; timeZone: string }) {
   const { flash, region } = useAdminFlash();
+  const { code } = useDivision();
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<StockItem | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -102,8 +104,10 @@ export function StockView({ levels, timeZone }: { levels: StockLevels; timeZone:
               </span>
               <h2 className={adminStyles.emptyTitle}>No items track stock yet</h2>
               <p className={styles.emptyBody}>
-                Open a product in Catalogue → Products and choose Track stock under Stock. Dishes made to order
-                don&apos;t need it; bottled drinks and packaged items do.
+                Open a product in Catalogue → Products and choose Track stock under Stock.
+                {code === "kitchen"
+                  ? " Dishes made to order don’t need it; bottled drinks and packaged items do."
+                  : null}
               </p>
             </div>
           ) : shown.length === 0 ? (
@@ -136,15 +140,15 @@ export function StockView({ levels, timeZone }: { levels: StockLevels; timeZone:
                         {item.size ? <span className={styles.sub}>{item.size}</span> : null}
                         <span className={`${styles.sub} ${styles.phone}`}>
                           {item.mode === "tracked" ? "Sold out at zero" : "Keeps selling at zero"}
-                          {item.lowStockAt === null ? "" : ` · low at ${formatQuantity(item.lowStockAt)}`}
+                          {item.lowStockAt === null ? "" : ` · low at ${formatQuantity(item.lowStockAt, item.unit)}`}
                         </span>
                       </td>
-                      <td className={styles.qty}>{formatQuantity(item.onHand)}</td>
+                      <td className={styles.qty}>{formatQuantity(item.onHand, item.unit)}</td>
                       <td>
                         <Badge tone={STOCK_STATE_TONE[state]}>{STOCK_STATE_LABEL[state]}</Badge>
                       </td>
                       <td className={`${adminStyles.muted} ${styles.wide}`}>
-                        {item.lowStockAt === null ? "—" : formatQuantity(item.lowStockAt)}
+                        {item.lowStockAt === null ? "—" : formatQuantity(item.lowStockAt, item.unit)}
                       </td>
                       <td className={`${adminStyles.muted} ${styles.nowrap} ${styles.wide}`}>
                         {item.mode === "tracked" ? "Sold out" : "Keeps selling"}
@@ -217,6 +221,7 @@ function StockPanel({
   }, [levels.outletId, item.variantId, item.onHand]);
 
   const name = itemName(item);
+  const weighed = item.unit !== "each";
   const qty = parseQuantity(quantity);
   const counted = action === "count" ? qty : null;
   const difference = counted !== null ? counted - item.onHand : null;
@@ -244,7 +249,8 @@ function StockPanel({
   const save = () => {
     setError(null);
     if (action === "receive") {
-      if (qty === null || qty <= 0) return setError("Enter how many arrived.");
+      if (qty === null || qty <= 0)
+        return setError(weighed ? "Enter the weight that arrived." : "Enter how many arrived.");
       const costCents = cost.trim() ? Math.round(Number(cost.replace(/[$,\s]/g, "")) * 100) : null;
       if (costCents !== null && (!Number.isFinite(costCents) || costCents < 0)) {
         return setError("Enter the cost of one, in dollars, or leave it empty.");
@@ -257,10 +263,10 @@ function StockPanel({
           unitCostCents: costCents,
           note,
         });
-        finish(result, `${formatQuantity(qty)} ${name} received.`);
+        finish(result, `${formatQuantity(qty, item.unit)} ${name} received.`);
       });
     } else if (action === "adjust") {
-      if (qty === null || qty <= 0) return setError("Enter how many.");
+      if (qty === null || qty <= 0) return setError(weighed ? "Enter the weight." : "Enter how many.");
       if (!note.trim()) return setError("Give a reason, for example Broken bottle.");
       const change = adjustKind === "add" ? qty : -qty;
       start(async () => {
@@ -274,10 +280,11 @@ function StockPanel({
         finish(result, `${name}: ${formatChange(change)} saved.`);
       });
     } else if (action === "count") {
-      if (counted === null) return setError("Enter how many are on the shelf.");
+      if (counted === null)
+        return setError(weighed ? "Enter the weight on the shelf." : "Enter how many are on the shelf.");
       start(async () => {
         const result = await countStock({ outletId: levels.outletId, variantId: item.variantId, counted });
-        finish(result, `${name} counted: ${formatQuantity(counted)}.`);
+        finish(result, `${name} counted: ${formatQuantity(counted, item.unit)}.`);
       });
     }
   };
@@ -290,7 +297,9 @@ function StockPanel({
       const result = await setLowStock({ outletId: levels.outletId, variantId: item.variantId, lowStockAt: value });
       finish(
         result,
-        value === null ? `${name} has no low-stock line.` : `${name} shows as low at ${formatQuantity(value)}.`,
+        value === null
+          ? `${name} has no low-stock line.`
+          : `${name} shows as low at ${formatQuantity(value, item.unit)}.`,
       );
     });
   };
@@ -321,7 +330,7 @@ function StockPanel({
       }
     >
       <div className={styles.onHand}>
-        <strong>{formatQuantity(item.onHand)}</strong>
+        <strong>{formatQuantity(item.onHand, item.unit)}</strong>
         <span>on hand</span>
         <Badge tone={STOCK_STATE_TONE[stockState(item)]}>{STOCK_STATE_LABEL[stockState(item)]}</Badge>
       </div>
@@ -347,10 +356,14 @@ function StockPanel({
           ) : null}
           {action === "receive" ? (
             <>
-              <Field label="Quantity received" required>
+              <Field label={weighed ? `Weight received (${item.unit})` : "Quantity received"} required>
                 <Input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
               </Field>
-              <Field label="Cost of one" optional hint="For your records; customers never see it.">
+              <Field
+                label={weighed ? `Cost per ${item.unit}` : "Cost of one"}
+                optional
+                hint="For your records; customers never see it."
+              >
                 <Input inputMode="decimal" placeholder="$0.00" value={cost} onChange={(e) => setCost(e.target.value)} />
               </Field>
               <Field label="Note" optional>
@@ -370,7 +383,10 @@ function StockPanel({
                   { value: "remove" as const, label: "Take away" },
                 ]}
               />
-              <Field label={adjustKind === "add" ? "How many to add" : "How many to take away"} required>
+              <Field
+                label={`${weighed ? `Weight (${item.unit})` : "How many"} to ${adjustKind === "add" ? "add" : "take away"}`}
+                required
+              >
                 <Input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
               </Field>
               <Field label="Reason" required hint={adjustKind === "waste" ? "For example Broken bottle." : undefined}>
@@ -380,7 +396,7 @@ function StockPanel({
           ) : null}
           {action === "count" ? (
             <>
-              <Field label="Counted on the shelf" required>
+              <Field label={weighed ? `Weighed on the shelf (${item.unit})` : "Counted on the shelf"} required>
                 <Input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
               </Field>
               <p className={styles.difference} aria-live="polite">
@@ -388,7 +404,7 @@ function StockPanel({
                   ? "The count replaces what is on hand."
                   : difference === 0
                     ? "Matches what is on hand."
-                    : `${formatQuantity(Math.abs(difference))} ${difference > 0 ? "more" : "fewer"} than on hand.`}
+                    : `${formatQuantity(Math.abs(difference), item.unit)} ${difference > 0 ? "more" : weighed ? "less" : "fewer"} than on hand.`}
               </p>
             </>
           ) : null}
@@ -421,7 +437,7 @@ function StockPanel({
                   {REASON_LABEL[m.reason]}
                   {m.orderNumber ? ` · order ${m.orderNumber}` : ""}
                 </span>
-                <strong className={m.quantity > 0 ? styles.plus : undefined}>{formatChange(m.quantity)}</strong>
+                <strong className={m.quantity > 0 ? styles.plus : undefined}>{formatChange(m.quantity, m.unit)}</strong>
                 <small>
                   {when.format(new Date(m.at))} · {m.who}
                   {m.note ? ` · ${m.note}` : ""}

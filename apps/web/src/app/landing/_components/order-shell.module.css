@@ -1,0 +1,75 @@
+/* The frame of the checkout and order pages on the main site (ADR-057). Tokens only. */
+.shell {
+  --bar: 72px;
+  /* Sticky cards on the page stop under the bar. */
+  --page-top: calc(var(--bar) + 20px);
+
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--sf-bg-subtle);
+}
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  border-bottom: 1px solid var(--sf-border);
+  background: var(--sf-bg);
+}
+.inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: min(1180px, 100%);
+  height: var(--bar);
+  margin: 0 auto;
+  padding: 0 32px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  border-radius: var(--ui-control-radius);
+  color: var(--sf-text);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.brand:focus-visible {
+  outline: 2px solid var(--sf-brand);
+  outline-offset: 4px;
+}
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font-size: 22px;
+  line-height: 1;
+}
+.actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 760px) {
+  .shell {
+    --bar: 64px;
+  }
+  .inner {
+    padding: 0 12px;
+  }
+  .brand {
+    font-size: 16px;
+  }
+}

@@ -19,6 +19,8 @@ describe("stock (ADR-080)", () => {
     expect(formatQuantity(-3)).toBe("−3");
     expect(formatChange(12)).toBe("+12");
     expect(formatChange(-2)).toBe("−2");
+    expect(formatQuantity(20.5, "lb")).toBe("20.5 lb");
+    expect(formatChange(-1.35, "lb")).toBe("−1.35 lb");
   });
 
   it("reads typed quantities", () => {

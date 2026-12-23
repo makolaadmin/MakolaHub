@@ -7,21 +7,19 @@ import { checkSameOrigin } from "@makola/auth";
 import { getAppOrigin } from "@makola/config";
 import { makolaErrorCode } from "@makola/domain";
 import { getCustomer } from "@/lib/auth/customer";
-import { readCartLines, writeCartLines } from "@/lib/cart/cart";
-import { lineKey } from "@/lib/cart/codec";
+import { writeCartLines } from "@/lib/cart/cart";
 import { getCurrentApp } from "@/lib/current-app";
 import {
   changedTotal,
+  checkoutCart,
   guestTokenFor,
   isOrderRef,
   isOrderToken,
-  kitchenDivisionId,
   normalizeCode,
   orderBody,
   orderErrorMessage,
-  quoteKitchen,
+  quoteOrder,
   rememberGuestOrder,
-  splitKitchenLines,
   type QuoteResult,
   type SavingChoice,
 } from "./checkout";
@@ -46,10 +44,11 @@ function text(form: FormData, name: string, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-async function assertKitchenRequest(): Promise<void> {
-  if ((await getCurrentApp()) !== "kitchen") throw new Error("checkout: Kitchen only");
+/** Orders are placed and cancelled on the main site only (ADR-057). */
+async function assertMainSite(): Promise<void> {
+  if ((await getCurrentApp()) !== "landing") throw new Error("checkout: main site only");
   // Server Actions already refuse cross-site posts; this keeps the rule explicit.
-  if (!checkSameOrigin(await headers(), getAppOrigin("kitchen")).ok) throw new Error("checkout: cross-origin");
+  if (!checkSameOrigin(await headers(), getAppOrigin("landing")).ok) throw new Error("checkout: cross-origin");
 }
 
 /** The code or points in a checkout post: a code that is not a code is dropped. */
@@ -60,40 +59,34 @@ function savingFrom(code: string, useReward: boolean): SavingChoice | null {
 }
 
 /**
- * Prices the Kitchen part of the cart again with a promo code or points (FR-C-23,
+ * Prices the cart again with a promo code or points (FR-C-23,
  * ADR-079). The browser names the code or asks for points; api.quote_cart decides what
  * they are worth, and api.place_order decides again when the order is placed.
  */
-export async function requoteKitchen(input: {
-  when: string;
-  code?: string;
-  useReward?: boolean;
-}): Promise<QuoteResult> {
-  await assertKitchenRequest();
+export async function requoteOrder(input: { when: string; code?: string; useReward?: boolean }): Promise<QuoteResult> {
+  await assertMainSite();
   const when = typeof input?.when === "string" ? input.when.slice(0, 40) : "asap";
   const scheduledFor = when === "asap" ? null : new Date(when);
   if (scheduledFor && Number.isNaN(scheduledFor.getTime())) return { ok: false, message: "Choose a pickup time." };
   const code = typeof input?.code === "string" ? input.code.slice(0, 40) : "";
   if (code && !normalizeCode(code)) return { ok: false, message: "Codes are 4 to 20 letters and numbers." };
-  const { kitchen } = await splitKitchenLines(await readCartLines());
-  if (kitchen.length === 0) return { ok: false, message: "Your cart has no Kitchen items." };
-  const customer = await getCustomer();
-  return quoteKitchen(customer?.client ?? createEphemeralClient(), {
-    divisionId: await kitchenDivisionId(),
-    lines: kitchen,
+  const [{ items }, customer] = await Promise.all([checkoutCart(), getCustomer()]);
+  if (items.length === 0) return { ok: false, message: "Your cart is empty." };
+  return quoteOrder(customer?.client ?? createEphemeralClient(), {
+    items,
     scheduledFor: scheduledFor?.toISOString() ?? null,
     saving: savingFrom(code, input?.useReward === true),
   });
 }
 
 /**
- * Places the Kitchen part of the cart (FR-C-14…20). The browser sends a pickup
+ * Places the cart as one order, with one part per division (FR-C-14…20, ADR-057). The browser sends a pickup
  * time, contact details, a note, the total it was shown and an idempotency key it
  * made when the page opened; lines and prices come from the cart cookie and the
  * order core. A retry with the same key returns the same order (FR-C-18).
  */
-export async function placeKitchenOrder(_previous: CheckoutState, form: FormData): Promise<CheckoutState> {
-  await assertKitchenRequest();
+export async function placeOrder(_previous: CheckoutState, form: FormData): Promise<CheckoutState> {
+  await assertMainSite();
   const key = text(form, "idempotencyKey", 36);
   const expected = Number(text(form, "expectedTotal", 12));
   const when = text(form, "when", 40);
@@ -132,20 +125,19 @@ export async function placeKitchenOrder(_previous: CheckoutState, form: FormData
     return { status: "error", message: TURNSTILE_MESSAGE };
   }
 
-  const { kitchen } = await splitKitchenLines(await readCartLines());
-  if (kitchen.length === 0) return { status: "error", message: "Your cart has no Kitchen items." };
+  const { items, staying } = await checkoutCart();
+  if (items.length === 0) return { status: "error", message: "Your cart is empty." };
   if (payNow && (!stripeConfig().configured || expected < STRIPE_MINIMUM_CENTS)) {
     return { status: "error", message: "Paying online is not available right now. Choose Pay at pickup." };
   }
 
   const client = customer?.client ?? createEphemeralClient();
   const payload = {
-    ...orderBody({
-      divisionId: await kitchenDivisionId(),
-      lines: kitchen,
+    ...(await orderBody({
+      items,
       scheduledFor: scheduledFor?.toISOString() ?? null,
       saving,
-    }),
+    })),
     customer: { name, ...(email ? { email } : {}), ...(phone ? { phone } : {}) },
     idempotency_key: key,
     expected_total_cents: expected,
@@ -162,17 +154,16 @@ export async function placeKitchenOrder(_previous: CheckoutState, form: FormData
   }
 
   const result = data as { order_ref: string; public_token: string | null };
-  // The ordered lines leave the cart; Store lines stay for the Store's checkout.
-  const ordered = new Set(kitchen.map(lineKey));
-  await writeCartLines((await readCartLines()).filter((l) => !ordered.has(lineKey(l))));
+  // The ordered lines leave the cart, and so do sold-out ones; what cannot be ordered yet stays.
+  await writeCartLines(staying);
   if (result.public_token) await rememberGuestOrder(result.order_ref, result.public_token);
   // Pay now: the order waits, held, until the card payment on the Pay page succeeds.
   redirect(`/orders/${encodeURIComponent(result.order_ref)}${payNow ? "/pay" : "?placed=1"}`);
 }
 
 /** FR-C-34: the customer cancels while the order is still pending or scheduled, unpaid and in the window. */
-export async function cancelKitchenOrder(form: FormData): Promise<void> {
-  await assertKitchenRequest();
+export async function cancelOrder(form: FormData): Promise<void> {
+  await assertMainSite();
   const ref = text(form, "ref", 40);
   const token = text(form, "token", 64);
   const customer = await getCustomer();

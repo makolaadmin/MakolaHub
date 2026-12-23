@@ -146,6 +146,12 @@ export interface ProductTileProps {
   division?: string;
   /** The offer on this dish, e.g. "Grill night" (ADR-079): a green badge on the photo. */
   offer?: string;
+  /** A quiet line under the name: the pack, e.g. "5 lb bag". */
+  detail?: string;
+  /** After the price of something sold by weight: "lb". */
+  unit?: string;
+  /** A neutral badge on the photo, e.g. "Only 3 left". */
+  note?: string;
   onSelect?: () => void;
 }
 
@@ -160,6 +166,9 @@ export function ProductTile({
   soldOut = false,
   division,
   offer,
+  detail,
+  unit,
+  note,
   onSelect,
 }: ProductTileProps) {
   return (
@@ -183,11 +192,18 @@ export function ProductTile({
             {offer}
           </span>
         ) : null}
+        {note && !soldOut ? (
+          <span className={cx(styles.tileBadge, styles.note)} data-above={offer ? "" : undefined}>
+            {note}
+          </span>
+        ) : null}
       </span>
       <span className={styles.band}>
         <span className={styles.tileName}>{name}</span>
+        {detail ? <span className={styles.tileDetail}>{detail}</span> : null}
         <span className={styles.tilePrice}>
           <Money cents={priceCents} from={fromPrice} />
+          {unit ? <span className={styles.tileUnit}>/ {unit}</span> : null}
           {compareAtCents ? <Money cents={compareAtCents} struck /> : null}
         </span>
       </span>
@@ -204,9 +220,19 @@ export interface CartPanelProps {
   className?: string;
   /** Defaults to "Order Cart (count)"; checkout shows "Your Order". */
   title?: ReactNode;
+  /** What to do when it is empty. */
+  empty?: string;
 }
 
-export function CartPanel({ count, onClear, children, footer, className, title }: CartPanelProps) {
+export function CartPanel({
+  count,
+  onClear,
+  children,
+  footer,
+  className,
+  title,
+  empty = "Tap a dish to start the order.",
+}: CartPanelProps) {
   const titleId = useId();
   return (
     <section aria-labelledby={titleId} className={cx(styles.cart, className)}>
@@ -226,7 +252,7 @@ export function CartPanel({ count, onClear, children, footer, className, title }
         ) : (
           <div className={styles.cartEmpty}>
             <ShoppingCart aria-hidden="true" />
-            <p>Tap a dish to start the order.</p>
+            <p>{empty}</p>
           </div>
         )}
       </div>
@@ -247,6 +273,8 @@ export interface CartLineProps {
   onQuantityChange?: (quantity: number) => void;
   onRemove?: () => void;
   onEdit?: () => void;
+  /** Sold by weight: "1.35 lb" where the stepper goes; tapping it edits the weight. */
+  measure?: string;
   /** Struck through with the reason, e.g. "Sold out". */
   unavailableReason?: string;
 }
@@ -262,11 +290,12 @@ export function CartLine({
   onQuantityChange,
   onRemove,
   onEdit,
+  measure,
   unavailableReason,
 }: CartLineProps) {
   return (
     <li className={cx(styles.line, unavailableReason && styles.unavailable, !onRemove && styles.lineFixed)}>
-      {onRemove ? null : <span className={styles.lineQty}>{quantity}×</span>}
+      {onRemove ? null : <span className={styles.lineQty}>{measure ?? `${quantity}×`}</span>}
       <div className={styles.lineMain}>
         <span className={styles.lineNameRow}>
           {onEdit ? (
@@ -286,7 +315,16 @@ export function CartLine({
         <Money cents={priceCents} />
         {compareAtCents ? <Money cents={compareAtCents} struck /> : null}
       </span>
-      {onQuantityChange ? (
+      {measure && onRemove ? (
+        <button
+          type="button"
+          className={styles.lineMeasure}
+          aria-label={`Weight of ${name}, ${measure}`}
+          onClick={onEdit}
+        >
+          {measure}
+        </button>
+      ) : onQuantityChange ? (
         <QuantityStepper value={quantity} onChange={onQuantityChange} label={`Quantity of ${name}`} />
       ) : null}
       {onRemove ? (

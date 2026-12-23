@@ -122,6 +122,8 @@ export interface PosOrderGroup {
     readonly name: string;
     readonly variant: string;
     readonly quantity: number;
+    /** "each", or what the quantity weighs in ("lb"). */
+    readonly unit: string;
     readonly line_total_cents: number;
     readonly note: string | null;
     readonly modifiers: readonly string[];

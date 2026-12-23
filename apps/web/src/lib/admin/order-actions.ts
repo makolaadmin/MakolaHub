@@ -5,10 +5,11 @@ import { makolaErrorCode } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { normalizePhone } from "@/lib/checkout/contact";
 import { runPaymentSweep } from "@/lib/payments/stripe";
+import { ADMIN_DIVISION_KEYS } from "./division-server";
 import type { GroupStatus } from "./orders";
 
 /**
- * Kitchen order actions (M2.5, FR-S-03, FR-S-07, FR-S-08). Each one sends the
+ * Order actions, for the Kitchen and the Store (M2.5, M5.1, FR-S-03, FR-S-07, FR-S-08). Each one sends the
  * version the page showed; the database refuses a stale one, checks the caller's
  * permission at the group's outlet, and records the event. The page shows
  * "Already updated" and refreshes when someone else got there first.
@@ -37,7 +38,7 @@ function friendly(message: string): ActionResult {
     case "UNDO_WINDOW_PASSED":
       return { ok: false, error: "It has been ready for more than 5 minutes; it can no longer be undone." };
     case "OUTLET_CLOSED":
-      return { ok: false, error: "The Kitchen is closed at that time." };
+      return { ok: false, error: "We are closed at that time." };
     case "INVALID_INPUT":
       return { ok: false, error: message.split(": ").slice(1).join(": ") || "Check the details." };
     case "STEP_UP_REQUIRED":
@@ -48,9 +49,9 @@ function friendly(message: string): ActionResult {
 }
 
 async function call(fn: string, args: Record<string, unknown>): Promise<ActionResult> {
-  const { context } = await requireWorkspace("admin.kitchen");
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   const { error } = await context.client.rpc(fn as never, args as never);
-  revalidatePath("/kitchen/orders", "layout");
+  revalidatePath("/admin", "layout");
   return error ? friendly(error.message) : { ok: true };
 }
 
@@ -105,7 +106,7 @@ export async function refundOrder(orderId: string, reason: string, code: string)
   if (trimmed.length < 3) return { ok: false, error: "Give a reason for the refund." };
   if (!/^\d{6}$/.test(digits)) return { ok: false, error: "Enter the 6-digit code from your authenticator app." };
 
-  const { context } = await requireWorkspace("admin.kitchen");
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   const { data: factors } = await context.client.auth.mfa.listFactors();
   const factor = factors?.totp.find((f) => f.status === "verified");
   if (!factor) return { ok: false, error: "Set up two-step verification before refunding." };
@@ -116,7 +117,7 @@ export async function refundOrder(orderId: string, reason: string, code: string)
   if (verifyError) return { ok: false, error: "That code is not valid. Check the time on your phone and try again." };
 
   const { error } = await context.client.rpc("request_refund", { p_order_id: orderId, p_reason: trimmed });
-  revalidatePath("/kitchen/orders", "layout");
+  revalidatePath("/admin", "layout");
   if (error) return friendly(error.message);
   try {
     await runPaymentSweep();

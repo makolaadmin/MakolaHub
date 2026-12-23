@@ -12,7 +12,7 @@
   background: var(--lp-topbar-bg);
   color: var(--lp-topbar-text);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .toplineInner {
   display: flex;
@@ -107,12 +107,13 @@
 }
 .logoName small {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0;
   color: var(--sf-text-subdued);
   margin-top: 3px;
 }
 .search {
+  position: relative;
   grid-area: search;
   justify-self: center;
   display: flex;
@@ -134,6 +135,117 @@
   border-color: var(--sf-brand);
   background: var(--sf-bg);
 }
+/* In use: the bar lifts, the page behind it dims and the matches pop open below. */
+.search[data-open] {
+  z-index: 2;
+  box-shadow: var(--sf-shadow-pop);
+  transform: translateY(-1px);
+}
+/* Over everything but the search itself; a press on it only closes the search. */
+.searchDim {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: var(--sf-overlay);
+  opacity: 0.6;
+  animation: searchDim 0.18s ease-out;
+}
+@keyframes searchDim {
+  from {
+    opacity: 0;
+  }
+}
+.results {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  right: 0;
+  max-height: min(440px, calc(100dvh - 180px));
+  padding: 8px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-radius: 16px;
+  background: var(--sf-bg);
+  box-shadow: var(--sf-shadow-popover);
+  transform-origin: top;
+  animation: searchPop 0.18s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes searchPop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+.results ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.results li a {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 8px;
+  border-radius: 10px;
+  color: var(--sf-text);
+  text-decoration: none;
+}
+.results li a:hover,
+.results li a:focus-visible {
+  outline: none;
+  background: var(--sf-chip);
+}
+.resultPhoto {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--sf-chip);
+  color: var(--sf-text-muted);
+}
+.resultPhoto img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.resultName {
+  line-height: 20px;
+}
+.resultName small {
+  display: block;
+  color: var(--sf-text-subdued);
+  font-size: 13px;
+  line-height: 18px;
+}
+.resultPrice {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.results p {
+  margin: 0;
+  padding: 12px;
+  color: var(--sf-text-subdued);
+}
+.results p a {
+  color: var(--sf-primary-text);
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .searchDim,
+  .results {
+    animation: none;
+  }
+}
 .search input {
   flex: 1;
   min-width: 0;
@@ -149,26 +261,47 @@
 .search input::placeholder {
   color: var(--sf-text-muted);
 }
-/* The button fills the pill's inner height, so its curve meets the pill's end
-   and no sliver of grey shows around it. */
+/* The browser's own clear button is replaced by ours, the same everywhere. */
+.search input::-webkit-search-cancel-button {
+  display: none;
+}
+/* Quiet icons at the right end, tinted on hover like the account and cart circles. */
 .search button {
   display: grid;
   place-items: center;
   flex: none;
-  height: 100%;
-  aspect-ratio: 1;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
-  border-radius: 9999px;
-  background: var(--sf-brand);
-  color: var(--sf-on-brand);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--sf-text-subdued);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.search .searchGo {
+  margin-right: 4px;
+  color: var(--sf-text);
+}
+.search:focus-within .searchGo,
+.search button:hover {
+  color: var(--sf-primary-text);
 }
 .search button:hover {
-  background: var(--sf-brand-hover);
+  background: var(--sf-primary-tint);
 }
-.search svg {
-  width: 18px;
-  height: 18px;
+.search button:focus-visible {
+  outline-offset: -2px;
+}
+.search .searchGo svg {
+  width: 20px;
+  height: 20px;
+}
+.search .searchClear svg {
+  width: 16px;
+  height: 16px;
 }
 .headActions {
   grid-area: actions;
@@ -200,27 +333,6 @@
     transform: translateY(-4px);
   }
 }
-.panelFoot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 14px 20px;
-  border-top: 1px solid var(--sf-border);
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--sf-primary-text);
-  border-radius: 0 0 16px 16px;
-}
-.panelFoot:hover {
-  background: var(--sf-bg-subtle);
-}
-.panelFoot svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-
 /* Account */
 .accountTrigger {
   display: flex;
@@ -234,11 +346,6 @@
   color: var(--sf-text);
   font: inherit;
   cursor: pointer;
-  transition: background 0.2s;
-}
-.accountTrigger:hover,
-.accountTrigger[aria-expanded="true"] {
-  background: var(--sf-chip);
 }
 .accountIcon {
   display: grid;
@@ -247,10 +354,15 @@
   height: 40px;
   border-radius: 50%;
   background: var(--sf-chip);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
+/* Hover and open colour the circle only: no box around the button. */
 .accountTrigger:hover .accountIcon,
 .accountTrigger[aria-expanded="true"] .accountIcon {
-  background: var(--sf-bg);
+  background: var(--sf-primary-tint);
+  color: var(--sf-primary-text);
 }
 .accountIcon svg {
   width: 20px;
@@ -261,12 +373,12 @@
   flex-direction: column;
   align-items: flex-start;
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 500;
   line-height: 1.1;
 }
 .accountText small {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--sf-text-subdued);
 }
 .accountTrigger > svg,
@@ -308,7 +420,7 @@
   height: 44px;
   border-radius: var(--ui-control-radius);
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 500;
 }
 .accountPrimary {
   background: var(--sf-brand);
@@ -323,7 +435,7 @@
   background: transparent;
   color: var(--sf-text);
   font: inherit;
-  font-weight: 800;
+  font-weight: 500;
   cursor: pointer;
 }
 /* Signed in: the icon becomes the customer's initial. */
@@ -331,11 +443,12 @@
   background: var(--sf-brand);
   color: var(--sf-on-brand);
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 500;
 }
 .accountTrigger:hover .accountIcon[data-signed-in],
 .accountTrigger[aria-expanded="true"] .accountIcon[data-signed-in] {
   background: var(--sf-brand-hover);
+  color: var(--sf-on-brand);
 }
 .accountSecondary:hover {
   background: var(--sf-chip);
@@ -379,7 +492,7 @@
   color: var(--sf-on-brand);
   font: inherit;
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.2s;
@@ -413,7 +526,7 @@
   padding: 0 12px;
   border-radius: 10px;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--sf-text);
   transition:
     background-color 0.15s ease,
@@ -451,7 +564,7 @@
   position: relative;
   padding: 8px 0;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--sf-text);
   transition: color 0.2s;
 }
@@ -484,12 +597,12 @@
   background: var(--sf-primary-tint);
   color: var(--sf-text);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 .pickup strong {
   color: var(--sf-primary-text);
-  font-weight: 800;
+  font-weight: 500;
 }
 .pickup:hover {
   text-decoration: underline;
@@ -516,6 +629,8 @@
   top: 0;
   left: 0;
   right: 0;
+  /* The room of the scrollbar while a window holds the page still. */
+  padding-right: var(--ui-scroll-gap, 0);
   box-shadow: var(--sf-shadow-pop);
 }
 .head,
@@ -617,7 +732,7 @@
     min-height: 0;
     padding-block: 10px;
   }
-  .siteHeader.isTucked .search {
+  .siteHeader.isTucked .search:not([data-open]) {
     display: none;
   }
 }
@@ -675,7 +790,7 @@
   padding: 6px 14px;
   border-radius: 9999px;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 500;
   color: var(--sf-on-brand);
   background: var(--sf-brand);
   margin-bottom: 22px;
@@ -697,7 +812,7 @@
   max-width: 30em;
   margin: 20px 0 0;
   font-size: clamp(1.0625rem, 1.5vw, 1.25rem);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.55;
   color: var(--lp-hero-muted);
 }
@@ -717,7 +832,7 @@
   border: 2px solid transparent;
   border-radius: var(--ui-control-radius);
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 500;
   transition:
     background 0.2s,
     color 0.2s,
@@ -773,7 +888,7 @@
   border-radius: var(--ui-control-radius);
   background: var(--sf-chip);
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 500;
   color: var(--sf-text);
   transition: background 0.2s;
 }
@@ -829,7 +944,7 @@
   display: block;
   margin-top: 14px;
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 500;
   color: var(--sf-text);
 }
 /* Products */
@@ -850,7 +965,7 @@
   background: var(--sf-bg);
   box-shadow: inset 0 0 0 1px var(--sf-border);
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 500;
   color: var(--sf-text);
   transition:
     background 0.2s,
@@ -868,6 +983,10 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 20px;
+}
+/* Only headings are bold here: the shared card's badge, name and price are not. */
+.productSlot a span {
+  font-weight: 500;
 }
 .productSlot {
   display: flex;
@@ -1005,14 +1124,14 @@
 }
 .hours dd {
   margin: 0;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--lp-footer-text);
 }
 .footerLinks {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .footerLinks a:hover {
   color: var(--lp-footer-accent);

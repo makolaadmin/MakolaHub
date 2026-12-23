@@ -239,7 +239,7 @@ set local role authenticated;
 select lives_ok(format($$ select api.revoke_staff_permission(%L) $$, (select id from t_ids where name = 'grant')),
                 'the admin takes it back');
 select is(api.staff_member(pg_temp.sid('ama')) -> 'grants', '[]'::jsonb, 'it is gone');
-select lives_ok(format($$ select api.update_staff_name(%L, 'Ama K.') $$, pg_temp.sid('ama')), 'the admin renames them');
+select lives_ok(format($$ select api.save_staff_details(%L, '{"first_name":"Ama","last_name":"K."}') $$, pg_temp.sid('ama')), 'the admin renames them');
 reset role;
 select is(pg_temp.audits('staff.role_assigned') + pg_temp.audits('staff.role_revoked')
           + pg_temp.audits('staff.permission_granted') + pg_temp.audits('staff.permission_revoked')

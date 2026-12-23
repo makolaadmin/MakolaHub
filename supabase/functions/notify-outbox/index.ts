@@ -8,7 +8,8 @@
 //   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM
 //   SMTP_SECURE                 optional: "true" for TLS from the first byte, "false" for
 //                               STARTTLS. Unset: true on ports 465 and 2465.
-//   KITCHEN_SITE_URL            e.g. https://kitchen.example.com, for the order link
+//   MAIN_SITE_URL               e.g. https://example.com, for the order link (ADR-057).
+//                               KITCHEN_SITE_URL still works: its order pages lead there.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by the runtime.
 //
 // Hosted Edge Functions cannot open ports 25 and 587 (Supabase limits), so the SMTP
@@ -75,7 +76,7 @@ Deno.serve(async (request) => {
   for (const row of (data ?? []) as Notification[]) {
     let problem: string | null = null;
     try {
-      const email = renderEmail(row, env("KITCHEN_SITE_URL"));
+      const email = renderEmail(row, env("MAIN_SITE_URL") || env("KITCHEN_SITE_URL"));
       if (!email) throw new Error(`no template for ${row.kind}`);
       await transport.sendMail({ from: env("SMTP_FROM"), to: row.recipient, ...email });
     } catch (cause) {

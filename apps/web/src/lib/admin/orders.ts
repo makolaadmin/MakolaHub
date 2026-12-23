@@ -1,8 +1,9 @@
 import "server-only";
 import type { ApiClient } from "@makola/auth/server";
+import type { DivisionCode } from "@makola/config";
 
 /**
- * Kitchen order management (roadmap M2.5, FR-S-01…03, FR-S-07, FR-S-08). Reads go
+ * Order management in Admin, for the Kitchen and the Store (roadmap M2.5, M5.1, FR-S-01…03, FR-S-07, FR-S-08). Reads go
  * through `api.division_orders` and `api.outlet_order`, which return only what the
  * caller's outlets may see (ADR-036): their own groups, allocated amounts, the
  * customer's name and phone, and for mixed orders a count of the other items.
@@ -22,7 +23,7 @@ export interface OrderItem {
   readonly modifiers: ReadonlyArray<{ group: string; option: string; kitchen_name?: string }>;
 }
 
-/** One Kitchen group in the list (api.division_orders). */
+/** One division's group in the list (api.division_orders). */
 export interface OrderRow {
   readonly id: string;
   readonly label: string;
@@ -159,20 +160,24 @@ export async function getPaymentsAttention(client: ApiClient, outletId: string):
   return error ? null : (data as unknown as PaymentsAttention);
 }
 
-/** The Kitchen's groups placed since `since`, plus every one still open (newest first). */
-export async function listKitchenOrders(client: ApiClient, since: Date): Promise<OrderRow[]> {
+/** The division's groups placed since `since`, plus every one still open (newest first). */
+export async function listDivisionOrders(client: ApiClient, division: DivisionCode, since: Date): Promise<OrderRow[]> {
   const { data, error } = await client.rpc("division_orders", { p: { since: since.toISOString(), limit: 200 } });
   if (error) throw new Error(`orders: ${error.message}`);
   return ((data ?? []) as unknown as OrderRow[])
-    .filter((row) => row.division_code === "kitchen")
+    .filter((row) => row.division_code === division)
     .sort((a, b) => b.placed_at.localeCompare(a.placed_at));
 }
 
-export async function getOutletOrder(client: ApiClient, groupId: string): Promise<OrderDetail | null> {
+export async function getOutletOrder(
+  client: ApiClient,
+  division: DivisionCode,
+  groupId: string,
+): Promise<OrderDetail | null> {
   const { data, error } = await client.rpc("outlet_order", { p_group_id: groupId });
   if (error) return null;
   const detail = data as unknown as Omit<OrderDetail, "collect_by">;
-  if (detail.division_code !== "kitchen") return null;
+  if (detail.division_code !== division) return null;
   return { ...detail, collect_by: await collectBy(client, detail) };
 }
 
@@ -193,8 +198,8 @@ async function collectBy(
   return new Date(from + data.collection_deadline_minutes * 60_000).toISOString();
 }
 
-/** The Kitchen outlets at the caller's locations, for the realtime topics `outlet:<id>`. */
-export async function kitchenOutletIds(
+/** The division's outlets at the caller's locations, for the realtime topics `outlet:<id>`. */
+export async function divisionOutletIds(
   client: ApiClient,
   divisionId: string,
   locationIds: string[],

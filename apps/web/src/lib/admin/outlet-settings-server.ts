@@ -5,11 +5,11 @@ import type { OutletSettings } from "./outlet-settings";
 type Instance = { division_id: string | null; location_id: string | null };
 
 /**
- * The Kitchen outlet the caller works at (the first of their Kitchen locations; a
+ * The division's outlet the caller works at (the first of their locations there; a
  * caller with every location gets the first outlet) and its settings, or null when
  * the database refuses (FORBIDDEN without settings.view or orders.view there).
  */
-export async function kitchenOutletSettings(
+export async function divisionOutletSettings(
   client: StaffContext["client"],
   instances: readonly Instance[],
 ): Promise<OutletSettings | null> {

@@ -16,6 +16,7 @@ import {
 import { CHANNEL, STATUS, canCancel, canUndoReady, nextStep } from "./order-status";
 import { PickupCalendar } from "./PickupCalendar";
 import adminStyles from "../admin.module.css";
+import { useDivision } from "../useDivision";
 import styles from "./orders.module.css";
 
 const money = (cents: number) =>
@@ -29,7 +30,7 @@ function displayPhone(e164: string): string {
 
 type Open = null | "cancel" | "payment" | "refund";
 
-/** One Kitchen group (FR-S-02, FR-S-03, FR-S-07, FR-S-08); its outlet's view only (ADR-036). */
+/** One division's group (FR-S-02, FR-S-03, FR-S-07, FR-S-08); its outlet's view only (ADR-036). */
 export function OrderDetailView({
   order,
   payments,
@@ -41,6 +42,7 @@ export function OrderDetailView({
   pickupSlots: string[];
 }) {
   const router = useRouter();
+  const { words } = useDivision();
   const [open, setOpen] = useState<Open>(null);
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();
@@ -157,7 +159,7 @@ export function OrderDetailView({
             ) : null}
             <dt>Tax</dt>
             <dd>{money(order.tax_cents)}</dd>
-            <dt className={styles.total}>{order.other_items ? "Kitchen total" : "Total"}</dt>
+            <dt className={styles.total}>{order.other_items ? `${words.name} total` : "Total"}</dt>
             <dd className={styles.total}>{money(order.total_cents)}</dd>
           </dl>
         </Panel>
@@ -168,7 +170,7 @@ export function OrderDetailView({
               <li key={index}>
                 <time dateTime={event.at}>{time.format(new Date(event.at))}</time>
                 <span>
-                  {eventText(event)}
+                  {eventText(event, words.name)}
                   <small>
                     {event.actor}
                     {event.note && !QUIET_NOTES.has(event.type) ? ` · ${event.note}` : ""}
@@ -625,10 +627,10 @@ function onlineText(status: string, card: OrderPayments["payments"][number]): st
   return "Online payment not completed";
 }
 
-function eventText(event: OrderDetail["events"][number]): string {
+function eventText(event: OrderDetail["events"][number], division: string): string {
   if (event.type === "placed") return "Order placed";
-  if (event.type === "group_created") return event.to === "held" ? "Scheduled" : "Sent to the Kitchen";
-  if (event.type === "released") return "Released to the Kitchen";
+  if (event.type === "group_created") return event.to === "held" ? "Scheduled" : `Sent to the ${division}`;
+  if (event.type === "released") return `Released to the ${division}`;
   if (event.type === "undone") return "Ready undone";
   if (event.type === "details_changed") return event.note ?? "Details changed";
   if (event.type === "payment_recorded") {

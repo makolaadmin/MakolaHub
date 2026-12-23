@@ -7,6 +7,7 @@ import { Button, Money, Notice } from "@makola/ui";
 import { ACTIVITY_KINDS, formatChange, REASON_LABEL, type ActivityKind, type StockMovement } from "@/lib/admin/stock";
 import { stockActivity } from "@/lib/admin/stock-actions";
 import adminStyles from "../admin.module.css";
+import { useDivision } from "../useDivision";
 import styles from "./stock.module.css";
 
 /** One kind of stock change, newest first, 50 at a time (M3.7, ADR-080). */
@@ -23,6 +24,7 @@ export function StockActivityView({
   more: boolean;
   timeZone: string;
 }) {
+  const { path } = useDivision();
   const [rows, setRows] = useState(first);
   const [more, setMore] = useState(firstMore);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +53,7 @@ export function StockActivityView({
           {ACTIVITY_KINDS.map((k) => (
             <Link
               key={k.key}
-              href={`/kitchen/stock/${k.slug}`}
+              href={path(`/stock/${k.slug}`)}
               className={styles.tab}
               aria-current={k.key === kind ? "page" : undefined}
             >
@@ -68,7 +70,7 @@ export function StockActivityView({
           <h2 className={adminStyles.emptyTitle}>{current.empty}</h2>
           <p className={styles.emptyBody}>
             Changes are made on{" "}
-            <Link className={styles.inlineLink} href="/kitchen/stock">
+            <Link className={styles.inlineLink} href={path("/stock")}>
               Stock levels
             </Link>
             : open an item, then Receive, Adjust or Count.

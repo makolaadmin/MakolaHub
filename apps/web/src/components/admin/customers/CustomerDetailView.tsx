@@ -87,7 +87,7 @@ export function CustomerDetailView({
       ) : null}
 
       <div className={styles.main}>
-        <Panel className={adminStyles.card} title="Kitchen orders" headingLevel={2}>
+        <Panel className={adminStyles.card} title="Orders" headingLevel={2}>
           {customer.orders.length === 0 ? (
             <p className={styles.empty}>No orders here yet.</p>
           ) : (
@@ -110,7 +110,7 @@ export function CustomerDetailView({
                     return (
                       <tr key={o.group_id}>
                         <td>
-                          <Link href={`/kitchen/orders/${o.group_id}`}>{o.number}</Link>
+                          <Link href={`/${o.division_code}/orders/${o.group_id}`}>{o.number}</Link>
                         </td>
                         <td className={`${styles.nowrap} ${styles.muted}`}>{dayTime.format(new Date(o.placed_at))}</td>
                         <td className={styles.muted}>{CHANNEL[o.channel] ?? o.channel}</td>

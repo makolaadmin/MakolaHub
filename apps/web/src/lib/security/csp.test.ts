@@ -13,6 +13,7 @@ const base: CspInput = {
   sentryDsn: null,
   turnstile: false,
   googleSignIn: false,
+  maps: false,
   staffOrigins: [],
 };
 
@@ -40,6 +41,11 @@ describe("buildCsp (ADR-077)", () => {
     expect(directive(csp, "script-src")).toContain("'unsafe-eval'");
     expect(directive(csp, "connect-src")).toContain("ws:");
     expect(csp).not.toContain("upgrade-insecure-requests");
+  });
+
+  it("frames Google's map on the main site only", () => {
+    expect(directive(buildCsp({ ...base, maps: true }), "frame-src")).toBe("https://www.google.com");
+    expect(directive(buildCsp({ ...base, maps: true }), "script-src")).not.toContain("google");
   });
 
   it("reaches Supabase for photos and the realtime socket", () => {

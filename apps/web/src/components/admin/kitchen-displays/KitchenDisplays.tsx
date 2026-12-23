@@ -17,6 +17,7 @@ import {
   SegmentedControl,
   Select,
   Switch,
+  useHoldPageScroll,
 } from "@makola/ui";
 import {
   addKitchenDisplay,
@@ -170,6 +171,7 @@ export function KitchenDisplays(props: KitchenDisplaysProps) {
     r.code ? setCode({ name, code: r.code, expiresAt: r.expiresAt ?? "" }) : null;
 
   const panelOpen = panel !== null && (panel.kind !== "manage" || managed !== null);
+  useHoldPageScroll(panelOpen);
   return (
     /* One list of screens (ADR-063). Add display, Manage, Kitchen settings, revoked
        screens and the kiosk guide open in the space on the right; the rest of the

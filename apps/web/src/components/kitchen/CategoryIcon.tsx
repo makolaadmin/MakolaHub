@@ -1,4 +1,5 @@
 import {
+  Apple,
   Bean,
   Beef,
   CakeSlice,
@@ -6,6 +7,7 @@ import {
   Coffee,
   Cookie,
   CookingPot,
+  Carrot,
   Croissant,
   CupSoda,
   Drumstick,
@@ -16,10 +18,14 @@ import {
   IceCreamCone,
   Leaf,
   Milk,
+  Package,
   Pizza,
   Salad,
   Sandwich,
+  ShoppingBasket,
+  Snowflake,
   Soup,
+  SprayCan,
   Star,
   Users,
   Utensils,
@@ -59,9 +65,25 @@ export const CATEGORY_ICONS: Record<string, LucideIcon> = {
   wine: Wine,
   star: Star,
   utensils: Utensils,
+  // Grocery sections (M5.1).
+  "shopping-basket": ShoppingBasket,
+  apple: Apple,
+  carrot: Carrot,
+  package: Package,
+  snowflake: Snowflake,
+  "spray-can": SprayCan,
 };
 
-export function CategoryIcon({ name, className }: { name: string | null | undefined; className?: string }) {
-  const Icon = (name && CATEGORY_ICONS[name]) || Utensils;
+export function CategoryIcon({
+  name,
+  className,
+  division = "kitchen",
+}: {
+  name: string | null | undefined;
+  className?: string;
+  /** Picks the icon of a category without one. */
+  division?: "kitchen" | "store";
+}) {
+  const Icon = (name && CATEGORY_ICONS[name]) || (division === "store" ? ShoppingBasket : Utensils);
   return <Icon className={className} aria-hidden="true" />;
 }

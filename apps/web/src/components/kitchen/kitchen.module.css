@@ -31,9 +31,26 @@
   background: transparent;
   text-decoration: none;
 }
+/* A long list of categories scrolls here, so Account stays in reach. */
 .sideNav {
+  min-height: 0;
+  overflow-y: auto;
   border-top: 1px solid var(--sf-border);
   padding-top: 12px;
+}
+/* As tiny as the menu's (tokens/pos.css). */
+.sideNav::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.sideNav::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--sf-border);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .sideNav {
+    scrollbar-width: thin;
+  }
 }
 .sideNav ul {
   list-style: none;
@@ -338,11 +355,26 @@
   flex: 1;
   min-height: 0;
   margin: 6px 4px 14px 16px;
-  padding: 0 16px 16px;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border: 1px solid var(--panel-line);
   border-radius: 10px;
   background: var(--panel);
+}
+/* The dishes scroll under the chips. The scrollbar's room is always kept, so a short
+   category does not shift the tiles (owner request, 2026-12-22). */
+.menuScroll {
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+@media (min-width: 1101px) and (pointer: fine) {
+  .menuScroll {
+    padding-right: 10px;
+  }
 }
 .chipBar {
   align-items: center;
@@ -350,8 +382,9 @@
   top: 0;
   z-index: 1;
   display: flex;
+  flex: none;
   gap: 8px;
-  margin: 0 -16px 16px;
+  border-radius: 9px 9px 0 0;
   padding: 14px 16px 12px;
   border-bottom: 1px solid var(--line-soft);
   background: var(--panel);
@@ -361,8 +394,60 @@
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 14px;
 }
+/* A big shop's home: one shelf for each category, its name and See all on one line. */
+.shelf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 12px;
+}
+.shelf + .shelf {
+  margin-top: 28px;
+}
+.shelf h2 {
+  margin: 0;
+  font: 600 17px/24px var(--kitchen-font);
+}
+.shelf > button,
+.showMore {
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-bg-subtle);
+  color: var(--sf-text);
+  font: 500 14px/1 var(--kitchen-font);
+  cursor: pointer;
+}
+.shelf > button:hover,
+.showMore:hover {
+  background: var(--sf-chip);
+}
+.shelf > button:focus-visible,
+.showMore:focus-visible {
+  outline: 2px solid var(--sf-brand);
+  outline-offset: 2px;
+}
+.shelf > .tiles {
+  grid-column: 1 / -1;
+}
+.showMore {
+  display: block;
+  height: 44px;
+  margin: 20px auto 4px;
+  padding: 0 24px;
+}
+/* Grocery names are long ("African Blends Roasted Peanuts"): two lines before the cut. */
+.tileWrap[data-division="store"] > button:first-child > span:last-child > span:first-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
 /* The tile (a button) opens the dish; the heart and + sit over its photo. */
 .tileWrap {
+  /* The heart has the top left corner. */
+  --tile-sold-out-inset: auto auto 8px 8px;
   position: relative;
   display: grid;
   transition: transform 160ms ease;
@@ -685,6 +770,9 @@
     overflow: visible;
     margin-right: 16px;
   }
+  .menuScroll {
+    overflow: visible;
+  }
   .cart {
     margin: 0 16px 80px;
   }
@@ -790,14 +878,13 @@
     height: 42px;
   }
 
-  .menuPanel {
-    padding: 0 12px 12px;
+  .menuScroll {
+    padding: 12px;
   }
   /* Status on its own line, the chips under it. */
   .chipBar {
     flex-wrap: wrap;
     gap: 6px;
-    margin: 0 -12px 12px;
     padding: 10px 12px;
   }
   .status {

@@ -102,8 +102,19 @@
   display: grid;
   align-content: start;
   gap: 22px;
-  padding: 20px 24px 24px;
+  padding: 20px 13px 24px 24px;
   overflow: auto;
+  /* Room is kept for a thin scrollbar, so fields keep their width when a section grows. */
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+/* A choice such as "All dishes / Categories / Dishes" is as wide as its buttons, in
+   regular text (owner request, 2026-12-22). */
+:where(.body) [role="radiogroup"] {
+  justify-self: start;
+  max-width: 100%;
+
+  --ui-control-font: 400 14px/20px var(--ui-font);
 }
 .foot {
   display: flex;
@@ -113,6 +124,7 @@
   border-top: 1px solid var(--a-border);
 }
 .section {
+  position: relative;
   display: grid;
   gap: 12px;
   min-width: 0;
@@ -122,6 +134,12 @@
 .section:last-child {
   padding-bottom: 0;
   border-bottom: 0;
+}
+.sectionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 .sectionHead {
   margin: 0;
@@ -138,6 +156,10 @@
     bottom: 0;
     width: 100%;
     border-radius: 0;
+  }
+  .body {
+    padding-right: 24px;
+    scrollbar-gutter: auto;
   }
 }
 @media (prefers-reduced-motion: reduce) {

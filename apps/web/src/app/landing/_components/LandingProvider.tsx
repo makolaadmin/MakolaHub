@@ -5,13 +5,10 @@ import type { FilterKey } from "../content";
 
 interface LandingState {
   active: FilterKey;
-  term: string;
-  setTerm: (term: string) => void;
   /** Sets the filter and scrolls to the products (filter pills). */
   filterAndShow: (filter: FilterKey) => void;
-  /** Clears the filter and search ("View all products", "Shop all"). */
+  /** Clears the filter ("View all products", "Shop all"). */
   reset: () => void;
-  showProducts: () => void;
 }
 
 const LandingContext = createContext<LandingState | null>(null);
@@ -28,30 +25,23 @@ function scrollToProducts() {
 }
 
 /**
- * Product filtering and search on the landing page. There are no cart actions
+ * Product filtering on the landing page (the search is its own, HeaderControls). There are no cart actions
  * here: a product card opens the product's page on its division's site, and the
  * header shows the global cart (ADR-049).
  */
 export function LandingProvider({ children }: { children: ReactNode }) {
   const [active, setActive] = useState<FilterKey>("All");
-  const [term, setTerm] = useState("");
 
   const value = useMemo<LandingState>(
     () => ({
       active,
-      term,
-      setTerm,
       filterAndShow: (filter) => {
         setActive(filter);
         scrollToProducts();
       },
-      reset: () => {
-        setActive("All");
-        setTerm("");
-      },
-      showProducts: scrollToProducts,
+      reset: () => setActive("All"),
     }),
-    [active, term],
+    [active],
   );
 
   return <LandingContext.Provider value={value}>{children}</LandingContext.Provider>;

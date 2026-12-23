@@ -1,6 +1,7 @@
 import "server-only";
 import { chooseLanding, getAppUrl, workspaceHref, type WorkspaceInstance } from "@makola/config";
 import type { ApiClient } from "@makola/auth/server";
+import { tillToken } from "@/lib/pos/session";
 import { fetchWorkspaces, type StaffApp } from "./staff";
 
 /**
@@ -24,7 +25,7 @@ export async function landingAfterSignIn(
   app: StaffApp,
   next: string | null,
 ): Promise<LandingResult> {
-  const decision = chooseLanding(await fetchWorkspaces(client), next);
+  const decision = chooseLanding(await fetchWorkspaces(client), next, app === "pos" && (await tillToken()) !== null);
   switch (decision.kind) {
     case "next":
       return { kind: "redirect", path: decision.path };

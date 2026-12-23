@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button, Field, Input, Notice } from "@makola/ui";
+import { Button, Field, Input } from "@makola/ui";
 import { changeStaffPassword, type StaffFormState } from "@/lib/auth/staff-actions";
 import { HandoffSubmit } from "./HandoffSubmit";
 import styles from "./staff.module.css";
@@ -12,22 +12,14 @@ export function ChangePasswordPanel({ next }: { next: string | null }) {
   if (state.handoff) return <HandoffSubmit {...state.handoff} />;
   return (
     <form action={action} className={styles.form} noValidate>
-      {state.error ? (
-        <Notice tone="bad" live>
-          {state.error}
-        </Notice>
-      ) : null}
-      <p className={styles.lead}>
-        You signed in with a temporary password. Choose your own: at least 10 characters, which only you know.
-      </p>
       <input type="hidden" name="next" value={next ?? ""} />
-      <Field label="New password" required>
+      <Field label="New password" hint="At least 10 characters">
         <Input name="password" type="password" autoComplete="new-password" minLength={10} maxLength={72} required />
       </Field>
-      <Field label="New password again" required>
+      <Field label="New password again" error={state.error}>
         <Input name="confirm" type="password" autoComplete="new-password" minLength={10} maxLength={72} required />
       </Field>
-      <Button type="submit" variant="primary" fullWidth pending={pending} pendingLabel="Saving">
+      <Button type="submit" variant="action" size="lg" fullWidth pending={pending} pendingLabel="Saving">
         Save password
       </Button>
     </form>

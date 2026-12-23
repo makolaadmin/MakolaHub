@@ -15,38 +15,42 @@ import {
   Wallet,
 } from "lucide-react";
 import { ConfirmDialog, Field, Input, Notice, Textarea } from "@makola/ui";
-import { placeKitchenOrder, requoteKitchen, type CheckoutState } from "@/lib/checkout/actions";
-import type { CheckoutRewards, PickupLocation, PickupTimes, Quote, SavingChoice } from "@/lib/checkout/checkout";
+import { placeOrder, requoteOrder, type CheckoutState } from "@/lib/checkout/actions";
+import type { CheckoutRewards, JointPickup, PickupLocation, Quote, SavingChoice } from "@/lib/checkout/checkout";
 import { SignInLink } from "@/components/customer-auth/SignIn";
-import { KitchenFrame } from "@/components/kitchen/KitchenFrame";
+import type { DivisionCode } from "@/lib/catalogue/paths";
+import { PART_NAME } from "@/lib/catalogue/shop";
+import { EditCartButton } from "./CartSync";
 import { PickupPopover, groupSlots } from "./PickupPicker";
 import styles from "./checkout.module.css";
 import { Turnstile } from "@/components/security/Turnstile";
 
-/** One dish in "Your order": the amount from the quote, the photo and option names from the catalogue. */
-/** Lines shown before "Show all" in Your order. */
+/** Lines shown, of each part, before "Show all" in Your order. */
 const LINES_SHOWN = 4;
 
+/** One item in "Your order": the amount from the quote, the option names from the catalogue. */
 export interface CheckoutLine {
+  readonly division: DivisionCode;
   readonly name: string;
   readonly variant: string | null;
   readonly options: readonly string[];
   readonly quantity: number;
   readonly cents: number;
-  readonly imageUrl: string | null;
 }
 
 interface Props {
-  /** The Kitchen frame around the page (sidebar, top bar): checkout stays in the shell. */
-  frame: Omit<React.ComponentProps<typeof KitchenFrame>, "children" | "selected" | "aside" | "panel">;
+  /** The cart this was priced from: another one resets the prices, the code and the time. */
+  cartKey: string;
   idempotencyKey: string;
   quote: Quote;
   lines: readonly CheckoutLine[];
-  times: PickupTimes;
+  times: JointPickup;
   initialWhen: string;
   location: PickupLocation | null;
-  /** Store lines in the cart; they stay there (the Store's checkout is Phase 5). */
-  storeLines: number;
+  /** Divisions that take no online orders now: their items stay in the cart. */
+  heldBack: readonly DivisionCode[];
+  /** Cart lines left out because they are sold out. */
+  removed: number;
   signedIn: { name: string; email: string } | null;
   /** Pay now (ADR-074): null while card payment is off; unavailable under Stripe's minimum. */
   card: { readonly available: boolean; readonly minutes: number } | null;
@@ -58,7 +62,7 @@ interface Props {
   rewards: CheckoutRewards | null;
 }
 
-const FORM_ID = "kitchen-checkout";
+const FORM_ID = "checkout-form";
 /** Field errors are focused in this order (the order they appear on the page). */
 const FIELD_ORDER = ["when", "firstName", "lastName", "phone", "email"] as const;
 
@@ -66,28 +70,29 @@ const money = (cents: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
 /**
- * Kitchen checkout (UI_UX §5.8): three numbered sections (Pickup, Your details,
+ * The checkout (UI_UX §5.8): three numbered sections (Pickup, Your details,
  * Payment) whose numbers turn into checks as they are completed, and "Your
- * order" beside them with the dishes, a note for the kitchen, the totals and the
+ * order" beside them with the items by division, a note, the totals and the
  * one red action. The form posts only choices and the total it showed; every
  * price comes from api.quote_cart.
  */
 export function CheckoutForm({
-  frame,
+  cartKey,
   idempotencyKey,
   quote,
   lines,
   times,
   initialWhen,
   location,
-  storeLines,
+  heldBack,
+  removed,
   signedIn,
   card,
   turnstileSiteKey,
   legal,
   rewards,
 }: Props) {
-  const [state, action, pending] = useActionState<CheckoutState, FormData>(placeKitchenOrder, { status: "idle" });
+  const [state, action, pending] = useActionState<CheckoutState, FormData>(placeOrder, { status: "idle" });
   const [mode, setMode] = useState<"asap" | "later">(initialWhen === "asap" ? "asap" : "later");
   const days = useMemo(() => groupSlots(times.slots, times.timezone), [times]);
   const [day, setDay] = useState(() =>
@@ -112,6 +117,21 @@ export function CheckoutForm({
   const [savingNote, setSavingNote] = useState<{ tone: "bad" | "info"; text: string } | null>(null);
   const [savingBusy, setSavingBusy] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
+  // The cart changed in the panel: take the server's new prices and times, keep what was typed.
+  const [pricedFor, setPricedFor] = useState(cartKey);
+  if (pricedFor !== cartKey) {
+    setPricedFor(cartKey);
+    setShown(quote);
+    setExpected(quote.totalCents);
+    setSavingNote(saving ? { tone: "info", text: "Your cart changed. Add your saving again." } : null);
+    setSaving(null);
+    if (mode === "asap" && !times.asap) setMode("later");
+    if (!times.slots.includes(slot)) {
+      const first = times.slots[0] ?? "";
+      setSlot(first);
+      setDay(days.find((d) => d.slots.includes(first))?.key ?? "");
+    }
+  }
   // FR-C-19: a different server total must be confirmed before the order is placed.
   const [dismissed, setDismissed] = useState<CheckoutState | null>(null);
   const confirmTotal =
@@ -134,6 +154,20 @@ export function CheckoutForm({
     const [first = "", ...rest] = (signedIn?.name ?? "").trim().split(/\s+/);
     return { firstName: first, lastName: rest.join(" "), phone: "", email: signedIn?.email ?? "" };
   });
+  // On a slow phone the form can be filled in before the page is live: take what is already there.
+  useEffect(() => {
+    const early = new FormData(formRef.current ?? undefined);
+    setContact((c) => {
+      const typed = { ...c };
+      for (const key of ["firstName", "lastName", "phone", "email"] as const) {
+        const value = early.get(key);
+        if (typeof value === "string" && value) typed[key] = value;
+      }
+      return typed;
+    });
+    if (early.get("pickupMode") === "later") setMode("later");
+    if (early.get("paymentChoice") === "card") setPayment("card");
+  }, []);
   // A field's error clears once it is edited; the next refused submit shows them again.
   const [edited, setEdited] = useState<Readonly<Record<string, CheckoutState>>>({});
   const markEdited = (name: string) => setEdited((e) => ({ ...e, [name]: state }));
@@ -164,13 +198,34 @@ export function CheckoutForm({
   const slotDay = days.find((d) => d.slots.includes(slot))?.label ?? "";
   const slotTime = slot ? clock.format(new Date(slot)) : "";
   const slotLabel = slot ? `${slotDay}, ${slotTime}` : "";
-  const openState = times.asap ? "open" : times.paused ? "paused" : "closed";
+  // Why it has to be scheduled, when it has to be.
+  const waiting = times.asap
+    ? "Scheduled"
+    : times.paused
+      ? "Ordering is paused now"
+      : times.closed.length > 1
+        ? "We're closed now"
+        : `The ${times.closed[0] === "store" ? "Store" : "Kitchen"} is closed now`;
+  // One heading per division, only when there is something to tell apart.
+  const numbered = lines.map((line, index) => ({ line, index }));
+  const parts = [...new Set(lines.map((l) => l.division))].map((division) => {
+    const own = numbered.filter(({ line }) => line.division === division);
+    return { division, lines: showAllLines ? own : own.slice(0, LINES_SHOWN) };
+  });
+  const folded = parts.some(
+    ({ division, lines: some }) => some.length < lines.filter((l) => l.division === division).length,
+  );
+  /** Prices follow the latest quote: a code can replace the offers. */
+  const lineCents = (index: number) => {
+    const priced = shown.lines[index];
+    return priced ? priced.lineSubtotalCents - priced.lineDiscountCents : (lines[index]?.cents ?? 0);
+  };
 
   /** Asks the server for the total with this code or points (or neither). One at a time. */
   const chooseSaving = async (next: SavingChoice | null) => {
     setSavingBusy(true);
     setSavingNote(null);
-    const result = await requoteKitchen({ when, ...(next ?? {}) });
+    const result = await requoteOrder({ when, ...(next ?? {}) });
     setSavingBusy(false);
     if (!result.ok) {
       setSavingNote({ tone: "bad", text: result.message });
@@ -352,7 +407,7 @@ export function CheckoutForm({
   );
 
   return (
-    <KitchenFrame {...frame} selected="checkout" aside={false}>
+    <>
       <main className={styles.page}>
         <div className={styles.primary}>
           {/* The page needs no visible title: the sections and "Your order" say where you are. */}
@@ -404,7 +459,7 @@ export function CheckoutForm({
                   <dt>Ready in</dt>
                   <dd>
                     About {times.prepMinutesMin}–{times.prepMinutesMax} min
-                    <span className={styles.factNote}>Approximate</span>
+                    <span className={styles.factNote}>{parts.length > 1 ? "Everything together" : "Approximate"}</span>
                   </dd>
                 </div>
                 {mode === "later" ? (
@@ -413,11 +468,7 @@ export function CheckoutForm({
                     <dd>
                       {slotLabel ? `${slotDay}, ${slotTime}` : "Choose a time"}
                       <span className={styles.factNote}>
-                        {openState === "open"
-                          ? "Scheduled"
-                          : openState === "paused"
-                            ? "Ordering is paused now"
-                            : "The Kitchen is closed now"}
+                        {waiting}
                         {times.slots.length > 0 ? (
                           <>
                             {" · "}
@@ -444,6 +495,7 @@ export function CheckoutForm({
                     <input
                       type="radio"
                       name="pickupMode"
+                      value="asap"
                       checked={mode === "asap"}
                       disabled={!times.asap}
                       onChange={() => {
@@ -458,6 +510,7 @@ export function CheckoutForm({
                       ref={scheduleInputRef}
                       type="radio"
                       name="pickupMode"
+                      value="later"
                       data-field="when"
                       checked={mode === "later"}
                       disabled={times.slots.length === 0}
@@ -520,7 +573,7 @@ export function CheckoutForm({
                 <Field
                   label="Phone"
                   required
-                  hint={fieldError("phone") ? undefined : "Only used if the Kitchen needs to reach you."}
+                  hint={fieldError("phone") ? undefined : "Only used if we need to reach you."}
                   error={fieldError("phone")}
                 >
                   <Input name="phone" type="tel" autoComplete="tel" inputMode="tel" maxLength={30} {...bind("phone")} />
@@ -546,6 +599,7 @@ export function CheckoutForm({
                   <input
                     type="radio"
                     name="paymentChoice"
+                    value="pay_at_pickup"
                     checked={!payNow}
                     onChange={() => setPayment("pay_at_pickup")}
                   />
@@ -556,6 +610,7 @@ export function CheckoutForm({
                     <input
                       type="radio"
                       name="paymentChoice"
+                      value="card"
                       checked={payNow}
                       disabled={!card.available}
                       onChange={() => setPayment("card")}
@@ -572,7 +627,7 @@ export function CheckoutForm({
               </div>
               <p className={styles.payNote}>
                 {payNow
-                  ? `Card, Apple Pay or Google Pay on the next step, within ${card?.minutes ?? 30} minutes. The Kitchen starts your order once it is paid.`
+                  ? `Card, Apple Pay or Google Pay on the next step, within ${card?.minutes ?? 30} minutes. We start your order once it is paid.`
                   : card && !card.available
                     ? "Cash or card when you collect your order. Paying online starts at $0.50."
                     : "Cash or card when you collect your order."}
@@ -585,42 +640,56 @@ export function CheckoutForm({
               title="Your order"
               done
               action={
-                <a className={styles.edit} href="/#cart">
+                <EditCartButton className={styles.edit}>
                   <Pencil aria-hidden="true" />
                   Edit
-                </a>
+                </EditCartButton>
               }
             >
               {/* A plain list: quantity, name and options, price. Long orders show the first
                   four lines and a "Show all" link (owner request, 2026-12-21). */}
-              <ul className={styles.items}>
-                {(showAllLines ? lines : lines.slice(0, LINES_SHOWN)).map((line, index) => {
-                  const options = [line.variant, ...line.options].filter(Boolean).join(" · ");
-                  // Prices follow the latest quote: a code can replace the offers.
-                  const priced = shown.lines[index];
-                  const cents = priced ? priced.lineSubtotalCents - priced.lineDiscountCents : line.cents;
-                  const offer = priced && priced.lineDiscountCents > 0 ? priced : null;
-                  return (
-                    <li key={index} className={styles.item}>
-                      <span className={styles.itemQty}>
-                        {line.quantity}
-                        <span aria-hidden="true">×</span>
-                        <span className="sr-only"> of</span>
+              {parts.map((part) => (
+                <div key={part.division} className={styles.part}>
+                  {parts.length > 1 ? (
+                    <h3 className={styles.partHead}>
+                      <span>{PART_NAME[part.division]}</span>
+                      <span>
+                        {money(
+                          numbered
+                            .filter(({ line }) => line.division === part.division)
+                            .reduce((sum, { index }) => sum + lineCents(index), 0),
+                        )}
                       </span>
-                      <span className={styles.itemText}>
-                        <span className={styles.itemName}>{line.name}</span>
-                        {options ? <span className={styles.itemOptions}>{options}</span> : null}
-                        {offer?.offerLabel ? <span className={styles.itemOffer}>{offer.offerLabel}</span> : null}
-                      </span>
-                      <span className={styles.itemPrice}>
-                        {money(cents)}
-                        {offer ? <s className={styles.itemWas}>{money(offer.lineSubtotalCents)}</s> : null}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-              {lines.length > LINES_SHOWN ? (
+                    </h3>
+                  ) : null}
+                  <ul className={styles.items}>
+                    {part.lines.map(({ line, index }) => {
+                      const options = [line.variant, ...line.options].filter(Boolean).join(" · ");
+                      const priced = shown.lines[index];
+                      const offer = priced && priced.lineDiscountCents > 0 ? priced : null;
+                      return (
+                        <li key={index} className={styles.item}>
+                          <span className={styles.itemQty}>
+                            {line.quantity}
+                            <span aria-hidden="true">×</span>
+                            <span className="sr-only"> of</span>
+                          </span>
+                          <span className={styles.itemText}>
+                            <span className={styles.itemName}>{line.name}</span>
+                            {options ? <span className={styles.itemOptions}>{options}</span> : null}
+                            {offer?.offerLabel ? <span className={styles.itemOffer}>{offer.offerLabel}</span> : null}
+                          </span>
+                          <span className={styles.itemPrice}>
+                            {money(lineCents(index))}
+                            {offer ? <s className={styles.itemWas}>{money(offer.lineSubtotalCents)}</s> : null}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+              {folded || showAllLines ? (
                 <button
                   type="button"
                   className={styles.showAll}
@@ -632,7 +701,7 @@ export function CheckoutForm({
                 </button>
               ) : null}
               {noteOpen ? (
-                <Field label="Note for the kitchen" optional>
+                <Field label="Note for your order" optional>
                   <Textarea
                     ref={noteRef}
                     name="note"
@@ -641,7 +710,11 @@ export function CheckoutForm({
                     maxLength={500}
                     value={note}
                     onChange={(event) => setNote(event.target.value)}
-                    placeholder="Allergies, sauce on the side…"
+                    placeholder={
+                      parts.some((p) => p.division === "kitchen")
+                        ? "Allergies, sauce on the side…"
+                        : "Anything we should know…"
+                    }
                   />
                 </Field>
               ) : (
@@ -654,17 +727,24 @@ export function CheckoutForm({
                   }}
                 >
                   <MessageSquarePlus aria-hidden="true" />
-                  Add a note for the kitchen
+                  Add a note
                 </button>
               )}
-              {storeLines > 0 ? (
+              {heldBack.length > 0 ? (
                 <p className={styles.storeNote}>
                   <Store aria-hidden="true" />
-                  Your Store items stay in your cart for a separate Store order.
+                  {heldBack.map((d) => PART_NAME[d]).join(" and ")} can&apos;t be ordered online right now. Those items
+                  stay in your cart.
+                </p>
+              ) : null}
+              {removed > 0 ? (
+                <p className={styles.storeNote}>
+                  <Store aria-hidden="true" />
+                  Sold-out items were left out.
                 </p>
               ) : null}
             </Step>
-            <Turnstile siteKey={turnstileSiteKey} action="guest_checkout" />
+            <Turnstile siteKey={turnstileSiteKey} action="guest_checkout" resetKey={state} />
           </form>
         </div>
 
@@ -698,7 +778,7 @@ export function CheckoutForm({
           requestAnimationFrame(() => formRef.current?.requestSubmit());
         }}
       />
-    </KitchenFrame>
+    </>
   );
 }
 

@@ -927,7 +927,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Decision.**
 1. **One staff identity.** One staff account per employee, as in ADR-040, valid in every staff application in the cloud and, after Phase L, on the location's server. Customer and staff accounts stay separate (Q-10). Customer and staff surfaces never share a host:
    - staff applications are `admin.` (every management module, as paths) and `pos.`;
-   - `kitchen.` and `store.` stay customer-only and offer a **Staff sign-in** link to the staff sign-in page (Q-34).
+   - `kitchen.` and `store.` stay customer-only and offer a **Staff sign-in** link to the staff sign-in page (Q-34). *Changed 2026-12-22 (owner): not on the customer sign-in screens.*
 2. **Access comes from permissions, never from a single role field:**
    - **multiple roles** per employee, each scoped by division and location (existing);
    - **application entry permissions**: `pos.access` (existing) and a new `admin.access`;
@@ -979,7 +979,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 ## ADR-048 — Deployment pipeline, launch gate and observability baseline
 
-**Status: Accepted (M1.9, 2026-12-20).** Implements ADR-010 (Vercel and Supabase) and ARCHITECTURE §9. The cloud accounts themselves are provisioned by the owner (DOMAIN §7.7).
+**Status: Accepted (M1.9, 2026-12-20).** Implements ADR-010 (Vercel and Supabase) and ARCHITECTURE §9. The cloud accounts themselves are provisioned by the owner (DOMAIN §7). **Amended by ADR-081 (2026-12-22):** the production gate, the staging target, the order-email step and CI were reworked.
 
 **Context.**
 - ARCHITECTURE §9 requires migrations to run before the app is promoted, with manual approval for production.
@@ -1023,7 +1023,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 1. **Look.** The landing page uses the storefront palette and Figtree (`storefront.css`, UI_UX §5.1) with a thin landing layer (`brand.css`: red utility bar, photo hero, dark footer). The header is one row: logo, plain links (Restaurant and Groceries open the division sites, Categories, Visit us), search and the cart; on small screens it wraps to three rows and the links and search tuck away while scrolling down (UI_UX §2.3). The hero is full width and about 78% of the viewport tall. Section intros were removed. Product filters sit with the products only. The `visual` Playwright project is retired for this app: it now runs only with `MAKOLA_VISUAL_TARGET` pointing at the reference page, and the baselines in `e2e/reference/` are kept as the record of the reference and are never regenerated from this app.
 2. **Products.** Landing product cards come from the public online catalogue (`sellable_items` read with the publishable key and no session, so RLS decides what a visitor sees), with a division badge and the division's price. Each card links to `kitchen.<root>/menu/<slug>` or `store.<root>/products/<slug>`. Category tiles link to the category anchor on the division's home page. The landing page has no add-to-cart.
 3. **Product pages.** The Kitchen and Store home pages list the online catalogue by category; product pages offer variants, modifiers and quantity and add to the cart. Items sold by weight are shown as in-store only (ADR-035).
-4. **One global cart.** The cart is one HttpOnly cookie, `mk-cart`, on the parent domain (like `mk-cust`), so the landing page, Kitchen and Store share it. It holds only offering ids, variant ids, modifier ids and quantities (packed, versioned, at most 20 lines, under 3.6 KB), never a price or name. `GET /api/cart` prices it from the live catalogue on every read; `POST /api/cart` checks every new line against the catalogue (sold online, unit-priced variant, valid modifiers within limits) and requires `x-makola-client: web` plus a same-origin `Origin`. Staff hosts answer 404. The cart panel groups lines by division; each division checks out on its own site. Online checkout is not built yet, and the panel says so. Checkout will re-price through `api.quote_cart` / `api.place_order` as before.
+4. **One global cart.** The cart is one HttpOnly cookie, `mk-cart`, on the parent domain (like `mk-cust`), so the landing page, Kitchen and Store share it. It holds only offering ids, variant ids, modifier ids and quantities (packed, versioned, at most 40 lines (20 until ADR-084), under 3.6 KB), never a price or name. `GET /api/cart` prices it from the live catalogue on every read; `POST /api/cart` checks every new line against the catalogue (sold online, unit-priced variant, valid modifiers within limits) and requires `x-makola-client: web` plus a same-origin `Origin`. Staff hosts answer 404. The cart panel groups lines by division; each division checks out on its own site. Online checkout is not built yet, and the panel says so. Checkout will re-price through `api.quote_cart` / `api.place_order` as before.
 5. **localhost.** In development only, a request to `localhost` or `<app>.localhost` is redirected (307) to the same path on the configured root (`localtest.me:3000`), so `http://localhost:3000` works and the customer cookie still works (R-30).
 6. **Demo data.** The demo seed (`02_catalogue.sql`, never loaded in production) adds dishes and groceries with photos (uploaded to `product-images` from `supabase/seed/images` by `config.jsonc`) and turns the Store's online catalogue on, so both divisions can be shown. Production keeps the Store offline until Phase 5 (ADR-033); the pgTAP tests set that state explicitly.
 7. **Kitchen menu = the register layout.** At the owner's request (same day), `kitchen.` opens on the menu laid out like the POS register (UI_UX §3.3: search bar, All Items / Popular chips, a tile grid with POPULAR badges and category-icon placeholders, the "Order Cart (n)" panel with subtotal and checkout), with the owner's "Makola DELI" wordmark and the storefront sidebar of UI_UX §5.4 (MENU, Home, one row per category with its Lucide icon, then Orders, Favorites, Account). It is built from the same `@makola/ui/pos` components (TopBar, SearchField, ProductTile, CartPanel, CartLine, TotalsBox, ActionButton) that the cashier register on `pos.` will use, rebuilt from the design spec: no code was copied from the reference app. The customer page and the cashier register stay separate apps on separate hosts (ADR-040/042); only the components are shared. `kitchen./menu/<slug>` opens the same page with that dish's options dialog open; a dish with one unit price and no options is added in one tap. Categories carry an `icon` (Lucide name) in the demo seed. The cart panel is the global cart above, and Checkout stays disabled until online checkout is built. Tapping a tile opens the dish; the round red + under the photo adds it (or opens the options when there is a choice). A small heart saves a dish to Favorites, listed by the Favorites chip and sidebar row; favorites are kept on the device only (offering ids in `localStorage`, nothing personal) until the account area gets a `customer_favorites` table. One "Added to your order" card shows at a time: a new add replaces it and the old one fades. Cart changes from the browser run one at a time, so quick taps all count (the cart is one cookie). Orders links to `/account` until order history exists. The landing page now shows four favorites per division (photos first) and links its category tiles to the new Kitchen categories. The Store keeps the storefront home and product pages.
@@ -1185,7 +1185,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 ## ADR-057 — One checkout for the whole cart
 
-**Status: Proposed (owner request, 2026-12-21).** Amends ADR-049 §4 ("each division checks out on its own site"). Builds on ADR-007, which already makes this the data model. **Scope: the customer online checkout only.** The POS register on `pos.` is a separate interface over the same order core (ADR-011): cashiers build orders there and take payment with `api.record_counter_payment`; they never use this checkout page.
+**Status: Accepted (owner, 2026-12-22). Built (M5.3, ADR-085), with the answers in ADR-083: the checkout lives on the main site, in a neutral shell, and there is one pickup for the whole order.** Proposed 2026-12-21 (owner request). Amends ADR-049 §4 ("each division checks out on its own site"). Builds on ADR-007, which already makes this the data model. **Scope: the customer online checkout only.** The POS register on `pos.` is a separate interface over the same order core (ADR-011): cashiers build orders there and take payment with `api.record_counter_payment`; they never use this checkout page.
 
 **Context.** The global cart (ADR-049) can hold Kitchen and Groceries items at once. Today only `kitchen./checkout` exists: it takes the Kitchen lines and leaves the rest in the cart. Checking out each division separately would mean two checkouts and two payments for one visit to one building. ADR-007 already models one parent order with one fulfillment group per division and payments at order level, and `api.place_order` / `api.quote_cart` already accept several groups as long as one location sells every division in the cart. What is Kitchen-only today is the page around them: the shell (Kitchen sidebar), `splitKitchenLines`, `orderBody` (one group, `origin_app: "kitchen"`), `kitchenPickupTimes` and the Kitchen collection window.
 
@@ -1208,7 +1208,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Performance.**
 - One `quote_cart` call prices every group; `pickup_times` runs once per division in the cart, in parallel, and is short-cached.
 - The page is dynamic (it reads cookies) and does not affect the landing page's one-minute regeneration.
-- The cart is capped at 20 lines (3.6 KB cookie) whatever the divisions.
+- The cart is capped at 40 lines and a 3.6 KB cookie, whichever comes first, whatever the divisions (ADR-084).
 
 **Risks and open points.**
 - **One location.** `place_order` needs one location that sells every division in the cart. With one building this always holds; if outlets ever differ, the checkout must split the cart by location (two orders) and say so.
@@ -1248,7 +1248,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
   - The cart and checkout totals come from `api.quote_cart`.
   - Place Order sends the expected total and an idempotency key. A changed price asks the cashier to confirm the new total.
   - The key is kept after an unknown outcome, so a retry cannot send the order twice.
-- **Weighed items are hidden** (unit variants only) until scale entry arrives with the Store in Phase 5.
+- **Weighed items are hidden** (unit variants only) until scale entry arrives with the Store in Phase 5. *(Replaced by ADR-088: the cashier types the weight.)*
 - **Migrations.**
   - 0020 builds all of the above.
   - 0021 marks `order_context` and `quote_cart` volatile, because they now call the volatile till check.
@@ -1293,7 +1293,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 **Decision.**
 1. **Groups by job.** Dashboard and Orders at the top; Catalogue (Products, Categories, Modifiers); Customers; Inventory; Finance; Devices (Kitchen displays, Printers and devices; the "POS terminals · Soon" item was removed on 2026-12-22, since tills are added on Printers and devices); Location (Opening hours, Pickup settings); Facilities (Assets, Maintenance); Administration (Settings, Notifications, Staff, Roles and permissions, Approvals, Audit log). The Business, Point of sale and Resources groups are gone. A group of one is a top-level link (`components/admin/admin-nav.ts`).
-2. **Division switch.** A Kitchen / Store segmented control in the Admin top bar decides which division Orders and Catalogue show. It appears only for staff who manage more than one division (`admin.kitchen`, `admin.store`). The division comes from the path, else the last choice in a plain preference cookie (`mk-admin-division`; not a session, holds only `kitchen` or `store`), else the first. A division without the page yet shows the module as "Soon". The switch is navigation only: each division's pages keep `requireWorkspace` and the database checks every row.
+2. **Division switch.** A Kitchen / Store segmented control in the Admin top bar decides which division Orders and Catalogue show. It appears only for staff who manage more than one division (`admin.kitchen`, `admin.store`). The division comes from the path, else the division last used, by the switch or by opening one of its pages (kept in the page, and in a plain preference cookie for the next load: `mk-admin-division`; not a session, holds only `kitchen` or `store`), else the first. A division without the page yet shows the module as "Soon". The switch is navigation only: each division's pages keep `requireWorkspace` and the database checks every row.
 3. **Landing by role.** Sign-in lands on the first application the caller's **roles** open (Admin before POS). Access that comes only from an individual grant (`staff_permission_grants`) shows in the app switcher but never decides the landing, so a cashier with a receiving grant still lands on the register. `api.my_workspaces()` returns `via_role` per instance (migration 0027); the default workspace still wins when set.
 4. **Continue, not Choose an app.** "Continue" on the sign-in page (already signed in) and on the two-step page (already verified) runs the same landing (`continueToLanding`). Choose an app stays a fallback, linked only from the 403 page.
 5. **Receiving is its own permission.** `inventory.receive` (record deliveries against purchase orders; not sensitive, no MFA) is split from `inventory.adjust` (corrections, write-offs, count results; MFA). Division managers and platform admins hold both. A cashier can be granted `admin.access` + `inventory.receive` for one division and location, with a reason and an expiry, without an authenticator.
@@ -1559,6 +1559,8 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 **Consequences.** Changing the time zone moves how opening hours and daily order numbers are read; it is audited and limited to US zones. Country stays US. Tests: pgTAP `21_location_details` (16), and the e2e hours test checks the Kitchen manager's read-only details.
 
+**Amended by ADR-081 (2026-12-22):** the Business page also holds the **Sales tax** card (0060). It is stricter than the rest of the page: platform-wide `platform.manage` with the authenticator code, so the admin only; everyone else does not see it.
+
 ## ADR-076 — The sync-ready schema (L2): an owner on every row, UUIDv7 ids, order numbers by origin, the 86 switch at the site
 
 **Status: Accepted (owner decision 2026-12-21: L2 lands before launch, after M3.6 and before M3.8). Implements ADR-044 to ADR-046; amends ADR-025.**
@@ -1588,7 +1590,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 ## ADR-077 — Launch readiness: an enforced nonce CSP, rate limits that hold under bursts, customer sign-in throttling, a health check, and bot protection built off
 
-**Status: Accepted (M3.8, 2026-12-21). Owner decisions 2026-12-21: the owner supplies the privacy notice and terms; a free external uptime monitor (Q-38); throttle now with Turnstile built and switched off; the leftovers to close are customer contact editing, auto-accept on the Ordering page, and the till and pairing fixes (R-46, R-50). Anonymising a customer on request was not chosen.**
+**Status: Accepted (M3.8, 2026-12-21). Owner decisions 2026-12-21: the owner supplies the privacy notice and terms; a free external uptime monitor (Q-38); throttle now with Turnstile built and switched off; the leftovers to close are customer contact editing, auto-accept on the Ordering page, and the till and pairing fixes (R-46, R-50). Anonymising a customer on request was not chosen.** **Amended by ADR-081 (2026-12-22):** Turnstile is on for launch, with CAPTCHA protection at Supabase Auth, because the app-side throttle alone could be skipped; the privacy notice and terms have a starter draft that the owner approves.
 
 **Context.** M3.8 makes the Kitchen safe to open to the public. The CSP was planned (SECURITY §7.6) but not enforced; customer sign-in had no throttle of its own (R-38: Supabase sees only the app server's address); nothing told the owner when the site or its jobs stopped; and a load test, run for this milestone, showed that every rate limit could be passed by sending the requests at the same moment.
 
@@ -1786,3 +1788,192 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
   - pgTAP `29_stock_addons_audit` (61): permissions, every write and refusal, sold out at zero on the menu, keep selling below zero, add-on rules (till only, open order, the chain, the customer, the labels), the admin-only audit log with its filters and paging. `02_access` now expects a Kitchen manager to see no audit rows.
   - Vitest `stock.test.ts`, `audit.test.ts` and `admin-nav.test.ts`.
   - e2e `stock` (4): track a drink, sold out on the menu, receive, waste, count, Adjustments, the audit log; and `pos` (7), which now adds items to an open order and finds the add-on ticket on the KDS.
+---
+
+## ADR-081 — Deployment pipeline and gate, the first admin, CAPTCHA at Supabase Auth, staff lockout by known address, and the pre-launch admin additions
+
+**Status: Accepted (pre-deployment audit, 2026-12-22). Owner decisions 2026-12-22: Turnstile on for launch; staff lockout trusts known addresses; email through Google Workspace; 8.25% confirmed on prepared food; a tax screen, an authenticator reset and a 90-day clean-up of sent emails built before launch; starter privacy notice and terms drafted for review.**
+
+**Context.** The audit before the first hosted deployment found that the pipeline could not deploy what the platform needs (order emails, hosted auth settings), that a new project had no way to get its first admin, and that three limits could be walked around or turned against the staff. The owner then decided the open points. This ADR records what was built; the step-by-step procedure is [DOMAIN_AND_ENVIRONMENT_SETUP.md §7](DOMAIN_AND_ENVIRONMENT_SETUP.md#7-deployment-guide-from-no-accounts-to-live-and-checked).
+
+**Decision.**
+- **One pipeline, two targets, a manual production gate.**
+  - `Deploy` runs for **staging** after CI passes on the `staging` branch, and for **production** only when someone starts it by hand on `main`, types `deploy production`, and CI has passed for that exact commit. GitHub's required reviewers need a public repository or an Enterprise plan, and a Free private repository has no environments, so the gate does not depend on them. Secrets are repository secrets; the two targets are told apart by name (`STAGING_…`, `PRODUCTION_…`).
+  - The steps, in order: check every secret and variable is set → validate the Supabase settings file → migrations (dry run, then apply) → order emails (function secrets, the `notify-outbox` function, the two Vault secrets, then the function signs in to the SMTP server) → hosted auth settings (`config push` of the `remotes` block) → Vercel build and deploy (a custom environment `staging`, or `--prod`) → smoke test (`/api/health` on every host, with the deployed commit and Turnstile on).
+  - The Supabase project refs live in the repository (`supabase/config.jsonc` `remotes` and `DEPLOYMENTS`), written by `scripts/set-project-refs.mjs`; a unit test fails if the two disagree. A non-development build fails without a valid Supabase URL, publishable key and secret key.
+  - **CI** starts a database for the app job and runs the sign-in, checkout, KDS, POS and admin Playwright projects against a production build, one worker. The uptime workflow runs every two hours, to stay inside a Free plan's Actions minutes; the owner's external monitor is the real alarm.
+- **The first admin of a new project** is made once, from the owner's PC, with `scripts/create-first-admin.mjs` and the project's secret key (typed hidden, never stored). `api.create_first_admin` (0057) runs only for the secret key and only while no staff member has signed in; it reuses the ordinary staff checks and writes `staff.first_admin_created` to the audit log. After that every account is made in Admin → Staff.
+- **Production data starts from one file.** `supabase/seed/01_business.sql` holds the business, outlets, hours, prep station, tax rates and stock locations, in one transaction. The demo catalogue (02) and the development staff (03) are never loaded in production.
+- **CAPTCHA protection at Supabase Auth; password calls go through the server key.**
+  - Supabase Auth has CAPTCHA protection on (Turnstile), locally and hosted. It refuses a password sign-in, a sign-up or a password reset that carries only the publishable key and no valid Turnstile token. A request made with the server key passes.
+  - The app makes those three calls only from the server, through `passwordSignIn`, `signUpWithPassword` and `sendPasswordResetEmail` in `packages/database/src/admin.ts`. Each uses its own client, which is dropped afterwards, so a session never stays on a client that holds the server key. The caller still checks the account type and applies its throttle first.
+  - So the app is the only door: its own limits (ADR-077) and its Turnstile check can no longer be skipped by calling Supabase Auth directly with the publishable key. This corrects ADR-077 and R-38, which assumed the app's throttle was enough.
+  - The app checks a Turnstile token on **customer** sign-in, sign-up, password reset and guest checkout. Staff sign-in, the till unlock and manager approval have no widget: a till must not depend on Cloudflare, and they are covered by the staff throttle and, where the role requires it, the authenticator code. The widget asks for a new token after every server answer, because a token works once.
+  - Locally and in CI the secret is Cloudflare's published test secret that refuses every token. The whole sign-in test suite therefore proves that no path depends on a token, and `e2e/security.spec.ts` proves a direct call is refused.
+  - `/api/health` reports `turnstile: on|off` and the deploy smoke test expects `on`.
+  - Guest orders are not Supabase Auth calls: `api.place_order` can still be called directly with the publishable key, within the limits of 0051 (R-66). The switch for that is guest checkout off (Admin → Location → Ordering).
+- **Staff lockout that outsiders cannot trigger (0059).**
+  - Before: five wrong passwords for a username in 15 minutes locked that username everywhere, and each refused try extended the lock, so anyone who knew a username could keep that person out and keep their till locked.
+  - Now `private.login_throttled` treats an address the person has signed in from in the last 30 days as known: it is judged on its own five tries since its own last success, and its tries do not count against other addresses. Every other address shares one limit of five failed tries per username per 15 minutes, which a success elsewhere does not reset. The limit of 20 failed tries per address is unchanged. Sign-in, till unlock and manager approval all use it.
+- **Staff ids are not readable through the Data API (0058).** A staff id is half of a staff login address. Column grants hide `offering_prices.created_by`, `orders.assisted_by_staff_id`, `order_events.actor_id` and `payments.collected_by_staff_id`.
+- **Retention (0058, 0059).** Daily jobs delete finished emails (sent, failed, withdrawn) 90 days after they were created, pairing failures after a day, and scheduled-job history after 7 days. Staff sign-in attempts were already deleted after 30 days (0010), which is the window the known-address rule reads. Orders are not touched.
+- **Sales tax in Admin (0060).** Admin → Location → Business has a **Sales tax** card, for the admin only: platform-wide `platform.manage` with the authenticator code (`private.require_tax_admin`), which is stricter than the rest of that page (`settings.edit`, ADR-075). Nobody else sees the card. It shows one row per tax category of the location: the rate charged now, since when, and Confirmed, Not confirmed or Not set. `api.set_tax_rate` closes the current row at `now()` and starts a new one when the rate changes, so history is kept and past orders keep the rate stored on their lines; a change of only the confirmed mark or the note updates the row in place. Audited as `tax.rate_changed` and `tax.rate_confirmed`, under a "Sales tax" area in the audit log. One location for now. The seed's 8.25% on prepared food is marked confirmed; the Store's categories stay unconfirmed until the Store opens.
+- **Reset two-step sign-in (0061).** In Admin → Staff, on an employee's Access section next to "Reset password", shown only when an authenticator is enrolled and the account is not suspended. `api.begin_staff_mfa_reset` needs platform-wide `staff.manage` with the authenticator code, refuses the admin's own account, ends all of the employee's sessions and writes `staff.mfa_reset`; the server then removes the factors through the Auth admin API (`removeStaffMfaFactors` in `packages/database/src/admin.ts`). The employee sets an authenticator up again at the next sign-in. The password is not changed: after a stolen phone, as opposed to a lost one, the admin also resets the password. The only admin losing their phone is still fixed in the Supabase dashboard (DOMAIN §10, R-75).
+- **Smaller fixes.** The next-path check refuses a path that resolves to `//host` (an open redirect); every app has an error screen; staging hosts send `noindex`; error reports carry no request contexts; `/api/health` reports whether the server key works; a backslash in an old `/admin` link redirects instead of failing.
+- **Email** goes through the business's Google Workspace on port 465 with an app password (2,000 messages a day for the mailbox). Supabase Edge Functions cannot open ports 25 and 587, so both senders use 465. The domain's SPF record must list Google and DKIM must be on before launch.
+
+**Consequences and limits.**
+- The CAPTCHA design relies on Supabase Auth letting a server-key request through without a token. It is tested locally on every CI run; the first staging deployment checks it on the hosted platform. If it ever changed, sign-in would fail with a clear error, and turning CAPTCHA protection off in the dashboard restores the old behaviour at once.
+- A customer whose browser blocks Turnstile cannot sign in, sign up or check out as a guest while it is on.
+- A known address is an IP address: a shop whose address changes falls back to the shared limit until the next successful sign-in, and someone on the shop's own network is treated as known.
+- Not built, and recorded in KNOWN_ISSUES: separate cookie names for staging, a limit on promo-code guesses, a per-source limit on pairing attempts, and a current-password check when a customer changes their password.
+
+**Tests.** pgTAP `30_first_admin_hardening` (28), `31_lockout_and_retention` (15), `32_tax_admin` (43), `33_staff_mfa_reset` (19); Vitest for the next-path check, the deployment refs, the Sentry options, the route redirect, the tax percent parsing and the audit labels; e2e: every sign-in test runs with CAPTCHA protection on, the direct-call refusal in `security`, a tax change in `settings` and the authenticator reset in `staff`.
+
+## ADR-082 — Clear access: every permission comes with its screen, "What they can do", and the admin's own roles
+
+**Status: Accepted (owner request, 2026-12-22).** Builds the custom roles left for later by ADR-073 (FR-A-03). Amends ADR-047 and ADR-060 §3 (what an extra permission brings) and ADR-050 (what the sidebar shows).
+
+**Context.** The owner's manager asked for access by specific permissions, as in another product with roles, access groups and tags. The owner asked what happens when someone gets a permission for a screen they cannot open. The database had 41 permissions, seven ready-made roles and extra permissions for one person, but nothing said that "Receive stock" is useless without Admin and the stock page, the staff page did not say what an employee could do or why, and roles could not be made.
+
+**Decision.**
+1. **A permission knows what it needs.** `permissions` gains `label` (plain words, shown everywhere), `needs` (permissions it is useless without), `apps` (`admin.access`, `pos.access`; any one is enough), `admin_only` and `is_live` (false for `print.*` until M3b: not offered and not listed). `private.with_needed_permissions` completes a list; the role editor ticks the same way in the browser (`lib/admin/permissions.ts`), and the database decides on save.
+2. **An extra permission brings its screen and takes it away.** `api.grant_staff_permission` adds what the employee lacks at any outlet of the chosen scope, with the same reason and end date, linked by `staff_permission_grants.added_with`. The dialog says "Also gives: …" first (`api.extra_permission_needs`). Revoking it revokes its companions; one that another extra permission still needs is given again to that one. Each step is audited.
+3. **"What they can do"** on the staff page: the permissions held, by area, with the role or extra permission each comes from, and a warning when one cannot be used yet (its screen or two-step sign-in is missing). "Show all" adds the ones they do not have.
+4. **Roles and permissions** (`/roles`, the admin only): every role, its permissions and people. Ready-made roles are read-only and can be copied. The admin's own roles are created, changed and deleted with `api.save_role` and `api.archive_role`. A change counts at once for everyone who has the role. A role in use cannot be deleted; a deleted one is archived, so history keeps its name.
+5. **Limits.** `staff.manage`, `platform.manage` and `audit.view` stay with the admin role: never in a custom role or an extra permission. Nobody changes a role they have themselves. A role with a permission that covers every division (`orders.view.all`) is given without a division.
+6. **The sidebar follows permissions, not only workspaces.** A module shows when the caller holds its permission in that division; "Soon" modules show only to those who see the settings. The Kitchen and Store pages of Admin open for any permission with a page there (`customers.view`, `inventory.view` and `promotions.view` join `required_any`), and Orders, Products, Categories and Options check their own permission. Hiding is still not the protection: the database checks every row.
+7. **Not taken from the example:** access groups and access through tags. More layers make it harder to say why someone may do something.
+
+**Consequences.** Migrations 0062 to 0066. `division_manager` loses `customers.create`, which only works at the till. A new permission must be added with a `label` (required), `needs` and `apps`. If a role is taken away, an extra permission that relied on it may stop working; the staff page says so instead of adding access by itself.
+
+**Tests.** pgTAP `34_roles_and_needed_access` (60, including that every ready-made role has what its permissions need); Vitest for the ticking rule, the grouping, the sources and the sidebar; e2e `admin-staff` (a cashier receives stock in Admin and loses it again; a role is copied, given, changed and deleted).
+
+---
+
+## ADR-083 — The Kitchen and the Store launch together
+
+**Status: Accepted (owner decision, 2026-12-22). Being built: roadmap Phase 5, moved before the launch (M3.9); M5.1 (Store in Admin), M5.2 (Store site, ADR-084) and M5.3 (joint checkout, ADR-085) are done.** Accepts ADR-057. Changes the owner decision of 2026-12-21 that the Kitchen launches first. Amends ADR-052 (when the collection deadline starts).
+
+**Context.** The owner's manager wants more finished before the launch, and the owner decided that groceries are sold online from launch day. The order core already takes one order with one group per division (ADR-007). Checked on 2026-12-22: only three database functions name the Kitchen (`api.save_offering`, `private.check_kitchen_offering`, `private.order_context`), and stock, orders, hours, offers and displays already work per division or per outlet. What is missing is mostly screens: Admin has one Store page with nothing to manage, `store.` shows "Coming soon", and checkout takes Kitchen lines only.
+
+**Decision (owner answers, 2026-12-22).**
+1. **One pickup, all together.** A mixed order has one pickup time, the later of its parts, and one order number. The order page shows each part's progress. The customer is told "ready" once, when every part that is not cancelled is ready.
+2. **Fixed packs only online.** Meat, fish and other weighed goods sell online as set packs at one price (`sold_by = 'unit'`). Loose weighed items stay in the shop (ADR-035 is unchanged).
+3. **The Store has its own display** to pick and pack from: the Kitchen display's framework (ADR-027, ADR-028), showing Store groups only. Like the KDS, it never creates or edits orders.
+4. **The joint checkout, the order page and the tracking page live on the main site** in a neutral Makola shell without a division sidebar, with the checkout and order designs the owner approved on 2026-12-22. `kitchen.` and `store.` redirect their `/checkout`, `/orders/<ref>` and `/track/<token>` there, so links in emails already sent keep working.
+
+**What has to change in the order core.**
+- **Collection deadline.** `private.expire_uncollected` works per group: groceries packed early would be cancelled as "Not collected" while the food is still being cooked. For a mixed order the clock starts when the last part is ready.
+- **Ready and reminder emails.** `private.transition_fulfillment` queues `order_ready` per group and the reminder is per group. Both become one per order.
+- **One part cancelled.** Staff cancel a group already (`api.transition_fulfillment`), but `api.request_refund` refunds the whole remaining payment. A paid mixed order needs a refund of one part, and staff need to take out a grocery item that turns out to be missing.
+- **Permissions.** A Store manager acts on the Store part only, and never sees the details of the Kitchen part. A refund of one part needs `payments.refund` for that part's outlet only.
+
+**Consequences.** The launch moves until the Store is ready, and the Kitchen waits for it. Launch gates G-1 (grocery tax), G-6, G-7 and G-10 now cover the Store too. Production keeps the Store offline (ADR-033) until M5.7 is done. If plans change, the Kitchen can still open alone: the Store stays behind its outlet switch, and every step below is built so that a Kitchen-only cart keeps working.
+
+**Open.** Grocery tax rates (Q-04); Store opening hours (Q-09); how many products there are and where the list comes from (a spreadsheet import may be needed); whether offers and reward points cover groceries from day one.
+
+## ADR-084 — The Store's site shares the Kitchen's frame, and low stock is public
+
+**Status: Accepted (2026-12-22). Built (M5.2).** Applies ADR-083. Settles FR-ST-01's open design question with its default.
+
+**Context.** `store.` showed "Coming soon". The Store needs a home, categories, search and product pages, and will hold many more products than the Kitchen has dishes. The checkout for both moves to the main site next (M5.3).
+
+**Decision.**
+1. **One set of components.** The Kitchen's shell, menu, item dialog and cart take a `division`; the words that differ are data (`lib/catalogue/shop.ts`). There is no second storefront to keep in step. The files keep their `Kitchen*` names.
+2. **Built for a long list.** The catalogue is read in pages of 1,000 rows. From 25 products the Store's home shows a shelf per category; lists draw 60 tiles at a time.
+3. **Weighed items are shown, never sold online** (ADR-035, ADR-083). The page offers no button and `POST /api/cart` refuses them.
+4. **How many are left is public only when it is low** (migration 0068). Anyone can read "3 left"; above the low-stock line the number stays private, because it tells a competitor what the shop holds. The cart stops at that number. It holds no stock: the order still checks the real count.
+5. **The cart holds 40 different items**, not 20. The cookie's 3.6 KB limit is unchanged, so a cart of dishes with many extras fills sooner, and is refused with a message, never cut short.
+
+**Consequences.** A change to the menu changes both sites. Groceries are checked out with everything else since M5.3 (ADR-085); production keeps `store.` on its holding page until M5.7. The old placeholder and first storefront parts (`ComingSoon`, `DivisionHome`, `StorefrontShell`, `ProductDetail`, `AddToCart`) are removed.
+
+## ADR-085 — The joint checkout on the main site
+
+**Status: Accepted (2026-12-22). Built (M5.3).** Applies ADR-057 and ADR-083, and settles what they left open.
+
+**Context.** The owner chose one checkout, on the main site, with one pickup for the whole order. The order core already priced and placed one order with several groups; the pages, the carts and the order's origin were Kitchen-only.
+
+**Decision.**
+1. **`origin_app` is `landing`** for every online order from now on (migrations 0069 and 0070). `kitchen` and `store` stay valid for older orders. Which division a line belongs to is on its group, not on the origin.
+2. **The server builds the order from the cart cookie.** `checkoutCart()` in `lib/checkout/checkout.ts` takes each line's division from the catalogue and makes one group per division, Kitchen first. The browser sends the time, the contact and the total it was shown.
+3. **One pickup** (`lib/checkout/pickup.ts`). ASAP needs every part to be able to start now; the times offered are those every outlet offers; "Ready in" uses the longest prep. With no time in common, the page says so and the customer orders from one at a time.
+4. **A division that takes no online orders** (its app is not live, or its outlet switch is off) is left out and named on the page, and its items stay in the cart. A guest cannot read the items of a switched-off outlet at all, but can read a sold-out item, which is how the two are told apart. Sold-out items leave the cart with the order.
+5. **Pay now is offered only when every division in the order takes cards**, with the shortest of their times to pay. Points come from the first division in the order with a programme, as in `private.apply_savings`.
+6. **The order page is as far along as its slowest part** that is not cancelled. A mixed order shows one tracker per part, and the Store says Packing where the Kitchen says Preparing.
+7. **Old addresses redirect** (307) from `kitchen.` and `store.`: `/checkout`, `/orders/…` and `/track/…`, with the query string. The `mk-orders` cookie is host-only and now belongs to the main site, so a guest's by-reference link from before the move answers 404; the tracking link in the email works. Nothing was in production.
+
+**Consequences.** Emails link to the main site (`MAIN_SITE_URL`; `KITCHEN_SITE_URL` still works through the redirect). Until M5.4, a mixed order still has a collection deadline, a ready email and a reminder **per part**, and a refund takes the whole payment: the Store must not go live before M5.4.
+
+**Tests.** pgTAP `36_joint_checkout` (14); Vitest `pickup.test.ts`; e2e `joint-checkout` (5) and `kitchen-checkout`, which now runs on the main site.
+
+## ADR-086 — Staff details: names, contact, work and personal
+
+**Status: Accepted (owner, 2026-12-22). Built.** Extends ADR-073.
+
+**Context.** A staff member was a username and one name box. The owner asked for first name, last name, email "and other important information", and chose the fields and who sees them.
+
+**Decision.**
+1. **Name.** First and last name, both asked for when inviting. They write `display_name`, which every screen, receipt and log already shows. A name typed earlier in one box is split at its last word when the form opens; saving a name keeps the two parts.
+2. **Contact and work details:** email, phone, job title, employment (full-time, part-time, temporary), start date and staff number (unique). Seen by the admin, and by managers for the staff they already see.
+3. **Personal details:** emergency contact (name, phone, relationship), date of birth, home address and private notes. **Only the admin** gets them, with two-step sign-in; for anyone else the database answers null.
+4. **Only the admin changes them**, their own included: details open nothing, so the "not your own record" rule of ADR-073 does not apply.
+5. **They live in `private.staff_details`**, not on `staff_members`, whose whole row a manager can read under RLS. No session reads the table; `api.staff_member` and `api.save_staff_details` are the only way in and out. The email stays in `staff_members.contact_email`, which the missed-order alert uses (ADR-063).
+6. **The audit log names the details that changed, never their values.** A new name is logged with both names, as before.
+7. **Not collected:** government ID numbers and bank details. They belong in a payroll service.
+
+**Consequences.** Migrations 0071 and 0072. `api.update_staff_name` is gone; `api.check_new_staff` and `api.create_staff_member` take the details. Staff still sign in with their username, and the email is never a way in. Details stay after someone is deactivated, until the admin clears them.
+
+**Tests.** pgTAP `38_staff_details` (35); Vitest `staff.test.ts`; e2e `admin-staff` (11).
+
+## ADR-087 — Managers use the till
+
+**Status: Accepted (owner, 2026-12-22). Built.** Amends ADR-047 (roles), ADR-050 and ADR-060 (landing).
+
+**Context.** `division_manager` held no `pos.*` permission, so a manager was refused at the till and could not approve a cashier's void there either (an approver needs the permission they approve, ADR-062). The refusal named nobody: the owner, signed in on Admin as one account and on the till as another, could not tell which was refused.
+
+**Decision.**
+1. **A division manager has what a POS supervisor has at their division's outlets:** `pos.access`, `pos.order.create`, `pos.payment.record`, `pos.order.override_cutoff`, `pos.order.void_unpaid`, and `customers.create`. A Kitchen manager sells Kitchen items only; a manager of both divisions sells both.
+2. **A location manager alone does not sell.** That role looks after devices and reports.
+3. **On a paired till, sign-in opens the register** for anyone who may use it, before any default workspace. On any other browser Admin still comes first.
+4. **The 403 page says who is signed in** and offers **Sign in as someone else**, which ends the session on both staff sites, like every staff sign-out.
+
+**Consequences.** Migration 0073. Managers keep two-step sign-in, so they enter an authenticator code at the till. Their Admin now shows **Switch app**. The till cookie only chooses the page to open: permissions are checked as before.
+
+**Tests.** pgTAP `02_access` and `06_staff_identity`; Vitest `workspaces.test.ts`; e2e `pos` (a manager on a till) and `auth` (the 403 page).
+
+## ADR-088 — Selling by weight at the till
+
+**Status: Accepted (owner, 2026-12-22: loose items are sold by weight at the counter). Built.** Completes ADR-035 at the till; replaces "Weighed items are hidden" in ADR-058.
+
+**Context.** The order core always took decimal quantities for weighed variants, at the counter only (ADR-035, ADR-083). The till hid them, so an item sold only by weight showed as "Sold out, $0.00".
+
+**Decision.**
+1. **The cashier types the weight.** Tapping a weighed item opens the options dialog with one Weight box, up to two decimals, and the price as it is typed. Enter adds it. A bare tap never adds a weighed item.
+2. **Each weighing is its own line.** Two pieces of the same meat do not merge, a piece counts as one item in the cart, and tapping its weight corrects it.
+3. **The price is the database's.** The till shows an estimate rounded once per line, like `private.price_cart`; `api.quote_cart` and `api.place_order` decide.
+4. **More than the stock is refused at the till**, adding up every line of the item, and again by the database.
+5. **An item with packs and loose weight shows its packs' price** on the card; both are offered in the dialog.
+6. **No scale is connected.** The cashier reads the weight off a separate scale. A connected scale is hardware work for later, with ADR-029.
+
+**Consequences.** Migration 0074 adds `unit` to the items of `private.pos_order_json`, so Orders reads "1.35 lb Goat Meat". Admin creates such items since ADR-089. Admin orders, the customer's order page and emails still write a weight as a count ("1.35×").
+
+**Tests.** pgTAP `05_orders`; Vitest `cart.test.ts` and `catalogue.test.ts`; e2e `pos` (goat meat by weight).
+
+## ADR-089 — Items sold by weight in Admin
+
+**Status: Accepted (owner, 2026-12-22). Built.** Completes ADR-088; extends ADR-083 (packs).
+
+**Context.** The till sells by weight (ADR-088), but the Store's product form made packs only, and the stock pages left weighed items out, so such an item could be neither created nor stocked in Admin.
+
+**Decision.**
+1. **Every price in the Store's form says what it is per: `pack` or `lb`.** One product can have both. A row per lb is named "Per lb" unless it is given a name ("Boneless").
+2. **Pounds only, to the hundredth** (`quantity_step` 0.01). The database also knows kg, g and oz; the form does not offer them.
+3. **What a row is sold by is fixed once saved,** because its stock and past sales are counted in it. To change it, remove the row and add another.
+4. **Stock of loose items is received, adjusted and counted in lb** on the same pages, with the unit beside every quantity.
+5. **The products list shows a pack's price;** "/ lb" only when loose weight is all there is.
+6. **The Kitchen's form is unchanged:** dishes have sizes.
+
+**Consequences.** Migration 0075: `api.stock_levels` lists weighed variants and `api.stock_activity` carries `unit`. The pack rows take a second line for barcode and SKU where the panel is narrower than 720px.
+
+**Tests.** pgTAP `29_stock_addons_audit`; Vitest `stock.test.ts`; e2e `admin-store` (a loose price beside packs, and its stock by weight).

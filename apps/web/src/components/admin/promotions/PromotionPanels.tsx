@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Lock, Percent, DollarSign, Search, Upload } from "lucide-react";
+import { Lock, Search, Upload } from "lucide-react";
 import { Button, Field, Input, Notice, SegmentedControl, Select, Switch } from "@makola/ui";
 import {
   fromLocalInput,
@@ -16,11 +16,36 @@ import {
 } from "@/lib/admin/promotions";
 import { saveBanner, saveOffer, savePromoCode } from "@/lib/admin/promotion-actions";
 import { PanelSection, SidePanel } from "../SidePanel";
+import { useDivision } from "../useDivision";
 import styles from "./promotions.module.css";
 
 interface PanelProps {
   onClose: () => void;
   onSaved: (message: string) => void;
+}
+
+/**
+ * Problems show under their own field once the person has tried to save, and leave as
+ * soon as they are fixed; what the server refuses shows beside the buttons. Neither
+ * makes the panel grow.
+ */
+function useProblems<K extends string>(problems: Partial<Record<K, string | null | false>>) {
+  const [tried, setTried] = useState(false);
+  const shown = (key: K): string | undefined => (tried && problems[key]) || undefined;
+  /** True when everything is in order; otherwise shows the problems and goes to the first. */
+  const check = (): boolean => {
+    if (!Object.values(problems).some(Boolean)) return true;
+    setTried(true);
+    requestAnimationFrame(() => {
+      const first = document.querySelector<HTMLElement>(
+        "[data-panel-body] [aria-invalid='true'], [data-panel-body] [data-problem]",
+      );
+      first?.scrollIntoView({ block: "center" });
+      if (first?.matches("input, select")) first.focus({ preventScroll: true });
+    });
+    return false;
+  };
+  return { shown, check };
 }
 
 /** "% off" or "$ off", and how much: percent 1–90, or an amount up to $1,000. */
@@ -36,32 +61,45 @@ function useSaving(kind: SavingKind | undefined, value: number | undefined) {
   return { savingKind, setKind, amount, setAmount, parsed, valid };
 }
 
-function SavingFields({ saving, readOnly }: { saving: ReturnType<typeof useSaving>; readOnly: boolean }) {
+function SavingFields({
+  saving,
+  readOnly,
+  error,
+}: {
+  saving: ReturnType<typeof useSaving>;
+  readOnly: boolean;
+  error: string | undefined;
+}) {
+  const percent = saving.savingKind === "percent";
   return (
     <div className={styles.savingRow}>
+      <Field label={percent ? "Percent off" : "Amount off"} required error={error}>
+        <Input
+          inputMode="decimal"
+          prefix={percent ? undefined : "$"}
+          value={saving.amount}
+          readOnly={readOnly}
+          placeholder={percent ? "20" : "5.00"}
+          onChange={(e) => saving.setAmount(e.target.value)}
+        />
+      </Field>
       <SegmentedControl
         label="Kind of saving"
         options={[
-          { value: "percent" as const, label: "% off", icon: <Percent /> },
-          { value: "amount" as const, label: "$ off", icon: <DollarSign /> },
+          { value: "percent" as const, label: "% off" },
+          { value: "amount" as const, label: "$ off" },
         ]}
         value={saving.savingKind}
         onChange={(kind) => {
           if (!readOnly) saving.setKind(kind);
         }}
       />
-      <Field label={saving.savingKind === "percent" ? "Percent off" : "Amount off"} required>
-        <Input
-          inputMode="decimal"
-          value={saving.amount}
-          readOnly={readOnly}
-          placeholder={saving.savingKind === "percent" ? "e.g. 20" : "e.g. 5.00"}
-          onChange={(e) => saving.setAmount(e.target.value)}
-        />
-      </Field>
     </div>
   );
 }
+
+const savingProblem = (saving: ReturnType<typeof useSaving>) =>
+  !saving.valid && (saving.savingKind === "percent" ? "From 1 to 90" : "Up to $1,000, like 5.00");
 
 function useDates(startsAt: string | null | undefined, endsAt: string | null | undefined) {
   // datetime-local inputs work in the browser's time; the server gets ISO. The panel
@@ -70,15 +108,14 @@ function useDates(startsAt: string | null | undefined, endsAt: string | null | u
   const [ends, setEnds] = useState(() => toLocalInput(endsAt ?? null));
   const startIso = fromLocalInput(starts);
   const endIso = fromLocalInput(ends);
-  const problem =
-    startIso && endIso && Date.parse(endIso) <= Date.parse(startIso) ? "The end must come after the start." : null;
+  const problem = startIso && endIso && Date.parse(endIso) <= Date.parse(startIso) ? "Must be after the start" : null;
   return { starts, setStarts, ends, setEnds, startIso, endIso, problem };
 }
 
 function DateFields({ dates, readOnly }: { dates: ReturnType<typeof useDates>; readOnly: boolean }) {
   return (
     <div className={styles.dateRow}>
-      <Field label="Starts" optional hint="Empty: from now.">
+      <Field label="Starts" optional>
         <Input
           type="datetime-local"
           value={dates.starts}
@@ -86,7 +123,7 @@ function DateFields({ dates, readOnly }: { dates: ReturnType<typeof useDates>; r
           onChange={(e) => dates.setStarts(e.target.value)}
         />
       </Field>
-      <Field label="Ends" optional hint="Empty: until you end it." error={dates.problem ?? undefined}>
+      <Field label="Ends" optional error={dates.problem ?? undefined}>
         <Input
           type="datetime-local"
           value={dates.ends}
@@ -98,21 +135,40 @@ function DateFields({ dates, readOnly }: { dates: ReturnType<typeof useDates>; r
   );
 }
 
+/** On or off, beside the dates it works with. */
+function OnSwitch({ on, setOn, disabled }: { on: boolean; setOn: (on: boolean) => void; disabled: boolean }) {
+  return (
+    <Switch
+      label="On"
+      className={styles.onSwitch}
+      checked={on}
+      disabled={disabled}
+      onChange={(e) => setOn(e.target.checked)}
+    />
+  );
+}
+
 function Footer({
   canManage,
   pending,
   label,
+  error,
   onClose,
   onSave,
 }: {
   canManage: boolean;
   pending: boolean;
   label: string;
+  /** What the server refused, beside the buttons. */
+  error: string | null;
   onClose: () => void;
   onSave: () => void;
 }) {
   return canManage ? (
     <>
+      <p className={styles.footError} role="alert">
+        {error}
+      </p>
       <Button onClick={onClose}>Cancel</Button>
       <Button variant="primary" pending={pending} pendingLabel="Saving…" onClick={onSave}>
         {label}
@@ -130,21 +186,23 @@ function PickList({
   chosen,
   onChange,
   readOnly,
+  error,
 }: {
   label: string;
   items: Promotions["categories"];
   chosen: readonly string[];
   onChange: (ids: string[]) => void;
   readOnly: boolean;
+  error: string | undefined;
 }) {
   const [query, setQuery] = useState("");
   const term = query.trim().toLowerCase();
   const shown = items.filter((i) => !term || i.name.toLowerCase().includes(term));
   return (
-    <fieldset className={styles.pick} disabled={readOnly}>
+    <fieldset className={styles.pick} disabled={readOnly} data-problem={error ? "" : undefined}>
       <legend className={styles.pickLegend}>
         {label}
-        <span className={styles.pickCount}>{chosen.length} chosen</span>
+        <span className={styles.pickCount}>{error ?? `${chosen.length} chosen`}</span>
       </legend>
       {items.length > 8 ? (
         <label className={styles.pickSearch}>
@@ -187,6 +245,8 @@ export function OfferPanel({
   onSaved,
 }: PanelProps & { offer: Offer | null; promotions: Promotions }) {
   const canManage = promotions.canManage;
+  const { code: division, words } = useDivision();
+  const items = words.items.charAt(0).toUpperCase() + words.items.slice(1);
   const [label, setLabel] = useState(offer?.label ?? "");
   const saving = useSaving(offer?.kind, offer?.value);
   const [appliesTo, setAppliesTo] = useState<Offer["appliesTo"]>(offer?.appliesTo ?? "all");
@@ -196,15 +256,21 @@ export function OfferPanel({
   const [on, setOn] = useState(offer?.isActive ?? true);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const problems = useProblems({
+    label: !label.trim() && "Enter a name",
+    saving: savingProblem(saving),
+    dates: dates.problem,
+    chosen:
+      ((appliesTo === "categories" && categoryIds.length === 0) ||
+        (appliesTo === "dishes" && offeringIds.length === 0)) &&
+      "Choose at least one",
+  });
 
   const save = () => {
-    if (!label.trim()) return setError("Give the offer a name customers will see.");
-    if (!saving.valid) return setError("The saving is 1–90% or up to $1,000 off.");
-    if (appliesTo === "categories" && categoryIds.length === 0) return setError("Choose at least one category.");
-    if (appliesTo === "dishes" && offeringIds.length === 0) return setError("Choose at least one dish.");
-    if (dates.problem) return setError(dates.problem);
+    setError(null);
+    if (!problems.check()) return;
     start(async () => {
-      const result = await saveOffer({
+      const result = await saveOffer(division, {
         id: offer?.id ?? null,
         label,
         kind: saving.savingKind,
@@ -224,71 +290,74 @@ export function OfferPanel({
   return (
     <SidePanel
       title={offer ? offer.label : "New offer"}
-      description="Comes off dishes on the menu and at the till. A dish on sale keeps whichever price is lower."
       onClose={onClose}
       dismissOnBackdrop={false}
       footer={
         <Footer
           canManage={canManage}
           pending={pending}
+          error={error}
           label={offer ? "Save offer" : "Create offer"}
           onClose={onClose}
           onSave={save}
         />
       }
     >
-      {error ? (
-        <Notice tone="bad" live>
-          {error}
-        </Notice>
-      ) : null}
-      <PanelSection title="Offer">
-        <Field label="Name" required hint="Customers see it on the dish, e.g. Grill night.">
-          <Input value={label} maxLength={40} readOnly={!canManage} onChange={(e) => setLabel(e.target.value)} />
-        </Field>
-        <SavingFields saving={saving} readOnly={!canManage} />
+      <PanelSection title="Offer" quiet>
+        <div className={styles.fields}>
+          <Field label="Name" required error={problems.shown("label")}>
+            <Input
+              value={label}
+              maxLength={40}
+              placeholder="Grill night"
+              readOnly={!canManage}
+              onChange={(e) => setLabel(e.target.value)}
+            />
+          </Field>
+          <SavingFields saving={saving} readOnly={!canManage} error={problems.shown("saving")} />
+        </div>
       </PanelSection>
-      <PanelSection title="For">
-        <SegmentedControl
-          label="Which dishes"
-          options={[
-            { value: "all" as const, label: "All dishes" },
-            { value: "categories" as const, label: "Categories" },
-            { value: "dishes" as const, label: "Dishes" },
-          ]}
-          value={appliesTo}
-          onChange={(value) => {
-            if (canManage) setAppliesTo(value);
-          }}
-        />
-        {appliesTo === "categories" ? (
-          <PickList
-            label="Categories"
-            items={promotions.categories}
-            chosen={categoryIds}
-            onChange={setCategoryIds}
-            readOnly={!canManage}
-          />
-        ) : null}
-        {appliesTo === "dishes" ? (
-          <PickList
-            label="Dishes"
-            items={promotions.dishes}
-            chosen={offeringIds}
-            onChange={setOfferingIds}
-            readOnly={!canManage}
-          />
-        ) : null}
+      <PanelSection title="Schedule" aside={<OnSwitch on={on} setOn={setOn} disabled={!canManage} />}>
+        <div className={styles.fields}>
+          <DateFields dates={dates} readOnly={!canManage} />
+        </div>
       </PanelSection>
-      <PanelSection title="When">
-        <DateFields dates={dates} readOnly={!canManage} />
-        <Switch
-          label="On"
-          hint={on ? "It applies between its dates." : "Off: dishes keep their usual price."}
-          checked={on}
-          disabled={!canManage}
-          onChange={(e) => setOn(e.target.checked)}
-        />
+      {/* Last, because it grows: nothing below it moves. */}
+      <PanelSection title="Applies to">
+        <div className={styles.fields}>
+          <SegmentedControl
+            label={`Which ${words.items}`}
+            options={[
+              { value: "all" as const, label: `All ${words.items}` },
+              { value: "categories" as const, label: "Categories" },
+              { value: "dishes" as const, label: items },
+            ]}
+            value={appliesTo}
+            onChange={(value) => {
+              if (canManage) setAppliesTo(value);
+            }}
+          />
+          {appliesTo === "categories" ? (
+            <PickList
+              label="Categories"
+              items={promotions.categories}
+              chosen={categoryIds}
+              onChange={setCategoryIds}
+              readOnly={!canManage}
+              error={problems.shown("chosen")}
+            />
+          ) : null}
+          {appliesTo === "dishes" ? (
+            <PickList
+              label={items}
+              items={promotions.dishes}
+              chosen={offeringIds}
+              onChange={setOfferingIds}
+              readOnly={!canManage}
+              error={problems.shown("chosen")}
+            />
+          ) : null}
+        </div>
       </PanelSection>
     </SidePanel>
   );
@@ -303,6 +372,7 @@ export function CodePanel({
   onClose,
   onSaved,
 }: PanelProps & { code: PromoCode | null; canManage: boolean }) {
+  const { code: division } = useDivision();
   const locked = code?.locked ?? false;
   const [text, setText] = useState(code?.code ?? "");
   const saving = useSaving(code?.kind, code?.value);
@@ -317,18 +387,23 @@ export function CodePanel({
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const normalized = text.trim().toUpperCase();
+  const min = minimum.trim() ? parseMoney(minimum) : 0;
+  const max = parseCount(maxUses);
+  const per = parseCount(perCustomer);
+  const problems = useProblems({
+    code: !/^[A-Z0-9]{4,20}$/.test(normalized) && "4 to 20 letters and numbers",
+    saving: savingProblem(saving),
+    minimum: min === null && "An amount like 20.00",
+    maxUses: Number.isNaN(max) && "A whole number",
+    perCustomer: Number.isNaN(per) && "A whole number",
+    dates: dates.problem,
+  });
 
   const save = () => {
-    if (!/^[A-Z0-9]{4,20}$/.test(normalized)) return setError("A code is 4–20 letters and numbers, no spaces.");
-    if (!saving.valid) return setError("The saving is 1–90% or up to $1,000 off.");
-    const min = minimum.trim() ? parseMoney(minimum) : 0;
-    if (min === null) return setError("Enter the minimum order like 20.00, or leave it empty.");
-    const max = parseCount(maxUses);
-    const per = parseCount(perCustomer);
-    if (Number.isNaN(max) || Number.isNaN(per)) return setError("Uses are whole numbers, or empty for no limit.");
-    if (dates.problem) return setError(dates.problem);
+    setError(null);
+    if (!problems.check() || min === null) return;
     start(async () => {
-      const result = await savePromoCode({
+      const result = await savePromoCode(division, {
         id: code?.id ?? null,
         code: normalized,
         kind: saving.savingKind,
@@ -348,82 +423,80 @@ export function CodePanel({
   return (
     <SidePanel
       title={code ? code.code : "New promo code"}
-      description="Typed at checkout or given to the cashier. The order gets the code or its offers, whichever saves more."
       onClose={onClose}
       dismissOnBackdrop={false}
       footer={
         <Footer
           canManage={canManage}
           pending={pending}
+          error={error}
           label={code ? "Save code" : "Create code"}
           onClose={onClose}
           onSave={save}
         />
       }
     >
-      {error ? (
-        <Notice tone="bad" live>
-          {error}
-        </Notice>
-      ) : null}
       {locked ? (
         <Notice tone="info">
-          <Lock size={14} aria-hidden="true" /> Used on {code?.uses} {code?.uses === 1 ? "order" : "orders"}, so the
-          code and its saving stay as they are. To change them, archive it and make a new one.
+          <Lock size={14} aria-hidden="true" /> Used on {code?.uses} {code?.uses === 1 ? "order" : "orders"}: the code
+          and its saving are fixed.
         </Notice>
       ) : null}
-      <PanelSection title="Code">
-        <Field label="Code" required hint="4–20 letters and numbers. Not case-sensitive for customers.">
-          <Input
-            className={styles.codeInput}
-            value={text}
-            maxLength={20}
-            readOnly={!canManage || locked}
-            autoCapitalize="characters"
-            spellCheck={false}
-            onChange={(e) => setText(e.target.value.replace(/\s/g, ""))}
-          />
-        </Field>
-        <SavingFields saving={saving} readOnly={!canManage || locked} />
-      </PanelSection>
-      <PanelSection title="Limits">
-        <Field label="Minimum order" optional hint="The dishes' total before the code.">
-          <Input
-            inputMode="decimal"
-            placeholder="No minimum"
-            value={minimum}
-            readOnly={!canManage}
-            onChange={(e) => setMinimum(e.target.value)}
-          />
-        </Field>
-        <div className={styles.dateRow}>
-          <Field label="Total uses" optional hint="Empty: no limit.">
+      <PanelSection title="Code" quiet>
+        <div className={styles.fields}>
+          <Field label="Code" required error={problems.shown("code")}>
             <Input
-              inputMode="numeric"
-              value={maxUses}
-              readOnly={!canManage}
-              onChange={(e) => setMaxUses(e.target.value)}
+              className={styles.codeInput}
+              value={text}
+              maxLength={20}
+              placeholder="WELCOME5"
+              readOnly={!canManage || locked}
+              autoCapitalize="characters"
+              spellCheck={false}
+              onChange={(e) => setText(e.target.value.replace(/\s/g, ""))}
             />
           </Field>
-          <Field label="Uses per customer" optional hint="By account, email or phone.">
-            <Input
-              inputMode="numeric"
-              value={perCustomer}
-              readOnly={!canManage}
-              onChange={(e) => setPerCustomer(e.target.value)}
-            />
-          </Field>
+          <SavingFields saving={saving} readOnly={!canManage || locked} error={problems.shown("saving")} />
         </div>
       </PanelSection>
-      <PanelSection title="When">
-        <DateFields dates={dates} readOnly={!canManage} />
-        <Switch
-          label="On"
-          hint={on ? "Customers can use it between its dates." : "Off: the code is refused."}
-          checked={on}
-          disabled={!canManage}
-          onChange={(e) => setOn(e.target.checked)}
-        />
+      <PanelSection title="Limits">
+        <div className={styles.fields}>
+          <div className={styles.limitRow}>
+            <Field label="Minimum order" error={problems.shown("minimum")}>
+              <Input
+                inputMode="decimal"
+                placeholder="None"
+                value={minimum}
+                readOnly={!canManage}
+                onChange={(e) => setMinimum(e.target.value)}
+              />
+            </Field>
+
+            <Field label="Total uses" error={problems.shown("maxUses")}>
+              <Input
+                inputMode="numeric"
+                placeholder="No limit"
+                value={maxUses}
+                readOnly={!canManage}
+                onChange={(e) => setMaxUses(e.target.value)}
+              />
+            </Field>
+            <Field label="Per customer" error={problems.shown("perCustomer")}>
+              <Input
+                inputMode="numeric"
+                placeholder="No limit"
+                value={perCustomer}
+                readOnly={!canManage}
+                onChange={(e) => setPerCustomer(e.target.value)}
+              />
+            </Field>
+          </div>
+        </div>
+      </PanelSection>
+      <PanelSection title="Schedule" aside={<OnSwitch on={on} setOn={setOn} disabled={!canManage} />}>
+        <div className={styles.fields}>
+          <DateFields dates={dates} readOnly={!canManage} />
+        </div>
       </PanelSection>
     </SidePanel>
   );
@@ -439,6 +512,7 @@ export function BannerPanel({
   onSaved,
 }: PanelProps & { banner: Banner | null; promotions: Promotions }) {
   const canManage = promotions.canManage;
+  const { code: division, words } = useDivision();
   const [title, setTitle] = useState(banner?.title ?? "");
   const [body, setBody] = useState(banner?.body ?? "");
   const [photo, setPhoto] = useState<File | null>(null);
@@ -452,16 +526,22 @@ export function BannerPanel({
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
+  const problems = useProblems({
+    title: !title.trim() && "Enter a headline",
+    dates: dates.problem,
+    link:
+      ((linkKind === "dish" && !dishId) || (linkKind === "category" && !categoryId)) &&
+      (linkKind === "dish" ? `Choose a ${words.item}` : "Choose a category"),
+    buttonLabel: linkKind !== "none" && !buttonLabel.trim() && "Enter a label",
+  });
+
   const preview = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   useEffect(() => () => (preview ? URL.revokeObjectURL(preview) : undefined), [preview]);
   const shownPhoto = preview ?? (removePhoto ? null : (banner?.imageUrl ?? null));
 
   const save = () => {
-    if (!title.trim()) return setError("Give the banner a headline.");
-    if (linkKind === "dish" && !dishId) return setError("Choose the dish the button opens.");
-    if (linkKind === "category" && !categoryId) return setError("Choose the category the button opens.");
-    if (linkKind !== "none" && !buttonLabel.trim()) return setError("Give the button a label, e.g. Order now.");
-    if (dates.problem) return setError(dates.problem);
+    setError(null);
+    if (!problems.check()) return;
     const form = new FormData();
     if (banner) form.set("id", banner.id);
     form.set("title", title);
@@ -477,7 +557,7 @@ export function BannerPanel({
     form.set("endsAt", dates.endIso ?? "");
     form.set("isActive", on ? "1" : "");
     start(async () => {
-      const result = await saveBanner(form);
+      const result = await saveBanner(division, form);
       if (result.ok) onSaved(banner ? `${title.trim()} was saved.` : `${title.trim()} was created.`);
       else setError(result.error ?? "Something went wrong.");
     });
@@ -485,45 +565,34 @@ export function BannerPanel({
 
   return (
     <SidePanel
-      title={banner ? banner.title : "New menu banner"}
-      description="Up to three are on at once, turning above the dishes on the menu."
+      title={banner ? banner.title : division === "store" ? "New banner" : "New menu banner"}
       onClose={onClose}
       dismissOnBackdrop={false}
       footer={
         <Footer
           canManage={canManage}
           pending={pending}
+          error={error}
           label={banner ? "Save banner" : "Create banner"}
           onClose={onClose}
           onSave={save}
         />
       }
     >
-      {error ? (
-        <Notice tone="bad" live>
-          {error}
-        </Notice>
-      ) : null}
-      {/* What customers will see, at the menu's shape. */}
-      {/* A block frame keeps the panel's grid row as tall as the preview (aspect-ratio in a grid row). */}
-      <div className={styles.previewFrame} aria-hidden="true">
-        <div className={styles.preview} data-photo={shownPhoto ? "" : undefined}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {shownPhoto ? <img src={shownPhoto} alt="" /> : null}
-          <span className={styles.previewCopy}>
-            <strong>{title.trim() || "Headline"}</strong>
-            {body.trim() ? <span>{body.trim()}</span> : null}
-            {linkKind !== "none" && buttonLabel.trim() ? <em>{buttonLabel.trim()}</em> : null}
-          </span>
+      <div className={styles.previewBlock}>
+        {/* What customers will see, at the menu's shape. */}
+        {/* A block frame keeps the panel's grid row as tall as the preview (aspect-ratio in a grid row). */}
+        <div className={styles.previewFrame} aria-hidden="true">
+          <div className={styles.preview} data-photo={shownPhoto ? "" : undefined}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {shownPhoto ? <img src={shownPhoto} alt="" /> : null}
+            <span className={styles.previewCopy}>
+              <strong>{title.trim() || "Headline"}</strong>
+              {body.trim() ? <span>{body.trim()}</span> : null}
+              {linkKind !== "none" && buttonLabel.trim() ? <em>{buttonLabel.trim()}</em> : null}
+            </span>
+          </div>
         </div>
-      </div>
-      <PanelSection title="Banner">
-        <Field label="Headline" required>
-          <Input value={title} maxLength={60} readOnly={!canManage} onChange={(e) => setTitle(e.target.value)} />
-        </Field>
-        <Field label="Text" optional hint="One short line.">
-          <Input value={body} maxLength={140} readOnly={!canManage} onChange={(e) => setBody(e.target.value)} />
-        </Field>
         {canManage ? (
           <div className={styles.photoRow}>
             <label className={styles.upload}>
@@ -551,68 +620,78 @@ export function BannerPanel({
                 Remove photo
               </button>
             ) : null}
-            <span className={styles.photoHint}>Wide photos work best (at least 800 × 250). Up to 4 MB.</span>
+            <span className={styles.photoHint}>Wide, at least 800 × 250</span>
           </div>
         ) : null}
+      </div>
+      <PanelSection title="Banner" quiet>
+        <div className={styles.fields}>
+          <Field label="Headline" required error={problems.shown("title")}>
+            <Input value={title} maxLength={60} readOnly={!canManage} onChange={(e) => setTitle(e.target.value)} />
+          </Field>
+          <Field label="Text" optional>
+            <Input value={body} maxLength={140} readOnly={!canManage} onChange={(e) => setBody(e.target.value)} />
+          </Field>
+        </div>
       </PanelSection>
+      <PanelSection title="Schedule" aside={<OnSwitch on={on} setOn={setOn} disabled={!canManage} />}>
+        <div className={styles.fields}>
+          <DateFields dates={dates} readOnly={!canManage} />
+        </div>
+      </PanelSection>
+      {/* Last, because it grows: nothing below it moves. */}
       <PanelSection title="Button">
-        <SegmentedControl
-          label="What the button opens"
-          options={[
-            { value: "none" as const, label: "No button" },
-            { value: "dish" as const, label: "A dish" },
-            { value: "category" as const, label: "A category" },
-          ]}
-          value={linkKind}
-          onChange={(value) => {
-            if (canManage) setLinkKind(value);
-          }}
-        />
-        {linkKind === "dish" ? (
-          <Field label="Dish" required>
-            <Select value={dishId} disabled={!canManage} onChange={(e) => setDishId(e.target.value)}>
-              <option value="">Choose a dish</option>
-              {promotions.dishes.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : null}
-        {linkKind === "category" ? (
-          <Field label="Category" required>
-            <Select value={categoryId} disabled={!canManage} onChange={(e) => setCategoryId(e.target.value)}>
-              <option value="">Choose a category</option>
-              {promotions.categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : null}
-        {linkKind !== "none" ? (
-          <Field label="Button label" required>
-            <Input
-              value={buttonLabel}
-              maxLength={24}
-              placeholder="Order now"
-              readOnly={!canManage}
-              onChange={(e) => setButtonLabel(e.target.value)}
-            />
-          </Field>
-        ) : null}
-      </PanelSection>
-      <PanelSection title="When">
-        <DateFields dates={dates} readOnly={!canManage} />
-        <Switch
-          label="On"
-          hint={on ? "On the menu between its dates (three at most)." : "Off: not on the menu."}
-          checked={on}
-          disabled={!canManage}
-          onChange={(e) => setOn(e.target.checked)}
-        />
+        <div className={styles.fields}>
+          <SegmentedControl
+            label="What the button opens"
+            options={[
+              { value: "none" as const, label: "No button" },
+              { value: "dish" as const, label: `A ${words.item}` },
+              { value: "category" as const, label: "A category" },
+            ]}
+            value={linkKind}
+            onChange={(value) => {
+              if (canManage) setLinkKind(value);
+            }}
+          />
+          {linkKind !== "none" ? (
+            <div className={styles.dateRow}>
+              {linkKind === "dish" ? (
+                <Field label={words.item === "dish" ? "Dish" : "Product"} required error={problems.shown("link")}>
+                  <Select value={dishId} disabled={!canManage} onChange={(e) => setDishId(e.target.value)}>
+                    <option value="">Choose a {words.item}</option>
+                    {promotions.dishes.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : null}
+              {linkKind === "category" ? (
+                <Field label="Category" required error={problems.shown("link")}>
+                  <Select value={categoryId} disabled={!canManage} onChange={(e) => setCategoryId(e.target.value)}>
+                    <option value="">Choose a category</option>
+                    {promotions.categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : null}
+              <Field label="Button label" required error={problems.shown("buttonLabel")}>
+                <Input
+                  value={buttonLabel}
+                  maxLength={24}
+                  placeholder="Order now"
+                  readOnly={!canManage}
+                  onChange={(e) => setButtonLabel(e.target.value)}
+                />
+              </Field>
+            </div>
+          ) : null}
+        </div>
       </PanelSection>
     </SidePanel>
   );

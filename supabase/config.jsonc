@@ -256,12 +256,14 @@
       "web3": 30,
     },
 
-    // Configure one of the supported captcha providers: `hcaptcha`, `turnstile`.
-    // "captcha": {
-    //   "enabled": true,
-    //   "provider": "hcaptcha",
-    //   "secret": ""
-    // },
+    // CAPTCHA protection (ADR-081). With it on, Supabase Auth refuses a password
+    // sign-in, sign-up or reset that carries only the publishable key and no Turnstile
+    // token. The app makes those calls with the server key (packages/database/src/
+    // admin.ts), which passes, so its throttles cannot be skipped by calling Supabase
+    // Auth directly. The value here is Cloudflare's published test secret that refuses
+    // every token: locally and in CI it proves that no sign-in path depends on a
+    // token. The remotes below use the real secret.
+    "captcha": { "enabled": true, "provider": "turnstile", "secret": "2x0000000000000000000000000000000AA" },
 
     "email": {
       // Allow/disallow the email provider. When false, users can't sign up or sign in with email.
@@ -570,6 +572,9 @@
         // has its own throttle (private.login_attempts). email_sent is per hour, for
         // the whole project: confirmations and password resets.
         "rate_limit": { "email_sent": 100, "sign_in_sign_ups": 300, "token_refresh": 3000, "token_verifications": 300 },
+        // The real Turnstile secret (the same value as TURNSTILE_SECRET_KEY in Vercel),
+        // from the Deploy workflow's environment.
+        "captcha": { "enabled": true, "provider": "turnstile", "secret": "env(TURNSTILE_SECRET_KEY)" },
         "email": {
           "enable_confirmations": true,
           // Staff choose their first password through their own session, which this
@@ -619,6 +624,9 @@
         // has its own throttle (private.login_attempts). email_sent is per hour, for
         // the whole project: confirmations and password resets.
         "rate_limit": { "email_sent": 100, "sign_in_sign_ups": 300, "token_refresh": 3000, "token_verifications": 300 },
+        // The real Turnstile secret (the same value as TURNSTILE_SECRET_KEY in Vercel),
+        // from the Deploy workflow's environment.
+        "captcha": { "enabled": true, "provider": "turnstile", "secret": "env(TURNSTILE_SECRET_KEY)" },
         "email": {
           "enable_confirmations": true,
           // Staff choose their first password through their own session, which this

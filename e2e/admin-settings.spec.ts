@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
@@ -7,7 +8,8 @@ import { origin } from "./env";
  * two-step verification) changes the week, a special day, the ordering settings and
  * pauses online orders; the checkout's pickup times (api.pickup_times, read on every
  * request) follow at once and the till keeps selling. Kitchen staff see the pages
- * read-only. Everything changed is put back afterwards.
+ * read-only. Sales tax (migration 0060) is the admin's: they change a rate and change it
+ * back. Everything changed is put back afterwards.
  */
 
 test.describe.configure({ mode: "serial" });
@@ -213,7 +215,7 @@ test("pausing online orders stops the website at once, not the till", async () =
   const started = new Date(Date.now() - 1000).toISOString();
   await manager.getByRole("button", { name: "Pause online orders" }).click();
   await manager.getByRole("menuitem", { name: "Until I reopen" }).click();
-  await expect(manager.getByText("Paused until you reopen")).toBeVisible();
+  await expect(manager.getByText("Paused until you reopen", { exact: true })).toBeVisible();
   const paused = await pickupTimes();
   expect(paused.paused).toBe(true);
   expect(paused.slots).toEqual([]);
@@ -297,4 +299,121 @@ test("Kitchen staff see the settings read-only, but pause and reopen online orde
   await expect(staff.getByText("Online orders reopened.")).toBeVisible();
   expect((await pickupTimes()).paused).toBe(false);
   await staff.close();
+});
+
+test("sales tax: the admin changes a rate, sees it and changes it back; a manager has no tax section", async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  // A Kitchen manager holds settings.edit, not platform.manage: the card is not there.
+  await manager.goto(`${origin("admin")}/kitchen/hours`);
+  await expect(manager.getByRole("heading", { name: "Business", level: 1 })).toBeVisible();
+  await expect(manager.getByRole("region", { name: "Sales tax" })).toHaveCount(0);
+
+  const rates = () =>
+    sql(
+      `select tr.id::text, tr.rate_bps, tr.effective::text, tr.is_confirmed, tr.note, upper_inf(tr.effective) as current
+       from public.tax_rates tr join public.tax_categories tc on tc.id = tr.tax_category_id
+       where tc.code = 'prepared_food' and tr.location_id = (select location_id from public.division_locations where id = $1)
+       order by lower(tr.effective)`,
+      [OUTLET],
+    );
+  const before = (await rates()).rows as {
+    id: string;
+    rate_bps: number;
+    effective: string;
+    is_confirmed: boolean;
+    note: string | null;
+    current: boolean;
+  }[];
+  const was = before.find((r) => r.current)!;
+  const percent = (bps: number) => String(bps / 100);
+  const next = was.rate_bps === 950 ? 925 : 950;
+  const clearAdminFactors = () =>
+    sql(
+      "delete from auth.mfa_factors where user_id = (select auth_user_id from public.staff_members where username = 'admin')",
+    );
+  await clearAdminFactors();
+  const context = await browser.newContext();
+  const admin = await context.newPage();
+  try {
+    await signInStaff(admin, "admin", "admin", "/kitchen/hours");
+    await expect(admin).toHaveURL(/\/mfa/);
+    await admin.getByRole("button", { name: "Set up authenticator app" }).click();
+    const secret = (await admin
+      .locator("span", { hasText: /^[A-Z2-7]{16,}$/ })
+      .first()
+      .textContent())!.trim();
+    await admin.getByLabel("Authenticator code").fill(totp(secret));
+    await admin.getByRole("button", { name: "Verify" }).click();
+    await expect(admin).toHaveURL(`${origin("admin")}/kitchen/hours`);
+
+    const card = admin.getByRole("region", { name: "Sales tax" });
+    const row = card
+      .getByRole("listitem")
+      .filter({ has: admin.getByRole("button", { name: "Edit Prepared food", exact: true }) });
+    await expect(row).toContainText(`${percent(was.rate_bps)}%`);
+    await expect(row.getByText(was.is_confirmed ? "Confirmed" : "Not confirmed", { exact: true })).toBeVisible();
+
+    // A new rate, confirmed: the row shows it and the old rate stays on record.
+    await row.getByRole("button", { name: "Edit Prepared food" }).click();
+    const dialog = admin.getByRole("dialog", { name: "Sales tax: Prepared food" });
+    await dialog.getByLabel("Rate (%)").fill("abc");
+    await expect(dialog.getByRole("button", { name: "Save rate" })).toBeDisabled();
+    await dialog.getByLabel("Rate (%)").fill(percent(next));
+    await dialog.getByRole("checkbox", { name: "Confirmed by our accountant" }).setChecked(true);
+    await dialog.getByLabel("Note").fill("e2e rate");
+    // The card and its dialog pass axe (with reduced motion nothing is mid-animation, as a11y.spec).
+    await admin.emulateMedia({ reducedMotion: "reduce" });
+    const axe = await new AxeBuilder({ page: admin }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    expect(axe.violations).toEqual([]);
+    await dialog.getByRole("button", { name: "Save rate" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(row).toContainText(`${percent(next)}%`);
+    await expect(row.getByText("Confirmed", { exact: true })).toBeVisible();
+    const changed = (await rates()).rows;
+    expect(changed).toHaveLength(before.length + 1);
+    expect(changed.at(-1)).toMatchObject({ rate_bps: next, is_confirmed: true, note: "e2e rate", current: true });
+    expect(changed.at(-2)).toMatchObject({ id: was.id, rate_bps: was.rate_bps, current: false });
+    expect(
+      (
+        await sql(
+          "select count(*)::int as n from public.audit_logs where action = 'tax.rate_changed' and entity_id = $1",
+          [changed.at(-1)!.id],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+
+    // And back again.
+    await row.getByRole("button", { name: "Edit Prepared food" }).click();
+    await dialog.getByLabel("Rate (%)").fill(percent(was.rate_bps));
+    await dialog.getByRole("checkbox", { name: "Confirmed by our accountant" }).setChecked(was.is_confirmed);
+    await dialog.getByLabel("Note").fill(was.note ?? "");
+    await dialog.getByRole("button", { name: "Save rate" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(row).toContainText(`${percent(was.rate_bps)}%`);
+    await expect(row.getByText(was.is_confirmed ? "Confirmed" : "Not confirmed", { exact: true })).toBeVisible();
+    expect((await rates()).rows.at(-1)).toMatchObject({
+      rate_bps: was.rate_bps,
+      is_confirmed: was.is_confirmed,
+      note: was.note,
+      current: true,
+    });
+  } finally {
+    await context.close();
+    await clearAdminFactors();
+    // The local database gets its rows back as they were (the history rows this run made go).
+    await sql(
+      `delete from public.tax_rates tr using public.tax_categories tc
+       where tc.id = tr.tax_category_id and tc.code = 'prepared_food'
+         and tr.location_id = (select location_id from public.division_locations where id = $1)
+         and not (tr.id = any($2::uuid[]))`,
+      [OUTLET, before.map((r) => r.id)],
+    );
+    for (const r of before)
+      await sql(
+        "update public.tax_rates set rate_bps = $2, effective = $3::tstzrange, is_confirmed = $4, note = $5 where id = $1",
+        [r.id, r.rate_bps, r.effective, r.is_confirmed, r.note],
+      );
+  }
 });

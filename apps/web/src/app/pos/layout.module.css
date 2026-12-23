@@ -1,0 +1,5 @@
+/* The till uses the Kitchen site's font, so staff and customers see one design
+   (owner request, 2026-12-22). Kitchen displays keep Inter. */
+.app {
+  --font-ui: var(--font-figtree), -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { makolaErrorCode } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { stripeConfig } from "@/lib/payments/stripe";
+import { ADMIN_DIVISION_KEYS } from "./division-server";
 import type { DeliveryPayload, OrderingInput, TimeRange } from "./outlet-settings";
 
 /**
@@ -17,7 +18,7 @@ export interface SettingsActionResult {
 }
 
 const FORBIDDEN =
-  "Only the Kitchen manager can change this, signed in with two-step verification. Sign out and back in if you just set it up.";
+  "Only a manager can change this, signed in with two-step verification. Sign out and back in if you just set it up.";
 
 function friendly(message: string): SettingsActionResult {
   switch (makolaErrorCode(message)) {
@@ -40,10 +41,9 @@ function friendly(message: string): SettingsActionResult {
 }
 
 async function rpc(fn: string, args: Record<string, unknown>): Promise<SettingsActionResult> {
-  const { context } = await requireWorkspace("admin.kitchen");
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   const { error } = await context.client.rpc(fn as never, args as never);
-  revalidatePath("/kitchen/hours");
-  revalidatePath("/kitchen/ordering");
+  revalidatePath("/admin", "layout");
   return error ? friendly(error.message) : { ok: true };
 }
 

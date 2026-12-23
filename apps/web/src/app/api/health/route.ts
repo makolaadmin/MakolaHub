@@ -2,6 +2,7 @@ import { readLiveApps, readPublicEnv } from "@makola/config";
 import { createEphemeralClient } from "@makola/auth/server";
 import { secretKeyWorks } from "@makola/database/admin";
 import { getCurrentApp } from "@/lib/current-app";
+import { turnstileSiteKey } from "@/lib/security/turnstile";
 
 /**
  * GET /api/health on every host, for the external uptime monitor (Q-38, ADR-077) and
@@ -10,8 +11,9 @@ import { getCurrentApp } from "@/lib/current-app";
  * publishable key): 503 when the database cannot answer; `"jobs": "late"` when the
  * every-minute jobs have stopped or emails are stuck, which the monitor's keyword
  * check alerts on. `server` is "down" when the server's secret key is missing or
- * refused: then nobody can sign in, although the menu still loads. `version` is the
- * deployed commit; nothing here is sensitive.
+ * refused: then nobody can sign in, although the menu still loads. `turnstile` says
+ * whether both Turnstile keys are set (the deploy check expects "on", ADR-081).
+ * `version` is the deployed commit; nothing here is sensitive.
  */
 
 // A key that worked is not asked about again for a minute: monitors call every host.
@@ -49,6 +51,7 @@ export async function GET() {
       database,
       server,
       jobs,
+      turnstile: turnstileSiteKey() ? "on" : "off",
       version: process.env.MAKOLA_BUILD_SHA?.slice(0, 12) || "local",
       time: new Date().toISOString(),
     },

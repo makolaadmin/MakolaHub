@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
-import Link from "next/link";
 import { getAppUrl } from "@makola/config";
 import type { StaffContext } from "@/lib/auth/staff";
-import { getMyApps, getMyWorkspaces } from "@/lib/auth/staff";
+import { getMyApps, getMyPermissions, getMyWorkspaces } from "@/lib/auth/staff";
 import { AppSwitcher } from "@/components/staff/AppSwitcher";
 import { AccountMenu } from "./AccountMenu";
-import { DIVISION_COOKIE, adminHome, allowedDivisions } from "./admin-nav";
+import { AdminBrand } from "./AdminBrand";
+import { DIVISION_COOKIE, allowedDivisions } from "./admin-nav";
 import { AdminMenuButton, AdminRail } from "./AdminRail";
 import { DivisionSwitch } from "./DivisionSwitch";
 import { TopBarSearch } from "./TopBarSearch";
@@ -23,37 +23,36 @@ export async function AdminFrame({ context, children }: { context: StaffContext;
   const allowed = (await getMyWorkspaces())
     .filter((w) => w.app === "admin" && w.status === "available")
     .map((w) => w.key);
-  const apps = await getMyApps();
-  const storefront = getAppUrl("kitchen");
+  const [apps, permissions] = await Promise.all([getMyApps(), getMyPermissions()]);
+  const storefronts = { kitchen: getAppUrl("kitchen"), store: getAppUrl("store") };
   const divisions = allowedDivisions(allowed);
   const remembered = (await cookies()).get(DIVISION_COOKIE)?.value ?? null;
-  const home = adminHome(allowed, divisions.find((d) => d === remembered) ?? divisions[0] ?? null);
   return (
     <div className={styles.frame}>
       <header className={styles.topBar}>
         <AdminMenuButton />
-        <Link className={styles.brand} href={home}>
-          <span className={styles.mark} aria-hidden="true">
-            M
-          </span>
-          <span className={styles.brandText}>
-            <span className={styles.brandName}>Makola</span>
-            <span className={styles.brandCaps}>Admin</span>
-          </span>
-        </Link>
+        <AdminBrand allowed={allowed} divisions={divisions} remembered={remembered} permissions={permissions} />
         <DivisionSwitch divisions={divisions} remembered={remembered} />
         {/* Product search on the dashboard only (owner request, 2026-12-21). */}
-        {allowed.includes("admin.kitchen") ? <TopBarSearch /> : null}
+        <TopBarSearch divisions={divisions} remembered={remembered} permissions={permissions} />
         <span className={styles.topEnd}>
           <AppSwitcher apps={apps} current="admin" />
           <AccountMenu
             name={context.session.display_name}
             username={context.session.username}
-            storefront={storefront}
+            storefronts={storefronts}
+            divisions={divisions}
+            remembered={remembered}
           />
         </span>
       </header>
-      <AdminRail storefront={storefront} allowed={allowed} divisions={divisions} remembered={remembered} />
+      <AdminRail
+        storefronts={storefronts}
+        allowed={allowed}
+        divisions={divisions}
+        remembered={remembered}
+        permissions={permissions}
+      />
       <main className={styles.content} id="main">
         {children}
       </main>

@@ -239,9 +239,15 @@ select ('00000000-0000-4000-8000-0000000e00' || v.c)::uuid, ('00000000-0000-4000
 from (values ('01', '0d'), ('08', '0e'), ('09', '0f'), ('05', '10'), ('0c', '11'), ('0a', '12'), ('0b', '13'),
              ('0d', '14'), ('0e', '15'), ('02', '16'), ('0f', '17')) as v(c, o);
 
+-- Icons for the Store's sidebar (M5.2).
+update public.categories c set icon = v.icon
+from public.divisions d,
+     (values ('meat-fish', 'fish'), ('drinks', 'cup-soda'), ('pantry', 'wheat'), ('snacks', 'cookie')) as v(slug, icon)
+where d.id = c.division_id and d.code = 'store' and c.slug = v.slug;
+
 -- Demo only (ADR-049): the Store's catalogue is visible online so the landing page
 -- and the store product pages can be built and tested. Production keeps the Store
--- offline until Phase 5 (ADR-033); online checkout does not exist yet anywhere.
+-- offline until it opens (ADR-033, M5.7).
 update public.division_locations set online_ordering_enabled = true
 where id = '00000000-0000-4000-8000-00000000a0c2';
 

@@ -159,6 +159,6 @@ test("Categories: a manager creates one, moves it up, and archives it", async ()
 test("staff without catalogue rights cannot open the editor", async ({ browser }) => {
   const other = await browser.newPage();
   await signInStaff(other, "admin", "kstaff", "/kitchen/products/new");
-  await expect(other.getByText(/not authorized|don't have access|403/i).first()).toBeVisible();
+  await expect(other.getByRole("heading", { name: "You do not have access to this workspace" })).toBeVisible();
   await other.close();
 });

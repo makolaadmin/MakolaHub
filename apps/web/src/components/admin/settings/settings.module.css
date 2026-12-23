@@ -312,6 +312,18 @@
   }
 }
 
+/* Business: a day's row needs about 660px, so the contact and address cards go below
+   the hours before the row's menu would sit on top of the closing time. */
+@media (width <= 1400px) {
+  .layout:has(.days) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .layout:has(.days) .aside {
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    align-items: start;
+  }
+}
+
 /* Business: one compact row per day (the switch alone, + beside the times). */
 .wide .day {
   grid-template-columns: 112px 52px minmax(0, 1fr) auto;
@@ -469,5 +481,44 @@
     padding: 0 0 20px;
     border-right: 0;
     border-bottom: 1px solid var(--a-border);
+  }
+}
+
+/* Sales tax (0060): one row per tax category, the rate, its state and Edit. */
+.taxes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tax {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px 120px auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--a-border);
+  color: var(--a-text);
+  font-size: 14px;
+}
+.tax:last-child {
+  border-bottom: 0;
+}
+.tax small {
+  display: block;
+  color: var(--a-muted);
+  font-size: 13px;
+}
+.taxName {
+  font-weight: 500;
+}
+.taxName small {
+  font-weight: 400;
+}
+.taxRate {
+  font-variant-numeric: tabular-nums;
+}
+@media (width <= 720px) {
+  .tax {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 }

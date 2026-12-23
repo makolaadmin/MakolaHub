@@ -12,11 +12,11 @@ export interface ReportOutlet {
 }
 
 /**
- * The Kitchen outlet the caller reports on: the first active Kitchen outlet among their
- * locations, as Settings picks it (one Kitchen today; an outlet picker comes with the
- * second). Its time zone sets the local days.
+ * The division's outlet the caller works at: the first active one among their locations,
+ * as Settings picks it (one outlet each today; a picker comes with the second). Its time
+ * zone sets the local days.
  */
-export async function kitchenReportOutlet(
+export async function divisionOutlet(
   client: StaffContext["client"],
   instances: readonly Instance[],
 ): Promise<ReportOutlet | null> {

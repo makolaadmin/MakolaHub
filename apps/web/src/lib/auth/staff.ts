@@ -1,7 +1,13 @@
 import "server-only";
 import { cache } from "react";
 import { forbidden, redirect } from "next/navigation";
-import { appEntries, workspaceInstanceId, type WorkspaceInstance, type WorkspaceKey } from "@makola/config";
+import {
+  appEntries,
+  workspaceInstanceId,
+  type DivisionCode,
+  type WorkspaceInstance,
+  type WorkspaceKey,
+} from "@makola/config";
 import { createSessionClient, getVerifiedClaims, isStaffClaims, type ApiClient } from "@makola/auth/server";
 import { getCurrentApp } from "@/lib/current-app";
 import type { AppChoice } from "@/components/staff/AppSwitcher";
@@ -60,6 +66,24 @@ export const getMyWorkspaces = cache(async (): Promise<WorkspaceInstance[]> => {
   return fetchWorkspaces(context.client);
 });
 
+/**
+ * What the caller may do in each division (navigation, and pages that need a permission
+ * of their own; ADR-082). Cached per request; keys that need two-step sign-in drop out without it.
+ */
+export const getMyPermissions = cache(async (): Promise<Partial<Record<DivisionCode, readonly string[]>>> => {
+  const context = await getStaffContext();
+  if (!context) return {};
+  const { data, error } = await context.client.rpc("my_access");
+  if (error) throw new Error(`my_access: ${error.message}`);
+  const outlets =
+    (data as { outlets?: { division_code: DivisionCode; permissions: string[] }[] } | null)?.outlets ?? [];
+  const mine: Partial<Record<DivisionCode, string[]>> = {};
+  for (const o of outlets) {
+    mine[o.division_code] = [...new Set([...(mine[o.division_code] ?? []), ...o.permissions])];
+  }
+  return mine;
+});
+
 /** The applications the caller may open, for the app switcher (ADR-050). */
 export async function getMyApps(): Promise<AppChoice[]> {
   return appEntries(await getMyWorkspaces()).map((e) => ({
@@ -103,7 +127,7 @@ export async function requireStaff(
  */
 export async function requireWorkspace(
   key: WorkspaceKey | readonly WorkspaceKey[],
-  filter: { divisionCode?: string | null } = {},
+  filter: { divisionCode?: string | null; permission?: string } = {},
 ): Promise<{ context: StaffContext; instances: WorkspaceInstance[] }> {
   const context = await requireStaff();
   const app = await currentStaffApp();
@@ -116,5 +140,11 @@ export async function requireWorkspace(
       (!filter.divisionCode || i.division_code === filter.divisionCode),
   );
   if (instances.length === 0) forbidden();
+  // A page with a permission of its own: the workspace opens for any of several (ADR-082).
+  if (filter.permission) {
+    const mine = await getMyPermissions();
+    const held = instances.some((i) => mine[i.division_code as DivisionCode]?.includes(filter.permission!));
+    if (!held) forbidden();
+  }
   return { context, instances };
 }

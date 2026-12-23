@@ -353,7 +353,7 @@ Migration `0004_catalogue.sql`. Decisions made while building it:
 
   They are needed because offering and listing policies that queried each other would recurse. The public and cashiers see only current prices; catalogue staff see the history. Any `catalogue.edit` holder can read product identity, to offer an existing product.
 - **`sellable_items`** treats an 86'd item whose `unavailable_until` has passed as available. `private.restore_availability()` (pg_cron, every 5 minutes) then clears the switch.
-- **Taxes.** Tax categories are inserted by the migration. `tax_rates` has `is_confirmed` (false for the placeholder rates in the seed, Q-04).
+- **Taxes.** Tax categories are inserted by the migration. `tax_rates` has `is_confirmed` and `note`. The seed marks 8.25% on prepared food confirmed (owner, 2026-12-22); the Store's categories stay unconfirmed (Q-04). The admin changes and confirms rates in Admin (0060, §10).
 
 
 `offering_discounts(offering_id, variant_id null, location_id null, kind percent|amount|fixed_price, value, effective tstzrange)`. Order-level promotions and coupons are in §10.
@@ -450,13 +450,14 @@ Implemented in `0006_customers.sql` (2026-12-20): signing up as a customer creat
 `(id, customer_id, label, line1, line2, city, region, postal_code, country, delivery_instructions, is_default, archived_at)`.
 
 ### `staff_members` [P1]
-`(id, auth_user_id unique FK ON DELETE RESTRICT, username unique citext, display_name, contact_email null, status 'invited'|'active'|'suspended'|'deactivated', must_change_password boolean, created_at)`.
+`(id, auth_user_id unique FK ON DELETE RESTRICT, username unique citext, display_name, first_name null, last_name null, contact_email null, status 'invited'|'active'|'suspended'|'deactivated', must_change_password boolean, created_at)`.
 
 - **Staff accounts are separate auth users** (ADR-040). Each is created only by the server (admin API) with:
   - a synthetic, non-deliverable login address `{staff_member_id}@staff-login.makolamarketplace.com`;
   - `app_metadata.account_type = 'staff'`.
 
   Staff sign in with **username + password**. `contact_email` is for notifications only and is never an auth identifier.
+- `private.staff_details` (0071, ADR-086), one row per employee: phone, job title, start date, employment type, staff number (unique), emergency contact, date of birth, address, notes. No API role can read it; `api.staff_member` returns the first five as `details` and the rest as `personal`, for the admin only.
 - Trigger: `staff_members.auth_user_id` must reference an auth user whose `account_type` is `staff`. A matching trigger on `customers` forbids linking a staff account.
 - Staff auth users are deactivated, never deleted, because orders, events and audit rows reference them.
 
@@ -486,7 +487,7 @@ Built in migration `0010_staff_identity` (M1.8, 2026-12-20; devices and printing
 | `private.staff_session_families` | `(id, staff_member_id, started_at, mfa_verified_at null, ended_at null, end_reason 'sign_out'|'suspended'|'deactivated'|'revoked', origin 'cloud'|'site')`. Suspending or deactivating a member ends its families (trigger) |
 | `private.staff_sessions` | `(session_id PK → auth.sessions on delete cascade, family_id, app, created_at)`. A staff session without a row here grants nothing |
 | `private.workspace_handoffs` | `(id, secret_hash bytea unique (SHA-256), family_id, source_session_id, workspace_key, division_id null, location_id null, target_app, created_at, expires_at (60 s), used_at null)`. The secret itself is never stored. Rows older than a day are purged nightly (cron `purge_workspace_handoffs`) |
-| `private.login_attempts` | `(id, username citext, ip_hash, kind 'sign_in'|'approval', succeeded, created_at)`. Throttling: 5 failures per username since its last success within 15 minutes, 20 per IP hash (SECURITY §8, §12.6). Kept 30 days (cron `purge_login_attempts`) |
+| `private.login_attempts` | `(id, username citext, ip_hash, kind 'sign_in'|'approval', succeeded, created_at)`. Throttling (`private.login_throttled`, 0059, ADR-081): an address the person has signed in from in the last 30 days gets its own 5 failures in 15 minutes since its own last success; every other address shares 5 failures per username in 15 minutes; 20 failures per IP hash (SECURITY §8, §12.6). Index `(username, ip_hash, created_at) where succeeded` finds a known address. Kept 30 days (cron `purge_login_attempts`) |
 | `approvals` | `(id, action_key → permissions, target_type, target_id, division_location_id, requested_by_session, requester_staff_id, approver_staff_id, method 'password'|'password_totp'|'pin', reason null, created_at, expires_at, used_at null)`; approver ≠ requester. M1.8 accepts `password` only: an approver whose permission requires MFA gets `MAKOLA_MFA_REQUIRED` until TOTP approvals (M2.8) |
 | `private.staff_pins` | `(staff_member_id PK, pin_hash, failed_attempts, locked_at)`. Phase 6 (Q-35) |
 
@@ -570,7 +571,7 @@ erDiagram
 | public_token_hash | bytea | SHA-256 of a 256-bit token. Lets guests view their order through `api.get_order_by_token`. |
 | customer_id | uuid FK → customers null | Null only for an anonymous POS walk-in |
 | channel | enum `order_channel` | `online`, `pos`, `phone`, `integration` |
-| origin_app | enum | `kitchen`, `store`, `pos`, `integration`. Where it was submitted. The landing page cannot place orders. |
+| origin_app | enum | `landing`, `kitchen`, `store`, `pos`, `integration`. Where it was submitted. Online orders come from the main site's checkout (`landing`, ADR-085); `kitchen` and `store` are on older ones. |
 | external_source, external_reference | text null | Integrations only. `UNIQUE (external_source, external_reference)` makes partner webhooks idempotent. |
 | assisted_by_staff_id | uuid FK → staff_members null | **Required** when channel ∈ {pos, phone}; must be null for `online` (CHECK) |
 | pos_device_id | uuid FK → devices null | The POS terminal (`kind = 'pos_terminal'`) that submitted the order. Required for pos/phone when `locations.require_registered_pos_terminal` (ADR-031). Used for receipt routing and audit. |
@@ -728,7 +729,7 @@ Input (validated in TypeScript with `@makola/domain` zod schemas, and again in S
 ```json
 {
   "channel": "online|pos|phone",
-  "origin_app": "kitchen|store|pos",
+  "origin_app": "landing|kitchen|store|pos",
   "customer": { "id": "uuid?", "name": "…", "email": "…?", "phone": "…?" },
   "groups": [
     { "division_id": "uuid", "method": "pickup|delivery|counter_handover",
@@ -912,7 +913,8 @@ Rules:
 ## 10. Taxes, discounts and promotions
 
 - `tax_categories` [P1]: `(id, code unique, name, description)`. Seeded: `prepared_food`, `grocery_exempt`, `general_merchandise`, `non_taxable`.
-- `tax_rates` [P1]: `(id, location_id, tax_category_id, rate_bps, effective tstzrange)`, with an exclusion constraint against overlapping periods. **Seed values are placeholders pending accountant confirmation (Q-04).**
+- `tax_rates` [P1]: `(id, location_id, tax_category_id, rate_bps, effective tstzrange, is_confirmed, note)`, with an exclusion constraint against overlapping periods. The seed (`01_business.sql`) loads 8.25% on prepared food, **confirmed by the owner on 2026-12-22**, and placeholder rates for the Store's categories, unconfirmed until the Store opens (Q-04).
+  - **Sales tax in Admin (0060, ADR-081):** `api.tax_rates_admin()` returns every tax category of the location with the rate in effect now, since when, `is_confirmed` and the note; a category with no current rate is listed with a null rate, because orders for its items are refused. `api.set_tax_rate(category, rate_bps, confirmed, note)` checks 0 to 10,000 bps and a note of at most 300 characters. A new rate closes the current row at `now()` and inserts a row from `now()`: history is kept, and orders keep the rate stored on their lines. A change of only the confirmed mark or the note updates the row in place. Both need platform-wide `platform.manage` (the admin, with MFA) and audit `tax.rate_changed` / `tax.rate_confirmed`.
 - Delivery fees are taxed according to the outlet's `delivery_fee_taxable` (accountant to confirm).
 - Promotions (as built in M3.5, ADR-079; the earlier `promotions` / `coupons` design was replaced):
   - `offers(id, division_id, label, kind percent|amount, value, applies_to all|categories|dishes, starts_at, ends_at, is_active, archived_at)` and `offer_targets(offer_id, category_id | offering_id)`;
@@ -1028,7 +1030,7 @@ erDiagram
   - reprints, late cancellations, refunds, cutoff overrides.
 
   Price changes are audited both through `offering_prices` history and here.
-- `notification_outbox` [P1]: `(id, kind, recipient, payload, dedupe_key unique, send_after, status, attempts, next_attempt_at)`. Drained by the `notify-outbox` Edge Function, which pg_cron calls every minute (0015, ADR-053). `send_after` allows the 60-second "ready" email delay. The order core never calls external services inside its transaction.
+- `notification_outbox` [P1]: `(id, kind, recipient, payload, dedupe_key unique, send_after, status, attempts, next_attempt_at)`. Drained by the `notify-outbox` Edge Function, which pg_cron calls every minute (0015, ADR-053). `send_after` allows the 60-second "ready" email delay. Finished rows (sent, failed, withdrawn) are deleted 90 days after they were created (`purge_old_records`, 0059); waiting rows are never purged. Index `(send_after) where status in ('queued','sending')` serves the every-minute check (0058). The order core never calls external services inside its transaction.
 - `private.order_requests` [P1]: `(actor_key, idempotency_key) PK, payload_hash, order_id, created_at`. Purged after 7 days.
 - `private.order_counters` [P1, L2]: `(location_id, business_date, origin) PK, issued` (the count issued that day; `private.daily_number(origin, issued)` turns it into the number, §18).
 - `private.rate_limits` [P1]: rolling counters (order placement, guest lookups, customer search, device pairing attempts, device-token failures).
@@ -1047,6 +1049,15 @@ erDiagram
 | `restore_availability` | Every 5 minutes | Switches `outlet_availability` rows back on past `unavailable_until` |
 | `mark_offline_devices` | Every minute | Alerts for devices not seen for > 90 s |
 | `purge_order_requests` | Daily | Deletes idempotency keys older than 7 days |
+| `purge_login_attempts` | Daily | Deletes staff sign-in attempts older than 30 days (0010); the known-address rule reads the same 30 days |
+| `purge_customer_auth_attempts` | Daily | Deletes customer sign-in, sign-up and reset attempts older than a day (0049) |
+| `purge_workspace_handoffs` | Daily | Deletes handoff records older than a day |
+| `kitchen_missed_orders` | Every minute | The missed-order alert to the Kitchen's managers (0028) |
+| `expire_reward_points` | Daily | Resets points after 12 months without activity (ADR-079) |
+| `purge_cron_history` | Daily | Deletes `cron.job_run_details` rows older than 7 days (0058): the every-minute jobs write about 7,500 rows a day |
+| `purge_old_records` | Daily | `private.purge_old_records()` (0059): finished emails after 90 days, pairing failures after a day |
+
+Thirteen jobs exist after 0059; the rows marked P3 above come with printing.
 
 ---
 
@@ -1056,6 +1067,12 @@ erDiagram
 |---|---|---|
 | `api.quote_cart(payload)` | anon/authenticated for `online`; staff with `pos.order.create` for `pos`/`phone` | Authoritative totals with no writes |
 | `api.place_order(payload)` | as above | Order core (§7.7) |
+| `api.first_admin_needed()`, `api.create_first_admin(staff_member_id, auth_user_id, username, display_name)` | `service_role` only (the secret key) | The first admin of a new project (0057, ADR-081): works only while no staff member has signed in; uses the checks of an invitation; audited `staff.first_admin_created`. `first_admin_needed` is also the health check's proof that the secret key works |
+| `api.tax_rates_admin()`, `api.set_tax_rate(category, rate_bps, confirmed, note)` | staff with platform-wide `platform.manage` (MFA) | Sales tax in Admin (0060, §10) |
+| `api.begin_staff_mfa_reset(staff_member_id)` | staff with `staff.manage` (MFA); never for the caller's own account | Step 1 of "Reset two-step sign-in" (0061): ends the employee's sessions, audits `staff.mfa_reset`, returns the auth user whose authenticator the server then removes |
+| `api.staff_roles()`, `api.save_role(role_id, name, description, permission_keys)`, `api.archive_role(role_id)` | staff with platform-wide `staff.manage` (MFA); never a role the caller has | Roles and permissions (0062, ADR-082): lists every live role with its people; creates (null id) or changes a custom role with what its permissions need; archives one nobody has |
+| `api.save_staff_details(staff_member_id, details)` | staff with platform-wide `staff.manage` (MFA); their own too | Names, contact, work and personal details (0071, ADR-086): only the keys given change; audited by name, without values |
+| `api.extra_permission_needs(staff_member_id, permission, division, location, expires_at)` | staff with platform-wide `staff.manage` (MFA) | The labels `api.grant_staff_permission` would add beside the permission (0063) |
 | `api.get_order_by_token(token)` | anon | Guest tracking; returns a safe projection |
 | `api.my_orders(limit)` | customer | The signed-in customer's online orders, newest first: number, status, total, item summary (0012) |
 | `api.my_order(order_ref)` | customer | The same view as `get_order_by_token`, for the owner (0012) |
@@ -1195,6 +1212,8 @@ Failures are counted in `private.rate_limits`.
 | `print_jobs (printer_id, status, next_attempt_at) where status in ('queued','claimed','printing')` | Bridge claim |
 | `print_jobs (fulfillment_group_id)`, `(order_id)`, `(status, expires_at) where status = 'queued'` | Print status, reprint, expiry |
 | `audit_logs (entity_type, entity_id, occurred_at desc)`, `(location_id, division_id, occurred_at desc)` | |
+| `notification_outbox (send_after) where status in ('queued','sending')` (0058) | The every-minute email check |
+| `private.login_attempts (username, ip_hash, created_at) where succeeded` (0059) | "Has this person signed in from this address lately" |
 | Every FK column | Join and delete checks |
 
 ---
@@ -1245,7 +1264,7 @@ Failures are counted in `private.rate_limits`.
 | 10 | `0010_staff_identity` (M1.8, ADR-047) | `admin.access`, `approvable`, individual grants, workspaces, default workspace, session families, handoffs, approvals; family-aware `staff_session_is_fresh` and MFA check |
 | 11 | `0011_devices_kds` (Phase 2) | devices, pairing codes, kds_screens, `device_*`, `kds_*` functions, device realtime policies |
 | 12 | `0012_printing` (Phase 3) | printers, print_routes, print_jobs, print_job_events, the real `route_print_jobs`, `bridge_*` functions, lease and expiry jobs |
-| seed | `supabase/seed/*.sql` | Location; divisions; outlets (Kitchen: online on, POS on; Store: online off, POS off until Q-14 is answered); weekly hours from the landing page; default prep station; tax categories (placeholder rates); demo Kitchen catalogue (development and staging only). **Roles and permissions are in migration 0003**, because the seed does not run in production. Production receives the business rows once at M1.9. |
+| seed | `supabase/seed/*.sql` | Location; divisions; outlets (Kitchen: online on, POS on; Store: online off, POS off until Q-14 is answered); weekly hours from the landing page; default prep station; tax rates and stock locations; demo Kitchen catalogue (development and staging only). **Roles and permissions are in migration 0003**, because the seed does not run in production. **Since 2026-12-22 (ADR-081):** `01_business.sql` is one transaction that holds everything a new project needs before anyone can order (location, divisions, outlets, hours, prep station, tax rates, stock locations); production loads only this file, once. `02_catalogue.sql` is the demo menu (development and staging) and `03_dev_staff.sql` is development only. |
 
 **Implemented (2026-12-20):** migrations `0001_foundation.sql`, `0002_business_structure.sql`, `0003_identity_access.sql` and seed `01_business.sql`. `audit_logs` and `private.audit()` live in 0001. The audit actor is derived from the request (device setting, JWT), never passed by the caller. Default privileges: functions created by the migration role are not executable by `PUBLIC`, and new `public` tables grant nothing to `anon`/`authenticated`. Every table states its grants explicitly. This applies to later migrations too: a new extension's functions need explicit grants. pgTAP: `supabase/tests/database/`. `pnpm db:snapshot` writes `supabase/snapshot/schema.sql`.
 
@@ -1297,6 +1316,35 @@ Failures are counted in `private.rate_limits`.
 **Implemented (2026-12-22, ADR-079, M3.5):** `0053_promotions.sql`: the permissions `promotions.view` and `promotions.manage` (MFA) and `private.promotions_allowed`; the cloud tables `offers`, `offer_targets`, `promo_codes`, `promo_banners` and `reward_programs` (one per division, seeded off); the site tables `order_savings` and `reward_ledger` (append-only, with owner rules, ADR-076); `private.best_offer` (on the regular price; a sale keeps the lower price); `private.apply_savings` (codes with advisory locks and plain-words `MAKOLA_CODE_REJECTED` reasons; rewards) and `private.savings_summary`; `sellable_items` recreated with `security_invoker` and the offer columns; `price_cart`, `quote_cart`, `order_options`, `place_order` and `pos_catalogue` updated; triggers that earn points at handover, return them on cancel and reverse them on refunds; `private.expire_reward_points` (cron `41 3 * * *`); the APIs `my_rewards`, `live_banners` (anon), `promotions`, `save_offer`, `save_promo_code`, `save_banner`, `set_promotion_active`, `archive_promotion`, `move_banner`, `save_reward_program`, `customer_rewards` and `adjust_reward_points` (all changes audited); storage policies for `product-images/banners/<division>/`. `0054_promo_code_quote.sql`: a quote made before a guest's email or phone prices a code that is limited per customer; placing the order still checks the customer.
 
 **Implemented (2026-12-22, ADR-080, M3.7):** `0055_stock_addons_audit.sql`: `audit.view` kept only by `platform_admin`; `inventory_levels.low_stock_at` (≥ 0, three decimals); `private.in_stock(mode, inventory_location, variant)` (false for a `tracked` size with nothing on hand) added to `sellable_items.is_available`; `private.stock_item`, `private.lock_level` and `private.stock_quantity` (positive or signed, ≤ 100,000, three decimals); `api.stock_levels(outlet)` and `api.stock_activity(p)` (`inventory.view`; 50 a page); `api.receive_stock` (`inventory.receive`), `api.adjust_stock` (waste or correction with a reason; a `tracked` item never below 0), `api.count_stock` (one `count` movement for the difference) and `api.set_low_stock` (`inventory.adjust`, MFA), each audited (`inventory.received`, `.adjusted`, `.counted`, `.low_stock_set`); `api.place_order` with `related_order_id` only from the till, for an order of the same location that is not cancelled and has a held, pending, accepted or preparing group, linking to the first order of the chain and taking its customer and contact; `addon_to` in `private.kds_ticket`, `private.pos_order_json` (with `addons`) and `api.outlet_order`; `api.audit_log(p)` (`audit.view` with MFA; area, staff member, from and to days in the location's time zone, paging by (occurred_at, id); 50 a page). `0056_audit_sign_in_names.sql`: the log names the staff member on a sign-in or sign-out (written with the actor "system") and the person filter finds it.
+
+**Implemented (2026-12-22, ADR-081, pre-deployment audit):**
+- `0057_first_admin.sql`: `api.first_admin_needed()` and `api.create_first_admin(…)`, executable by `service_role` only (§13).
+- `0058_predeploy_hardening.sql`: the trigger `divisions_reward_program` (and a backfill), so every division has its `reward_programs` row and saving the programme works on a new database; column grants in place of table grants that hide `offering_prices.created_by` (anon, authenticated) and `orders.assisted_by_staff_id`, `order_events.actor_id`, `payments.collected_by_staff_id` (authenticated), because a staff id is half of a staff login address; the job `purge_cron_history`; the index `notification_outbox_pending_idx`.
+- `0059_lockout_and_retention.sql`: `private.login_throttled` rewritten with the known-address rule (§6) and its index; `private.purge_old_records()` and its daily job.
+- `0060_tax_admin.sql`: `private.tax_location_id()`, `private.require_tax_admin()`, `api.tax_rates_admin()`, `api.set_tax_rate(…)` (§10).
+- `0061_staff_mfa_reset.sql`: `api.begin_staff_mfa_reset(…)` (§13).
+- Seeds: tax rates and stock locations moved from `02_catalogue.sql` to `01_business.sql`.
+- Tests: pgTAP `30_first_admin_hardening` (28), `31_lockout_and_retention` (15), `32_tax_admin` (43), `33_staff_mfa_reset` (19); `25_launch_readiness` checks column privileges and lists the new server-only functions.
+
+**Implemented (2026-12-22, ADR-082):**
+- `0062_roles_and_needed_access.sql`: `permissions.label` (required), `needs`, `apps`, `admin_only`, `is_live`; `roles.archived_at` and one live role per name; `private.with_needed_permissions`; `api.save_role`, `api.archive_role`, `api.staff_roles` (§13); `private.staff_access_json` ("What they can do", in `api.staff_member`); custom roles in `private.add_staff_role` and invitations; more permissions open `admin.kitchen` and `admin.store`.
+- `0063_extra_permission_companions.sql`: `staff_permission_grants.added_with`, `private.staff_holds_at` (outlet by outlet), `private.add_companion_grants`, `api.extra_permission_needs`; revoking takes the companions along; `division_manager` loses `customers.create`.
+- `0064_workspace_registry_pages.sql`: the registry block restated. `0065_role_descriptions.sql`: the ready-made roles in plain words. `0066_role_casts.sql`: two explicit casts for `db:lint`.
+- Test: pgTAP `34_roles_and_needed_access` (60).
+
+**Implemented (2026-12-22, ADR-083, M5.1):** `0067_customer_order_division.sql`: each order in `api.staff_customer` also carries `division_code`, so Admin links it to the right division's order page. Nothing else changed for the Store in Admin: `api.save_offering`, stock, orders, hours and promotions already work per division.
+
+**Implemented (2026-12-22, ADR-084, M5.2):** `0068_low_stock_left.sql`: `sellable_items` gains `low_stock_left`, how many are left when a tracked item is at or under its low-stock line (`inventory_levels.low_stock_at`, 5 when unset), else null, through `private.low_stock_left(mode, inventory_location_id, variant_id)`. `inventory_levels` itself stays closed to visitors. Test: pgTAP `35_store_site` (11).
+
+**Implemented (2026-12-22, ADR-085, M5.3):** `0069_joint_checkout_origin.sql` adds `landing` to `origin_app` and lets `private.order_context` accept it for online orders; `0070_joint_checkout_orders.sql` lets the `orders` table hold it (`orders_online_origin_check`; a new enum value cannot be used in the migration that adds it). Nothing else in the order core changed. Test: pgTAP `36_joint_checkout` (14).
+
+**Implemented (2026-12-22, ADR-086):** `0071_staff_details.sql`: `staff_members.first_name` and `last_name`, `private.staff_details`, `api.save_staff_details` (replaces `api.update_staff_name`), details in `api.check_new_staff`, `api.create_staff_member` and `api.staff_member`. `0072_staff_details_casts.sql`: two explicit casts for `db:lint`. Test `38_staff_details` (35).
+
+**Implemented (2026-12-22, ADR-087):** `0073_managers_use_the_till.sql`: `division_manager` gains the five `pos.*` permissions and `customers.create`; its description says so.
+
+**Implemented (2026-12-22, ADR-088):** `0074_pos_order_units.sql`: the items of `private.pos_order_json` carry `unit` ("each", "lb").
+
+**Implemented (2026-12-22, ADR-089):** `0075_weighed_stock.sql`: `api.stock_levels` lists variants sold by weight too, and `api.stock_activity` rows carry `unit`.
 
 Because the order core calls the `route_print_jobs` stub from the start, printing ships in migration 12 with **no change to the order core's contract** (ADR-030).
 

@@ -16,6 +16,7 @@ import {
 } from "@makola/ui";
 import { listOrders, voidOrder, voidWithApproval, type ManagerCredentials, type PosFailure } from "@/lib/pos/actions";
 import { ManagerFields, NO_MANAGER } from "./PosApproval";
+import { formatWeight } from "@/lib/pos/cart";
 import type { PosAddon, PosOrder, PosRegisterInfo } from "@/lib/pos/types";
 import { PosPayment } from "./PosPayment";
 import { GroupChip, PaymentPill, timeOf } from "./status";
@@ -205,8 +206,11 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
                     {g.items.map((item, index) => (
                       <li key={index}>
                         <span>
-                          {item.quantity}× {item.name}
-                          {item.variant && item.variant !== "Regular" ? ` (${item.variant})` : ""}
+                          {item.unit === "each" ? `${item.quantity}×` : formatWeight(item.quantity, item.unit)}{" "}
+                          {item.name}
+                          {item.unit === "each" && item.variant && item.variant !== "Regular"
+                            ? ` (${item.variant})`
+                            : ""}
                           {item.modifiers.length ? <small>{item.modifiers.join(", ")}</small> : null}
                           {item.note ? <small>“{item.note}”</small> : null}
                         </span>

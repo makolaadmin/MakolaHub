@@ -74,7 +74,7 @@ export function CustomerPoints({
       return setError("Enter points to add, or a minus to take away.");
     if (!reason.trim()) return setError("Say why, for the record.");
     start(async () => {
-      const result = await adjustRewardPoints({ customerId, points: n, reason });
+      const result = await adjustRewardPoints("kitchen", { customerId, points: n, reason });
       if (result.ok) {
         setOpen(false);
         setPoints("");

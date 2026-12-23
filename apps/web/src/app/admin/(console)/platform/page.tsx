@@ -15,7 +15,7 @@ export default async function Page() {
       <ModulePage
         title="Your access"
         instances={instances}
-        arrives="Divisions, locations, taxes and platform settings arrive with the back-office milestones."
+        arrives="Divisions, locations and platform settings arrive with the back-office milestones. Sales tax is under Location → Business."
       />
     </AdminShell>
   );

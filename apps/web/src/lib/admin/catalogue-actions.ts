@@ -1,15 +1,15 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { ApiClient } from "@makola/auth/server";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { getProduct, type OfferingStatus } from "./catalogue";
+import { ADMIN_DIVISION_KEYS, adminDivision, refreshDivisions } from "./division-server";
 import { ImageRejected, processProductImage } from "./image";
 
 /**
- * Kitchen catalogue writes (M2.2, FR-M-01/02/07). Server Actions call the
+ * Catalogue writes for the Kitchen and the Store (M2.2, M5.1, FR-M-01/02/07). Server Actions call the
  * database API with the staff session; the database checks every permission
  * (catalogue.edit, catalogue.price with MFA, catalogue.archive) and every value.
  * Prices typed here are the new list prices themselves, not a client total.
@@ -34,6 +34,9 @@ function friendly(message: string): string {
   const detail = rest.join(": ");
   switch (code) {
     case "MAKOLA_FORBIDDEN":
+      if (detail.includes("catalogue.shared.edit")) {
+        return "The Kitchen and the Store both sell this. Only someone who manages both can change its name or packs.";
+      }
       return detail.includes("catalogue.price")
         ? "Prices need a manager signed in with two-step verification."
         : "You don't have permission to do that.";
@@ -56,22 +59,50 @@ interface Size {
   id: string | null;
   name: string;
   priceCents: number;
+  /** Store packs only (M5.1); undefined where the form does not ask for them. */
+  sku?: string | null;
+  barcode?: string | null;
+  /** A new Store row priced per lb (ADR-089). What a saved one is sold by never changes. */
+  byWeight?: boolean;
 }
 
-function readSizes(form: FormData): Size[] | string {
+/** A code another product already has, as the packs' own error; null for any other failure. */
+function duplicateCode(message: string): string | null {
+  if (message.includes("product_variants_barcode")) return "Another product already has that barcode.";
+  if (message.includes("product_variants_sku")) return "Another product already has that SKU.";
+  return message.includes("SKU, barcode or variant name is already used")
+    ? "Another product already has that barcode or SKU."
+    : null;
+}
+
+function readSizes(form: FormData, withCodes: boolean): Size[] | string {
   const ids = form.getAll("sizeId").map(String);
   const names = form.getAll("sizeName").map((v) => String(v).trim().slice(0, 80));
   const prices = form.getAll("sizePrice").map(String);
+  const skus = form.getAll("sizeSku").map((v) => String(v).trim());
+  const barcodes = form.getAll("sizeBarcode").map((v) => String(v).replace(/[\s-]/g, ""));
+  const per = form.getAll("sizePer").map(String);
+  const what = withCodes ? "pack" : "size";
   if (names.length === 0 || names.length > 20) return "Add at least one price.";
   const sizes: Size[] = [];
   for (let i = 0; i < names.length; i++) {
     const clean = (prices[i] ?? "").replace(/[$,\s]/g, "");
     if (!/^\d{1,5}(\.\d{1,2})?$/.test(clean)) return "Enter each price like 12.99.";
-    const name = names.length === 1 ? names[i] || "Regular" : names[i];
-    if (!name) return "Give each size a name.";
-    sizes.push({ id: ids[i] || null, name, priceCents: Math.round(Number(clean) * 100) });
+    const byWeight = withCodes && !ids[i] && per[i] === "lb";
+    const name = names[i] || (byWeight ? "Per lb" : names.length === 1 ? "Regular" : "");
+    if (!name) return `Give each ${what} a name.`;
+    const size: Size = { id: ids[i] || null, name, priceCents: Math.round(Number(clean) * 100) };
+    if (withCodes) {
+      size.byWeight = byWeight;
+      size.sku = skus[i] || null;
+      size.barcode = barcodes[i] || null;
+      if (size.sku && size.sku.length > 64) return "A SKU is at most 64 characters.";
+      if (size.barcode && !/^\d{8,14}$/.test(size.barcode)) return "A barcode is 8 to 14 digits.";
+    }
+    sizes.push(size);
   }
-  if (new Set(sizes.map((s) => s.name.toLowerCase())).size !== sizes.length) return "Size names must differ.";
+  if (new Set(sizes.map((s) => s.name.toLowerCase())).size !== sizes.length)
+    return withCodes ? "Pack names must differ." : "Size names must differ.";
   return sizes;
 }
 
@@ -101,18 +132,11 @@ async function attachPhoto(
   if (!variantId) await rpc(client, "save_offering", { p: { id: offeringId, image_id: imageId } });
 }
 
-function refreshStorefronts() {
-  // New prices, photos and statuses show on the menu, the landing page and the register.
-  revalidatePath("/kitchen", "layout");
-  revalidatePath("/landing", "layout");
-  revalidatePath("/admin/kitchen/products", "layout");
-}
-
 export async function saveProduct(_previous: ProductFormState, form: FormData): Promise<ProductFormState> {
-  const { context, instances } = await requireWorkspace("admin.kitchen");
-  const divisionId = instances[0]?.division_id;
-  if (!divisionId) return { error: "No Kitchen division is assigned to you." };
-  const client = context.client;
+  const scope = await adminDivision(form.get("division"));
+  if ("error" in scope) return { error: scope.error };
+  const { client, divisionId } = scope;
+  const store = scope.code === "store";
 
   const offeringId = text(form, "offeringId", 40) || null;
   const name = text(form, "name", 120);
@@ -128,7 +152,7 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
 
   const fields: ProductFormState["fields"] = {};
   if (!name) fields.name = "Add a name.";
-  const sizes = readSizes(form);
+  const sizes = readSizes(form, store);
   if (typeof sizes === "string") fields.sizes = sizes;
   if (Object.keys(fields).length || typeof sizes === "string") return { fields };
   if (!EDITABLE.has(status)) return { error: "Choose a status." };
@@ -145,13 +169,20 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
     // Stock (ADR-080): only a value the form offers.
     ...(STOCK_MODES.has(text(form, "inventoryMode", 30)) ? { inventory_mode: text(form, "inventoryMode", 30) } : {}),
     category_ids: categoryId ? [categoryId] : [],
-    kitchen: { prep_minutes: prepMinutes },
+    // Prep time and options belong to dishes; groceries have neither (M5.1).
+    ...(store ? {} : { kitchen: { prep_minutes: prepMinutes } }),
     ...(taxCategoryId ? { tax_category_id: taxCategoryId } : {}),
     // Options & extras (ADR-067): the ticked groups replace the dish's set.
-    ...(form.get("optionGroupsShown") === "1"
+    ...(!store && form.get("optionGroupsShown") === "1"
       ? { modifier_group_ids: form.getAll("optionGroupId").map(String).slice(0, 30) }
       : {}),
   };
+
+  /** The pack's codes, when the form has them; left alone otherwise. */
+  const codes = (s: Size) => (store ? { sku: s.sku ?? null, barcode: s.barcode ?? null } : {});
+
+  /** Loose weight: per lb, to the hundredth the scale shows (ADR-035). Fixed once saved, as its stock is in lb. */
+  const measure = (s: Size) => (s.byWeight ? { sold_by: "weight", unit_of_measure: "lb", quantity_step: 0.01 } : {});
 
   let savedOfferingId = offeringId;
   try {
@@ -162,8 +193,14 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
           product: {
             name,
             description,
-            kind: "prepared_food",
-            variants: sizes.map((s, i) => ({ name: s.name, is_default: i === 0, sort_order: i })),
+            kind: store ? "packaged_good" : "prepared_food",
+            variants: sizes.map((s, i) => ({
+              name: s.name,
+              is_default: i === 0,
+              sort_order: i,
+              ...codes(s),
+              ...measure(s),
+            })),
           },
           ...common,
           prices: sizes.map((s) => ({ variant_name: s.name, price_cents: s.priceCents })),
@@ -172,12 +209,19 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
       savedOfferingId = result.offering_id;
       if (file) await attachPhoto(client, result.product_id, result.offering_id, file, name);
     } else {
-      const current = await getProduct(client, offeringId);
+      const current = await getProduct(client, divisionId, offeringId);
       if (!current) return { error: "This product no longer exists." };
 
       const keep = new Set(sizes.map((s) => s.id).filter(Boolean));
       const variants = [
-        ...sizes.map((s, i) => ({ ...(s.id ? { id: s.id } : {}), name: s.name, is_default: i === 0, sort_order: i })),
+        ...sizes.map((s, i) => ({
+          ...(s.id ? { id: s.id } : {}),
+          name: s.name,
+          is_default: i === 0,
+          sort_order: i,
+          ...codes(s),
+          ...measure(s),
+        })),
         ...current.variants
           .filter((v) => !keep.has(v.id))
           .map((v) => ({ id: v.id, archived: true, is_default: false })),
@@ -185,8 +229,8 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
       const identityChanged =
         name !== current.name ||
         (description ?? null) !== (current.description ?? null) ||
-        JSON.stringify(sizes.map((s) => [s.id, s.name])) !==
-          JSON.stringify(current.variants.map((v) => [v.id, v.name]));
+        JSON.stringify(sizes.map((s) => [s.id, s.name, ...Object.values(codes(s))])) !==
+          JSON.stringify(current.variants.map((v) => [v.id, v.name, ...(store ? [v.sku, v.barcode] : [])]));
       if (identityChanged) {
         await rpc(client, "save_product", { p: { id: current.productId, name, description, variants } });
       }
@@ -201,9 +245,9 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
         p: {
           id: offeringId,
           ...common,
-          // The offering's own name and blurb follow the product (one division).
-          display_name: null,
-          short_description: null,
+          // A new name or blurb is the product's own; until then a name this division
+          // gave a shared product stays.
+          ...(identityChanged ? { display_name: null, short_description: null } : {}),
           ...(priceChanges.length ? { prices: priceChanges } : {}),
         },
       });
@@ -211,7 +255,7 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
     }
     // Size photos last, once every size has an id (new sizes get theirs on save).
     if (savedOfferingId && sizeFiles.some(Boolean)) {
-      const saved = await getProduct(client, savedOfferingId);
+      const saved = await getProduct(client, divisionId, savedOfferingId);
       if (saved) {
         for (const [index, size] of sizes.entries()) {
           const sizeFile = sizeFiles[index];
@@ -224,12 +268,14 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
     }
   } catch (error) {
     if (error instanceof ImageRejected) return { fields: { photo: error.message } };
-    return { error: friendly(error instanceof Error ? error.message : "") };
+    const message = error instanceof Error ? error.message : "";
+    const duplicate = duplicateCode(message);
+    return duplicate ? { fields: { sizes: duplicate } } : { error: friendly(message) };
   }
 
-  refreshStorefronts();
+  refreshDivisions();
   // Back to the table, which confirms what was saved (owner request, 2026-12-21).
-  redirect(`/kitchen/products?${offeringId ? "saved" : "created"}=${savedOfferingId}`);
+  redirect(`/${scope.code}/products?${offeringId ? "saved" : "created"}=${savedOfferingId}`);
 }
 
 export interface QuickActionResult {
@@ -238,19 +284,19 @@ export interface QuickActionResult {
 
 /** Row menu: activate, hide, move to drafts, archive or restore. */
 export async function setProductStatus(offeringId: string, status: OfferingStatus): Promise<QuickActionResult> {
-  const { context } = await requireWorkspace("admin.kitchen");
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   try {
     await rpc(context.client, "save_offering", { p: { id: offeringId, status } });
   } catch (error) {
     return { error: friendly(error instanceof Error ? error.message : "") };
   }
-  refreshStorefronts();
+  refreshDivisions();
   return {};
 }
 
 /** Bulk bar: the same status change for every selected product, one at a time. */
 export async function setProductsStatus(offeringIds: string[], status: OfferingStatus): Promise<QuickActionResult> {
-  const { context } = await requireWorkspace("admin.kitchen");
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   try {
     for (const id of offeringIds.slice(0, 200)) {
       await rpc(context.client, "save_offering", { p: { id, status } });
@@ -258,33 +304,31 @@ export async function setProductsStatus(offeringIds: string[], status: OfferingS
   } catch (error) {
     return { error: friendly(error instanceof Error ? error.message : "") };
   } finally {
-    refreshStorefronts();
+    refreshDivisions();
   }
   return {};
 }
 
 /** Table switch: shows the product in the storefront's Popular / featured spots. */
 export async function setProductFeatured(offeringId: string, featured: boolean): Promise<QuickActionResult> {
-  const { context } = await requireWorkspace("admin.kitchen");
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   try {
     await rpc(context.client, "save_offering", { p: { id: offeringId, is_featured: featured } });
   } catch (error) {
     return { error: friendly(error instanceof Error ? error.message : "") };
   }
-  refreshStorefronts();
+  refreshDivisions();
   return {};
 }
 
-/** Row menu: the "86" switch at every Kitchen outlet the caller may toggle. */
+/** Row menu: the "86" switch at every outlet of the product's division. */
 export async function setProductSoldOut(offeringId: string, soldOut: boolean): Promise<QuickActionResult> {
-  const { context, instances } = await requireWorkspace("admin.kitchen");
-  const divisionId = instances[0]?.division_id;
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   const { data, error } = await context.client
     .schema("public")
     .from("offering_locations")
-    .select("division_location_id, division_locations!inner(division_id)")
-    .eq("offering_id", offeringId)
-    .eq("division_locations.division_id", divisionId ?? "");
+    .select("division_location_id")
+    .eq("offering_id", offeringId);
   if (error) return { error: "Something went wrong. Please try again." };
   try {
     for (const row of data ?? []) {
@@ -297,6 +341,6 @@ export async function setProductSoldOut(offeringId: string, soldOut: boolean): P
   } catch (caught) {
     return { error: friendly(caught instanceof Error ? caught.message : "") };
   }
-  refreshStorefronts();
+  refreshDivisions();
   return {};
 }

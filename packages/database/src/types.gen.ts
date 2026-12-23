@@ -32,6 +32,7 @@ export type Database = {
       archive_category: { Args: { p_category_id: string }; Returns: undefined };
       archive_modifier_group: { Args: { p_group_id: string }; Returns: undefined };
       archive_promotion: { Args: { p_id: string; p_kind: string }; Returns: undefined };
+      archive_role: { Args: { p_role_id: string }; Returns: undefined };
       assign_staff_role: {
         Args: { p_division_id?: string; p_location_id?: string; p_role_key: string; p_staff_member_id: string };
         Returns: string;
@@ -47,13 +48,17 @@ export type Database = {
         Returns: Json;
       };
       audit_log: { Args: { p?: Json }; Returns: Json };
+      begin_staff_mfa_reset: { Args: { p_staff_member_id: string }; Returns: string };
       begin_staff_password_reset: { Args: { p_staff_member_id: string }; Returns: string };
       block_customer: { Args: { p_customer_id: string; p_reason: string }; Returns: undefined };
       cancel_my_order: { Args: { p_order_ref: string }; Returns: Json };
       cancel_order_by_token: { Args: { p_token: string }; Returns: Json };
       card_payment: { Args: { p_payment_id: string }; Returns: Json };
       card_payments_offered: { Args: { p_division_code: string }; Returns: Json };
-      check_new_staff: { Args: { p_display_name: string; p_roles: Json; p_username: string }; Returns: undefined };
+      check_new_staff: {
+        Args: { p_details?: Json; p_display_name: string; p_roles: Json; p_username: string };
+        Returns: undefined;
+      };
       claim_notifications: { Args: { p_limit?: number }; Returns: Json };
       claim_payment_work: { Args: { p_limit?: number }; Returns: Json };
       complete_notification: { Args: { p_error?: string; p_id: string }; Returns: undefined };
@@ -86,6 +91,7 @@ export type Database = {
       create_staff_member: {
         Args: {
           p_auth_user_id: string;
+          p_details?: Json;
           p_display_name: string;
           p_roles: Json;
           p_staff_member_id: string;
@@ -111,6 +117,16 @@ export type Database = {
       division_orders: { Args: { p?: Json }; Returns: Json };
       end_my_session_family: { Args: Record<PropertyKey, never>; Returns: undefined };
       expire_card_payment: { Args: { p_payment_id: string }; Returns: Json };
+      extra_permission_needs: {
+        Args: {
+          p_division_id: string;
+          p_expires_at?: string;
+          p_location_id: string;
+          p_permission_key: string;
+          p_staff_member_id: string;
+        };
+        Returns: string[];
+      };
       first_admin_needed: { Args: Record<PropertyKey, never>; Returns: boolean };
       get_order_by_token: { Args: { p_token: string }; Returns: Json };
       grant_staff_permission: {
@@ -243,10 +259,15 @@ export type Database = {
       save_product: { Args: { p: Json }; Returns: Json };
       save_promo_code: { Args: { p: Json }; Returns: string };
       save_reward_program: { Args: { p: Json; p_division_id: string }; Returns: undefined };
+      save_role: {
+        Args: { p_description: string; p_name: string; p_permission_keys: string[]; p_role_id: string };
+        Returns: string;
+      };
       save_special_day: {
         Args: { p_closed: boolean; p_date: string; p_division_location_id: string; p_hours: Json; p_note: string };
         Returns: undefined;
       };
+      save_staff_details: { Args: { p_details: Json; p_staff_member_id: string }; Returns: undefined };
       save_till_registration: { Args: { p_location_id: string; p_required: boolean }; Returns: undefined };
       set_default_workspace: {
         Args: { p_division_id?: string; p_location_id?: string; p_staff_member_id: string; p_workspace_key: string };
@@ -272,6 +293,10 @@ export type Database = {
       };
       set_promotion_active: { Args: { p_active: boolean; p_id: string; p_kind: string }; Returns: undefined };
       set_staff_status: { Args: { p_staff_member_id: string; p_status: string }; Returns: undefined };
+      set_tax_rate: {
+        Args: { p_confirmed: boolean; p_note: string; p_rate_bps: number; p_tax_category_id: string };
+        Returns: undefined;
+      };
       staff_customer: { Args: { p_customer_id: string }; Returns: Json };
       staff_customers: {
         Args: { p_blocked_only?: boolean; p_kind?: string; p_offset?: number; p_query?: string };
@@ -281,12 +306,14 @@ export type Database = {
       staff_member: { Args: { p_staff_member_id: string }; Returns: Json };
       staff_options: { Args: Record<PropertyKey, never>; Returns: Json };
       staff_password_changed: { Args: { p_auth_user_id: string }; Returns: undefined };
+      staff_roles: { Args: Record<PropertyKey, never>; Returns: Json };
       staff_session_join: { Args: { p_app: string; p_family_id: string; p_session_id: string }; Returns: undefined };
       staff_session_start: { Args: { p_app: string; p_session_id: string }; Returns: string };
       staff_sign_in_begin: { Args: { p_ip_hash: string; p_username: string }; Returns: Json };
       staff_sign_in_finish: { Args: { p_attempt_id: number; p_succeeded: boolean }; Returns: undefined };
       stock_activity: { Args: { p: Json }; Returns: Json };
       stock_levels: { Args: { p_outlet_id: string }; Returns: Json };
+      tax_rates_admin: { Args: Record<PropertyKey, never>; Returns: Json };
       transition_fulfillment: {
         Args: {
           p_expected_version: number;
@@ -305,7 +332,6 @@ export type Database = {
         Args: { p_expected_version: number; p_group_id: string; p_phone?: string; p_scheduled_for?: string };
         Returns: Json;
       };
-      update_staff_name: { Args: { p_display_name: string; p_staff_member_id: string }; Returns: undefined };
     };
     Enums: {
       [_ in never]: never;
@@ -3334,33 +3360,48 @@ export type Database = {
       };
       permissions: {
         Row: {
+          admin_only: boolean;
           approvable: boolean;
+          apps: string[];
           cross_division: boolean;
           description: string;
+          is_live: boolean;
           is_sensitive: boolean;
           key: string;
+          label: string;
           module: string;
+          needs: string[];
           requires_mfa: boolean;
           scope: Database["public"]["Enums"]["permission_scope"];
         };
         ComputedFields: never;
         Insert: {
+          admin_only?: boolean;
           approvable?: boolean;
+          apps?: string[];
           cross_division?: boolean;
           description: string;
+          is_live?: boolean;
           is_sensitive?: boolean;
           key: string;
+          label: string;
           module: string;
+          needs?: string[];
           requires_mfa?: boolean;
           scope: Database["public"]["Enums"]["permission_scope"];
         };
         Update: {
+          admin_only?: boolean;
           approvable?: boolean;
+          apps?: string[];
           cross_division?: boolean;
           description?: string;
+          is_live?: boolean;
           is_sensitive?: boolean;
           key?: string;
+          label?: string;
           module?: string;
+          needs?: string[];
           requires_mfa?: boolean;
           scope?: Database["public"]["Enums"]["permission_scope"];
         };
@@ -4145,6 +4186,7 @@ export type Database = {
       };
       roles: {
         Row: {
+          archived_at: string | null;
           created_at: string;
           description: string | null;
           id: string;
@@ -4156,6 +4198,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          archived_at?: string | null;
           created_at?: string;
           description?: string | null;
           id?: string;
@@ -4166,6 +4209,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          archived_at?: string | null;
           created_at?: string;
           description?: string | null;
           id?: string;
@@ -4228,7 +4272,9 @@ export type Database = {
           default_location_id: string | null;
           default_workspace_key: string | null;
           display_name: string;
+          first_name: string | null;
           id: string;
+          last_name: string | null;
           must_change_password: boolean;
           status: Database["public"]["Enums"]["staff_status"];
           updated_at: string;
@@ -4243,7 +4289,9 @@ export type Database = {
           default_location_id?: string | null;
           default_workspace_key?: string | null;
           display_name: string;
+          first_name?: string | null;
           id?: string;
+          last_name?: string | null;
           must_change_password?: boolean;
           status?: Database["public"]["Enums"]["staff_status"];
           updated_at?: string;
@@ -4257,7 +4305,9 @@ export type Database = {
           default_location_id?: string | null;
           default_workspace_key?: string | null;
           display_name?: string;
+          first_name?: string | null;
           id?: string;
+          last_name?: string | null;
           must_change_password?: boolean;
           status?: Database["public"]["Enums"]["staff_status"];
           updated_at?: string;
@@ -4289,6 +4339,7 @@ export type Database = {
       };
       staff_permission_grants: {
         Row: {
+          added_with: string | null;
           created_at: string;
           division_id: string | null;
           expires_at: string | null;
@@ -4303,6 +4354,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          added_with?: string | null;
           created_at?: string;
           division_id?: string | null;
           expires_at?: string | null;
@@ -4316,6 +4368,7 @@ export type Database = {
           staff_member_id: string;
         };
         Update: {
+          added_with?: string | null;
           created_at?: string;
           division_id?: string | null;
           expires_at?: string | null;
@@ -4329,6 +4382,13 @@ export type Database = {
           staff_member_id?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "staff_permission_grants_added_with_fkey";
+            columns: ["added_with"];
+            isOneToOne: false;
+            referencedRelation: "staff_permission_grants";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "staff_permission_grants_division_id_fkey";
             columns: ["division_id"];
@@ -4670,6 +4730,7 @@ export type Database = {
           is_default_variant: boolean;
           is_featured: boolean;
           location_id: string;
+          low_stock_left: number | null;
           name: string;
           offer_id: string | null;
           offer_label: string | null;
@@ -4747,7 +4808,7 @@ export type Database = {
       order_payment_status:
         "unpaid" | "pending" | "partially_paid" | "paid" | "partially_refunded" | "refunded" | "voided";
       order_status: "placed" | "scheduled" | "awaiting_payment" | "in_progress" | "ready" | "completed" | "cancelled";
-      origin_app: "kitchen" | "store" | "pos" | "integration";
+      origin_app: "kitchen" | "store" | "pos" | "integration" | "landing";
       payment_method: "pay_at_pickup" | "cash" | "card_present" | "card_online" | "other";
       payment_status:
         "pending" | "authorized" | "succeeded" | "failed" | "cancelled" | "refunded" | "partially_refunded";
@@ -4906,7 +4967,7 @@ export const Constants = {
       order_channel: ["online", "pos", "phone", "integration"],
       order_payment_status: ["unpaid", "pending", "partially_paid", "paid", "partially_refunded", "refunded", "voided"],
       order_status: ["placed", "scheduled", "awaiting_payment", "in_progress", "ready", "completed", "cancelled"],
-      origin_app: ["kitchen", "store", "pos", "integration"],
+      origin_app: ["kitchen", "store", "pos", "integration", "landing"],
       payment_method: ["pay_at_pickup", "cash", "card_present", "card_online", "other"],
       payment_status: ["pending", "authorized", "succeeded", "failed", "cancelled", "refunded", "partially_refunded"],
       permission_scope: ["outlet", "location", "platform"],

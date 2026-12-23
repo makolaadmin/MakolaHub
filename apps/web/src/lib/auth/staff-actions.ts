@@ -13,7 +13,9 @@ import {
 } from "@makola/auth/server";
 import {
   beginStaffSignIn,
+  endPasswordSession,
   finishStaffSignIn,
+  passwordSignIn,
   recordStaffPasswordChanged,
   startStaffSessionFamily,
 } from "@makola/database/admin";
@@ -30,6 +32,8 @@ import { currentStaffApp, fetchWorkspaces, requireStaff, type StaffSession } fro
 
 export interface StaffFormState {
   readonly error?: string;
+  /** What was typed, so a wrong password does not empty the username field. */
+  readonly username?: string;
   readonly handoff?: HandoffPayload;
 }
 
@@ -57,22 +61,22 @@ export async function signInStaff(_previous: StaffFormState, form: FormData): Pr
       outcome = "throttled";
     } else if (start.loginEmail && password) {
       // Sign in without cookies first: nothing is stored until the account type is
-      // checked and the session is registered in a new family.
-      const ephemeral = createEphemeralClient();
-      const { data, error } = await ephemeral.auth.signInWithPassword({ email: start.loginEmail, password });
-      if (!error && data.session) {
-        const { data: verified } = await ephemeral.auth.getClaims(data.session.access_token);
+      // checked and the session is registered in a new family. The password check
+      // goes through the server key (ADR-081), so it works with CAPTCHA on.
+      const session = await passwordSignIn(start.loginEmail, password);
+      if (session) {
+        const { data: verified } = await createEphemeralClient().auth.getClaims(session.accessToken);
         const claims = (verified?.claims ?? null) as MakolaClaims | null;
         if (claims && isStaffClaims(claims)) {
           await startStaffSessionFamily(claims.session_id, app);
           client = await createSessionClient("staff");
           const { error: storeError } = await client.auth.setSession({
-            access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token,
+            access_token: session.accessToken,
+            refresh_token: session.refreshToken,
           });
           if (!storeError) outcome = "ok";
         } else {
-          await ephemeral.auth.signOut({ scope: "local" });
+          await endPasswordSession(session.accessToken);
         }
       }
     }
@@ -81,8 +85,8 @@ export async function signInStaff(_previous: StaffFormState, form: FormData): Pr
     await padResponse(started, SIGN_IN_FLOOR_MS);
   }
 
-  if (outcome === "throttled") return { error: THROTTLED };
-  if (outcome !== "ok" || !client) return { error: INCORRECT };
+  if (outcome === "throttled") return { error: THROTTLED, username };
+  if (outcome !== "ok" || !client) return { error: INCORRECT, username };
 
   const { data: session } = await client.rpc("my_staff_session");
   const live = session as unknown as StaffSession | null;
@@ -160,12 +164,12 @@ export async function verifyTotp(previous: EnrolmentState, form: FormData): Prom
   const code = text(form, "code", 10).replace(/\s/g, "");
   const factorId = text(form, "factorId", 64);
   const next = safeNextPath(form.get("next"));
-  if (!/^\d{6}$/.test(code)) return { ...previous, error: "Enter the 6-digit code from your authenticator app." };
+  if (!/^\d{6}$/.test(code)) return { ...previous, error: "Enter the 6-digit code." };
 
   const { error } = await client.auth.mfa.challengeAndVerify({ factorId, code });
-  if (error) return { ...previous, error: "That code is not valid. Check the time on your phone and try again." };
+  if (error) return { ...previous, error: "That code is not valid. Try the next one." };
   const { error: recordError } = await client.rpc("record_session_mfa");
-  if (recordError) return { ...previous, error: "The code was accepted but could not be recorded. Try again." };
+  if (recordError) return { ...previous, error: "Something went wrong. Try again." };
   return land(client, next);
 }
 

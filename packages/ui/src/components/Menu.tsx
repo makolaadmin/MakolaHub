@@ -80,7 +80,12 @@ export function Menu({ label, trigger, iconOnly = false, items, align = "end", c
       const target = event.target as Node;
       if (!menuRef.current?.contains(target) && !triggerRef.current?.contains(target)) setOpen(false);
     }
+    // A scroll that ended just before the click reports after the menu opens, so only
+    // a trigger that has really moved closes it.
+    const openedAt = triggerRef.current?.getBoundingClientRect();
     function onViewportChange() {
+      const now = triggerRef.current?.getBoundingClientRect();
+      if (openedAt && now && now.top === openedAt.top && now.left === openedAt.left) return;
       setOpen(false);
     }
     document.addEventListener("pointerdown", onPointerDown);

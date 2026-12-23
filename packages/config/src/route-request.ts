@@ -71,11 +71,14 @@ export function routeRequest(input: RouteInput, env: PublicEnv): RouteDecision {
   const definition = APPS[app];
   if (definition.audience === "customer" && "division" in definition && /^\/admin(\/|$)/.test(pathname)) {
     const rest = pathname.slice("/admin".length);
+    const target = `/${definition.division}${rest}${input.search ?? ""}`;
     return {
       kind: "redirect",
       app,
       status: 308,
-      location: getAppUrl("admin", `/${definition.division}${rest}${input.search ?? ""}`, env),
+      // getAppUrl refuses a backslash (browsers read it as a slash). Such a link goes
+      // to the division's home instead of failing the request.
+      location: getAppUrl("admin", target.includes("\\") ? `/${definition.division}` : target, env),
     };
   }
 

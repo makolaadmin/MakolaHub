@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { KitchenMenu } from "@/components/kitchen/KitchenMenu";
-import { productMetadata } from "@/components/storefront/ProductDetail";
+import { productMetadata } from "@/lib/catalogue/metadata";
 import { isSlug } from "@/lib/catalogue/paths";
 
 type Props = { params: Promise<{ slug: string }> };

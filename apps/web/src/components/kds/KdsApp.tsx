@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Bell, BellOff, History, Maximize, RefreshCw, WifiOff, X } from "lucide-react";
 import { subscribePublicSignals, type SignalSubscription } from "@makola/auth/realtime";
 import { deviceBoard, deviceMove, forgetScreen } from "@/lib/kds/actions";
@@ -24,6 +24,8 @@ export interface KdsAppProps {
 
 type Connection = "connected" | "degraded" | "offline";
 type Lane = "pending" | "preparing" | "ready";
+
+const noChanges = () => () => undefined;
 
 const POLL_MS = 15_000;
 const LANES: readonly { id: Lane; title: string }[] = [
@@ -74,6 +76,12 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
   );
   const [now, setNow] = useState<number>(() => (initial.kind === "board" ? Date.parse(initial.board.server_now) : 0));
   const [started, setStarted] = useState(false);
+  // False in the server's page: a tap on "Tap to start" before the scripts load would be lost.
+  const ready = useSyncExternalStore(
+    noChanges,
+    () => true,
+    () => false,
+  );
   const [view, setView] = useState<"board" | "list">(
     initial.kind === "board" && initial.board.device?.layout === "list" ? "list" : "board",
   );
@@ -324,7 +332,7 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
             <h1>
               {gone === "revoked" ? "This screen has been disconnected by a manager" : "This screen is not paired"}
             </h1>
-            <p>Ask a manager for a pairing code in Admin → Kitchen displays.</p>
+            <p>Ask a manager for a display code.</p>
             <form action={forgetScreen}>
               <button type="submit" className={styles.startButton}>
                 Pair again
@@ -372,14 +380,11 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
         <div className={styles.cover}>
           <div className={styles.coverCard}>
             <h1>{title}</h1>
-            <p>
-              {canAct
-                ? "Tap to start: sound and the screen light stay on."
-                : "Display only: no buttons on this screen."}
-            </p>
+            {canAct ? null : <p>Display only</p>}
             <button
               type="button"
               className={styles.startButton}
+              disabled={!ready}
               onClick={() => {
                 // A tap unlocks sound (browsers block it until then), Wake Lock and full screen.
                 const Ctor =

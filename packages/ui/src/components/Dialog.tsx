@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 import { TriangleAlert, X } from "lucide-react";
 import { cx } from "../lib/cx";
+import { useHoldPageScroll } from "../lib/page-scroll";
 import { Button, IconButton } from "./Button";
 import styles from "./Dialog.module.css";
 
@@ -28,7 +29,7 @@ export interface DialogProps {
 
 /**
  * A modal dialog on the native <dialog> element with showModal(): the rest of the
- * page is inert, so focus stays inside. Escape closes it, and focus returns to the
+ * page is inert, so focus stays inside, and it does not scroll. Escape closes it, and focus returns to the
  * element that opened it (UI_UX §7).
  */
 export function Dialog({
@@ -52,6 +53,8 @@ export function Dialog({
   const onCloseRef = useRef(onClose);
   const titleId = useId();
   const descriptionId = useId();
+
+  useHoldPageScroll(open);
 
   useEffect(() => {
     onCloseRef.current = onClose;

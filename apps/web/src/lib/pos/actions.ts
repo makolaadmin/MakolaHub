@@ -5,11 +5,17 @@ import { redirect } from "next/navigation";
 import { readPublicEnv } from "@makola/config";
 import { makolaErrorCode } from "@makola/domain";
 import { createEphemeralClient, getVerifiedClaims, type MakolaClaims } from "@makola/auth/server";
-import { beginStaffSignIn, finishStaffSignIn, unlockPosSession } from "@makola/database/admin";
+import {
+  beginStaffSignIn,
+  endPasswordSession,
+  finishStaffSignIn,
+  passwordSignIn,
+  unlockPosSession,
+} from "@makola/database/admin";
 import { getStaffContext } from "@/lib/auth/staff";
 import { clientIpHash, padResponse } from "@/lib/auth/request";
 import { changedTotal, codeRejectedMessage } from "@/lib/checkout/checkout";
-import { orderPayload, type CheckoutInput, type PosCartLine } from "./cart";
+import { orderPayload, parseWeight, type CheckoutInput, type PosCartLine } from "./cart";
 import { posClient, TILL_COOKIE } from "./session";
 import type { PosCustomer, PosOrder, PosOutlet, PosQuote } from "./types";
 
@@ -87,15 +93,15 @@ export interface PairState {
 }
 
 const PAIR_ERRORS: Record<string, string> = {
-  invalid: "That code is not valid. Check it, or ask a manager for a new one.",
-  locked: "That code has had too many wrong tries. Ask a manager for a new one.",
-  rate_limited: "Too many attempts. Wait a few minutes, then try again.",
+  invalid: "That code is not valid. Ask for a new one.",
+  locked: "Too many wrong tries. Ask for a new code.",
+  rate_limited: "Too many attempts. Try again in a few minutes.",
 };
 
 export async function pairTill(_previous: PairState, form: FormData): Promise<PairState> {
   const raw = form.get("code");
   const code = typeof raw === "string" ? raw.replace(/[\s-]/g, "").toUpperCase().slice(0, 12) : "";
-  if (code.length !== 8) return { error: "Enter the 8-character code from Admin → Devices." };
+  if (code.length !== 8) return { error: "Enter the 8-character code." };
   const userAgent = (await headers()).get("user-agent")?.slice(0, 300) ?? null;
   const { data, error } = await createEphemeralClient().rpc("device_pair", {
     p_code: code,
@@ -103,10 +109,10 @@ export async function pairTill(_previous: PairState, form: FormData): Promise<Pa
     // A Kitchen display code is refused untouched: it still pairs the screen (R-50).
     p_expected_kind: "pos_terminal",
   });
-  if (error) return { error: "Pairing is not available right now. Try again in a moment." };
+  if (error) return { error: "Something went wrong. Try again." };
   const result = data as { ok: boolean; error?: string; token?: string; kind?: string };
   if (result.error === "wrong_kind" || (result.ok && result.kind !== "pos_terminal")) {
-    return { error: "That code is for a Kitchen display, not a till. Ask a manager for a POS terminal code." };
+    return { error: "That code is for a Kitchen display, not a till." };
   }
   if (!result.ok || !result.token) return { error: PAIR_ERRORS[result.error ?? ""] ?? PAIR_ERRORS.invalid };
   (await cookies()).set(TILL_COOKIE, result.token, {
@@ -136,7 +142,11 @@ function cleanLines(lines: readonly PosCartLine[]): PosCartLine[] | null {
   if (!Array.isArray(lines) || lines.length === 0 || lines.length > 60) return null;
   for (const l of lines) {
     if (!UUID.test(l.offeringId) || !UUID.test(l.variantId) || !UUID.test(l.divisionId)) return null;
-    if (!Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > 99) return null;
+    // A weight has up to two decimals; the database checks it against the item (ADR-035).
+    const sane = l.unit
+      ? parseWeight(String(l.quantity)) !== null
+      : Number.isInteger(l.quantity) && l.quantity >= 1 && l.quantity <= 99;
+    if (!sane) return null;
     if (!Array.isArray(l.modifierIds) || l.modifierIds.some((m: string) => !UUID.test(m))) return null;
   }
   return [...lines];
@@ -512,12 +522,11 @@ export async function unlockRegister(_previous: UnlockState, form: FormData): Pr
     if (!start.allowed) {
       throttled = true;
     } else if (claims && start.loginEmail && password) {
-      const ephemeral = createEphemeralClient();
-      const { data, error } = await ephemeral.auth.signInWithPassword({ email: start.loginEmail, password });
-      if (!error && data.session) {
-        const { data: verified } = await ephemeral.auth.getClaims(data.session.access_token);
+      const session = await passwordSignIn(start.loginEmail, password);
+      if (session) {
+        const { data: verified } = await createEphemeralClient().auth.getClaims(session.accessToken);
         const proof = (verified?.claims ?? null) as MakolaClaims | null;
-        await ephemeral.auth.signOut({ scope: "local" }).catch(() => undefined);
+        await endPasswordSession(session.accessToken);
         if (proof?.sub && proof.sub === claims.sub) {
           await unlockPosSession(claims.session_id);
           ok = true;

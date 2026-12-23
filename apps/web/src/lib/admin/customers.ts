@@ -3,6 +3,8 @@
  * `api.staff_customer` return, and pure wording helpers (unit-tested).
  */
 
+import type { DivisionCode } from "@makola/config";
+
 export type CreatedVia = "online_signup" | "guest_checkout" | "pos" | "integration";
 
 export interface CustomerRow {
@@ -32,6 +34,7 @@ export interface CustomerOrder {
   readonly placed_at: string;
   readonly channel: string;
   readonly division: string;
+  readonly division_code: DivisionCode;
   readonly status: string;
   readonly total_cents: number;
   readonly payment_status: string;

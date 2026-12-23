@@ -4,7 +4,7 @@
 -- visibility, per-location numbering, counter payments and realtime signals.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(105);
+select plan(106);
 -- Today's numbers so far (a dev database may already hold today's orders): the next is base + 1.
 -- Cloud orders count from 5001 (ADR-076); the counter holds how many were issued.
 select 5000 + coalesce((select issued from private.order_counters where location_id = '00000000-0000-4000-8000-000000000001'
@@ -528,6 +528,10 @@ select is((select line_subtotal_cents from public.order_items where variant_id =
 select is((select on_hand from public.inventory_levels
            where inventory_location_id = pg_temp.id('1c2') and variant_id = pg_temp.id('c0031')),
           19.250, 'weighed stock is decremented by the weight');
+select is((select jsonb_agg(jsonb_build_array(i ->> 'unit', (i ->> 'quantity')::numeric::float) order by i ->> 'unit' desc)
+           from jsonb_array_elements(private.pos_order_json(:'pos_id') -> 'groups') g, jsonb_array_elements(g -> 'items') i
+           where i ->> 'unit' = 'lb'),
+          '[["lb", 1.25]]'::jsonb, 'the till is told the weight is in lb (0074)');
 select is((select display_number from public.orders where id = :'pos_id'), (:base + 3)::text,
           'POS and online share the location''s daily sequence');
 

@@ -11,9 +11,9 @@ export function PairForm() {
       <div className={styles.cover}>
         <div className={styles.coverCard}>
           <h1>Pair this screen</h1>
-          <p>Ask a manager for a pairing code in Admin → Devices. Codes work once, for 10 minutes.</p>
+          <p>Ask a manager for a display code.</p>
           <form action={action} className={styles.pairForm}>
-            <label htmlFor="kds-code" className={styles.meta}>
+            <label htmlFor="kds-code" className="sr-only">
               Pairing code
             </label>
             <input
@@ -24,15 +24,13 @@ export function PairForm() {
               autoCapitalize="characters"
               spellCheck={false}
               maxLength={9}
-              placeholder="XXXX-XXXX"
+              placeholder="8-character code"
               aria-describedby={state.error ? "kds-code-error" : undefined}
               required
             />
-            {state.error ? (
-              <p id="kds-code-error" className={styles.pairError} role="alert">
-                {state.error}
-              </p>
-            ) : null}
+            <p id="kds-code-error" className={styles.pairError} role="alert">
+              {state.error}
+            </p>
             <button type="submit" className={styles.startButton} aria-disabled={pending || undefined}>
               {pending ? "Pairing…" : "Pair screen"}
             </button>

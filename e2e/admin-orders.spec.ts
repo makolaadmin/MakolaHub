@@ -14,6 +14,10 @@ test.describe.configure({ mode: "serial" });
 
 const id = (suffix: string) => `00000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
 const customer = `Mixed ${Date.now().toString(36)}`;
+// Each run its own contact: online orders are limited per phone and email each hour.
+const email = `mixed-${Date.now().toString(36)}@example.test`;
+const digits = String(Date.now()).slice(-4);
+const phone = `+1832556${digits}`;
 let page: Page;
 let groupId = "";
 let kitchenOnlyId = "";
@@ -23,7 +27,7 @@ async function guestOrder(name: string, withStore: boolean): Promise<string> {
   await sql(
     `select api.place_order(jsonb_build_object(
        'channel', 'online', 'origin_app', 'kitchen', 'location_id', $1::uuid,
-       'customer', jsonb_build_object('name', $2::text, 'email', 'mixed@example.test', 'phone', '+17135550199'),
+       'customer', jsonb_build_object('name', $2::text, 'email', '${email}', 'phone', '${phone}'),
        'idempotency_key', gen_random_uuid(),
        'groups', jsonb_build_array(
          jsonb_build_object('division_id', $3::uuid, 'method', 'pickup',
@@ -86,7 +90,7 @@ test("the order page shows only the Kitchen items and counts the others", async 
   await expect(page.getByText("Also in this order: 1 item from another division")).toBeVisible();
   await expect(page.locator("main")).not.toContainText("Tom Brown");
   await expect(page.getByText(customer)).toBeVisible();
-  await expect(page.getByRole("link", { name: "(713) 555-0199" })).toBeVisible();
+  await expect(page.getByRole("link", { name: `(832) 556-${digits}` })).toBeVisible();
   // The POS takes payment for an order with Store items; Kitchen staff see it as unpaid.
   await expect(page.getByText(/^Unpaid · this order includes items from another division/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Take payment" })).toHaveCount(0);

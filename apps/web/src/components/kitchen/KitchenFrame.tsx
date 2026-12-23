@@ -22,16 +22,16 @@ interface Props {
 }
 
 /**
- * The menu's frame around the other Kitchen pages (sign-in, account): sidebar,
+ * The menu's frame around the other Kitchen and Store pages (sign-in, account): sidebar,
  * top bar and cart stay; the page sits in the centre panel (ADR-049).
  */
 export function KitchenFrame({ categories, links, selected, children, aside, panel = "storefront" }: Props) {
   const cart = useKitchenCart();
   const { flash, region } = useFlash();
   return (
-    <SignInProvider staffSignInUrl={links.staffSignIn} google={links.googleSignIn}>
+    <SignInProvider google={links.googleSignIn} turnstileSiteKey={links.turnstileSiteKey} marketUrl={links.marketplace}>
       <div className={styles.page}>
-        <KitchenSidebar categories={categories} selected={selected} />
+        <KitchenSidebar division={links.division} categories={categories} selected={selected} />
         <div className={`theme-pos ${styles.register} ${aside === false ? styles.registerSolo : ""}`}>
           {/* The top bar runs the full width, over the page and the cart (ADR-049 §7). */}
           <KitchenTopBar links={links} />
@@ -51,6 +51,7 @@ export function KitchenFrame({ categories, links, selected, children, aside, pan
             ? null
             : (aside ?? (
                 <KitchenCart
+                  division={links.division}
                   cart={cart}
                   className={styles.frameCart}
                   onProblem={(message) => flash({ kind: "problem", message })}

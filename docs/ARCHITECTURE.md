@@ -21,7 +21,7 @@ flowchart LR
     PX[proxy.ts<br/>host → app, session refresh]
     L[landing route tree]
     K[kitchen route tree<br/>customer storefront]
-    ST[store route tree<br/>holding page]
+    ST[store route tree<br/>groceries]
     AD[admin route tree<br/>back office + KDS]
     POS[pos route tree]
     WH[/api/webhooks/*]
@@ -41,7 +41,7 @@ flowchart LR
   end
 
   STRIPE[Stripe<br/>Phase 3]
-  SMTP[SMTP provider]
+  SMTP[SMTP: Google Workspace]
 
   C1 & C2 & C3 & S1 & K1 & P1 --> PX
   PX --> L & K & ST & AD & POS
@@ -65,8 +65,8 @@ flowchart LR
 |---|---|---|---|---|
 | **landing** | `makolamarketplace.com` | Public | Brand page (reproduction); links into the Kitchen and the Store | Hold auth sessions; reach the database, except an optional public read of opening hours (Phase 3) |
 | **kitchen** | `kitchen.` | Customers | Kitchen storefront in the reference storefront style (ADR-041): menu, cart, checkout, tracking, account (orders, favourites, profile) | Host any staff surface (requests to `/admin` redirect to `admin.`); show Store data |
-| **store** | `store.` | Customers (Phase 5) | Holding page until Phase 5, then the Store storefront, sharing the customer session with `kitchen.` (ADR-040) | Host staff surfaces |
-| **admin** | `admin.` | Staff and admins (separate staff accounts) | Back office: `/kitchen/…` (catalogue, orders, Kitchen display setup, customers, staff, reports, settings), `/store/…` (Phase 5), `/platform/…`, devices, printers, print routes, print queue; paired KDS displays at `/kds` (ADR-028, ADR-042) | Contain POS register logic; accept customer sessions |
+| **store** | `store.` | Customers | The Store storefront in the Kitchen's frame (ADR-084), sharing the customer session and cart with `kitchen.` (ADR-040); a holding page in production until M5.7 | Host staff surfaces |
+| **admin** | `admin.` | Staff and admins (separate staff accounts) | Back office: `/kitchen/…` (catalogue, orders, Kitchen display setup, customers, staff, reports, settings), `/store/…` (the same modules for the Store, M5.1), `/platform/…`, devices, printers, print routes, print queue; paired KDS displays at `/kds` (ADR-028, ADR-042) | Contain POS register logic; accept customer sessions |
 | **pos** | `pos.` | Cashiers, POS supervisors | Unified register: cross-division catalogue, cart, customer selection, submit, payment recording, live order status, unpaid list, history | Catalogue or price editing (that belongs to the back office) |
 
 All business rules (pricing, availability, order creation, transitions, print routing) live in the **database order core** plus the shared packages. The apps differ only in UI, the operational context they pass, and the permissions they require.
@@ -86,7 +86,7 @@ makolaRev/
 │  │  └─ src/app/
 │  │     ├─ landing/              layout.tsx (brand fonts), page.tsx, content.ts
 │  │     ├─ kitchen/              menu, product, cart, checkout, orders/[token], account/*, auth/*
-│  │     ├─ store/                page.tsx (coming soon); storefront in Phase 5
+│  │     ├─ store/                page.tsx, products/[slug], account pages (ADR-084)
 │  │     ├─ admin/                sign-in, kitchen/*, store/* (P5), platform/*, devices, printers,
 │  │     │                        print-routes, print-queue, kds (paired display), kitchen/displays (setup)
 │  │     ├─ pos/                  sign-in, register, orders, unpaid
@@ -211,10 +211,11 @@ flowchart TB
 | Print jobs | `private.route_print_jobs` (called inside the order, transition and payment transactions, ADR-030) |
 | Realtime signals | `private.signal_outlets` (inside the same transactions, ADR-038) |
 
-Online Kitchen checkout, the POS register, future Store checkout and future integrations are four callers of this contract, with different `channel`, `origin_app` and actor. The KDS and the bridge are **not** callers of `place_order`. They only read, transition and acknowledge (DATABASE_DESIGN §7.1).
+The online checkout, the POS register and future integrations are three callers of this contract, with different `channel`, `origin_app` and actor. The KDS and the bridge are **not** callers of `place_order`. They only read, transition and acknowledge (DATABASE_DESIGN §7.1).
 
 ### 5.3 Cart storage
-- **Customer carts** (ADR-049): one global cart for the landing page, Kitchen and Store, in the HttpOnly parent-domain cookie `mk-cart`. It holds only offering, variant and modifier ids and quantities, never prices. `GET /api/cart` prices it from the live catalogue on every read, `POST /api/cart` validates each new line (same-origin only), and checkout re-prices through `api.quote_cart` / `api.place_order`. Each division checks out on its own site.
+- **Customer carts** (ADR-049): one global cart for the landing page, Kitchen and Store, in the HttpOnly parent-domain cookie `mk-cart`. It holds only offering, variant and modifier ids and quantities, never prices. `GET /api/cart` prices it from the live catalogue on every read, `POST /api/cart` validates each new line (same-origin only), and checkout re-prices through `api.quote_cart` / `api.place_order`. One checkout on the main site takes the whole cart (ADR-085).
+- **Landing search** (UI_UX §2.10): `GET /api/search` lists everything sold online (name, description, photo, price text, link) from the public catalogue with no session, cacheable for a minute; staff hosts answer 404. The browser searches the list itself, so what people type is never sent.
 - **POS cart:** in memory, with a `sessionStorage` draft per signed-in cashier. Held carts on the server come in Phase 6.
 
 ### 5.4 Realtime (ADR-038)
@@ -313,8 +314,8 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   GH[GitHub repo] -->|PR| CI[GitHub Actions:<br/>typecheck · lint · vitest ·<br/>supabase start + db reset + pgTAP ·<br/>playwright · check:independence · check:secrets]
-  CI -->|passed on staging| DS[Deploy workflow:<br/>db push · config push ·<br/>vercel build + deploy · smoke test]
-  CI -->|passed on main, manual approval| DP[Deploy workflow:<br/>same steps → production]
+  CI -->|passed on staging| DS[Deploy workflow:<br/>db push · order emails ·<br/>config push · vercel build + deploy ·<br/>smoke test]
+  CI -->|passed on main, then started by hand<br/>with a typed confirmation| DP[Deploy workflow:<br/>same steps → production]
   DS --> VS[Vercel: staging<br/>*.staging.makolamarketplace.com]
   DP --> VP[Vercel: production<br/>5 custom domains]
   CI -->|tag bridge-v*| BRR[Signed bridge MSI<br/>→ release channel<br/>(after ADR-029 approval)]
@@ -322,14 +323,15 @@ flowchart LR
   VP --- SBP[(Supabase production)]
 ```
 
-- **Deploys (ADR-048, `.github/workflows/deploy.yml`):** the `Deploy` workflow runs after CI passes for a push to `staging`, and for `main` after a **manual approval** (GitHub environment `production`). Order: migrations (`supabase db push`), hosted auth settings and email templates (`supabase config push`), app (`vercel build`, `vercel deploy --prebuilt`), smoke test. Vercel's Git deployments are off for these branches, so the app can never go live ahead of its migrations. Backups are Supabase's own (daily and PITR on the paid plan); no dump is written to CI, because it would copy customer data. Migrations must be backward-compatible with the deployed app **and with deployed bridges** (expand → migrate → contract; `min_bridge_version`).
+- **Deploys (ADR-048, reworked by ADR-081; `.github/workflows/deploy.yml`):** the `Deploy` workflow runs for **staging** after CI passes for a push to `staging`. For **production** someone starts it by hand on `main` and types `deploy production`; it refuses unless CI passed for that exact commit. (GitHub's required reviewers and environments are not available to a private repository on the Free plan, so the gate does not use them.) Order: check that every secret and variable is set; validate the Supabase settings file; migrations (`supabase db push`, after a dry run); order emails (the `notify-outbox` function, its secrets, the two Vault secrets, then an SMTP sign-in check); hosted auth settings and email templates (`supabase config push` of the `remotes` block); app (`vercel build`, `vercel deploy --prebuilt`, to the custom environment `staging` or to production); smoke test (`/api/health` on every host with the deployed commit and Turnstile on). Vercel's Git deployments are off, so the app can never go live ahead of its migrations. Backups are Supabase's own (daily and PITR on the paid plan); no dump is written to CI, because it would copy customer data. Migrations must be backward-compatible with the deployed app **and with deployed bridges** (expand → migrate → contract; `min_bridge_version`). The step-by-step procedure is [DOMAIN_AND_ENVIRONMENT_SETUP.md §7](DOMAIN_AND_ENVIRONMENT_SETUP.md#7-deployment-guide-from-no-accounts-to-live-and-checked).
+- **CI (`ci.yml`):** the app job starts a local database, runs `pnpm check` and `pnpm build`, and runs the sign-in, checkout, KDS, POS and admin Playwright projects against the production build with one worker; the database job runs pgTAP, lint, the concurrency and rate-limit checks.
 - **Launch gate:** `MAKOLA_LIVE_APPS` lists the apps a deployment serves. The proxy sends every page of another app to the internal `/holding` tree and answers its APIs with 404, except `/api/health`. Production serves only the landing page until the Kitchen launch.
 - **Rollback:** Vercel instant rollback for the app. Database changes go forward-fix. Rollback scripts exist for pre-launch migrations.
 - **KDS screens** reload themselves when the deployed version changes (hardware doc §7.7).
 - **Observability:**
   - Vercel logs plus Sentry for browser and server errors (`instrumentation.ts`, `instrumentation-client.ts`). It is loaded only when `NEXT_PUBLIC_SENTRY_DSN` is set. Every event and breadcrumb passes the scrubber in `lib/observability/sentry-options.ts`: no cookies, headers, bodies or user objects; no query strings; tokens and email addresses masked. No performance tracing yet;
   - Supabase logs;
-  - a per-host uptime monitor on `/api/health` (`pnpm check:uptime`, run every 15 minutes by the `Uptime` workflow; `live` and `version` in the response), and a daily DNS hygiene check (`pnpm check:dns`);
+  - a per-host uptime monitor on `/api/health` (`pnpm check:uptime`, run every two hours by the `Uptime` workflow, to stay inside a Free plan's Actions minutes; the owner's external monitor checks every 5 minutes; `live`, `server`, `turnstile` and `version` in the response), and a daily DNS hygiene check (`pnpm check:dns`);
   - device and printer health on the Devices page.
 - **Environments:** local (Docker Supabase), staging (Supabase staging project + `staging` branch), production.
 

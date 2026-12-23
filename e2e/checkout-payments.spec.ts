@@ -205,7 +205,7 @@ test("an unpaid order expires through the scheduled payments job (defect B)", as
     .toBe("cancelled");
   expect(await order(ref)).toMatchObject({ pay_status: "cancelled", provider_state: "canceled", on_kds: false });
 
-  await page.goto(`${origin("kitchen")}/orders/${ref}`);
+  await page.goto(`${origin(null)}/orders/${ref}`);
   await expect(page.getByText(/not paid in time|cancelled/i).first()).toBeVisible();
 });
 

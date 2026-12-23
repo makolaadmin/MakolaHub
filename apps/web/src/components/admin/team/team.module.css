@@ -151,8 +151,162 @@
   display: grid;
   gap: 12px;
 }
+
+/* Two fields a row, with room under each for its one-line error, so the window keeps
+   its size. The role fields join the same grid. */
+.inviteWindow[open] {
+  width: min(560px, calc(100vw - 32px));
+}
+.steadyForm {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 16px;
+}
+.steadyForm .roleFields {
+  display: contents;
+}
+
+/* Details (ADR-086): what each one is, then the detail. */
+.details {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.details dt {
+  color: var(--a-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.details a {
+  color: inherit;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 12px;
+}
+.pair > [data-full] {
+  grid-column: 1 / -1;
+}
+.footError {
+  flex: 1;
+  align-self: center;
+  margin: 0;
+  color: var(--a-danger);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .dialogForm .roleFields {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.alongside {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--a-subtle);
+}
+
+/* "What they can do" and the role editor (ADR-082) */
+.count {
+  color: var(--a-muted);
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.accessGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px 32px;
+}
+.accessGroup h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--a-border);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+}
+.ticks {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tick {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0;
+  line-height: 20px;
+}
+label.tick {
+  cursor: pointer;
+}
+.tick > input {
+  flex: none;
+  margin-top: 1px;
+}
+.tick > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--a-positive);
+}
+.tick[data-off] {
+  color: var(--a-muted);
+}
+.tick[data-off] > svg {
+  color: var(--a-muted);
+}
+.tick > svg.warnIcon {
+  color: var(--a-warning);
+}
+.tick small {
+  display: block;
+  color: var(--a-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+.tick small.problem {
+  color: var(--a-warning);
+}
+.groups {
+  columns: 2;
+  column-gap: 16px;
+  min-width: 0;
+}
+.groups > * {
+  margin-bottom: 16px;
+  break-inside: avoid;
+}
+.stay {
+  position: sticky;
+  top: 88px;
+}
+.person {
+  color: var(--a-text);
+  text-decoration: none;
+}
+.person:hover {
+  color: var(--a-primary-text);
+}
+.person:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* The temporary password, shown once */
@@ -185,5 +339,18 @@
 @media (max-width: 960px) {
   .detail {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .stay {
+    position: static;
+    order: -1;
+  }
+}
+@media (max-width: 640px) {
+  .groups {
+    columns: 1;
+  }
+  .steadyForm {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
   }
 }

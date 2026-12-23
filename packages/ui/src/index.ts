@@ -14,6 +14,7 @@ export type {
   SwitchProps,
 } from "./components/Choice";
 export { ConfirmDialog, Dialog } from "./components/Dialog";
+export { useHoldPageScroll } from "./lib/page-scroll";
 export type { ConfirmDialogProps, DialogProps } from "./components/Dialog";
 export { Menu } from "./components/Menu";
 export type { MenuEntry, MenuProps } from "./components/Menu";

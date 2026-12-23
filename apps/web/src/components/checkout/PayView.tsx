@@ -132,7 +132,7 @@ function PayForm({ orderRef, displayNumber, expiresAt, timeZone, totals, lines }
           </Notice>
         ) : null}
 
-        <form id="kitchen-pay" onSubmit={submit} className={styles.steps}>
+        <form id="pay-form" onSubmit={submit} className={styles.steps}>
           <section className={styles.step} aria-labelledby="pay-card">
             <header className={styles.stepHead}>
               <span className={styles.badge} aria-hidden="true">
@@ -153,8 +153,7 @@ function PayForm({ orderRef, displayNumber, expiresAt, timeZone, totals, lines }
               </div>
               <p className={pay.secure}>
                 <LockKeyhole aria-hidden="true" />
-                Paid securely through Stripe. Your card details never reach Makola. The Kitchen starts your order once
-                it is paid.
+                Paid securely through Stripe. Your card details never reach Makola. We start your order once it is paid.
               </p>
             </div>
           </section>
@@ -220,7 +219,7 @@ function PayForm({ orderRef, displayNumber, expiresAt, timeZone, totals, lines }
         </dl>
         <button
           type="submit"
-          form="kitchen-pay"
+          form="pay-form"
           className={styles.place}
           disabled={!stripe || !ready || pending || expired}
           aria-busy={pending || undefined}

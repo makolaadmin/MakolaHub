@@ -105,6 +105,11 @@ export function readLiveApps(): readonly AppId[] {
   return cachedLiveApps;
 }
 
+/** Whether this deployment serves the app, rather than its holding page. Server only. */
+export function isAppLive(app: AppId): boolean {
+  return readLiveApps().includes(app);
+}
+
 /**
  * Validates server and public variables together. Called at startup from
  * `instrumentation.ts`, so a misconfigured server refuses to start.

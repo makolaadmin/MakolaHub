@@ -31,7 +31,7 @@ describe("promotions in words", () => {
 
   it("says a code's limits", () => {
     const code = { minOrderCents: 2000, maxUses: 5, uses: 2, usesPerCustomer: 1 };
-    expect(codeLimitsText(code as never)).toBe("Min $20.00 · 2 of 5 used · 1 per customer");
+    expect(codeLimitsText(code as never)).toBe("Min $20.00 · 2 of 5 used");
     expect(codeLimitsText({ minOrderCents: 0, maxUses: null, uses: 0, usesPerCustomer: null } as never)).toBe("0 used");
   });
 

@@ -106,7 +106,7 @@ if (!local) {
     `SMTP_USER=${smtp.user}`,
     `SMTP_PASS=${smtp.pass}`,
     `SMTP_FROM=${smtp.fromName} <${smtp.fromAddress}>`,
-    `KITCHEN_SITE_URL=https://kitchen.${root}`,
+    `MAIN_SITE_URL=https://${root}`,
   ]);
 
   console.log("2/4 Deploying notify-outbox");

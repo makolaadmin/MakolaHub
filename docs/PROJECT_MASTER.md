@@ -2,7 +2,7 @@
 
 > **The authoritative project document.** Where another document conflicts with this one, this one wins until the conflict is resolved and both are updated.
 >
-> Status: **Phase 0 (discovery and specification) complete, with the architecture review done; pending the owner's second review round. Phase 1 has started (2026-12-19):** the workspace, hostname routing for all five hosts, the landing page reproduction and the database for the business structure, permissions, catalogue, inventory, customers and the order core (migrations 0001–0009), the UI foundations (themes, primitives, POS shell, component gallery) and authentication with unified staff identity (migration 0010; customer sign-in shared by Kitchen and Store, one staff sign-in across `admin.` and `pos.`, workspaces, handoff, TOTP; 351 pgTAP tests in total) are built and tested locally. Development runs on `localtest.me` (R-30). The deployment pipeline, launch gate and monitoring for staging and production are ready in the repository (M1.9, ADR-048) and wait on the owner's hosting accounts (DOMAIN §7.7, Q-37 to Q-39). The landing page was refreshed to the storefront look with real catalogue products that open Kitchen and Store product pages, and one cart shared by the landing page and both customer sites (ADR-049); online checkout is not built yet. M1.1–M1.9 are in progress; all wait on a first CI run, and M1.6 also on Safari and Linux hosting checks. See the [roadmap](IMPLEMENTATION_ROADMAP.md#progress-2026-12-20). **An offline-first hybrid architecture was approved on 2026-12-20** ([OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md), ADR-044 to ADR-046), to be built after K1 (Phase L). Until its pilot passes, the platform is cloud-dependent (ADR-039). **Unified staff identity** (one staff sign-in for every staff application, workspaces, ADR-047) was designed on the same day; its cloud part is built and verified locally (M1.8).
+> Status: **Phase 0 (discovery and specification) complete, with the architecture review done; pending the owner's second review round. Phase 1 has started (2026-12-19):** the workspace, hostname routing for all five hosts, the landing page reproduction and the database for the business structure, permissions, catalogue, inventory, customers and the order core (migrations 0001–0009), the UI foundations (themes, primitives, POS shell, component gallery) and authentication with unified staff identity (migration 0010; customer sign-in shared by Kitchen and Store, one staff sign-in across `admin.` and `pos.`, workspaces, handoff, TOTP; 351 pgTAP tests in total) are built and tested locally. Development runs on `localtest.me` (R-30). The deployment pipeline, launch gate and monitoring for staging and production are ready in the repository (M1.9, ADR-048) and wait on the owner's hosting accounts (DOMAIN §7, Q-37 to Q-39; the pipeline was reworked by the pre-deployment audit, ADR-081). The landing page was refreshed to the storefront look with real catalogue products that open Kitchen and Store product pages, and one cart shared by the landing page and both customer sites (ADR-049); online checkout is not built yet. M1.1–M1.9 are in progress; all wait on a first CI run, and M1.6 also on Safari and Linux hosting checks. See the [roadmap](IMPLEMENTATION_ROADMAP.md#progress-2026-12-20). **An offline-first hybrid architecture was approved on 2026-12-20** ([OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md), ADR-044 to ADR-046), to be built after K1 (Phase L). Until its pilot passes, the platform is cloud-dependent (ADR-039). **Unified staff identity** (one staff sign-in for every staff application, workspaces, ADR-047) was designed on the same day; its cloud part is built and verified locally (M1.8).
 > Last updated: 2026-12-19 (v2, after the [architecture review](ARCHITECTURE_REVIEW.md) and the owner decisions of that day).
 
 ## 1. Document map
@@ -37,7 +37,7 @@ Objectives:
 2. **Take counter and phone orders** through a POS that sells from both divisions in one transaction.
 3. **Run the kitchen from one queue.** A Kitchen Display System shows every Kitchen order, from any channel, exactly once. Later, tickets and receipts print automatically without a browser.
 4. **One source of truth.** One catalogue, one customer base with one sign-in for both divisions, one order system and one set of staff accounts. No re-keying between systems.
-5. **Grow into the Store** (online shopping, inventory) and further locations without rebuilding the platform.
+5. **Open the Store with the Kitchen** (owner decision 2026-12-22, ADR-083: groceries sell online from launch day, with one checkout for food and groceries), and grow into further locations without rebuilding the platform.
 6. **Keep the brand.** Preserve the existing landing page exactly, give the Kitchen storefront and the back office the reference app's look, and reuse the POS design the owner likes.
 
 ## 3. Product vision
@@ -71,7 +71,7 @@ Divisions are rows in `divisions`, not hard-coded enums, so a third division nee
 |---|---|---|---|---|
 | Landing | `makolamarketplace.com` (`www` → apex) | `localtest.me:3000` | Brand site; exact reproduction of the reference landing page; entry to Kitchen and Store | 1 |
 | Kitchen | `kitchen.makolamarketplace.com` | `kitchen.localtest.me:3000` | **Customers only.** Online ordering in the reference storefront style (ADR-041): menu, sidebar, account panel, cart, checkout, tracking, account, Favourites | 2–3 |
-| Store | `store.makolamarketplace.com` | `store.localtest.me:3000` | **Customers only.** Reserved holding page; later Store shopping, with the same customer sign-in as the Kitchen | 5 |
+| Store | `store.makolamarketplace.com` | `store.localtest.me:3000` | **Customers only.** Groceries (M5.2); holding page in production until launch (ADR-083), with the same customer sign-in as the Kitchen | 5 |
 | Back office | `admin.makolamarketplace.com` | `admin.localtest.me:3000` | **Staff only** (ADR-042). Kitchen management at `/kitchen` (catalogue, orders, Kitchen display setup, customers, staff, reports, settings); later `/store` and `/platform`; devices, printers and print routes. Paired KDS displays at `/kds` | 2–3 |
 | POS | `pos.makolamarketplace.com` | `pos.localtest.me:3000` | **Staff only.** Division-neutral cashier register across Kitchen and Store; customer selection; order submission, history and the unpaid list. Card-present payments and cash drawer: Phase 6 | 2 (foundation), 6 (advanced) |
 
@@ -167,7 +167,7 @@ Summarised by actor. Full, traceable list: [FUNCTIONAL_REQUIREMENTS.md](FUNCTION
 
 ### 9.2 Platform foundation (end of Phase 1)
 - The landing page is served at `localtest.me:3000` (development root since M1.8, R-30) and matches the reference visually and behaviourally.
-- The Kitchen is served at `kitchen.localtest.me:3000`. The Store, back-office and POS hosts are recognised (Store holding page; staff sign-in on `admin.` and `pos.`).
+- The Kitchen is served at `kitchen.localtest.me:3000`. The Store is served at `store.localtest.me:3000`. The back-office and POS hosts have staff sign-in.
 - Hostname routing is centralised. Apps link to each other only through `getAppUrl`.
 - Database schema, RLS and order core pass their pgTAP suites.
 - A customer signed in on the Kitchen is signed in on the Store; staff sign in separately with usernames on `admin.` and `pos.`; no session token is readable by JavaScript. Supabase redirect URLs are configured for local, staging and production.
@@ -194,11 +194,11 @@ Summarised by actor. Full, traceable list: [FUNCTIONAL_REQUIREMENTS.md](FUNCTION
 | 0 | Discovery and specification | Owner approves documents |
 | 1 | Platform foundation: repo, hosts, schema, auth, UI foundations, landing, infrastructure | §9.2 |
 | 2 | Kitchen app (back office, catalogue management, storefront, checkout, orders), device framework and **KDS**, POS ordering foundation | Milestones M2.1–M2.8 accepted |
-| 3 | Kitchen operational refinement, security review, **Kitchen launch** | Launch gates G-1…G-8 and G-10; §9.3 walkthrough |
+| 3 | Kitchen operational refinement, security review, then the **launch of the Kitchen and the Store together** (ADR-083), after Phases 4 and 5 | Launch gates G-1…G-8 and G-10; §9.3 walkthrough |
 | 3b | Hardware printing: spike, print core, Local Bridge, pilot (after K1 unless Q-16 moves it earlier; needs ADR-029) | Gate G-9; pilot signed off |
 | L | Local Operations Server and cloud synchronization (approved; after K1, with the L2 schema before K1) | Gates G-11 to G-13; pilot signed off |
 | 4 | Store preparation review | Written confirmation that no restructuring is needed |
-| 5 | Store implementation | Store launch |
+| 5 | Store implementation and the joint checkout, before the launch (ADR-083) | Milestones M5.1–M5.7 accepted |
 | 6 | Advanced POS | Card-present payments, drawer, PIN unlock, refunds |
 
 Detailed plan: [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md).

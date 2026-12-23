@@ -12,6 +12,8 @@ import { origin } from "./env";
 test.describe.configure({ mode: "serial" });
 
 const STAMP = Date.now().toString(36);
+// Each run its own phone: online orders are limited per phone each hour.
+const DIGITS = String(Date.now()).slice(-4);
 const EMAIL = `e2e-cust-${STAMP}@example.test`;
 const NAME = `Efua Test ${STAMP}`;
 let manager: Page;
@@ -23,7 +25,7 @@ test.beforeAll(async ({ browser }) => {
   customerId = (
     await sql(
       `insert into public.customers (full_name, email, phone_e164, created_via)
-       values ($1, $2, '+17135550199', 'guest_checkout') returning id`,
+       values ($1, $2, '+1832557${DIGITS}', 'guest_checkout') returning id`,
       [NAME, EMAIL],
     )
   ).rows[0].id;
@@ -63,7 +65,7 @@ test("the manager finds a customer by email and opens them", async () => {
   await expect(manager).toHaveURL(/\?q=e2e-cust-/);
   const table = manager.getByRole("table", { name: "Customers" });
   await expect(table.getByRole("row")).toHaveCount(2);
-  await expect(table).toContainText("(713) 555-0199");
+  await expect(table).toContainText(`(832) 557-${DIGITS}`);
   await expect(table).toContainText("Guest");
   await table.getByRole("link", { name: NAME }).click();
   await expect(manager).toHaveURL(`${origin("admin")}/customers/${customerId}`);
@@ -127,10 +129,11 @@ test("blocking stops online checkout with that email; unblocking lets it through
   await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
   await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: /^Checkout/ }).click();
-  await expect(page).toHaveURL(`${origin("kitchen")}/checkout`);
+  await expect(page).toHaveURL(`${origin(null)}/checkout`);
+  await expect(page.getByTestId("cart-button")).toHaveAccessibleName(/\d items?$/);
   await page.getByLabel("First name").fill("Efua");
   await page.getByLabel("Last name").fill("Test");
-  await page.getByLabel("Phone").fill("(713) 555-0199");
+  await page.getByLabel("Phone").fill(`(832) 557-${DIGITS}`);
   await page.getByLabel("Email").fill(EMAIL.toUpperCase());
   await page.getByRole("button", { name: /^Place Order/ }).click();
   await expect(
@@ -138,7 +141,7 @@ test("blocking stops online checkout with that email; unblocking lets it through
   ).toBeVisible({
     timeout: 20_000,
   });
-  await expect(page).toHaveURL(`${origin("kitchen")}/checkout`);
+  await expect(page).toHaveURL(`${origin(null)}/checkout`);
 
   // The Blocked filter lists them; unblocking puts them back.
   await manager.goto(`${origin("admin")}/customers?filter=blocked`);

@@ -1042,6 +1042,81 @@
 .sizeRow[data-single] {
   grid-template-columns: 200px;
 }
+/* A Store pack (M5.1, ADR-089): name, price, what the price is per, barcode and SKU. One line
+   where there is room; else the codes go under the name, so the name is never squeezed. */
+.sizes[data-packs] {
+  container-type: inline-size;
+}
+.packName {
+  grid-area: name;
+}
+.packPrice {
+  grid-area: price;
+}
+.packPer {
+  grid-area: per;
+}
+.packBarcode {
+  grid-area: barcode;
+}
+.packSku {
+  grid-area: sku;
+}
+.sizeRow[data-pack] {
+  grid-template: "photo name price per barcode sku remove" / 38px minmax(0, 1fr) 104px 88px 148px 116px 40px;
+}
+.sizeRow[data-pack][data-single] {
+  grid-template: "name price per barcode sku" / minmax(0, 1fr) 104px 88px 148px 116px;
+}
+/* Later packs read their column's label. */
+.packLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@container (max-width: 719px) {
+  .sizeRow[data-pack] {
+    grid-template:
+      "photo name price per remove"
+      ". barcode sku sku ." / 38px minmax(0, 1fr) 104px 88px 40px;
+    padding-bottom: 10px;
+  }
+  .sizeRow[data-pack][data-single] {
+    grid-template:
+      "name price per"
+      "barcode sku sku" / minmax(0, 1fr) 104px 88px;
+    padding-bottom: 0;
+  }
+  /* On the second line the boxes name themselves; the labels stay for screen readers. */
+  .packBarcode > label,
+  .packSku > label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@container (max-width: 459px) {
+  .sizeRow[data-pack] {
+    grid-template:
+      "photo name name remove"
+      ". price per per"
+      ". barcode barcode barcode"
+      ". sku sku sku" / 38px minmax(0, 1fr) 88px 40px;
+  }
+  .sizeRow[data-pack][data-single] {
+    grid-template:
+      "name name"
+      "price per"
+      "barcode barcode"
+      "sku sku" / minmax(0, 1fr) 104px;
+  }
+}
 /* Photo: a square tile at the top of the side column (owner request, 2026-12-21),
    like the product's card on the menu; drop or click to add, hover to replace. */
 .photo {

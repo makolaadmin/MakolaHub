@@ -1,9 +1,6 @@
-import type { Metadata } from "next";
-import { ComingSoon } from "@/components/storefront/ComingSoon";
+import { KitchenMenu } from "@/components/kitchen/KitchenMenu";
 
-export const metadata: Metadata = { title: "Makola Groceries · Coming soon" };
-
-/** Groceries is not open yet (owner request, 2026-12-21): store. shows a Coming soon page. */
+/** The Store's site (M5.2, ADR-084): the Kitchen's frame with the Store's own products. */
 export default function Page() {
-  return <ComingSoon />;
+  return <KitchenMenu division="store" />;
 }

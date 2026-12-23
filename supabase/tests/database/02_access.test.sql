@@ -3,7 +3,7 @@
 -- inactive staff, stale sessions, revoked assignments, cross-division permissions.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(56);
+select plan(59);
 
 -- The local dev seed (supabase/seed/03_dev_staff.sql) uses the same usernames as
 -- these fixtures. Rename its accounts inside this transaction (rolled back below).
@@ -199,6 +199,9 @@ select is(pg_temp.outlets('catalogue.price'), array['K1', 'K2'], 'Kitchen manage
 select is(pg_temp.locations('devices.view'), array['L1', 'L2'],
   'Kitchen manager: location permission covers the locations of the Kitchen outlets');
 select is(pg_temp.locations('orders.view.all'), '{}'::text[], 'Kitchen manager: no whole-transaction view');
+select is(pg_temp.outlets('pos.order.create'), array['K1', 'K2'], 'Kitchen manager: sells on the till, own division only (ADR-087)');
+select is(pg_temp.outlets('pos.order.void_unpaid'), array['K1', 'K2'], 'Kitchen manager: voids an unpaid order');
+select is(pg_temp.locations('customers.create'), array['L1', 'L2'], 'Kitchen manager: adds a customer at the till');
 
 select pg_temp.as_user('unified');
 select is(pg_temp.outlets('pos.order.create'), array['K1', 'K2', 'S1'], 'unified cashier: both divisions');

@@ -20,6 +20,7 @@ Open **http://admin.localtest.me:3000**.
 | Username | Password | Can |
 |---|---|---|
 | `kmanager` | `makola-dev-password` | Everything in Kitchen, including prices |
+| `smanager` | `makola-dev-password` | Everything in the Store, including prices; nothing in the Kitchen |
 | `kstaff` | `makola-dev-password` | View products, mark sold out (the Products page shows "View only" instead of **New product**) |
 
 First sign-in as `kmanager`: **Set up authenticator app**, scan the QR code with any authenticator app (Google Authenticator, Microsoft Authenticator, 1Password), enter the 6-digit code. Prices need this step.
@@ -32,6 +33,10 @@ You land on **Products**. The menu on the left lists every Admin area; the ones 
 2. Name, price, photo (JPG, PNG or WebP, up to 4 MB). For more than one size, use **Add size**.
 3. Pick a **Category**.
 4. **Create product**. You return to the Products table, which confirms the product by name.
+
+**In the Store** (signed in as `smanager`) the same form has **Packs** instead of sizes: a name ("5 lb bag"), a price, and an optional barcode and SKU for each. With a USB scanner, click the Barcode box and scan. New Store products track stock, so receive some under **Inventory → Receiving** before they can be sold. Only fixed packs can be added; loose weighed items stay in the shop. The Products search also finds a scanned barcode.
+
+To sell loose meat, fish or produce, set **Per** to **lb** beside its price: "8.99 per lb". It sells at the till only, where the cashier types the weight, and its stock is received and counted in lb. **Per** cannot change once saved; remove the row and add another.
 
 It is on the Kitchen menu right away: **http://kitchen.localtest.me:3000**.
 
@@ -65,11 +70,17 @@ Admin never shows the board itself. Use **Manage** on a display to change its se
 | `kcashier` | `makola-dev-password` | Kitchen only |
 | `psuper` | `makola-dev-password` | Kitchen and Store, and can void unpaid orders |
 
+Managers can sell too (`kmanager` the Kitchen, `smanager` the Store, `gmanager` both), with their authenticator code (ADR-087).
+
 Tap dishes to fill the cart, then **Checkout** and **Place Order**. Take payment on the next card, or later from **Unpaid**. To add to an order the kitchen has not finished, open it in **Orders** and choose **Add items**: the extra items go as their own ticket, "Add-on to 1042", paid on their own. After 10 idle minutes the register locks; the cashier's password opens it again. To disconnect a till, use **Revoke** on its row in Devices.
+
+For something sold by weight (Goat Meat in the demo), weigh it on your scale, tap the item, type the weight and press **Add to Order**. Tap the weight in the cart to correct it.
 
 ## 6. Opening hours and ordering
 
-Signed in as **kmanager** (with the authenticator code), open **Location → Opening hours** to set the week or add a holiday under **Special days**, and **Location → Ordering** to pause online orders in a rush (the till keeps selling), turn guest checkout off, change the prep estimate, or choose under **Accepting orders** whether online and till orders skip Pending. Checkout follows at once. **Registered tills only** (under Payment and handover) is shared with the Store, so only someone who manages both (a location manager or the admin) can change it. `kstaff` sees both pages read-only, but can pause and reopen online orders.
+Signed in as **kmanager** (with the authenticator code), open **Location → Business** to set the week under **Opening hours** or add a holiday under **Special days**, and **Location → Ordering** to pause online orders in a rush (the till keeps selling), turn guest checkout off, change the prep estimate, or choose under **Accepting orders** whether online and till orders skip Pending. Checkout follows at once. **Registered tills only** (under Payment and handover) is shared with the Store, so only someone who manages both (a location manager or the admin) can change it. `kstaff` sees both pages read-only, but can pause and reopen online orders.
+
+**Sales tax** is a card on the same **Location → Business** page that only the **admin** sees (with the authenticator code). It lists each tax category with the rate charged now, since when, and whether it is **Confirmed**, **Not confirmed** or **Not set** (orders for items in a category with no rate are refused). **Edit** a category to enter the rate as a percent (8.25), tick **Confirmed by our accountant** and add a note. A new rate applies to orders placed from then on; past orders keep the rate they were charged, and the history is kept. Tax is never changed with SQL.
 
 **Card payment** (on the same page) turns on **Pay now** at checkout once Stripe test keys are in `.env.local` and `pnpm payments:dev` has run (restart `pnpm dev`, and keep `pnpm stripe:forward` running). Pay with the test card 4242 4242 4242 4242, any future date and any CVC; 4000 0000 0000 0002 is declined. The order reaches the kitchen screens once paid. On the order page, **Refund** (with a reason and the authenticator code) returns what remains.
 
@@ -79,7 +90,11 @@ Signed in as **kmanager** (with the authenticator code), open **Customers → Cu
 
 ## 8. Staff
 
-Signed in as **admin** (with the authenticator code), open **Administration → Staff** and choose **Invite staff**: a name, a username and a role (for example Cashier, Makola Kitchen). Copy the temporary password shown, which appears only once, and give it to them. At their first sign-in they choose their own password. On their page you add roles or one-off permissions, choose the app that opens after sign-in, **Reset password** (signs them out and gives a new temporary password), **Suspend** or **Reactivate**, and **Deactivate** someone who has left. Only the admin changes staff; `kmanager` sees the Kitchen's staff read-only.
+Signed in as **admin** (with the authenticator code), open **Administration → Staff** and choose **Invite staff**: a first and last name, a username and a role (for example Cashier, Makola Kitchen); email and phone are optional. Copy the temporary password shown, which appears only once, and give it to them. At their first sign-in they choose their own password. On their page you add roles or extra permissions (an extra permission also gives the screen it needs, and the dialog says which), read **What they can do**, choose the app that opens after sign-in, **Reset password** (signs them out and gives a new temporary password), **Reset two-step sign-in** for someone who lost or replaced their phone (shown when they have an authenticator app: it signs them out everywhere, and they set the app up again at their next sign-in; the password stays the same, so after a stolen phone also use **Reset password**; you cannot reset your own, so ask another admin), **Suspend** or **Reactivate**, and **Deactivate** someone who has left. Only the admin changes staff; `kmanager` sees the Kitchen's staff read-only.
+
+**Edit details** on their page keeps their name, email, phone, job title, employment, start date and staff number, which their manager also sees, and their emergency contact, date of birth, home address and private notes, which only the admin sees.
+
+**Your own roles.** Open **Administration → Roles and permissions**. The ready-made roles cannot be changed: open one and choose **Copy role**, or choose **New role**. Tick what the role may do (what a tick needs is ticked with it), name it and choose **Create role**; then give it to people on their Staff page. A later change counts at once for everyone who has the role. To delete a role, first remove it from those people.
 
 ## 9. Reports
 
@@ -90,9 +105,9 @@ Signed in as **kmanager** (with the authenticator code), open **Finance → Repo
 Signed in as **kmanager** (with the authenticator code), open **Customers → Promotions**.
 - **New offer:** a name customers see (for example Lunch deal), % or $ off, and which dishes. The menu and the till show the new price at once.
 - **Promo codes → New code:** a code such as WELCOME5, the saving, and optional limits. Customers type it at checkout; cashiers type it in the till's checkout. An order takes a code or points, not both, and a code is only used when it saves more than the offers.
-- **Menu banners → New banner:** a headline, one line, a wide photo and an optional button to a dish or a category. Up to three are on at once.
+- **Menu banners → New banner:** a headline, one line, a wide photo and an optional button to a dish or a category. Up to three are on at once. To change their order, use **Move up** and **Move down** in a banner's menu.
 
-To start points, open **Customers → Rewards**, turn **Rewards on** and choose the rates. Signed-in customers then earn points when their order is handed over. A customer's points, and **Adjust points**, are on their page under **Customers**. `kstaff` sees promotions read-only.
+To start points, open **Customers → Rewards**, turn **Rewards on** and choose the rates. Signed-in customers then earn points when their order is handed over. A reward can be used with offers but not with a promo code, and points lapse after 12 months without an order. A customer's points, and **Adjust points**, are on their page under **Customers**. `kstaff` sees promotions read-only.
 
 ## 11. Stock
 

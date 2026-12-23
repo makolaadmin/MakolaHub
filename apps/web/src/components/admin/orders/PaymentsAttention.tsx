@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { DivisionCode } from "@makola/config";
 import { Notice } from "@makola/ui";
 import type { PaymentsAttention as Attention } from "@/lib/admin/orders";
 import styles from "./orders.module.css";
@@ -11,7 +12,13 @@ const money = (cents: number) =>
  * or that keep failing, open chargebacks, and a payments job that stopped while card
  * payment is on. Nothing shows when all is well.
  */
-export function PaymentsAttention({ attention }: { attention: readonly Attention[] }) {
+export function PaymentsAttention({
+  attention,
+  division,
+}: {
+  attention: readonly Attention[];
+  division: DivisionCode;
+}) {
   const items = attention.flatMap((a) => a.items);
   const stalled = attention.some((a) => a.job_stalled);
   if (!items.length && !stalled) return null;
@@ -26,7 +33,7 @@ export function PaymentsAttention({ attention }: { attention: readonly Attention
         ) : null}
         {items.map((item) => {
           const order = item.group_id ? (
-            <Link href={`/kitchen/orders/${item.group_id}`}>Order {item.display_number}</Link>
+            <Link href={`/${division}/orders/${item.group_id}`}>Order {item.display_number}</Link>
           ) : (
             `Order ${item.display_number}`
           );

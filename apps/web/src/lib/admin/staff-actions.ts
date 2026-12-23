@@ -4,14 +4,21 @@ import { revalidatePath } from "next/cache";
 import { staffLoginDomain } from "@makola/auth";
 import { readPublicEnv } from "@makola/config";
 import { makolaErrorCode } from "@makola/domain";
-import { createStaffAuthUser, deleteUnusedStaffAuthUser, setStaffPassword } from "@makola/database/admin";
+import {
+  createStaffAuthUser,
+  deleteUnusedStaffAuthUser,
+  removeStaffMfaFactors,
+  setStaffPassword,
+} from "@makola/database/admin";
 import { temporaryPassword } from "@/lib/auth/password";
 import { requireStaff } from "@/lib/auth/staff";
+import { cleanDetails, type DetailsInput } from "./staff";
 
 /**
  * Admin → Staff changes (M3.3, ADR-073). Only the admin manages staff: every call is
  * checked by the database with the admin's own session (platform-wide staff.manage,
- * two-step verification) before the secret key creates an account or sets a password.
+ * two-step verification) before the secret key creates an account, sets a password or
+ * removes an authenticator.
  */
 
 export interface StaffActionResult {
@@ -80,7 +87,8 @@ const cleanRole = (r: RoleInput) => ({
  */
 export async function inviteStaff(input: {
   username: string;
-  displayName: string;
+  /** First and last name; email and phone when given. */
+  details: DetailsInput;
   roles: readonly RoleInput[];
 }): Promise<StaffActionResult> {
   const { client } = await requireStaff();
@@ -88,15 +96,16 @@ export async function inviteStaff(input: {
     .trim()
     .toLowerCase()
     .slice(0, 32);
-  const displayName = String(input.displayName ?? "")
-    .trim()
-    .slice(0, 80);
+  const details = cleanDetails(input.details);
+  if (!details.first_name || !details.last_name) return { ok: false, error: "Give a first and a last name." };
+  const displayName = `${details.first_name} ${details.last_name}`;
   const roles = (Array.isArray(input.roles) ? input.roles : []).slice(0, 10).map(cleanRole);
 
   const check = await client.rpc("check_new_staff", {
     p_username: username,
     p_display_name: displayName,
     p_roles: roles,
+    p_details: details,
   });
   if (check.error) return friendly(check.error.message);
 
@@ -114,6 +123,7 @@ export async function inviteStaff(input: {
     p_username: username,
     p_display_name: displayName,
     p_roles: roles,
+    p_details: details,
   });
   if (error) {
     await deleteUnusedStaffAuthUser(authUserId).catch(() => undefined);
@@ -139,16 +149,40 @@ export async function resetStaffPassword(staffMemberId: string): Promise<StaffAc
   return { ok: true, password };
 }
 
+/**
+ * Removes the employee's authenticator (a lost phone; migration 0061). The database
+ * checks the admin and signs the employee out everywhere first; they set up an
+ * authenticator again at next sign-in. Nobody resets their own.
+ */
+export async function resetStaffMfa(staffMemberId: string): Promise<StaffActionResult> {
+  if (!isId(staffMemberId)) return CHECK;
+  const { client } = await requireStaff();
+  const { data, error } = await client.rpc("begin_staff_mfa_reset", { p_staff_member_id: staffMemberId });
+  if (error) return friendly(error.message);
+  try {
+    await removeStaffMfaFactors(String(data));
+  } catch {
+    refresh(staffMemberId);
+    return {
+      ok: false,
+      error: "They were signed out, but the authenticator could not be removed. Try the reset again.",
+    };
+  }
+  refresh(staffMemberId);
+  return { ok: true };
+}
+
 export async function setStaffStatus(staffMemberId: string, status: "active" | "suspended" | "deactivated") {
   if (!isId(staffMemberId) || !["active", "suspended", "deactivated"].includes(status)) return CHECK;
   return rpc("set_staff_status", { p_staff_member_id: staffMemberId, p_status: status }, staffMemberId);
 }
 
-export async function renameStaff(staffMemberId: string, displayName: string) {
+/** Names, contact, work and personal details (ADR-086): the admin only, their own too. */
+export async function saveStaffDetails(staffMemberId: string, details: DetailsInput) {
   if (!isId(staffMemberId)) return CHECK;
   return rpc(
-    "update_staff_name",
-    { p_staff_member_id: staffMemberId, p_display_name: String(displayName ?? "").slice(0, 80) },
+    "save_staff_details",
+    { p_staff_member_id: staffMemberId, p_details: cleanDetails(details) },
     staffMemberId,
   );
 }
@@ -173,6 +207,27 @@ export async function revokeRole(staffMemberId: string, assignmentId: string) {
   return rpc("revoke_staff_role", { p_assignment_id: assignmentId }, staffMemberId);
 }
 
+/** The end of an "until" date, or null for none. */
+const endOf = (until: string) => (/^\d{4}-\d{2}-\d{2}$/.test(until ?? "") ? `${until}T23:59:59Z` : null);
+
+/** What giving this permission would add beside it, in plain words (ADR-082); null when it cannot be told. */
+export async function permissionNeeds(
+  staffMemberId: string,
+  grant: { permission_key: string; division_id: string | null; location_id: string | null; until: string },
+): Promise<readonly string[] | null> {
+  if (!isId(staffMemberId)) return null;
+  const { client } = await requireStaff();
+  const { data, error } = await client.rpc("extra_permission_needs", {
+    p_staff_member_id: staffMemberId,
+    p_permission_key: String(grant.permission_key ?? "").slice(0, 64),
+    // The generated types mark nullable SQL arguments as non-null.
+    p_division_id: optionalId(grant.division_id) as string,
+    p_location_id: optionalId(grant.location_id) as string,
+    p_expires_at: endOf(grant.until) ?? undefined,
+  });
+  return error ? null : (data as string[]);
+}
+
 export async function grantPermission(
   staffMemberId: string,
   grant: {
@@ -184,7 +239,6 @@ export async function grantPermission(
   },
 ) {
   if (!isId(staffMemberId)) return CHECK;
-  const until = /^\d{4}-\d{2}-\d{2}$/.test(grant.until ?? "") ? `${grant.until}T23:59:59Z` : null;
   return rpc(
     "grant_staff_permission",
     {
@@ -193,7 +247,7 @@ export async function grantPermission(
       p_division_id: optionalId(grant.division_id),
       p_location_id: optionalId(grant.location_id),
       p_reason: String(grant.reason ?? "").slice(0, 300),
-      p_expires_at: until,
+      p_expires_at: endOf(grant.until),
     },
     staffMemberId,
   );
@@ -220,4 +274,35 @@ export async function setDefaultApp(
     },
     staffMemberId,
   );
+}
+
+/** Creates (no id) or changes a role of the admin's own (ADR-082). A change counts at once for everyone who has it. */
+export async function saveRole(input: {
+  id: string | null;
+  name: string;
+  description: string;
+  permissions: readonly string[];
+}): Promise<StaffActionResult & { readonly roleId?: string }> {
+  if (input.id !== null && !isId(input.id)) return CHECK;
+  const { client } = await requireStaff();
+  const { data, error } = await client.rpc("save_role", {
+    p_role_id: input.id as string,
+    p_name: String(input.name ?? "").slice(0, 80),
+    p_description: String(input.description ?? "").slice(0, 300),
+    p_permission_keys: (Array.isArray(input.permissions) ? input.permissions : [])
+      .slice(0, 200)
+      .map((k) => String(k).slice(0, 64)),
+  });
+  if (error) return friendly(error.message);
+  revalidatePath("/roles");
+  refresh();
+  return { ok: true, roleId: String(data) };
+}
+
+/** Deletes a role nobody has; the audit log keeps naming it. */
+export async function deleteRole(roleId: string): Promise<StaffActionResult> {
+  if (!isId(roleId)) return CHECK;
+  const result = await rpc("archive_role", { p_role_id: roleId });
+  revalidatePath("/roles");
+  return result;
 }

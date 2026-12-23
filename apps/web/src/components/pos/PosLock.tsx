@@ -2,10 +2,10 @@
 
 import { useActionState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Lock } from "lucide-react";
-import { Button, Field, Input, Notice } from "@makola/ui";
+import { Button, Field, Input } from "@makola/ui";
 import { unlockRegister, type UnlockState } from "@/lib/pos/actions";
 import { signOutStaff } from "@/lib/auth/staff-actions";
+import { StaffCard } from "@/components/staff/StaffCard";
 import staff from "@/components/staff/staff.module.css";
 import styles from "./register.module.css";
 
@@ -21,36 +21,29 @@ export function PosLock({ name, username, onUnlocked }: { name: string; username
   }, [state, onUnlocked]);
   return (
     <div className={styles.lockOverlay} role="dialog" aria-modal="true" aria-labelledby="pos-lock-title">
-      <div className={staff.card}>
-        <div className={staff.brand}>
-          <p className={staff.eyebrow}>
-            <Lock aria-hidden="true" size={14} /> Register locked
-          </p>
-          <h1 id="pos-lock-title" className={staff.title}>
-            {name}
-          </h1>
-          <p className={staff.lead}>The register locked after 10 idle minutes. Enter your password to continue.</p>
-        </div>
+      <StaffCard
+        appLabel="Makola POS"
+        title={name}
+        titleId="pos-lock-title"
+        lead="Register locked"
+        foot={
+          <form action={signOutStaff}>
+            <Button type="submit" variant="ghost" size="sm">
+              Sign out
+            </Button>
+          </form>
+        }
+      >
         <form action={action} className={staff.form}>
           <input type="hidden" name="username" value={username} autoComplete="username" />
-          <Field label="Password" required error={state.error}>
+          <Field label="Password" error={state.error}>
             <Input name="password" type="password" autoComplete="current-password" autoFocus required />
           </Field>
           <Button type="submit" variant="action" size="lg" fullWidth pending={pending}>
             Unlock
           </Button>
         </form>
-        <form action={signOutStaff} className={staff.footer}>
-          <Button type="submit" variant="ghost">
-            Sign out
-          </Button>
-        </form>
-        {state.error ? (
-          <Notice tone="bad" live className={styles.visuallyHidden}>
-            {state.error}
-          </Notice>
-        ) : null}
-      </div>
+      </StaffCard>
     </div>
   );
 }

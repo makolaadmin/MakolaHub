@@ -1,6 +1,22 @@
 /* Promotions and Rewards in Admin (M3.5, ADR-079): the products page's card, tabs like
    Reports, plain tables, and side panels for editing. */
 
+/* The same title line with a button (Promotions) and without one (Rewards). */
+.head {
+  min-height: 40px;
+}
+
+/* A long list in one tab and a short one in the next: the page's scrollbar comes and
+   goes without moving anything. */
+:root:has(.tabBar) {
+  scrollbar-gutter: stable;
+}
+
+/* The strip kept for the scrollbar continues the grey page; under it, the white top bar. */
+body:has(.tabBar) {
+  background: linear-gradient(var(--a-bg) 64px, var(--a-subtle) 64px) fixed var(--a-subtle);
+}
+
 /* Tabs */
 .tabBar {
   display: flex;
@@ -38,7 +54,6 @@
 
 .tab[aria-selected="true"] {
   color: var(--a-text);
-  font-weight: 700;
 }
 
 .tab[aria-selected="true"]::after {
@@ -64,25 +79,88 @@
   background: var(--a-chip);
   color: var(--a-muted);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Phones: the three tabs fit without sliding. */
+@media (width <= 480px) {
+  .tabCount {
+    display: none;
+  }
+}
+
+/* The same width for "New offer", "New code" and "New banner". */
+.newButton {
+  min-width: 144px;
+}
+
+/* A short list and an empty tab are equally tall. */
+.panel {
+  min-height: 260px;
 }
 
 /* Tables */
-.scroll {
-  overflow-x: auto;
+.table {
+  table-layout: fixed;
 }
 
-.scroll table td {
-  vertical-align: middle;
-}
-
-.scroll tbody tr {
+.table tbody tr {
   cursor: pointer;
+}
+
+.nameCol {
+  width: 36%;
+}
+
+.detail,
+.when {
+  overflow: hidden;
+  color: var(--a-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.when {
+  width: 160px;
+}
+
+.statusCol {
+  width: 168px;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.status input {
+  flex: none;
+}
+
+/* Phones: what it is, its switch and its menu; the panel has the rest. */
+@media (width <= 760px) {
+  .nameCol {
+    width: auto;
+  }
+
+  .detail,
+  .when {
+    display: none;
+  }
+
+  .statusCol {
+    width: 140px;
+  }
 }
 
 .name {
   display: block;
-  font-weight: 700;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .code {
@@ -92,7 +170,6 @@
 
 .sub {
   display: block;
-  max-width: 36ch;
   overflow: hidden;
   color: var(--a-muted);
   font-size: 13px;
@@ -106,14 +183,31 @@
   gap: 12px;
 }
 
+.bannerText {
+  min-width: 0;
+}
+
 .bannerThumb {
-  display: block;
+  display: grid;
   flex: none;
+  place-items: center;
   width: 96px;
   height: 30px;
   overflow: hidden;
   border-radius: 6px;
-  background: var(--a-selected);
+  background: var(--a-chip);
+  color: var(--a-muted);
+}
+
+.bannerThumb svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (width <= 760px) {
+  .bannerThumb {
+    display: none;
+  }
 }
 
 .bannerThumb img {
@@ -129,15 +223,51 @@
 }
 
 /* Panels */
+/* Room under each field for its one-line problem. */
+.fields {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+
+/* The amount, and beside it % or $. */
 .savingRow {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
   gap: 12px;
+}
+
+.onSwitch {
+  gap: 10px;
+  padding: 0;
+}
+
+.limitRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px 12px;
+}
+
+@media (width <= 420px) {
+  .limitRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.footError {
+  flex: 1;
+  align-self: center;
+  margin: 0;
+  color: var(--a-danger);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .dateRow {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 24px 12px;
 }
 
 @media (width <= 520px) {
@@ -165,13 +295,18 @@
   display: flex;
   justify-content: space-between;
   width: 100%;
+  margin-bottom: 8px;
   padding: 0;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .pickCount {
   color: var(--a-muted);
-  font-weight: 500;
+  font-weight: 400;
+}
+
+.pick[data-problem] .pickCount {
+  color: var(--a-danger);
 }
 
 .pickSearch {
@@ -200,9 +335,11 @@
   font: inherit;
 }
 
+/* One height, whether the search finds twenty or none. */
 .pickList {
   display: grid;
-  max-height: 260px;
+  align-content: start;
+  height: 260px;
   overflow-y: auto;
   border: 1px solid var(--a-border);
   border-radius: 8px;
@@ -239,6 +376,12 @@
 }
 
 /* The banner as the menu shows it: 16:5, the photo under a shade, white text. */
+.previewBlock {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
 .previewFrame {
   display: block;
   min-width: 0;
@@ -350,7 +493,7 @@
 }
 
 .photoHint {
-  flex-basis: 100%;
+  margin-left: auto;
   color: var(--a-muted);
   font-size: 13px;
 }
@@ -358,40 +501,60 @@
 /* Rewards */
 .rewards {
   display: grid;
-  gap: 20px;
+  gap: 24px;
   max-width: 760px;
-  padding: 20px;
+  padding: 16px 24px 20px;
+
+  /* White fields and medium labels, as in the side panels. */
+  --ui-field-bg: var(--a-bg);
+  --ui-field-border: var(--a-border-strong);
+  --ui-label-font: 500 14px/20px var(--ui-font);
+  --ui-switch-label-weight: 400;
 }
 
 .rewardFields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 24px 16px;
 }
 
-@media (width <= 720px) {
-  .rewardFields {
-    grid-template-columns: 1fr;
-  }
-}
-
-.rewardSentence {
+/* One line that says what the three numbers give. */
+.rewardSummary {
   display: flex;
+  align-items: center;
   gap: 10px;
+  min-height: 48px;
   margin: 0;
-  padding: 14px 16px;
+  padding: 0 16px;
   border-radius: 10px;
-  background: var(--a-positive-tint);
-  color: var(--a-text);
-  line-height: 1.5;
+  background: var(--a-subtle);
 }
 
-.rewardSentence svg {
+.rewardSummary svg {
   flex: none;
   width: 18px;
   height: 18px;
-  margin-top: 2px;
-  color: var(--a-positive-ink);
+  color: var(--a-muted);
+}
+
+.rewardBack {
+  margin-left: auto;
+  color: var(--a-muted);
+  white-space: nowrap;
+}
+
+.rewardFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 32px;
+  margin: 0 -24px;
+  padding: 20px 24px 0;
+  border-top: 1px solid var(--a-border);
+}
+
+.rewardFoot button {
+  margin-left: auto;
 }
 
 .rewardStats {
@@ -407,12 +570,26 @@
 
 .rewardStats dd {
   margin: 2px 0 0;
-  font-size: 20px;
-  font-weight: 800;
+  font-size: 18px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-.rewardActions {
-  display: flex;
-  justify-content: flex-end;
+@media (width <= 720px) {
+  .rewards {
+    padding: 12px 16px 16px;
+  }
+
+  .rewardFields {
+    grid-template-columns: 1fr;
+  }
+
+  .rewardFoot {
+    margin: 0 -16px;
+    padding: 16px 16px 0;
+  }
+
+  .rewardFoot button {
+    width: 100%;
+  }
 }

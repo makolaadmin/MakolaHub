@@ -27,13 +27,8 @@ export function ProductFilters() {
 
 /** Catalogue items from both divisions. Each card links to its product page (ADR-049). */
 export function ProductGrid({ items }: { items: readonly CatalogueItem[] }) {
-  const { active, term } = useLanding();
-  const query = term.trim().toLowerCase();
-  const visible = items.map(
-    (item) =>
-      (active === "All" || item.division === active) &&
-      (!query || `${item.name}\n${item.description ?? ""}\n${item.division}`.toLowerCase().includes(query)),
-  );
+  const { active } = useLanding();
+  const visible = items.map((item) => active === "All" || item.division === active);
   const shown = visible.filter(Boolean).length;
 
   if (items.length === 0) return <p className={styles.empty}>{productsSection.unavailable}</p>;

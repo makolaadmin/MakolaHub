@@ -27,19 +27,31 @@ import {
   type LocationDetails,
 } from "@/lib/admin/location-details";
 import { saveLocationDetails } from "@/lib/admin/location-details-actions";
+import type { TaxRates } from "@/lib/admin/tax";
 import { deleteSpecialDay, saveHours, saveSpecialDay } from "@/lib/admin/outlet-settings-actions";
+import { SalesTax } from "./SalesTax";
 import styles from "./settings.module.css";
 
 /**
- * Admin → Business (M3.1, ADR-066, ADR-075): the Kitchen's week and special days
+ * Admin → Business (M3.1, ADR-066, ADR-075): a division's week and special days
  * (holidays, early closings) on the left; the location's contact, address and time zone
  * in an aside on the right. One Save for both. The hours need settings.edit at the
- * Kitchen; the details, settings.edit at every outlet of the location (the admin).
+ * outlet; the details, settings.edit at every outlet of the location (the admin).
+ * Sales tax (0060) is the admin's alone: its card is there only when the database
+ * answered with the rates, and each rate is saved in its own dialog.
  */
 
 const DEFAULT_RANGE: TimeRange = { opens_at: "09:00", closes_at: "21:00" };
 
-export function OpeningHours({ settings, details }: { settings: OutletSettings; details: LocationDetails | null }) {
+export function OpeningHours({
+  settings,
+  details,
+  tax = null,
+}: {
+  settings: OutletSettings;
+  details: LocationDetails | null;
+  tax?: TaxRates | null;
+}) {
   const router = useRouter();
   const { flash, region } = useAdminFlash();
   const [pending, start] = useTransition();
@@ -228,6 +240,7 @@ export function OpeningHours({ settings, details }: { settings: OutletSettings; 
               </div>
             </section>
           ) : null}
+          {tax ? <SalesTax tax={tax} flash={flash} /> : null}
         </div>
 
         {details && form ? (

@@ -1,10 +1,13 @@
 import "server-only";
 
 /**
- * Cloudflare Turnstile on customer sign-up and guest checkout (G-5, ADR-077). Built
- * ready and switched off: it is on only when both keys are set, like card payment.
- * The widget runs in Cloudflare's frame; the server checks its token here before it
- * creates an account or a guest order. Signed-in customers and staff never see it.
+ * Cloudflare Turnstile on customer sign-in, sign-up, password reset and guest
+ * checkout (G-5, ADR-077, ADR-081). On only when both keys are set. The widget runs
+ * in Cloudflare's frame; the server checks its token here before it tries a
+ * password, creates an account, sends a reset email or places a guest order.
+ * Signed-in customers and staff never see it: staff sign-in is protected by its own
+ * throttle and by CAPTCHA protection at Supabase Auth, which refuses any sign-in
+ * that does not come from this server (packages/database/src/admin.ts).
  */
 
 const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";

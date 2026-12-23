@@ -8,6 +8,8 @@
  *                               domain has moved to this platform (DOMAIN §7)
  *   --expect-version <commit>   also fail unless every host serves that commit (the
  *                               Deploy workflow: the new deployment really is live)
+ *   --expect-turnstile          also fail unless every host reports Turnstile on (its
+ *                               two keys are set in the hosting environment, ADR-081)
  *
  * Calls `/api/health` on the five hosts of each root over HTTPS and fails (exit 1)
  * unless every host answers 200 with `status: "ok"`, its own app id and `jobs` not
@@ -19,10 +21,12 @@ const roots = [];
 const args = process.argv.slice(2);
 let expectVersion = "";
 let skipLanding = false;
+let expectTurnstile = false;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--root" && args[i + 1]) roots.push(args[++i]);
   else if (args[i] === "--expect-version" && args[i + 1]) expectVersion = args[++i].slice(0, 12);
   else if (args[i] === "--skip-landing") skipLanding = true;
+  else if (args[i] === "--expect-turnstile") expectTurnstile = true;
 }
 for (const value of (process.env.MAKOLA_UPTIME_ROOTS ?? "").split(/[\s,]+/)) if (value) roots.push(value);
 if (roots.length === 0) {
@@ -54,6 +58,12 @@ async function check(root, app, subdomain) {
     }
     if (expectVersion && body.version !== expectVersion) {
       return { ok: false, line: `${url}: serves ${body.version}, expected ${expectVersion}` };
+    }
+    if (expectTurnstile && body.turnstile !== "on") {
+      return {
+        ok: false,
+        line: `${url}: Turnstile is off (set NEXT_PUBLIC_TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY)`,
+      };
     }
     return { ok: true, line: `${url}: ok, ${body.live ? "live" : "holding page"}, ${body.version} (${ms} ms)` };
   } catch (error) {

@@ -2,7 +2,7 @@
 
 Written for: the owner and whoever runs the platform day to day. Everything here can be done from the Supabase, Vercel and Cloudflare dashboards, a terminal in this repository, and the location itself. Engineering details are in [ADR-077](DECISIONS.md) and [SECURITY_AND_PERMISSIONS.md](SECURITY_AND_PERMISSIONS.md).
 
-**Status (2026-12-21).** The software side of M3.8 is built and tested locally. The launch gates that need the owner's accounts, people or premises are open. They are listed in §1 with what each one needs.
+**Status (2026-12-22).** The software side of M3.8 is built and tested locally, and the pre-deployment audit and its follow-up are done (ADR-081). The launch gates that need the owner's accounts, people or premises are open. They are listed in §1 with what each one needs. The deployment itself is one numbered path in [DOMAIN_AND_ENVIRONMENT_SETUP.md §7](DOMAIN_AND_ENVIRONMENT_SETUP.md#7-deployment-guide-from-no-accounts-to-live-and-checked).
 
 **On launch day itself**, use the one-page checklist [LAUNCH_DAY.md](LAUNCH_DAY.md).
 
@@ -20,15 +20,15 @@ Contents:
 
 ## 1. Launch gates: where each one stands
 
-The gates are defined in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#launch-gates-k1). The Kitchen does not take real orders until every one is green.
+The gates are defined in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#launch-gates-k1). No real orders are taken until every one is green. **Since 2026-12-22 the Kitchen and the Store launch together (ADR-083):** the gates cover both, and Phase 5 (M5.1 to M5.7) must be done first. G-6, G-7 and G-10 include the Store's managers, a mixed food and grocery order, and the Store's staff.
 
 | Gate | What it needs | Status | Who |
 |---|---|---|---|
-| **G-1** Tax | The accountant confirms the Houston sales tax rate, what is taxable (prepared food, drinks, the delivery fee) and the rounding (Q-04). The seeded rate is a placeholder. There is no Admin screen for tax yet: the engineer enters the confirmed rate in `public.tax_rates` with a migration, and the order core applies it to every order | **Open** | Owner and accountant; engineer enters it |
+| **G-1** Tax | The Houston sales tax rate, what is taxable (prepared food, drinks, the delivery fee) and the rounding (Q-04). The order core applies the stored rate to every order | **Met for the Kitchen (2026-12-22):** the owner confirmed 8.25% on prepared food, and the production seed loads it marked confirmed. **Open for the Store:** the grocery categories are unconfirmed, and must be confirmed before the joint launch. A rate is checked, changed or confirmed in Admin → Location → Business → Sales tax (admin only, with the authenticator code); history is kept | Owner; check the screen after the first sign-in (DOMAIN §7.10 step 43) |
 | **G-2** Tests green | Every pgTAP, unit and end-to-end suite green on `main` | Green locally (2026-12-21); needs the repository on GitHub so CI runs (R-32) | Owner pushes; CI runs |
-| **G-3** Restore drill | The drill in §3, on staging, within 14 days of launch | **Open**: needs the staging project (M1.9 step 4) | Owner, or the engineer with the owner's access |
-| **G-4** Email | Custom SMTP set up; a confirmation and a "ready" email arrive in real inboxes (Q-39) | **Open**: needs the SMTP account (M1.9 step 11) | Owner |
-| **G-5** Rate limits and bots | Sign-in, sign-up, password reset and pairing limits hold under parallel bursts; bot protection ready | **Green locally**: `pnpm load:rate-limits` passes (§8). Turnstile is built and off (§7). Re-run the load test against staging once | Engineer |
+| **G-3** Restore drill | The drill in §3, on staging, within 14 days of launch | **Open**: needs the staging project (DOMAIN §7.3) | Owner, or the engineer with the owner's access |
+| **G-4** Email | Custom SMTP set up; a confirmation and a "ready" email arrive in real inboxes (Q-39) | **Open.** Provider chosen (owner, 2026-12-22): the business's Google Workspace, port 465, with an app password, sending as `orders@makolamarketplace.com`. Still to do: the alias and the app password, Google added to the domain's SPF record, and DKIM turned on (DOMAIN §7.4 steps 10 and 11, §7.7 step 27). Without SPF and DKIM many emails would land in spam (R-73) | Owner |
+| **G-5** Rate limits and bots | Sign-in, sign-up, password reset and pairing limits hold under parallel bursts; bot protection ready | **Green locally**: `pnpm load:rate-limits` passes (§8). Turnstile is on for launch, with CAPTCHA protection at Supabase Auth (§7, ADR-081); the widget and its two keys are still to be created (DOMAIN §7.4 step 12). Re-run the load test against staging once | Engineer |
 | **G-6** MFA | Every account with Manager, Location manager or Admin has enrolled an authenticator app | **Open**: the real accounts are created at launch (M3.9) | Each manager, checked by the owner |
 | **G-7** Walkthrough | The owner places, prepares, hands over and refunds orders end to end ([PROJECT_MASTER §9](PROJECT_MASTER.md)) | **Open** | Owner |
 | **G-8** Rollback | The rollback in §4 rehearsed once on staging | **Open**: needs staging | Engineer with the owner |
@@ -39,7 +39,7 @@ The gates are defined in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#l
 
 ## 2. Uptime monitor (Q-38)
 
-**Decision (owner, 2026-12-21): a free external monitor**, in addition to the GitHub `Uptime` workflow that already runs every 15 minutes once the repository is on GitHub (`scripts/check-uptime.mjs`). The external monitor checks from outside GitHub and sends a text or email within minutes.
+**Decision (owner, 2026-12-21): a free external monitor**, in addition to the GitHub `Uptime` workflow that runs every two hours once the repository is on GitHub, to stay inside a Free plan's Actions minutes (`scripts/check-uptime.mjs`). The external monitor checks from outside GitHub and sends a text or email within minutes.
 
 **What to monitor.** Each host answers `/api/health`:
 
@@ -47,16 +47,19 @@ The gates are defined in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#l
 |---|---|
 | `https://makolamarketplace.com/api/health` | The main site |
 | `https://kitchen.makolamarketplace.com/api/health` | Online ordering |
+| `https://store.makolamarketplace.com/api/health` | Groceries (from the joint launch, ADR-083) |
 | `https://admin.makolamarketplace.com/api/health` | Admin and the KDS |
 | `https://pos.makolamarketplace.com/api/health` | The till |
 
 The answer holds no personal data:
 
 ```json
-{ "status": "ok", "app": "kitchen", "live": true, "env": "production", "version": "…", "database": "ok", "jobs": "ok" }
+{ "status": "ok", "app": "kitchen", "live": true, "env": "production", "database": "ok", "server": "ok", "jobs": "ok", "turnstile": "on", "version": "…" }
 ```
 
-- `status` is `ok`, or `down` with HTTP **503** when the database does not answer within 4 seconds.
+- `status` is `ok`, or `down` with HTTP **503** when the database does not answer within 4 seconds, or when `server` is `down`.
+- `server` is `down` when the server's secret key is missing or refused. The menu still loads, but nobody can sign in.
+- `turnstile` is `on` when both Turnstile keys are set. The deploy check expects `on`.
 - `jobs` is `late` when a scheduled job that runs every minute has not succeeded for 5 minutes, or when an email has waited more than 15 minutes to be sent. Late jobs mean, for example, that unpaid orders are not cancelled and "ready" emails are not going out. The site itself still works, so the HTTP code stays 200.
 
 **Setting it up (about 10 minutes, UptimeRobot or Better Stack free plan).**
@@ -90,7 +93,7 @@ Production uses Supabase's paid plan with point-in-time recovery (Q-38). Backups
 5. Write in the launch log: the date, the restore time chosen, how long the restore took, and the counts.
 6. Delete the restored project.
 
-**What a restore does not bring back:** files outside the database (product photos live in Supabase Storage and are backed up with the project), Vault secrets (re-create `payments_sweep_url`, `payments_sweep_secret` and the email job's secrets, DOMAIN §7.7 step 14), and anything in Stripe (Stripe keeps its own records; after a real restore, compare the day's payments in Stripe with `public.payments`).
+**What a restore does not bring back:** files outside the database (product photos live in Supabase Storage and are backed up with the project), Vault secrets (re-create `payments_sweep_url`, `payments_sweep_secret` and the email job's secrets, which the next `Deploy` run writes again; DOMAIN §4.3 and §7.13), and anything in Stripe (Stripe keeps its own records; after a real restore, compare the day's payments in Stripe with `public.payments`).
 
 **Cloud sync is not a backup.** Even after Phase L, the site server's copy does not replace these backups.
 
@@ -115,9 +118,11 @@ If data was damaged, restore to a new project (§3) at a time before the change 
 
 ## 5. Privacy notice and terms: what the platform collects
 
-**Owner decision (2026-12-21): the owner supplies the text.** The pages exist at `/privacy` and `/terms` on the main site, linked from its footer, the sign-up page and checkout. Until the text is in, they say "This page is being written" and ask search engines not to index them. To publish, paste the text into `apps/web/src/content/legal.ts` (instructions at the top of that file) and deploy.
+**Owner decision (2026-12-22): a starter draft, then the owner's approval.** (On 2026-12-21 the owner was to supply the text.) Both pages now hold a plain-language draft based on what the platform really does: `/privacy` and `/terms` on the main site, linked from its footer, the sign-up page and checkout. Each page says "This page is being written. The text below is a draft and may change before it is final" and asks search engines not to index it. **Still a launch gate:** the owner, and then a lawyer, reviews the text. To publish, correct the text in `apps/web/src/content/legal.ts`, set `updated` to the approval date, set `placeholder` to false, and deploy (instructions at the top of that file).
 
-Have a lawyer review both before launch. These are the facts the privacy notice must cover:
+Points the draft leaves for the owner to confirm: the legal entity's name; a contact for privacy requests (the draft gives the restaurant's address and phone, no email); how long orders are kept; the refund when the restaurant cancels a paid order, and the stance on uncollected orders; the allergen wording; the limitation of liability; a minimum age for ordering.
+
+Have a lawyer review both before launch. These are the facts the privacy notice must cover; the draft follows them. Keep the two in step:
 
 **From customers:**
 - **Account:** first and last name, email, password (stored only as a one-way hash by Supabase Auth). Optionally Google sign-in (off at launch), which shares name and email from Google.
@@ -125,7 +130,7 @@ Have a lawyer review both before launch. These are the facts the privacy notice 
 - **Orders:** items, notes, pickup time, totals, status history, and which outlet prepared them. Kept for the business's records (tax law sets the minimum; the owner decides the maximum).
 - **Payments:** card payments go to Stripe on Stripe's own form. Makola stores the payment status, amount, Stripe's reference, and the card brand and last 4 digits. Makola never sees or stores the card number.
 - **Staff notes** about a customer (for example allergies), visible to staff in every division.
-- **Emails sent:** order confirmations, "ready for pickup", cancellations and refunds, and account emails (confirm address, reset password). No marketing email is sent.
+- **Emails sent:** order confirmations, "ready for pickup", cancellations and refunds, and account emails (confirm address, reset password). No marketing email is sent. The record of a sent email is deleted after 90 days.
 - **Security records:** sign-in attempts are kept for one day, with the email and network address stored only as one-way hashes, to stop password guessing. Admin actions are recorded in an audit log with a hashed network address.
 - **Error reports** (Sentry, when on): technical details of errors, with names, emails, phones and addresses removed before sending.
 
@@ -138,11 +143,12 @@ Have a lawyer review both before launch. These are the facts the privacy notice 
 | `mk-orders` | A guest's own order links, so the order page needs no token in its address (HttpOnly) | 30 days |
 | `mk-cust-code-verifier`, `mk-oauth-next` | Used only during Google sign-in | Minutes |
 | `makola:kitchen-favorites` (local storage) | Dishes the customer saved | Until cleared |
-| Turnstile (when on) | Cloudflare's check that the visitor is not a bot, on sign-up and guest checkout | Per Cloudflare's policy |
+| Turnstile | Cloudflare's check that the visitor is not a bot, on sign-in, sign-up, password reset and guest checkout (on for launch, ADR-081) | Per Cloudflare's policy |
+| Google Maps | The map window on the main site. It loads from www.google.com only when the visitor opens it; Google then sees their IP address and may set its own cookies | Per Google's policy |
 
 Staff screens and paired devices use their own cookies (`mk-staff`, `mk-staffx`, `mk-device`, `mk-admin-division`) and one local setting (`makola.orders.sound`); none concern customers.
 
-**Service providers (processors):** Supabase (database, sign-in; US region), Vercel (hosting), Stripe (card payments, when on), the SMTP provider (email, Q-39), Cloudflare (DNS; Turnstile when on), Sentry (error reports, when on), Google (sign-in, when on).
+**Service providers (processors):** Supabase (database, sign-in; US region), Vercel (hosting), Stripe (card payments, when on), Google Workspace (email, Q-39), Cloudflare (DNS and Turnstile), Sentry (error reports, when on), Google (sign-in, when on; the map, when a visitor opens it).
 
 **Not collected:** precise location, advertising identifiers, analytics or tracking cookies.
 
@@ -179,14 +185,18 @@ Staff screens and paired devices use their own cookies (`mk-staff`, `mk-staffx`,
 
 ## 7. Bot protection (Turnstile)
 
-**Owner decision (2026-12-21): throttle now, Turnstile built and off.** Sign-in, sign-up and password reset are already limited per email and per network address (ADR-077). Cloudflare Turnstile is a free check on **sign-up** and **guest checkout** that most people never notice. It is ready but switched off, because it adds a third party to those pages.
+**Owner decision (2026-12-22): Turnstile is on for launch** (ADR-081; on 2026-12-21 it was built and left off). Two things work together:
 
-**Turn it on** if fake sign-ups or fake guest orders appear:
-1. Cloudflare dashboard → Turnstile → Add site: the domains `kitchen.makolamarketplace.com` and `store.makolamarketplace.com`; widget mode *Managed*.
-2. In Vercel (Production): set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (the site key) and `TURNSTILE_SECRET_KEY` (the secret key). Both are needed; with only one, it stays off.
-3. Redeploy. Sign up once with a test address to check.
+- **The check customers meet.** Cloudflare Turnstile runs on customer **sign-in**, **sign-up**, **password reset** and **guest checkout**. Most people never notice it. Staff sign-in and the till have no check of this kind: a till must not depend on Cloudflare, and staff sign-in has its own limits and the authenticator code.
+- **The lock behind it.** Supabase Auth has CAPTCHA protection on. It refuses a sign-in, sign-up or reset that does not come from the app's server, so a script cannot skip the app's limits by talking to Supabase directly. The limits per email and per network address (ADR-077) stay.
 
-To turn it off again, remove either variable and redeploy.
+**Setting it up** is part of the deployment: one widget for `makolamarketplace.com` (DOMAIN §7.4 step 12), its two keys in Vercel (step 18) and the secret key as a GitHub secret (step 24). `/api/health` shows `"turnstile":"on"`, and the deploy check fails if it is off.
+
+**If customers report "We could not check that you are not a robot":** one customer, ask them to reload or try another browser. Everyone, the two keys in Vercel do not belong to the same widget (DOMAIN §10).
+
+**What it does not cover:** a guest order sent straight to the database by a script (R-66). The fast switch for fake guest orders is Admin → Location → Ordering → guest checkout off.
+
+**Turning it off in an emergency:** remove either Turnstile variable in Vercel and redeploy (the check customers meet goes away; the `Deploy` run then ends with "Turnstile is off" at its last step, after the new version is already live), and turn off "Enable Captcha protection" in Supabase → Authentication → Attack Protection only if sign-in itself fails with a captcha error. Tell the developer: the next `Deploy` run turns the Supabase setting on again.
 
 ---
 
@@ -203,4 +213,4 @@ From a terminal in this repository, against the local stack (`pnpm db:start`, `p
 | `pnpm exec playwright test` | End-to-end, including the `security` project (headers and no CSP violation on any page) and the `a11y` project (axe on the main screens) |
 | `pnpm audit --prod` | Known vulnerabilities in dependencies |
 
-**Against staging** (once it exists): `MAKOLA_E2E_ROOT=staging.makolamarketplace.com MAKOLA_E2E_SCHEME=https pnpm test:deployed`, then the browser checks in [DOMAIN §7.6](DOMAIN_AND_ENVIRONMENT_SETUP.md#76-go-live-order-m19-and-the-kitchen-launch) step 3.
+**Against staging** (once it exists): `MAKOLA_E2E_ROOT=staging.makolamarketplace.com MAKOLA_E2E_SCHEME=https pnpm test:deployed`, then the browser checks in [DOMAIN §7.8](DOMAIN_AND_ENVIRONMENT_SETUP.md#78-staging) step 34.

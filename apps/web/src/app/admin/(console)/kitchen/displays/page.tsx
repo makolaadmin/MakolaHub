@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { forbidden } from "next/navigation";
 import { getAppUrl } from "@makola/config";
 import { AdminShell } from "@/components/admin/AdminShell";
 import type { DeviceRow } from "@/components/admin/devices/DevicesManager";
 import { KitchenDisplays, type KitchenSettings } from "@/components/admin/kitchen-displays/KitchenDisplays";
-import { requireWorkspace } from "@/lib/auth/staff";
+import { getMyWorkspaces, requireWorkspace } from "@/lib/auth/staff";
 
 interface AccessOutlet {
   readonly location_id: string;
@@ -21,6 +22,9 @@ export const metadata: Metadata = { title: "Kitchen displays · Makola Admin" };
  */
 export default async function KitchenDisplaysPage() {
   const { context, instances } = await requireWorkspace("admin.location");
+  // The Store's own staff have no kitchen screens (M5.1). A location manager without a division has both.
+  const mine = (await getMyWorkspaces()).map((w) => w.key);
+  if (mine.includes("admin.store") && !mine.includes("admin.kitchen")) forbidden();
   const locationId = instances[0]!.location_id!;
   const db = context.client;
 

@@ -259,7 +259,8 @@ CREATE TYPE "public"."origin_app" AS ENUM (
     'kitchen',
     'store',
     'pos',
-    'integration'
+    'integration',
+    'landing'
 );
 
 
@@ -893,6 +894,27 @@ $$;
 ALTER FUNCTION "api"."archive_promotion"("p_kind" "text", "p_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."archive_role"("p_role_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  r public.roles;
+begin
+  perform private.require_staff_admin();
+  r := private.custom_role(p_role_id);
+  if exists (select 1 from public.staff_role_assignments a where a.role_id = r.id and a.revoked_at is null) then
+    raise exception 'MAKOLA_INVALID_INPUT: people still have this role; remove it from them first' using errcode = 'P0001';
+  end if;
+  update public.roles set archived_at = now() where id = r.id;
+  perform private.audit('role.archived', 'role', r.id, jsonb_build_object('name', r.name), null);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."archive_role"("p_role_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."assign_staff_role"("p_staff_member_id" "uuid", "p_role_key" "text", "p_division_id" "uuid" DEFAULT NULL::"uuid", "p_location_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1040,6 +1062,29 @@ $_$;
 ALTER FUNCTION "api"."audit_log"("p" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."begin_staff_mfa_reset"("p_staff_member_id" "uuid") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.staff_members;
+begin
+  perform private.require_staff_admin();
+  v := private.staff_target(p_staff_member_id);
+  if v.status not in ('active', 'invited') then
+    raise exception 'MAKOLA_INVALID_INPUT: reactivate the account before resetting its two-step sign-in'
+      using errcode = 'P0001';
+  end if;
+  perform private.end_staff_sessions(v.id, 'revoked');
+  perform private.audit('staff.mfa_reset', 'staff_member', v.id, null, null);
+  return v.auth_user_id;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."begin_staff_mfa_reset"("p_staff_member_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."begin_staff_password_reset"("p_staff_member_id" "uuid") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1158,18 +1203,19 @@ $$;
 ALTER FUNCTION "api"."card_payments_offered"("p_division_code" "text") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "api"."check_new_staff"("p_username" "text", "p_display_name" "text", "p_roles" "jsonb") RETURNS "void"
+CREATE OR REPLACE FUNCTION "api"."check_new_staff"("p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "void"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
 begin
   perform private.require_staff_admin();
   perform private.check_new_staff_fields(lower(btrim(coalesce(p_username, ''))), p_display_name, p_roles);
+  perform private.clean_staff_details(p_details);
 end;
 $$;
 
 
-ALTER FUNCTION "api"."check_new_staff"("p_username" "text", "p_display_name" "text", "p_roles" "jsonb") OWNER TO "postgres";
+ALTER FUNCTION "api"."check_new_staff"("p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."claim_notifications"("p_limit" integer DEFAULT 20) RETURNS "jsonb"
@@ -1512,7 +1558,7 @@ $$;
 ALTER FUNCTION "api"."create_first_admin"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb") RETURNS "uuid"
+CREATE OR REPLACE FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -1534,19 +1580,21 @@ begin
 
   insert into public.staff_members (id, auth_user_id, username, display_name, status, must_change_password)
   values (p_staff_member_id, p_auth_user_id, v_username, btrim(p_display_name), 'invited', true);
+  perform private.put_staff_details(p_staff_member_id, private.clean_staff_details(p_details));
   for v_role in select * from jsonb_array_elements(p_roles) loop
     perform private.add_staff_role(p_staff_member_id, v_role ->> 'role_key',
                                    nullif(v_role ->> 'division_id', '')::uuid,
                                    nullif(v_role ->> 'location_id', '')::uuid);
   end loop;
   perform private.audit('staff.invited', 'staff_member', p_staff_member_id, null,
-                        jsonb_build_object('username', v_username, 'display_name', btrim(p_display_name)));
+                        jsonb_build_object('username', v_username, 'display_name',
+                          (select display_name from public.staff_members where id = p_staff_member_id)));
   return p_staff_member_id;
 end;
 $$;
 
 
-ALTER FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb") OWNER TO "postgres";
+ALTER FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."create_workspace_handoff"("p_workspace_key" "text", "p_division_id" "uuid" DEFAULT NULL::"uuid", "p_location_id" "uuid" DEFAULT NULL::"uuid") RETURNS "jsonb"
@@ -1954,6 +2002,27 @@ $$;
 ALTER FUNCTION "api"."expire_card_payment"("p_payment_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."extra_permission_needs"("p_staff_member_id" "uuid", "p_permission_key" "text", "p_division_id" "uuid", "p_location_id" "uuid", "p_expires_at" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS "text"[]
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform private.require_staff_admin();
+  return (
+    select coalesce(array_agg(p.label order by cardinality(p.apps), p.label), '{}')
+    from public.permissions p
+    where p.key <> p_permission_key
+      and p.key = any (private.with_needed_permissions(
+        array[p_permission_key],
+        private.staff_holds_at(p_staff_member_id, p_division_id, p_location_id, p_expires_at)))
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "api"."extra_permission_needs"("p_staff_member_id" "uuid", "p_permission_key" "text", "p_division_id" "uuid", "p_location_id" "uuid", "p_expires_at" timestamp with time zone) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."first_admin_needed"() RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -2006,6 +2075,9 @@ begin
   if p.key is null then
     raise exception 'MAKOLA_INVALID_INPUT: unknown permission' using errcode = 'P0001';
   end if;
+  if p.admin_only then
+    raise exception 'MAKOLA_INVALID_INPUT: only the admin role has that permission' using errcode = 'P0001';
+  end if;
   if char_length(v_reason) not between 1 and 300 then
     raise exception 'MAKOLA_INVALID_INPUT: give a reason of up to 300 characters' using errcode = 'P0001';
   end if;
@@ -2031,6 +2103,7 @@ begin
                                            'location_id', p_location_id, 'reason', v_reason,
                                            'expires_at', p_expires_at),
                         p_division_id, p_location_id);
+  perform private.add_companion_grants(v_id);
   return v_id;
 end;
 $$;
@@ -4438,6 +4511,8 @@ CREATE OR REPLACE FUNCTION "api"."revoke_staff_permission"("p_grant_id" "uuid") 
     AS $$
 declare
   g public.staff_permission_grants;
+  x public.staff_permission_grants;
+  v_gone text[] := '{}'::text[];
 begin
   perform private.require_staff_admin();
   select * into g from public.staff_permission_grants where id = p_grant_id and revoked_at is null;
@@ -4445,10 +4520,25 @@ begin
     raise exception 'MAKOLA_NOT_FOUND: no such permission' using errcode = 'P0001';
   end if;
   perform private.staff_target(g.staff_member_id);
-  update public.staff_permission_grants set revoked_at = now(), revoked_by = private.my_staff_id() where id = g.id;
-  perform private.audit('staff.permission_revoked', 'staff_member', g.staff_member_id,
-                        jsonb_build_object('grant_id', g.id, 'permission', g.permission_key), null,
-                        g.division_id, g.location_id);
+  for x in
+    update public.staff_permission_grants set revoked_at = now(), revoked_by = private.my_staff_id()
+    where (id = g.id or added_with = g.id) and revoked_at is null
+    returning *
+  loop
+    v_gone := v_gone || x.permission_key;
+    perform private.audit('staff.permission_revoked', 'staff_member', x.staff_member_id,
+                          jsonb_build_object('grant_id', x.id, 'permission', x.permission_key), null,
+                          x.division_id, x.location_id);
+  end loop;
+  -- Another extra permission may have been relying on one of them: it gets its own.
+  for x in
+    select * from public.staff_permission_grants
+    where staff_member_id = g.staff_member_id and revoked_at is null and added_with is null
+      and (expires_at is null or expires_at > now())
+    order by created_at, id
+  loop
+    perform private.add_companion_grants(x.id, v_gone);
+  end loop;
 end;
 $$;
 
@@ -6099,6 +6189,96 @@ $_$;
 ALTER FUNCTION "api"."save_reward_program"("p_division_id" "uuid", "p" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."save_role"("p_role_id" "uuid", "p_name" "text", "p_description" "text", "p_permission_keys" "text"[]) RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  r public.roles;
+  v_name text := regexp_replace(btrim(coalesce(p_name, '')), '\s+', ' ', 'g');
+  v_description text := nullif(btrim(coalesce(p_description, '')), '');
+  v_keys text[];
+  v_before text[];
+  v_scope public.role_scope;
+  v_base text;
+  v_key text;
+  v_n integer := 1;
+begin
+  perform private.require_staff_admin();
+  if p_role_id is not null then
+    r := private.custom_role(p_role_id);
+  end if;
+  if char_length(v_name) not between 1 and 80 then
+    raise exception 'MAKOLA_INVALID_INPUT: a role name has 1 to 80 characters' using errcode = 'P0001';
+  end if;
+  if char_length(v_description) > 300 then
+    raise exception 'MAKOLA_INVALID_INPUT: a description has up to 300 characters' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.roles x where lower(x.name) = lower(v_name) and x.archived_at is null
+                                            and x.id is distinct from p_role_id) then
+    raise exception 'MAKOLA_INVALID_INPUT: another role has that name' using errcode = 'P0001';
+  end if;
+  if coalesce(cardinality(p_permission_keys), 0) = 0 then
+    raise exception 'MAKOLA_INVALID_INPUT: choose at least one permission' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from unnest(p_permission_keys) k
+             where not exists (select 1 from public.permissions p where p.key = k)) then
+    raise exception 'MAKOLA_INVALID_INPUT: unknown permission' using errcode = 'P0001';
+  end if;
+  v_keys := private.with_needed_permissions(p_permission_keys);
+  if exists (select 1 from public.permissions p where p.key = any (v_keys) and p.admin_only) then
+    raise exception 'MAKOLA_INVALID_INPUT: only the admin role has that permission' using errcode = 'P0001';
+  end if;
+  -- A permission that covers every division counts only without one, so the role takes none.
+  v_scope := case when exists (select 1 from public.permissions p where p.key = any (v_keys) and p.cross_division)
+                  then 'platform'::public.role_scope else 'any'::public.role_scope end;
+
+  if p_role_id is null then
+    v_base := left(btrim(regexp_replace(lower(v_name), '[^a-z0-9]+', '_', 'g'), '_'), 32);
+    if v_base !~ '^[a-z]' or v_base = 'none' then
+      v_base := left('role_' || v_base, 32);
+    end if;
+    v_key := v_base;
+    while exists (select 1 from public.roles where key = v_key) loop
+      v_n := v_n + 1;
+      v_key := v_base || '_' || v_n;
+    end loop;
+    insert into public.roles (key, name, description, scope, is_system)
+    values (v_key, v_name, v_description, v_scope, false)
+    returning * into r;
+    insert into public.role_permissions (role_id, permission_key) select r.id, k from unnest(v_keys) k;
+    perform private.audit('role.created', 'role', r.id, null, jsonb_build_object(
+      'name', v_name, 'description', v_description, 'permissions', (select jsonb_agg(k order by k) from unnest(v_keys) k)));
+    return r.id;
+  end if;
+
+  if v_scope = 'platform' and exists (select 1 from public.staff_role_assignments a
+                                      where a.role_id = r.id and a.revoked_at is null and a.division_id is not null) then
+    raise exception 'MAKOLA_INVALID_INPUT: someone has this role in one division, and "See whole orders across divisions" covers them all'
+      using errcode = 'P0001';
+  end if;
+  select coalesce(array_agg(permission_key order by permission_key), '{}') into v_before
+  from public.role_permissions where role_id = r.id;
+  if r.name = v_name and r.description is not distinct from v_description
+     and v_before <@ v_keys and v_keys <@ v_before then
+    return r.id;
+  end if;
+  update public.roles set name = v_name, description = v_description, scope = v_scope where id = r.id;
+  delete from public.role_permissions where role_id = r.id and permission_key <> all (v_keys);
+  insert into public.role_permissions (role_id, permission_key)
+  select r.id, k from unnest(v_keys) k where k <> all (v_before);
+  perform private.audit('role.updated', 'role', r.id,
+    jsonb_build_object('name', r.name, 'description', r.description, 'permissions', to_jsonb(v_before)),
+    jsonb_build_object('name', v_name, 'description', v_description,
+                       'permissions', (select jsonb_agg(k order by k) from unnest(v_keys) k)));
+  return r.id;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."save_role"("p_role_id" "uuid", "p_name" "text", "p_description" "text", "p_permission_keys" "text"[]) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."save_special_day"("p_division_location_id" "uuid", "p_date" "date", "p_closed" boolean, "p_hours" "jsonb", "p_note" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -6147,6 +6327,38 @@ $$;
 
 
 ALTER FUNCTION "api"."save_special_day"("p_division_location_id" "uuid", "p_date" "date", "p_closed" boolean, "p_hours" "jsonb", "p_note" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."save_staff_details"("p_staff_member_id" "uuid", "p_details" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.staff_members;
+  v_name text;
+  v_changed text[];
+begin
+  perform private.require_staff_admin();
+  select * into v from public.staff_members where id = p_staff_member_id for update;
+  if v.id is null then
+    raise exception 'MAKOLA_NOT_FOUND: no such staff member' using errcode = 'P0001';
+  end if;
+  v_changed := private.put_staff_details(v.id, private.clean_staff_details(p_details));
+  select display_name into v_name from public.staff_members where id = v.id;
+  if v_name <> v.display_name then
+    perform private.audit('staff.renamed', 'staff_member', v.id, jsonb_build_object('display_name', v.display_name),
+                          jsonb_build_object('display_name', v_name));
+  end if;
+  v_changed := array_remove(array_remove(v_changed, 'first_name'), 'last_name');
+  if cardinality(v_changed) > 0 then
+    perform private.audit('staff.details_changed', 'staff_member', v.id, null,
+                          jsonb_build_object('changed', replace(array_to_string(v_changed, ', '), '_', ' ')));
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."save_staff_details"("p_staff_member_id" "uuid", "p_details" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."save_till_registration"("p_location_id" "uuid", "p_required" boolean) RETURNS "void"
@@ -6483,6 +6695,80 @@ $$;
 ALTER FUNCTION "api"."set_staff_status"("p_staff_member_id" "uuid", "p_status" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."set_tax_rate"("p_tax_category_id" "uuid", "p_rate_bps" integer, "p_confirmed" boolean, "p_note" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_location uuid;
+  c public.tax_categories;
+  cur public.tax_rates;
+  v_note text := nullif(btrim(p_note), '');
+  v_now timestamptz := now();
+  v_until timestamptz;
+  v_id uuid;
+  v_before jsonb;
+  v_after jsonb;
+begin
+  perform private.require_tax_admin();
+  if p_rate_bps is null or p_rate_bps < 0 or p_rate_bps > 10000 then
+    raise exception 'MAKOLA_INVALID_INPUT: enter a rate from 0%% to 100%%' using errcode = 'P0001';
+  end if;
+  if p_confirmed is null then
+    raise exception 'MAKOLA_INVALID_INPUT: say whether the rate is confirmed' using errcode = 'P0001';
+  end if;
+  if char_length(v_note) > 300 then
+    raise exception 'MAKOLA_INVALID_INPUT: keep the note to 300 characters' using errcode = 'P0001';
+  end if;
+  v_location := private.tax_location_id();
+  -- The category row is the lock: two changes to one category wait for each other.
+  select * into c from public.tax_categories where id = p_tax_category_id for update;
+  if c.id is null or v_location is null then
+    raise exception 'MAKOLA_NOT_FOUND: no such tax category' using errcode = 'P0001';
+  end if;
+
+  select * into cur from public.tax_rates tr
+  where tr.location_id = v_location and tr.tax_category_id = c.id and tr.effective @> v_now;
+  v_after := jsonb_build_object('tax_category', c.code, 'rate_bps', p_rate_bps, 'is_confirmed', p_confirmed,
+                                'note', v_note);
+  if cur.id is not null then
+    v_before := jsonb_build_object('rate_bps', cur.rate_bps, 'is_confirmed', cur.is_confirmed, 'note', cur.note);
+  end if;
+
+  if cur.id is not null and cur.rate_bps = p_rate_bps then
+    if cur.is_confirmed = p_confirmed and cur.note is not distinct from v_note then
+      return;
+    end if;
+    update public.tax_rates set is_confirmed = p_confirmed, note = v_note where id = cur.id;
+    perform private.audit('tax.rate_confirmed', 'tax_rate', cur.id, v_before, v_after, null, v_location);
+    return;
+  end if;
+
+  if cur.id is not null and lower(cur.effective) >= v_now then
+    -- A rate that started at this very moment has no past to keep.
+    update public.tax_rates set rate_bps = p_rate_bps, is_confirmed = p_confirmed, note = v_note where id = cur.id;
+    v_id := cur.id;
+  else
+    if cur.id is not null then
+      -- The new row keeps the end of the row it replaces (a rate scheduled to follow stays).
+      v_until := upper(cur.effective);
+      update public.tax_rates set effective = tstzrange(lower(cur.effective), v_now, '[)') where id = cur.id;
+    else
+      select min(lower(tr.effective)) into v_until from public.tax_rates tr
+      where tr.location_id = v_location and tr.tax_category_id = c.id and lower(tr.effective) > v_now;
+    end if;
+    insert into public.tax_rates (location_id, tax_category_id, rate_bps, effective, is_confirmed, note)
+    values (v_location, c.id, p_rate_bps, tstzrange(v_now, v_until, '[)'), p_confirmed, v_note)
+    returning id into v_id;
+  end if;
+  perform private.audit('tax.rate_changed', 'tax_rate', v_id, v_before, v_after, null, v_location);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."set_tax_rate"("p_tax_category_id" "uuid", "p_rate_bps" integer, "p_confirmed" boolean, "p_note" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."staff_customer"("p_customer_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -6535,7 +6821,7 @@ begin
       from (
         select o.placed_at, jsonb_build_object(
           'group_id', g.id, 'number', o.display_number, 'order_ref', o.order_ref,
-          'placed_at', o.placed_at, 'channel', o.channel, 'division', d.name,
+          'placed_at', o.placed_at, 'channel', o.channel, 'division', d.name, 'division_code', d.code,
           'status', g.status, 'total_cents', g.total_cents, 'payment_status', o.payment_status,
           'cancel_reason', g.cancel_reason) as row
         from public.orders o
@@ -6677,7 +6963,7 @@ ALTER FUNCTION "api"."staff_list"("p_query" "text", "p_status" "text") OWNER TO 
 CREATE OR REPLACE FUNCTION "api"."staff_member"("p_staff_member_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
-    AS $$
+    AS $_$
 declare
   v public.staff_members;
   v_manage boolean := private.has_platform_permission('staff.manage');
@@ -6701,18 +6987,38 @@ begin
     'can_manage', v_manage,
     'is_last_admin', private.is_last_platform_admin(v.id),
     'roles', private.staff_roles_json(v.id),
+    'access', private.staff_access_json(v.id),
+    -- Contact and work details: whoever may see this employee. A name typed in one box is split.
+    'details', (select jsonb_build_object(
+      'first_name', coalesce(v.first_name, regexp_replace(v.display_name, '\s+\S+$', '')),
+      'last_name', case when v.first_name is null then substring(v.display_name from '\s(\S+)$') else v.last_name end,
+      'email', v.contact_email, 'phone', d.phone, 'job_title', d.job_title, 'start_date', d.start_date,
+      'employment_type', d.employment_type, 'staff_number', d.staff_number)
+      from (select v.id) me left join private.staff_details d on d.staff_member_id = me.id),
+    -- Personal details: the admin only.
+    'personal', case when v_manage then (select jsonb_build_object(
+      'emergency_name', d.emergency_name, 'emergency_phone', d.emergency_phone,
+      'emergency_relationship', d.emergency_relationship, 'date_of_birth', d.date_of_birth,
+      'address', d.address, 'notes', d.notes)
+      from (select v.id) me left join private.staff_details d on d.staff_member_id = me.id) end,
+    -- The permissions the admin chose, each with what came along with it.
     'grants', coalesce((
       select jsonb_agg(jsonb_build_object(
-               'id', g.id, 'permission_key', g.permission_key, 'description', p.description,
+               'id', g.id, 'permission_key', g.permission_key, 'description', p.description, 'label', p.label,
+               'includes', (select coalesce(jsonb_agg(cp.label order by cardinality(cp.apps), cp.label), '[]')
+                            from public.staff_permission_grants c
+                            join public.permissions cp on cp.key = c.permission_key
+                            where c.added_with = g.id and c.revoked_at is null),
                'division_id', g.division_id, 'division', d.name, 'location_id', g.location_id, 'location', l.name,
                'reason', g.reason, 'expires_at', g.expires_at, 'granted_at', g.created_at,
                'granted_by', (select s.display_name from public.staff_members s where s.id = g.granted_by))
-             order by g.created_at desc)
+             order by g.created_at desc, p.label)
       from public.staff_permission_grants g
       join public.permissions p on p.key = g.permission_key
       left join public.divisions d on d.id = g.division_id
       left join public.locations l on l.id = g.location_id
-      where g.staff_member_id = v.id and g.revoked_at is null and (g.expires_at is null or g.expires_at > now())
+      where g.staff_member_id = v.id and g.added_with is null
+        and g.revoked_at is null and (g.expires_at is null or g.expires_at > now())
     ), '[]'),
     'default_workspace', case when v.default_workspace_key is not null then jsonb_build_object(
       'key', v.default_workspace_key, 'division_id', v.default_division_id, 'location_id', v.default_location_id) end,
@@ -6728,7 +7034,7 @@ begin
     ), '[]') end
   );
 end;
-$$;
+$_$;
 
 
 ALTER FUNCTION "api"."staff_member"("p_staff_member_id" "uuid") OWNER TO "postgres";
@@ -6743,10 +7049,13 @@ begin
   return jsonb_build_object(
     'roles', (select jsonb_agg(jsonb_build_object('key', r.key, 'name', r.name, 'scope', r.scope,
                                                    'description', r.description) order by r.name)
-              from public.roles r where r.is_system),
-    'permissions', (select jsonb_agg(jsonb_build_object('key', p.key, 'module', p.module,
+              from public.roles r where r.archived_at is null),
+    'permissions', (select jsonb_agg(jsonb_build_object('key', p.key, 'module', p.module, 'label', p.label,
                                                          'description', p.description, 'scope', p.scope,
-                                                         'requires_mfa', p.requires_mfa) order by p.module, p.key)
+                                                         'requires_mfa', p.requires_mfa,
+                                                         'cross_division', p.cross_division, 'needs', to_jsonb(p.needs),
+                                                         'apps', to_jsonb(p.apps), 'admin_only', p.admin_only,
+                                                         'is_live', p.is_live) order by p.module, p.key)
                     from public.permissions p),
     'divisions', (select jsonb_agg(jsonb_build_object('id', d.id, 'name', d.name) order by d.name)
                   from public.divisions d),
@@ -6781,6 +7090,37 @@ $$;
 
 
 ALTER FUNCTION "api"."staff_password_changed"("p_auth_user_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."staff_roles"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform private.require_staff_admin();
+  return (
+    select jsonb_agg(jsonb_build_object(
+      'id', r.id, 'key', r.key, 'name', r.name, 'description', r.description, 'scope', r.scope,
+      'is_system', r.is_system,
+      'permissions', (select coalesce(jsonb_agg(rp.permission_key order by rp.permission_key), '[]')
+                      from public.role_permissions rp where rp.role_id = r.id),
+      'people', (select coalesce(jsonb_agg(jsonb_build_object(
+                          'id', s.id, 'name', s.display_name, 'status', s.status,
+                          'is_me', s.id = private.my_staff_id(), 'division', d.name, 'location', l.name)
+                        order by lower(s.display_name), d.name nulls first), '[]')
+                 from public.staff_role_assignments a
+                 join public.staff_members s on s.id = a.staff_member_id
+                 left join public.divisions d on d.id = a.division_id
+                 left join public.locations l on l.id = a.location_id
+                 where a.role_id = r.id and a.revoked_at is null)
+    ) order by r.is_system, lower(r.name))
+    from public.roles r where r.archived_at is null
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "api"."staff_roles"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."staff_session_join"("p_session_id" "uuid", "p_family_id" "uuid", "p_app" "text") RETURNS "void"
@@ -6931,7 +7271,7 @@ begin
                         limit 1), pr.name),
       'size', case when (select count(*) from public.product_variants x
                          where x.product_id = pr.id and x.archived_at is null) > 1 then v.name end,
-      'quantity', m.quantity, 'reason', m.reason, 'note', m.note, 'unit_cost_cents', m.unit_cost_cents,
+      'quantity', m.quantity, 'unit', v.unit_of_measure, 'reason', m.reason, 'note', m.note, 'unit_cost_cents', m.unit_cost_cents,
       'who', case m.actor_kind
                when 'staff' then (select s.display_name from public.staff_members s where s.auth_user_id = m.actor_id)
                when 'device' then (select d.name from public.devices d where d.id = m.actor_id)
@@ -6982,7 +7322,7 @@ begin
         order by coalesce(o.display_name, p.name), v.sort_order)
       from public.division_offerings o
       join public.products p on p.id = o.product_id and p.archived_at is null
-      join public.product_variants v on v.product_id = p.id and v.archived_at is null and v.sold_by = 'unit'
+      join public.product_variants v on v.product_id = p.id and v.archived_at is null
       join public.offering_locations ol on ol.offering_id = o.id and ol.division_location_id = p_outlet_id
       left join public.inventory_levels l on l.inventory_location_id = ol.inventory_location_id
                                          and l.variant_id = v.id
@@ -6992,6 +7332,42 @@ $$;
 
 
 ALTER FUNCTION "api"."stock_levels"("p_outlet_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."tax_rates_admin"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  l public.locations;
+begin
+  perform private.require_tax_admin();
+  select * into l from public.locations where id = private.tax_location_id();
+  if l.id is null then
+    raise exception 'MAKOLA_NOT_FOUND: no location' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object(
+    'location_id', l.id,
+    'location', l.name,
+    'timezone', l.timezone,
+    'categories', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'tax_category_id', tc.id,
+        'code', tc.code,
+        'name', tc.name,
+        'description', tc.description,
+        'rate_bps', tr.rate_bps,
+        'since', lower(tr.effective),
+        'is_confirmed', coalesce(tr.is_confirmed, false),
+        'note', tr.note) order by tc.name, tc.id)
+      from public.tax_categories tc
+      left join public.tax_rates tr
+        on tr.tax_category_id = tc.id and tr.location_id = l.id and tr.effective @> now()), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "api"."tax_rates_admin"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."transition_fulfillment"("p_group_id" "uuid", "p_to" "public"."fulfillment_status", "p_expected_version" integer, "p_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
@@ -7168,33 +7544,34 @@ $_$;
 ALTER FUNCTION "api"."update_group_pickup"("p_group_id" "uuid", "p_expected_version" integer, "p_scheduled_for" timestamp with time zone, "p_phone" "text") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "api"."update_staff_name"("p_staff_member_id" "uuid", "p_display_name" "text") RETURNS "void"
+CREATE OR REPLACE FUNCTION "private"."add_companion_grants"("p_grant_id" "uuid", "p_only" "text"[] DEFAULT NULL::"text"[]) RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
 declare
-  v public.staff_members;
-  v_name text := btrim(coalesce(p_display_name, ''));
+  g public.staff_permission_grants;
+  v_key text;
+  v_id uuid;
 begin
-  perform private.require_staff_admin();
-  v := private.staff_target(p_staff_member_id);
-  if char_length(v_name) not between 1 and 80 then
-    raise exception 'MAKOLA_INVALID_INPUT: a name has 1 to 80 characters' using errcode = 'P0001';
-  end if;
-  if v.status = 'deactivated' then
-    raise exception 'MAKOLA_INVALID_INPUT: this account is deactivated' using errcode = 'P0001';
-  end if;
-  if v.display_name = v_name then
-    return;
-  end if;
-  update public.staff_members set display_name = v_name where id = v.id;
-  perform private.audit('staff.renamed', 'staff_member', v.id, jsonb_build_object('display_name', v.display_name),
-                        jsonb_build_object('display_name', v_name));
+  select * into g from public.staff_permission_grants where id = p_grant_id;
+  foreach v_key in array private.with_needed_permissions(
+    array[g.permission_key], private.staff_holds_at(g.staff_member_id, g.division_id, g.location_id, g.expires_at)) loop
+    continue when v_key = g.permission_key or (p_only is not null and v_key <> all (p_only));
+    insert into public.staff_permission_grants (staff_member_id, permission_key, division_id, location_id,
+                                                granted_by, reason, expires_at, added_with)
+    values (g.staff_member_id, v_key, g.division_id, g.location_id, private.my_staff_id(), g.reason, g.expires_at, g.id)
+    returning id into v_id;
+    perform private.audit('staff.permission_granted', 'staff_member', g.staff_member_id, null,
+                          jsonb_build_object('grant_id', v_id, 'permission', v_key, 'division_id', g.division_id,
+                                             'location_id', g.location_id, 'reason', g.reason,
+                                             'expires_at', g.expires_at, 'added_with', g.permission_key),
+                          g.division_id, g.location_id);
+  end loop;
 end;
 $$;
 
 
-ALTER FUNCTION "api"."update_staff_name"("p_staff_member_id" "uuid", "p_display_name" "text") OWNER TO "postgres";
+ALTER FUNCTION "private"."add_companion_grants"("p_grant_id" "uuid", "p_only" "text"[]) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."add_outlet_offerings"() RETURNS "trigger"
@@ -7223,7 +7600,8 @@ declare
   v_role public.roles;
   v_id uuid;
 begin
-  select * into v_role from public.roles where key = p_role_key;
+  -- Locked against a change of the role's scope, or its removal, at the same moment.
+  select * into v_role from public.roles where key = p_role_key and archived_at is null for share;
   if v_role.id is null then
     raise exception 'MAKOLA_INVALID_INPUT: unknown role' using errcode = 'P0001';
   end if;
@@ -7831,7 +8209,6 @@ CREATE TABLE IF NOT EXISTS "public"."orders" (
     CONSTRAINT "orders_check" CHECK (("total_cents" = (((("subtotal_cents" - "discount_cents") + "tax_cents") + "fee_cents") + "tip_cents"))),
     CONSTRAINT "orders_check1" CHECK ((("channel" = ANY (ARRAY['pos'::"public"."order_channel", 'phone'::"public"."order_channel"])) = ("assisted_by_staff_id" IS NOT NULL))),
     CONSTRAINT "orders_check2" CHECK ((("channel" = 'integration'::"public"."order_channel") = ("external_source" IS NOT NULL))),
-    CONSTRAINT "orders_check3" CHECK ((("channel" <> 'online'::"public"."order_channel") OR ("origin_app" = ANY (ARRAY['kitchen'::"public"."origin_app", 'store'::"public"."origin_app"])))),
     CONSTRAINT "orders_check4" CHECK ((("channel" <> ALL (ARRAY['pos'::"public"."order_channel", 'phone'::"public"."order_channel"])) OR ("origin_app" = 'pos'::"public"."origin_app"))),
     CONSTRAINT "orders_check5" CHECK (("related_order_id" IS DISTINCT FROM "id")),
     CONSTRAINT "orders_contact_email_check" CHECK (("char_length"("contact_email") <= 254)),
@@ -7843,6 +8220,7 @@ CREATE TABLE IF NOT EXISTS "public"."orders" (
     CONSTRAINT "orders_external_reference_check" CHECK (("char_length"("external_reference") <= 120)),
     CONSTRAINT "orders_external_source_check" CHECK (("char_length"("external_source") <= 40)),
     CONSTRAINT "orders_fee_cents_check" CHECK (("fee_cents" >= 0)),
+    CONSTRAINT "orders_online_origin_check" CHECK ((("channel" <> 'online'::"public"."order_channel") OR ("origin_app" = ANY (ARRAY['landing'::"public"."origin_app", 'kitchen'::"public"."origin_app", 'store'::"public"."origin_app"])))),
     CONSTRAINT "orders_order_ref_check" CHECK (("order_ref" ~ '^[A-Z]{2,4}-[0-9]{6}-[0-9]{1,6}$'::"text")),
     CONSTRAINT "orders_subtotal_cents_check" CHECK (("subtotal_cents" >= 0)),
     CONSTRAINT "orders_tax_cents_check" CHECK (("tax_cents" >= 0)),
@@ -8137,7 +8515,7 @@ begin
                                                    where k not in ('role_key', 'division_id', 'location_id')) then
       raise exception 'MAKOLA_INVALID_INPUT: a role has role_key, division_id and location_id' using errcode = 'P0001';
     end if;
-    select * into v_row from public.roles r where r.key = v_role ->> 'role_key' and r.is_system;
+    select * into v_row from public.roles r where r.key = v_role ->> 'role_key' and r.archived_at is null;
     if v_row.id is null then
       raise exception 'MAKOLA_INVALID_INPUT: unknown role' using errcode = 'P0001';
     end if;
@@ -8386,9 +8764,11 @@ CREATE TABLE IF NOT EXISTS "public"."roles" (
     "is_system" boolean DEFAULT false NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "archived_at" timestamp with time zone,
     CONSTRAINT "roles_description_check" CHECK (("char_length"("description") <= 300)),
     CONSTRAINT "roles_key_check" CHECK ((("key" ~ '^[a-z][a-z0-9_]*$'::"text") AND ("char_length"("key") <= 40))),
-    CONSTRAINT "roles_name_check" CHECK ((("char_length"("name") >= 1) AND ("char_length"("name") <= 80)))
+    CONSTRAINT "roles_name_check" CHECK ((("char_length"("name") >= 1) AND ("char_length"("name") <= 80))),
+    CONSTRAINT "roles_system_not_archived" CHECK (((NOT "is_system") OR ("archived_at" IS NULL)))
 );
 
 
@@ -8496,6 +8876,64 @@ $$;
 
 
 ALTER FUNCTION "private"."check_workspace_permissions"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."clean_staff_details"("p_details" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_limits constant jsonb := '{"first_name": 39, "last_name": 39, "email": 254, "phone": 30, "job_title": 80,
+    "start_date": 10, "employment_type": 20, "staff_number": 30, "emergency_name": 80, "emergency_phone": 30,
+    "emergency_relationship": 40, "date_of_birth": 10, "address": 300, "notes": 1000}'::jsonb;
+  v_key text;
+  v_value text;
+  v_date date;
+  v_out jsonb := '{}'::jsonb;
+begin
+  if jsonb_typeof(coalesce(p_details, '{}')) <> 'object' then
+    raise exception 'MAKOLA_INVALID_INPUT: check the details' using errcode = 'P0001';
+  end if;
+  for v_key in select jsonb_object_keys(coalesce(p_details, '{}')) loop
+    if not v_limits ? v_key or jsonb_typeof(p_details -> v_key) not in ('string', 'null') then
+      raise exception 'MAKOLA_INVALID_INPUT: check the details' using errcode = 'P0001';
+    end if;
+    v_value := nullif(btrim(p_details ->> v_key), '');
+    if char_length(v_value) > (v_limits ->> v_key)::integer then
+      raise exception 'MAKOLA_INVALID_INPUT: the % is too long', replace(v_key, '_', ' ') using errcode = 'P0001';
+    end if;
+    if v_key = 'first_name' and v_value is null then
+      raise exception 'MAKOLA_INVALID_INPUT: give a first name' using errcode = 'P0001';
+    end if;
+    if v_key = 'email' and v_value !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+      raise exception 'MAKOLA_INVALID_INPUT: check the email' using errcode = 'P0001';
+    end if;
+    if v_key in ('phone', 'emergency_phone')
+       and (v_value !~ '^\+?[0-9 ().-]+$' or char_length(regexp_replace(v_value, '\D', '', 'g')) not between 7 and 15) then
+      raise exception 'MAKOLA_INVALID_INPUT: check the %', replace(v_key, '_', ' ') using errcode = 'P0001';
+    end if;
+    if v_key = 'employment_type' and v_value not in ('full_time', 'part_time', 'temporary') then
+      raise exception 'MAKOLA_INVALID_INPUT: check the employment type' using errcode = 'P0001';
+    end if;
+    if v_key in ('start_date', 'date_of_birth') and v_value is not null then
+      begin
+        v_date := case when v_value ~ '^\d{4}-\d{2}-\d{2}$' then v_value::date end;
+      exception when others then
+        v_date := null;
+      end;
+      if v_date is null or v_date < date '1900-01-01'
+         or v_date > (case when v_key = 'start_date' then current_date + 730 else current_date end) then
+        raise exception 'MAKOLA_INVALID_INPUT: check the %', replace(v_key, '_', ' ') using errcode = 'P0001';
+      end if;
+    end if;
+    v_out := v_out || jsonb_build_object(v_key, v_value);
+  end loop;
+  return v_out;
+end;
+$_$;
+
+
+ALTER FUNCTION "private"."clean_staff_details"("p_details" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."clear_address_point"() RETURNS "trigger"
@@ -8754,6 +9192,33 @@ $$;
 
 
 ALTER FUNCTION "private"."current_price"("p_offering_id" "uuid", "p_variant_id" "uuid", "p_location_id" "uuid", "p_at" timestamp with time zone) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."custom_role"("p_role_id" "uuid") RETURNS "public"."roles"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  r public.roles;
+begin
+  select * into r from public.roles where id = p_role_id and archived_at is null for update;
+  if r.id is null then
+    raise exception 'MAKOLA_NOT_FOUND: no such role' using errcode = 'P0001';
+  end if;
+  if r.is_system then
+    raise exception 'MAKOLA_INVALID_INPUT: ready-made roles cannot be changed; copy it instead' using errcode = 'P0001';
+  end if;
+  -- As private.staff_target: nobody changes their own access.
+  if exists (select 1 from public.staff_role_assignments a
+             where a.role_id = r.id and a.revoked_at is null and a.staff_member_id = private.my_staff_id()) then
+    raise exception 'MAKOLA_FORBIDDEN: you cannot change your own access; ask another admin' using errcode = 'P0001';
+  end if;
+  return r;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."custom_role"("p_role_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."customer_auth_throttled"("p_kind" "text", "p_email_hash" "text", "p_ip_hash" "text") RETURNS boolean
@@ -10350,29 +10815,78 @@ CREATE OR REPLACE FUNCTION "private"."login_throttled"("p_username" "extensions"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
+declare
+  v_last_here timestamptz;
 begin
   perform pg_advisory_xact_lock(hashtextextended('makola.staff_login:' || lower(p_username::text), 0));
   if p_ip_hash is not null then
     perform pg_advisory_xact_lock(hashtextextended('makola.staff_login_ip:' || p_ip_hash, 0));
   end if;
+
+  -- One address, any username: 20 failed tries in 15 minutes (unchanged).
+  if p_ip_hash is not null and
+     (select count(*) from private.login_attempts a
+      where a.ip_hash = p_ip_hash
+        and a.succeeded is distinct from true
+        and a.created_at > now() - interval '15 minutes') >= 20 then
+    return true;
+  end if;
+
+  if p_ip_hash is not null then
+    select max(a.created_at) into v_last_here
+    from private.login_attempts a
+    where a.username = p_username and a.ip_hash = p_ip_hash and a.succeeded
+      and a.created_at > now() - interval '30 days';
+  end if;
+
+  if v_last_here is not null then
+    -- A known address: its own five tries since its own last success.
+    return
+      (select count(*) from private.login_attempts a
+       where a.username = p_username
+         and a.ip_hash = p_ip_hash
+         and a.succeeded is distinct from true
+         and a.created_at > greatest(now() - interval '15 minutes', v_last_here)) >= 5;
+  end if;
+
+  -- Any other address: five failed tries for this username in 15 minutes, counted
+  -- across all addresses the person has not signed in from. A success elsewhere does
+  -- not reset this count, so a busy till gives a guesser no extra tries.
   return
     (select count(*) from private.login_attempts a
      where a.username = p_username
        and a.succeeded is distinct from true
-       and a.created_at > greatest(
-         now() - interval '15 minutes',
-         coalesce((select max(b.created_at) from private.login_attempts b
-                   where b.username = p_username and b.succeeded), '-infinity'))) >= 5
-    or (p_ip_hash is not null and
-        (select count(*) from private.login_attempts a
-         where a.ip_hash = p_ip_hash
-           and a.succeeded is distinct from true
-           and a.created_at > now() - interval '15 minutes') >= 20);
+       and a.created_at > now() - interval '15 minutes'
+       and not exists (
+         select 1 from private.login_attempts k
+         where k.username = a.username and k.ip_hash = a.ip_hash and k.succeeded
+           and k.created_at > now() - interval '30 days')) >= 5;
 end;
 $$;
 
 
 ALTER FUNCTION "private"."login_throttled"("p_username" "extensions"."citext", "p_ip_hash" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."low_stock_left"("p_mode" "public"."inventory_mode", "p_inventory_location_id" "uuid", "p_variant_id" "uuid") RETURNS integer
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select floor(l.on_hand)::integer
+  from public.inventory_levels l
+  where p_mode = 'tracked'
+    and l.inventory_location_id = p_inventory_location_id
+    and l.variant_id = p_variant_id
+    and l.on_hand >= 1
+    and l.on_hand <= coalesce(l.low_stock_at, 5);
+$$;
+
+
+ALTER FUNCTION "private"."low_stock_left"("p_mode" "public"."inventory_mode", "p_inventory_location_id" "uuid", "p_variant_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "private"."low_stock_left"("p_mode" "public"."inventory_mode", "p_inventory_location_id" "uuid", "p_variant_id" "uuid") IS 'Units left of a tracked variant at or under its low-stock line (5 when none is set); null otherwise.';
+
 
 
 CREATE OR REPLACE FUNCTION "private"."my_customer_id"() RETURNS "uuid"
@@ -10805,8 +11319,8 @@ begin
     if v_staff_id is not null or private.is_staff_jwt() then
       raise exception 'MAKOLA_FORBIDDEN: staff accounts cannot place online orders' using errcode = 'P0001';
     end if;
-    if v_origin is null or v_origin not in ('kitchen', 'store') then
-      raise exception 'MAKOLA_INVALID_INPUT: origin_app must be kitchen or store' using errcode = 'P0001';
+    if v_origin is null or v_origin not in ('landing', 'kitchen', 'store') then
+      raise exception 'MAKOLA_INVALID_INPUT: origin_app must be landing, kitchen or store' using errcode = 'P0001';
     end if;
     if private.juuid(v_customer, 'id') is not null then
       raise exception 'MAKOLA_INVALID_INPUT: an online order cannot name a customer id' using errcode = 'P0001';
@@ -11058,6 +11572,7 @@ CREATE OR REPLACE FUNCTION "private"."pos_order_json"("p_order_id" "uuid") RETUR
                  'ready_at', g.ready_at, 'cancel_reason', g.cancel_reason, 'division_location_id', g.division_location_id,
                  'items', (select coalesce(jsonb_agg(jsonb_build_object(
                              'name', i.product_name, 'variant', i.variant_name, 'quantity', i.quantity,
+                             'unit', i.unit_of_measure,
                              'line_total_cents', i.line_total_cents, 'note', i.notes,
                              'modifiers', (select coalesce(jsonb_agg(m.option_name order by m.id), '[]'::jsonb)
                                            from public.order_item_modifiers m where m.order_item_id = i.id))
@@ -11441,6 +11956,73 @@ $$;
 
 
 ALTER FUNCTION "private"."public_offerings"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."purge_old_records"() RETURNS "void"
+    LANGUAGE "sql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  delete from public.notification_outbox
+  where status in ('sent', 'failed', 'withdrawn') and created_at < now() - interval '90 days';
+  delete from private.device_pairing_failures where failed_at < now() - interval '1 day';
+$$;
+
+
+ALTER FUNCTION "private"."purge_old_records"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."put_staff_details"("p_staff_member_id" "uuid", "p_clean" "jsonb") RETURNS "text"[]
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_old jsonb;
+  v_new jsonb;
+  v_changed text[];
+  d private.staff_details;
+  v_name text;
+begin
+  insert into private.staff_details (staff_member_id) values (p_staff_member_id) on conflict do nothing;
+  select to_jsonb(x) || jsonb_build_object('first_name', s.first_name, 'last_name', s.last_name, 'email', s.contact_email)
+    into v_old
+  from public.staff_members s join private.staff_details x on x.staff_member_id = s.id
+  where s.id = p_staff_member_id for update;
+  v_new := v_old || p_clean;
+  select coalesce(array_agg(k order by k), '{}'::text[]) into v_changed
+  from jsonb_object_keys(p_clean) k where v_old ->> k is distinct from v_new ->> k;
+  if cardinality(v_changed) = 0 then
+    return v_changed;
+  end if;
+  if v_changed && array['first_name', 'last_name'] and v_new ->> 'first_name' is null then
+    raise exception 'MAKOLA_INVALID_INPUT: give a first name' using errcode = 'P0001';
+  end if;
+  if 'staff_number' = any (v_changed) and exists (
+    select 1 from private.staff_details x
+    where lower(x.staff_number) = lower(v_new ->> 'staff_number') and x.staff_member_id <> p_staff_member_id
+  ) then
+    raise exception 'MAKOLA_INVALID_INPUT: that staff number is taken' using errcode = 'P0001';
+  end if;
+
+  d := jsonb_populate_record(null::private.staff_details, v_new);
+  update private.staff_details x set
+    phone = d.phone, job_title = d.job_title, start_date = d.start_date, employment_type = d.employment_type,
+    staff_number = d.staff_number, emergency_name = d.emergency_name, emergency_phone = d.emergency_phone,
+    emergency_relationship = d.emergency_relationship, date_of_birth = d.date_of_birth, address = d.address,
+    notes = d.notes
+  where x.staff_member_id = p_staff_member_id;
+  v_name := nullif(concat_ws(' ', v_new ->> 'first_name', v_new ->> 'last_name'), '');
+  update public.staff_members s set
+    first_name = v_new ->> 'first_name', last_name = v_new ->> 'last_name',
+    contact_email = (v_new ->> 'email')::extensions.citext,
+    display_name = case when p_clean ?| array['first_name', 'last_name'] and v_name is not null
+                        then v_name else s.display_name end
+  where s.id = p_staff_member_id;
+  return v_changed;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."put_staff_details"("p_staff_member_id" "uuid", "p_clean" "jsonb") OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."payments" (
@@ -12147,6 +12729,22 @@ $$;
 
 
 ALTER FUNCTION "private"."require_staff_admin"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."require_tax_admin"() RETURNS "void"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if private.my_staff_id() is null or not private.has_platform_permission('platform.manage') then
+    raise exception 'MAKOLA_FORBIDDEN: only the admin sees and changes sales tax, signed in with two-step verification'
+      using errcode = 'P0001';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."require_tax_admin"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."resolve_cart"("p" "jsonb", "p_ctx" "jsonb") RETURNS "jsonb"
@@ -12904,6 +13502,92 @@ $$;
 ALTER FUNCTION "private"."split_cents"("p_total" bigint, "p_weights" bigint[]) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."staff_access_json"("p_staff_member_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with src as (
+    select rp.permission_key, 'role' as kind, r.name, a.division_id, a.location_id, null::timestamptz as expires_at
+    from public.staff_role_assignments a
+    join public.roles r on r.id = a.role_id
+    join public.role_permissions rp on rp.role_id = r.id
+    where a.staff_member_id = p_staff_member_id and a.revoked_at is null
+    union all
+    select g.permission_key, 'extra', null, g.division_id, g.location_id, g.expires_at
+    from public.staff_permission_grants g
+    where g.staff_member_id = p_staff_member_id and g.revoked_at is null
+      and (g.expires_at is null or g.expires_at > now())
+  ),
+  held as materialized (
+    select distinct g.permission_key, g.division_location_id from private.staff_member_grants(p_staff_member_id) g
+  )
+  select jsonb_agg(jsonb_build_object(
+    'key', p.key, 'module', p.module, 'label', p.label, 'requires_mfa', p.requires_mfa, 'is_live', p.is_live,
+    'sources', coalesce((
+      select jsonb_agg(jsonb_build_object('kind', s.kind, 'name', s.name,
+                                          'division_id', s.division_id, 'division', d.name,
+                                          'location_id', s.location_id, 'location', l.name,
+                                          'expires_at', s.expires_at)
+                       order by s.kind desc, s.name, d.name nulls first, l.name nulls first)
+      from src s
+      left join public.divisions d on d.id = s.division_id
+      left join public.locations l on l.id = s.location_id
+      where s.permission_key = p.key and (not p.cross_division or s.division_id is null)), '[]'),
+    'missing', coalesce((
+      select jsonb_agg(m.label order by m.label)
+      from public.permissions m
+      where (m.key = any (p.needs) and exists (
+               select 1 from held h where h.permission_key = p.key and not exists (
+                 select 1 from held x where x.division_location_id = h.division_location_id and x.permission_key = m.key)))
+         or (m.key = p.apps[1] and exists (
+               select 1 from held h where h.permission_key = p.key and not exists (
+                 select 1 from held x where x.division_location_id = h.division_location_id
+                                        and x.permission_key = any (p.apps))))), '[]')
+  ) order by p.module, p.key)
+  from public.permissions p;
+$$;
+
+
+ALTER FUNCTION "private"."staff_access_json"("p_staff_member_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."staff_holds_at"("p_staff_member_id" "uuid", "p_division_id" "uuid", "p_location_id" "uuid", "p_until" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS "text"[]
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with outlets as (
+    select dl.id, dl.division_id, dl.location_id from public.division_locations dl
+    where (p_division_id is null or dl.division_id = p_division_id)
+      and (p_location_id is null or dl.location_id = p_location_id)
+  ),
+  src as (
+    select rp.permission_key, a.division_id, a.location_id
+    from public.staff_role_assignments a
+    join public.role_permissions rp on rp.role_id = a.role_id
+    where a.staff_member_id = p_staff_member_id and a.revoked_at is null
+    union all
+    select g.permission_key, g.division_id, g.location_id
+    from public.staff_permission_grants g
+    where g.staff_member_id = p_staff_member_id and g.revoked_at is null
+      and (g.expires_at is null or (g.expires_at > now() and g.expires_at >= p_until))
+  )
+  select coalesce(array_agg(k.permission_key), '{}')
+  from (
+    select s.permission_key
+    from src s
+    join public.permissions p on p.key = s.permission_key
+    join outlets o on (s.division_id is null or s.division_id = o.division_id)
+                  and (s.location_id is null or s.location_id = o.location_id)
+    where not p.cross_division or s.division_id is null
+    group by s.permission_key
+    having count(distinct o.id) = (select count(*) from outlets)
+  ) k;
+$$;
+
+
+ALTER FUNCTION "private"."staff_holds_at"("p_staff_member_id" "uuid", "p_division_id" "uuid", "p_location_id" "uuid", "p_until" timestamp with time zone) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."staff_member_grants"("p_staff_member_id" "uuid") RETURNS TABLE("permission_key" "text", "division_location_id" "uuid", "division_id" "uuid", "location_id" "uuid", "all_divisions" boolean, "all_locations" boolean, "requires_mfa" boolean)
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -13010,8 +13694,12 @@ CREATE TABLE IF NOT EXISTS "public"."staff_members" (
     "default_workspace_key" "text",
     "default_division_id" "uuid",
     "default_location_id" "uuid",
+    "first_name" "text",
+    "last_name" "text",
     CONSTRAINT "staff_members_contact_email_check" CHECK (("contact_email" OPERATOR("extensions".~) '^[^@\s]+@[^@\s]+\.[^@\s]+$'::"extensions"."citext")),
     CONSTRAINT "staff_members_display_name_check" CHECK ((("char_length"("display_name") >= 1) AND ("char_length"("display_name") <= 80))),
+    CONSTRAINT "staff_members_first_name_check" CHECK ((("char_length"("first_name") >= 1) AND ("char_length"("first_name") <= 39))),
+    CONSTRAINT "staff_members_last_name_check" CHECK ((("char_length"("last_name") >= 1) AND ("char_length"("last_name") <= 39))),
     CONSTRAINT "staff_members_username_check" CHECK (("username" OPERATOR("extensions".~) '^[a-z0-9][a-z0-9._-]{2,31}$'::"extensions"."citext"))
 );
 
@@ -13024,6 +13712,10 @@ COMMENT ON COLUMN "public"."staff_members"."contact_email" IS 'Notifications onl
 
 
 COMMENT ON COLUMN "public"."staff_members"."default_workspace_key" IS 'Where sign-in lands (with default_division_id/default_location_id). Set by a manager with staff.manage through api.set_default_workspace (Q-36). Ignored when no longer authorized.';
+
+
+
+COMMENT ON COLUMN "public"."staff_members"."first_name" IS 'With last_name, writes display_name, which every screen shows. Null for names given in one box.';
 
 
 
@@ -13191,6 +13883,17 @@ $$;
 
 
 ALTER FUNCTION "private"."sync_applying"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."tax_location_id"() RETURNS "uuid"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select l.id from public.locations l where l.is_active order by l.id limit 1;
+$$;
+
+
+ALTER FUNCTION "private"."tax_location_id"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."touch_updated_at"() RETURNS "trigger"
@@ -13371,6 +14074,40 @@ $$;
 
 
 ALTER FUNCTION "private"."validate_timezone"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."with_needed_permissions"("p_keys" "text"[], "p_held" "text"[] DEFAULT '{}'::"text"[]) RETURNS "text"[]
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v text[] := (select coalesce(array_agg(distinct k), '{}') from unnest(p_keys) k);
+  v_more text[];
+  v_apps text[];
+begin
+  loop
+    select array_agg(distinct n) into v_more
+    from public.permissions p, unnest(p.needs) n
+    where p.key = any (v) and n <> all (v) and n <> all (p_held);
+    exit when v_more is null;
+    v := v || v_more;
+  end loop;
+  -- The single-app permissions first: they settle the app for those used in either.
+  for v_apps in
+    select p.apps from public.permissions p
+    where p.key = any (v) and cardinality(p.apps) > 0
+    order by cardinality(p.apps), p.key
+  loop
+    if not v_apps && (v || p_held) then
+      v := v || v_apps[1];
+    end if;
+  end loop;
+  return v;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."with_needed_permissions"("p_keys" "text"[], "p_held" "text"[]) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."workspace_instances_from"("p_staff_member_id" "uuid", "p_mfa_ok" boolean, "p_roles_only" boolean) RETURNS TABLE("workspace_key" "text", "division_id" "uuid", "location_id" "uuid")
@@ -13646,6 +14383,39 @@ CREATE TABLE IF NOT EXISTS "private"."secrets" (
 
 
 ALTER TABLE "private"."secrets" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "private"."staff_details" (
+    "staff_member_id" "uuid" NOT NULL,
+    "phone" "text",
+    "job_title" "text",
+    "start_date" "date",
+    "employment_type" "text",
+    "staff_number" "text",
+    "emergency_name" "text",
+    "emergency_phone" "text",
+    "emergency_relationship" "text",
+    "date_of_birth" "date",
+    "address" "text",
+    "notes" "text",
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "staff_details_address_check" CHECK (("char_length"("address") <= 300)),
+    CONSTRAINT "staff_details_emergency_name_check" CHECK (("char_length"("emergency_name") <= 80)),
+    CONSTRAINT "staff_details_emergency_phone_check" CHECK (("char_length"("emergency_phone") <= 30)),
+    CONSTRAINT "staff_details_emergency_relationship_check" CHECK (("char_length"("emergency_relationship") <= 40)),
+    CONSTRAINT "staff_details_employment_type_check" CHECK (("employment_type" = ANY (ARRAY['full_time'::"text", 'part_time'::"text", 'temporary'::"text"]))),
+    CONSTRAINT "staff_details_job_title_check" CHECK (("char_length"("job_title") <= 80)),
+    CONSTRAINT "staff_details_notes_check" CHECK (("char_length"("notes") <= 1000)),
+    CONSTRAINT "staff_details_phone_check" CHECK (("char_length"("phone") <= 30)),
+    CONSTRAINT "staff_details_staff_number_check" CHECK (("char_length"("staff_number") <= 30))
+);
+
+
+ALTER TABLE "private"."staff_details" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "private"."staff_details" IS 'Contact, work and personal details of staff (ADR-086). Read and written only through api.staff_member and api.save_staff_details.';
+
 
 
 CREATE TABLE IF NOT EXISTS "private"."staff_session_families" (
@@ -14443,8 +15213,14 @@ CREATE TABLE IF NOT EXISTS "public"."permissions" (
     "requires_mfa" boolean DEFAULT false NOT NULL,
     "cross_division" boolean DEFAULT false NOT NULL,
     "approvable" boolean DEFAULT false NOT NULL,
+    "label" "text" NOT NULL,
+    "needs" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "apps" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "admin_only" boolean DEFAULT false NOT NULL,
+    "is_live" boolean DEFAULT true NOT NULL,
     CONSTRAINT "permissions_description_check" CHECK ((("char_length"("description") >= 1) AND ("char_length"("description") <= 200))),
     CONSTRAINT "permissions_key_check" CHECK ((("key" ~ '^[a-z_]+(\.[a-z_]+)+$'::"text") AND ("char_length"("key") <= 60))),
+    CONSTRAINT "permissions_label_check" CHECK ((("char_length"("label") >= 1) AND ("char_length"("label") <= 60))),
     CONSTRAINT "permissions_module_check" CHECK (("module" ~ '^[a-z_]+$'::"text"))
 );
 
@@ -14800,7 +15576,8 @@ CREATE OR REPLACE VIEW "public"."sellable_items" WITH ("security_invoker"='true'
     "vi"."storage_path" AS "variant_image_path",
     "bo"."offer_id",
     "bo"."label" AS "offer_label",
-    "bo"."unit_discount_cents" AS "offer_unit_discount_cents"
+    "bo"."unit_discount_cents" AS "offer_unit_discount_cents",
+    "private"."low_stock_left"("o"."inventory_mode", "ol"."inventory_location_id", "v"."id") AS "low_stock_left"
    FROM (((((((((("public"."division_offerings" "o"
      JOIN "public"."divisions" "d" ON ((("d"."id" = "o"."division_id") AND "d"."is_active")))
      JOIN "public"."products" "p" ON ((("p"."id" = "o"."product_id") AND ("p"."archived_at" IS NULL))))
@@ -14871,6 +15648,7 @@ CREATE TABLE IF NOT EXISTS "public"."staff_permission_grants" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "revoked_at" timestamp with time zone,
     "revoked_by" "uuid",
+    "added_with" "uuid",
     CONSTRAINT "staff_permission_grants_check" CHECK ((("revoked_by" IS NULL) OR ("revoked_at" IS NOT NULL))),
     CONSTRAINT "staff_permission_grants_check1" CHECK ((("expires_at" IS NULL) OR ("expires_at" > "created_at"))),
     CONSTRAINT "staff_permission_grants_reason_check" CHECK ((("char_length"("reason") >= 1) AND ("char_length"("reason") <= 300)))
@@ -14881,6 +15659,10 @@ ALTER TABLE "public"."staff_permission_grants" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."staff_permission_grants" IS 'One permission for one employee, optionally time-limited. Counts like a role assignment while unrevoked and unexpired (ADR-047).';
+
+
+
+COMMENT ON COLUMN "public"."staff_permission_grants"."added_with" IS 'The extra permission this one was added for (ADR-082); null for one the admin chose.';
 
 
 
@@ -15068,6 +15850,11 @@ ALTER TABLE ONLY "private"."refund_attempts"
 
 ALTER TABLE ONLY "private"."secrets"
     ADD CONSTRAINT "secrets_pkey" PRIMARY KEY ("name");
+
+
+
+ALTER TABLE ONLY "private"."staff_details"
+    ADD CONSTRAINT "staff_details_pkey" PRIMARY KEY ("staff_member_id");
 
 
 
@@ -15651,6 +16438,10 @@ CREATE INDEX "login_attempts_ip_idx" ON "private"."login_attempts" USING "btree"
 
 
 
+CREATE INDEX "login_attempts_known_address_idx" ON "private"."login_attempts" USING "btree" ("username", "ip_hash", "created_at") WHERE "succeeded";
+
+
+
 CREATE INDEX "login_attempts_username_idx" ON "private"."login_attempts" USING "btree" ("username", "created_at");
 
 
@@ -15660,6 +16451,10 @@ CREATE INDEX "order_requests_created_idx" ON "private"."order_requests" USING "b
 
 
 CREATE INDEX "refund_attempts_due_idx" ON "private"."refund_attempts" USING "btree" ("next_attempt_at");
+
+
+
+CREATE UNIQUE INDEX "staff_details_staff_number_key" ON "private"."staff_details" USING "btree" ("lower"("staff_number"));
 
 
 
@@ -16267,6 +17062,10 @@ CREATE INDEX "role_permissions_permission_idx" ON "public"."role_permissions" US
 
 
 
+CREATE UNIQUE INDEX "roles_live_name_idx" ON "public"."roles" USING "btree" ("lower"("name")) WHERE ("archived_at" IS NULL);
+
+
+
 CREATE INDEX "staff_members_default_division_idx" ON "public"."staff_members" USING "btree" ("default_division_id");
 
 
@@ -16276,6 +17075,10 @@ CREATE INDEX "staff_members_default_location_idx" ON "public"."staff_members" US
 
 
 CREATE INDEX "staff_members_default_workspace_idx" ON "public"."staff_members" USING "btree" ("default_workspace_key");
+
+
+
+CREATE INDEX "staff_permission_grants_added_with_idx" ON "public"."staff_permission_grants" USING "btree" ("added_with");
 
 
 
@@ -16348,6 +17151,10 @@ CREATE INDEX "stock_allocations_variant_idx" ON "public"."stock_allocations" USI
 
 
 CREATE INDEX "tax_rates_category_idx" ON "public"."tax_rates" USING "btree" ("tax_category_id");
+
+
+
+CREATE OR REPLACE TRIGGER "staff_details_touch" BEFORE UPDATE ON "private"."staff_details" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -17062,6 +17869,11 @@ ALTER TABLE ONLY "private"."order_counters"
 
 ALTER TABLE ONLY "private"."refund_attempts"
     ADD CONSTRAINT "refund_attempts_refund_id_fkey" FOREIGN KEY ("refund_id") REFERENCES "public"."refunds"("id");
+
+
+
+ALTER TABLE ONLY "private"."staff_details"
+    ADD CONSTRAINT "staff_details_staff_member_id_fkey" FOREIGN KEY ("staff_member_id") REFERENCES "public"."staff_members"("id") ON DELETE CASCADE;
 
 
 
@@ -17801,6 +18613,11 @@ ALTER TABLE ONLY "public"."staff_members"
 
 
 ALTER TABLE ONLY "public"."staff_permission_grants"
+    ADD CONSTRAINT "staff_permission_grants_added_with_fkey" FOREIGN KEY ("added_with") REFERENCES "public"."staff_permission_grants"("id");
+
+
+
+ALTER TABLE ONLY "public"."staff_permission_grants"
     ADD CONSTRAINT "staff_permission_grants_division_id_fkey" FOREIGN KEY ("division_id") REFERENCES "public"."divisions"("id");
 
 
@@ -17897,6 +18714,9 @@ ALTER TABLE "private"."device_pairing_failures" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "private"."order_limits" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "private"."staff_details" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."allocation_reservations" ENABLE ROW LEVEL SECURITY;
@@ -18390,6 +19210,11 @@ GRANT ALL ON FUNCTION "api"."archive_promotion"("p_kind" "text", "p_id" "uuid") 
 
 
 
+REVOKE ALL ON FUNCTION "api"."archive_role"("p_role_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."archive_role"("p_role_id" "uuid") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."assign_staff_role"("p_staff_member_id" "uuid", "p_role_key" "text", "p_division_id" "uuid", "p_location_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."assign_staff_role"("p_staff_member_id" "uuid", "p_role_key" "text", "p_division_id" "uuid", "p_location_id" "uuid") TO "authenticated";
 
@@ -18402,6 +19227,11 @@ GRANT ALL ON FUNCTION "api"."attach_payment_intent"("p_payment_id" "uuid", "p_in
 
 REVOKE ALL ON FUNCTION "api"."audit_log"("p" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."audit_log"("p" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."begin_staff_mfa_reset"("p_staff_member_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."begin_staff_mfa_reset"("p_staff_member_id" "uuid") TO "authenticated";
 
 
 
@@ -18437,8 +19267,8 @@ GRANT ALL ON FUNCTION "api"."card_payments_offered"("p_division_code" "text") TO
 
 
 
-REVOKE ALL ON FUNCTION "api"."check_new_staff"("p_username" "text", "p_display_name" "text", "p_roles" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "api"."check_new_staff"("p_username" "text", "p_display_name" "text", "p_roles" "jsonb") TO "authenticated";
+REVOKE ALL ON FUNCTION "api"."check_new_staff"("p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."check_new_staff"("p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb") TO "authenticated";
 
 
 
@@ -18477,8 +19307,8 @@ GRANT ALL ON FUNCTION "api"."create_first_admin"("p_staff_member_id" "uuid", "p_
 
 
 
-REVOKE ALL ON FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb") TO "authenticated";
+REVOKE ALL ON FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb") TO "authenticated";
 
 
 
@@ -18541,6 +19371,11 @@ GRANT ALL ON FUNCTION "api"."end_my_session_family"() TO "authenticated";
 
 REVOKE ALL ON FUNCTION "api"."expire_card_payment"("p_payment_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."expire_card_payment"("p_payment_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "api"."extra_permission_needs"("p_staff_member_id" "uuid", "p_permission_key" "text", "p_division_id" "uuid", "p_location_id" "uuid", "p_expires_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."extra_permission_needs"("p_staff_member_id" "uuid", "p_permission_key" "text", "p_division_id" "uuid", "p_location_id" "uuid", "p_expires_at" timestamp with time zone) TO "authenticated";
 
 
 
@@ -18912,8 +19747,18 @@ GRANT ALL ON FUNCTION "api"."save_reward_program"("p_division_id" "uuid", "p" "j
 
 
 
+REVOKE ALL ON FUNCTION "api"."save_role"("p_role_id" "uuid", "p_name" "text", "p_description" "text", "p_permission_keys" "text"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."save_role"("p_role_id" "uuid", "p_name" "text", "p_description" "text", "p_permission_keys" "text"[]) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."save_special_day"("p_division_location_id" "uuid", "p_date" "date", "p_closed" boolean, "p_hours" "jsonb", "p_note" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."save_special_day"("p_division_location_id" "uuid", "p_date" "date", "p_closed" boolean, "p_hours" "jsonb", "p_note" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."save_staff_details"("p_staff_member_id" "uuid", "p_details" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."save_staff_details"("p_staff_member_id" "uuid", "p_details" "jsonb") TO "authenticated";
 
 
 
@@ -18962,6 +19807,11 @@ GRANT ALL ON FUNCTION "api"."set_staff_status"("p_staff_member_id" "uuid", "p_st
 
 
 
+REVOKE ALL ON FUNCTION "api"."set_tax_rate"("p_tax_category_id" "uuid", "p_rate_bps" integer, "p_confirmed" boolean, "p_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."set_tax_rate"("p_tax_category_id" "uuid", "p_rate_bps" integer, "p_confirmed" boolean, "p_note" "text") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."staff_customer"("p_customer_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."staff_customer"("p_customer_id" "uuid") TO "authenticated";
 
@@ -18989,6 +19839,11 @@ GRANT ALL ON FUNCTION "api"."staff_options"() TO "authenticated";
 
 REVOKE ALL ON FUNCTION "api"."staff_password_changed"("p_auth_user_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."staff_password_changed"("p_auth_user_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "api"."staff_roles"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."staff_roles"() TO "authenticated";
 
 
 
@@ -19022,6 +19877,11 @@ GRANT ALL ON FUNCTION "api"."stock_levels"("p_outlet_id" "uuid") TO "authenticat
 
 
 
+REVOKE ALL ON FUNCTION "api"."tax_rates_admin"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."tax_rates_admin"() TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."transition_fulfillment"("p_group_id" "uuid", "p_to" "public"."fulfillment_status", "p_expected_version" integer, "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."transition_fulfillment"("p_group_id" "uuid", "p_to" "public"."fulfillment_status", "p_expected_version" integer, "p_reason" "text") TO "authenticated";
 
@@ -19042,8 +19902,7 @@ GRANT ALL ON FUNCTION "api"."update_group_pickup"("p_group_id" "uuid", "p_expect
 
 
 
-REVOKE ALL ON FUNCTION "api"."update_staff_name"("p_staff_member_id" "uuid", "p_display_name" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "api"."update_staff_name"("p_staff_member_id" "uuid", "p_display_name" "text") TO "authenticated";
+REVOKE ALL ON FUNCTION "private"."add_companion_grants"("p_grant_id" "uuid", "p_only" "text"[]) FROM PUBLIC;
 
 
 
@@ -19383,6 +20242,10 @@ REVOKE ALL ON FUNCTION "private"."check_workspace_permissions"() FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."clean_staff_details"("p_details" "jsonb") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."clear_address_point"() FROM PUBLIC;
 
 
@@ -19462,6 +20325,10 @@ GRANT SELECT("created_at") ON TABLE "public"."offering_prices" TO "authenticated
 
 
 REVOKE ALL ON FUNCTION "private"."current_price"("p_offering_id" "uuid", "p_variant_id" "uuid", "p_location_id" "uuid", "p_at" timestamp with time zone) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."custom_role"("p_role_id" "uuid") FROM PUBLIC;
 
 
 
@@ -19709,6 +20576,12 @@ REVOKE ALL ON FUNCTION "private"."login_throttled"("p_username" "extensions"."ci
 
 
 
+REVOKE ALL ON FUNCTION "private"."low_stock_left"("p_mode" "public"."inventory_mode", "p_inventory_location_id" "uuid", "p_variant_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."low_stock_left"("p_mode" "public"."inventory_mode", "p_inventory_location_id" "uuid", "p_variant_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "private"."low_stock_left"("p_mode" "public"."inventory_mode", "p_inventory_location_id" "uuid", "p_variant_id" "uuid") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "private"."my_customer_id"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."my_customer_id"() TO "authenticated";
 
@@ -19896,6 +20769,14 @@ REVOKE ALL ON FUNCTION "private"."protect_columns"() FROM PUBLIC;
 REVOKE ALL ON FUNCTION "private"."public_offerings"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."public_offerings"() TO "anon";
 GRANT ALL ON FUNCTION "private"."public_offerings"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "private"."purge_old_records"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."put_staff_details"("p_staff_member_id" "uuid", "p_clean" "jsonb") FROM PUBLIC;
 
 
 
@@ -20199,6 +21080,10 @@ REVOKE ALL ON FUNCTION "private"."require_staff_admin"() FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."require_tax_admin"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."resolve_cart"("p" "jsonb", "p_ctx" "jsonb") FROM PUBLIC;
 
 
@@ -20271,6 +21156,14 @@ REVOKE ALL ON FUNCTION "private"."split_cents"("p_total" bigint, "p_weights" big
 
 
 
+REVOKE ALL ON FUNCTION "private"."staff_access_json"("p_staff_member_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."staff_holds_at"("p_staff_member_id" "uuid", "p_division_id" "uuid", "p_location_id" "uuid", "p_until" timestamp with time zone) FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."staff_member_grants"("p_staff_member_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."staff_member_grants"("p_staff_member_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "private"."staff_member_grants"("p_staff_member_id" "uuid") TO "authenticated";
@@ -20328,6 +21221,10 @@ REVOKE ALL ON FUNCTION "private"."sync_applying"() FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."tax_location_id"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."touch_updated_at"() FROM PUBLIC;
 
 
@@ -20345,6 +21242,10 @@ REVOKE ALL ON FUNCTION "private"."us_time_zones"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "private"."validate_timezone"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."with_needed_permissions"("p_keys" "text"[], "p_held" "text"[]) FROM PUBLIC;
 
 
 

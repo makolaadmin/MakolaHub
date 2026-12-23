@@ -4,7 +4,7 @@
 -- sign-in throttling and the server-only functions.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(89);
+select plan(90);
 
 -- The local dev seed (supabase/seed/03_dev_staff.sql) uses the same usernames as
 -- these fixtures. Rename its accounts inside this transaction (rolled back below).
@@ -145,8 +145,8 @@ select is(pg_temp.ws(), array['admin.kitchen:kitchen'],
 select pg_temp.as_user('sstaff');
 select is(pg_temp.ws(), array['admin.store:store'], 'Store staff: Store management only');
 select pg_temp.as_user('kmgr');
-select is(pg_temp.ws(), array['admin.kitchen:kitchen', 'admin.location'],
-  'Kitchen manager: Kitchen and devices; no Store, POS, dashboard or platform');
+select is(pg_temp.ws(), array['pos.register:kitchen', 'admin.kitchen:kitchen', 'admin.location'],
+  'Kitchen manager: the Kitchen''s till (ADR-087), Kitchen and devices; no Store, dashboard or platform');
 select pg_temp.as_user('locmgr');
 select is(pg_temp.ws(), array['admin.dashboard', 'admin.kitchen:kitchen', 'admin.store:store', 'admin.location'],
   'location manager: dashboard, both divisions, devices');
@@ -244,9 +244,12 @@ select is((api.my_staff_session() ->> 'mfa_required')::boolean, false, 'my_staff
 -- ---------------------------------------------------------------------------
 -- Handoff (§12.4)
 -- ---------------------------------------------------------------------------
-select pg_temp.as_user('kmgr');
+select pg_temp.as_user('kstaff');
 select throws_like($$select api.create_workspace_handoff('pos.register', pg_temp.kitchen(), pg_temp.l1())$$,
-  '%MAKOLA_FORBIDDEN%', 'Kitchen manager cannot create a handoff to the POS');
+  '%MAKOLA_FORBIDDEN%', 'Kitchen staff cannot create a handoff to the POS');
+select pg_temp.as_user('kmgr');
+select throws_like($$select api.create_workspace_handoff('pos.register', (select id from public.divisions where code = 'store'), pg_temp.l1())$$,
+  '%MAKOLA_FORBIDDEN%', 'Kitchen manager cannot create a handoff to the Store''s register');
 -- No workspace is planned since M2.6; mark one planned for this check.
 update public.workspaces set availability = 'planned' where key = 'admin.kitchen';
 select throws_like($$select api.create_workspace_handoff('admin.kitchen', pg_temp.kitchen(), pg_temp.l1())$$,

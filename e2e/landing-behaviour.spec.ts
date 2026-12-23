@@ -45,22 +45,53 @@ test("pills filter by division", async ({ page }) => {
   await expect(pill(page, "All products")).toHaveAttribute("aria-pressed", "true");
 });
 
-test("search filters cards live and shows the empty message", async ({ page }) => {
+test("search pops open matches from everything sold online, with Enter, arrows and Escape", async ({ page }) => {
+  const { items } = (await (await page.request.get(`${origin(null)}/api/search`)).json()) as {
+    items: { name: string; description: string | null; href: string; division: string }[];
+  };
+  expect(items.length).toBeGreaterThan(8);
+  // An item that is not on the page: the search is not limited to the favorites.
+  const shown = await cards(page).evaluateAll((links) => links.map((a) => a.getAttribute("href")));
+  const other = items.find((i) => i.division === "kitchen" && !shown.includes(i.href))!;
+
   const search = page.getByRole("searchbox", { name: "Search products" });
-  // Search for a word from the first card, so the test holds whatever is Featured.
-  const word = ((await cards(page).first().innerText()).split("\n").find((l) => l.trim().length > 3) ?? "")
-    .trim()
-    .split(/\s+/)[0]!
-    .toLowerCase();
-  const matching = (await cards(page).allInnerTexts()).filter((t) => t.toLowerCase().includes(word)).length;
-  await search.fill(word);
-  await expect(cards(page)).toHaveCount(matching);
-  for (const text of await cards(page).allInnerTexts()) expect(text.toLowerCase()).toContain(word);
-  await search.fill("zzzz");
-  await expect(cards(page)).toHaveCount(0);
-  await expect(page.getByText("No matching items found. Try another filter or search.")).toBeVisible();
-  await search.fill("");
+  const results = page.getByRole("list", { name: "Search results" });
+  await expect(async () => {
+    await search.fill("");
+    await search.fill(other.name);
+    await expect(results.getByRole("link").first()).toHaveAttribute("href", other.href, { timeout: 1_000 });
+  }).toPass();
+  await expect(results.getByRole("link").first()).toContainText(/\$\d/);
+  await expect(results).toBeInViewport();
   await expect(cards(page)).toHaveCount(8);
+
+  // Enter goes to the first match, Up goes back to the field, Escape closes.
+  await search.press("Enter");
+  await expect(results.getByRole("link").first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(search).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(results).toBeHidden();
+  await expect(search).toHaveValue(other.name);
+
+  await search.fill("zzzz");
+  await expect(page.getByText("Nothing found.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "See the full menu" })).toHaveAttribute("href", `${origin("kitchen")}/`);
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toBeFocused();
+  await expect(page.getByText("Nothing found.")).toBeHidden();
+
+  await search.fill(other.name);
+  await expect(results).toBeVisible();
+  await page.locator("h1").click({ force: true, position: { x: 5, y: 5 } });
+  await expect(results).toBeHidden();
+  await search.fill(other.name);
+  await results.getByRole("link").first().click();
+  await expect(page).toHaveURL(other.href);
+});
+
+test("the search data is public only: staff hosts have none", async ({ page }) => {
+  expect((await page.request.get(`${origin("admin")}/api/search`)).status()).toBe(404);
 });
 
 test("product cards and category tiles open the division's site; the landing page has no add-to-cart", async ({
@@ -92,11 +123,19 @@ test("one cart across the sites: an item added on the Kitchen shows on the landi
 
   await page.goto(`${origin(null)}/`);
   const cart = page.getByRole("banner").getByTestId("cart-button");
-  await expect(cart).toHaveAccessibleName("Cart, 1 item");
+  await expect(cart).toHaveAccessibleName("Cart $12.99, 1 item");
   await cart.click();
   const panel = page.getByRole("dialog", { name: "Your cart" });
   await expect(panel.getByRole("region", { name: "Makola Kitchen" })).toContainText("Jollof Rice");
   await expect(panel).toContainText("$12.99");
+  // The one checkout opens with the same cart.
+  await panel.getByRole("link", { name: "Checkout", exact: true }).click();
+  await expect(page).toHaveURL(`${origin(null)}/checkout`);
+  await expect(page.getByRole("heading", { name: "Checkout", level: 1 })).toBeVisible();
+  await expect(page.getByRole("main")).toContainText("Jollof Rice");
+
+  await page.goto(`${origin(null)}/`);
+  await cart.click();
   await panel.getByRole("button", { name: "Empty cart" }).click();
   await expect(panel).toContainText("Your cart is empty.");
 });
@@ -121,9 +160,12 @@ test("two-row header: links open the division sites, and the header pins and con
 
 test("on a phone the links and search tuck away on the way down and return on the way up", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await scrollTo(page, 150);
-  await scrollTo(page, 1400);
-  await expect(navRow(page)).toBeHidden();
+  await expect(async () => {
+    // Retried: a scroll made before the header has hydrated is not seen by it.
+    await scrollTo(page, 150);
+    await scrollTo(page, 1400);
+    await expect(navRow(page)).toBeHidden({ timeout: 1_000 });
+  }).toPass();
   await scrollTo(page, 1200);
   await expect(navRow(page)).toBeVisible();
 });
@@ -152,6 +194,8 @@ test("Browse and Account open panels of links; Escape closes them", async ({ pag
   // The Makola account pages live on the main site (ADR-051).
   await expect(header.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in?next=%2F");
   await expect(header.getByRole("link", { name: "Create account" })).toHaveAttribute("href", "/sign-up");
+  // Signed out, nothing offers an account page.
+  await expect(header.getByRole("link", { name: "My account" })).toHaveCount(0);
   // A click outside closes it.
   await page.locator("h1").click();
   await expect(header.getByRole("link", { name: "Create account" })).toBeHidden();
@@ -165,6 +209,39 @@ test("Browse and Account open panels of links; Escape closes them", async ({ pag
   await expect(signIn.getByLabel("Email")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(signIn).toBeHidden();
+});
+
+test("creating an account and resetting a password stay in the modal", async ({ page }) => {
+  const header = page.getByRole("banner");
+  const createAccount = header.getByRole("link", { name: "Create account", exact: true });
+  await expect(async () => {
+    await header.getByRole("button", { name: "Account" }).click();
+    await expect(createAccount).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await createAccount.click();
+  const signUp = page.getByRole("dialog", { name: "Create your account" });
+  await expect(signUp.getByRole("link", { name: "terms" })).toHaveAttribute("href", "/terms");
+
+  // Its links change the form, never the page, and the first field takes the focus.
+  await signUp.getByRole("link", { name: "Sign in" }).click();
+  const signIn = page.getByRole("dialog", { name: "Sign in" });
+  await expect(signIn.getByLabel("Email")).toBeFocused();
+  await signIn.getByRole("link", { name: "Forgot your password?" }).click();
+  const reset = page.getByRole("dialog", { name: "Reset your password" });
+  await reset.getByLabel("Email").fill(`nobody-${Date.now()}@example.test`);
+  await reset.getByRole("button", { name: "Send reset link" }).click();
+  await expect(reset.getByText("If an account uses that address")).toBeVisible();
+  await expect(page).toHaveURL(`${origin(null)}/`);
+
+  await reset.getByRole("link", { name: "Back to sign-in" }).click();
+  await signIn.getByRole("link", { name: "Create an account" }).click();
+  await signUp.getByLabel("First name").fill("Ama");
+  await signUp.getByLabel("Last name").fill("Modal");
+  await signUp.getByLabel("Email").fill(`lmodal-${Date.now()}@example.test`);
+  await signUp.getByLabel("Password").fill("short");
+  await signUp.getByRole("button", { name: "Create account" }).click();
+  await expect(signUp.getByText("Use at least 8 characters.")).toBeVisible();
+  await expect(page).toHaveURL(`${origin(null)}/`);
 });
 
 test("Our Restaurant goes to the Kitchen app and Groceries to the Store app", async ({ page }) => {
@@ -220,4 +297,64 @@ test.describe("reduced motion", () => {
     await expect(page.locator("html")).toHaveCSS("scroll-behavior", "auto");
     await expect(siteHeader(page)).toHaveCSS("transition-duration", "0s");
   });
+});
+
+test("the address opens a map window over the page; Google loads only then", async ({ page }) => {
+  // A stand-in for Google's map: the test must not depend on the network.
+  let asked = 0;
+  await page.route("https://www.google.com/maps**", (route) => {
+    asked += 1;
+    return route.fulfill({ contentType: "text/html", body: "<p>Map</p>" });
+  });
+  await page.goto("/");
+  const pill = page.getByRole("banner").getByRole("link", { name: /Bellfort/ });
+  const address = page.getByRole("contentinfo").getByRole("link", { name: /Bellfort/ });
+  // The real address stays, for a new tab and before the page has loaded.
+  await expect(pill).toHaveAttribute("href", /google\.com\/maps/);
+  const map = page.getByRole("dialog", { name: "9051 West Bellfort Ave" });
+  await expect(async () => {
+    await pill.click({ noWaitAfter: true });
+    await expect(map).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await expect(map.locator("iframe")).toHaveAttribute("data-loaded", "true");
+  expect(asked).toBe(1);
+  await expect(map.getByRole("link", { name: "Directions" })).toHaveAttribute("href", /maps\/dir\/.*Bellfort/);
+  await expect(map.getByRole("link", { name: /^Call/ })).toHaveAttribute("href", "tel:+17139954343");
+  await page.keyboard.press("Escape");
+  await expect(map).toBeHidden();
+  await expect(pill).toBeFocused();
+
+  await address.click();
+  await expect(map).toBeVisible();
+  await map.getByRole("button", { name: "Close" }).click();
+  await expect(page.locator("iframe")).toHaveCount(0);
+});
+
+test("the page stays still behind a window, and scrolls again once it closes", async ({ page }) => {
+  await page.route("https://www.google.com/maps**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "Map" }),
+  );
+  await page.goto("/");
+  const scrollY = () => page.evaluate(() => window.scrollY);
+  const map = page.getByRole("dialog", { name: "9051 West Bellfort Ave" });
+  const cart = page.getByRole("dialog", { name: "Your cart" });
+  for (const [opener, dialog] of [
+    [page.getByRole("banner").getByRole("link", { name: /Bellfort/ }), map],
+    [page.getByTestId("cart-button"), cart],
+  ] as const) {
+    await expect(async () => {
+      if (!(await dialog.isVisible())) await opener.click({ noWaitAfter: true });
+      await expect(dialog).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    const before = await scrollY();
+    // Over the dimmed page, not the window itself.
+    await page.mouse.move(5, 300);
+    await page.mouse.wheel(0, 600);
+    await page.waitForTimeout(300);
+    expect(await scrollY()).toBe(before);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  }
+  await page.mouse.wheel(0, 600);
+  await expect.poll(scrollY).toBeGreaterThan(100);
 });

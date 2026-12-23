@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Options & extras · Makola Admin" };
 
 /** Options & extras (ADR-067): the Kitchen's choice groups, in the products page's frame. */
 export default async function OptionsPage() {
-  const { context, instances } = await requireWorkspace("admin.kitchen");
+  const { context, instances } = await requireWorkspace("admin.kitchen", { permission: "catalogue.view" });
   const divisionId = instances[0]!.division_id!;
   const [groups, access] = await Promise.all([
     listOptionGroups(context.client, divisionId),

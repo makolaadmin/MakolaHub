@@ -33,6 +33,7 @@ test("customer pages pass axe", async ({ page }) => {
   await audit(page, `${origin(null)}/`, h1);
   await audit(page, `${origin(null)}/privacy`, h1);
   await audit(page, `${origin(null)}/terms`, h1);
+  await audit(page, `${origin(null)}/faq`, h1);
   await audit(page, `${origin("kitchen")}/`, (p) => expect(p.getByRole("region", { name: "Dishes" })).toBeVisible());
   await audit(page, `${origin("kitchen")}/menu/jollof-rice`, (p) =>
     expect(p.getByRole("dialog", { name: "Jollof Rice" })).toBeVisible(),
@@ -40,13 +41,55 @@ test("customer pages pass axe", async ({ page }) => {
   await page.goto(`${origin("kitchen")}/`);
   await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
   await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
-  await audit(page, `${origin("kitchen")}/checkout`, (p) =>
+  // Dishes and groceries together: the checkout with both parts.
+  await page.goto(`${origin("store")}/products/chin-chin`);
+  await page.getByRole("dialog", { name: "Peace Chin Chin" }).getByRole("button", { name: /^Add/ }).click();
+  await expect(page.getByText("Order Cart (2)")).toBeVisible({ timeout: 15_000 });
+  await audit(page, `${origin(null)}/checkout`, (p) =>
     expect(p.getByRole("heading", { name: "Checkout", level: 1 })).toBeVisible(),
   );
   await audit(page, `${origin("kitchen")}/sign-in`, (p) => expect(p.getByLabel("Email")).toBeVisible());
   await audit(page, `${origin("kitchen")}/sign-up`, (p) => expect(p.getByLabel("First name")).toBeVisible());
   await audit(page, `${origin("kitchen")}/forgot-password`, (p) => expect(p.getByLabel("Email")).toBeVisible());
   await audit(page, `${origin("store")}/`, h1);
+  await audit(page, `${origin("store")}/products/chin-chin`, (p) =>
+    expect(p.getByRole("dialog", { name: "Peace Chin Chin" })).toBeVisible(),
+  );
+  await audit(page, `${origin("store")}/sign-in`, (p) => expect(p.getByLabel("Email")).toBeVisible());
+});
+
+test("the landing page's open search and cart panels pass axe", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await audit(page, `${origin(null)}/`, async (p) => {
+    await expect(async () => {
+      await p.getByRole("searchbox", { name: "Search products" }).fill("");
+      await p.getByRole("searchbox", { name: "Search products" }).fill("rice");
+      await expect(p.getByRole("list", { name: "Search results" })).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+  });
+  await page.goto(`${origin("kitchen")}/`);
+  await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
+  await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
+  await audit(page, `${origin(null)}/`, async (p) => {
+    await expect(p.getByTestId("cart-button")).toHaveAccessibleName(/1 item$/);
+    await p.getByTestId("cart-button").click();
+    await expect(p.getByRole("dialog", { name: "Your cart" }).getByRole("link", { name: "Checkout" })).toBeVisible();
+  });
+});
+
+test("the main site's account modal passes axe in each of its forms", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const name of ["Sign in", "Create account"]) {
+    await audit(page, `${origin(null)}/`, async (p) => {
+      const link = p.getByRole("banner").getByRole("link", { name, exact: true });
+      await expect(async () => {
+        await p.getByRole("banner").getByRole("button", { name: "Account" }).click();
+        await expect(link).toBeVisible({ timeout: 1_000 });
+      }).toPass();
+      await link.click();
+      await expect(p.getByRole("dialog").getByLabel("Email")).toBeVisible();
+    });
+  }
 });
 
 test("staff pages pass axe", async ({ page }) => {

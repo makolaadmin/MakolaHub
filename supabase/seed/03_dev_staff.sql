@@ -11,6 +11,7 @@
 --   kshift      division_staff + cashier (Kitchen)            admin /kitchen; app switcher to POS
 --   sstaff      division_staff (Store)                        admin /store
 --   kmanager    division_manager (Kitchen), MFA required      TOTP enrolment, then admin /kitchen
+--   smanager    division_manager (Store), MFA required        TOTP enrolment, then admin /store
 --   gmanager    location_manager + division_manager x2, MFA   default: location dashboard
 --   psuper      pos_supervisor (whole location)               POS register; voids, cutoff override
 --   admin       platform_admin, MFA                           selector
@@ -29,7 +30,8 @@ insert into dev_staff values
   (8, 'admin', 'Platform Admin', 'active'),
   (9, 'nobody', 'New Starter', 'active'),
   (10, 'suspended', 'Former Staff', 'suspended'),
-  (11, 'psuper', 'Abena Supervisor', 'active');
+  (11, 'psuper', 'Abena Supervisor', 'active'),
+  (12, 'smanager', 'Efua Store Manager', 'active');
 
 -- Fixed ids: auth users 0000…5a01…, staff members 0000…5b01….
 create temp view dev_ids as
@@ -71,6 +73,7 @@ from (values
   ('kshift', 'cashier', 'kitchen'),
   ('sstaff', 'division_staff', 'store'),
   ('kmanager', 'division_manager', 'kitchen'),
+  ('smanager', 'division_manager', 'store'),
   ('gmanager', 'location_manager', null),
   ('gmanager', 'division_manager', 'kitchen'),
   ('gmanager', 'division_manager', 'store'),
@@ -90,7 +93,7 @@ where username = 'gmanager';
 -- Work addresses for the managers, so the missed-order alert (ADR-061) has someone to email.
 -- Mailpit catches them locally; example.test never delivers.
 update public.staff_members set contact_email = username || '@example.test'
-where username in ('kmanager', 'gmanager');
+where username in ('kmanager', 'smanager', 'gmanager');
 
 drop view dev_ids;
 drop table dev_staff;

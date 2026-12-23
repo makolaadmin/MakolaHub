@@ -8,6 +8,11 @@ describe("audit log (M3.7, ADR-080)", () => {
     expect(actionLabel("promotion.code.off")).toBe("Promo code turned off");
     expect(actionLabel("outlet.something_new")).toBe("Something new");
     expect(areaLabel("inventory.counted")).toBe("Stock");
+    expect(actionLabel("staff.mfa_reset")).toBe("Two-step sign-in reset");
+    expect(actionLabel("role.archived")).toBe("Role deleted");
+    expect(actionLabel("tax.rate_changed")).toBe("Tax rate changed");
+    expect(actionLabel("tax.rate_confirmed")).toBe("Tax rate confirmation or note saved");
+    expect(areaLabel("tax.rate_changed")).toBe("Sales tax");
     expect(areaLabel("future_area.x")).toBe("Future area");
   });
 

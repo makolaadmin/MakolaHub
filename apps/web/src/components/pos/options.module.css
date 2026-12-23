@@ -13,6 +13,37 @@
   gap: 8px;
 }
 
+/* One big number to type, with what it is in beside it. */
+.weight {
+  position: relative;
+  display: block;
+}
+
+.weight input {
+  height: 56px;
+  padding-right: 48px;
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Room for the error under the box, so nothing moves when it shows. */
+.weightField {
+  margin-bottom: 8px;
+}
+
+.unit {
+  position: absolute;
+  top: 0;
+  right: 16px;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 15px;
+  pointer-events: none;
+}
+
 .included {
   color: var(--muted);
 }

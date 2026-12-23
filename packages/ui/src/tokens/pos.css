@@ -185,6 +185,29 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Tiny scrollbars (owner request, 2026-12-22): 6px, light and rounded, no arrows. Lists keep
+   that room with scrollbar-gutter, so nothing shifts. Firefox has no such parts: its own
+   thin bar. `scrollbar-width: thin` on an element would bring the 10px system bar back. */
+:where(.theme-pos) ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+:where(.theme-pos) ::-webkit-scrollbar-track {
+  background: transparent;
+}
+:where(.theme-pos) ::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--line);
+}
+:where(.theme-pos) ::-webkit-scrollbar-thumb:hover {
+  background: var(--dim);
+}
+@supports not selector(::-webkit-scrollbar) {
+  :where(.theme-pos) * {
+    scrollbar-width: thin;
+  }
+}
+
 /* Makola Dark (§3.2): restaurant-wide option and the KDS default. Soft status
    fills are 13% of the ink. */
 :where(.theme-pos[data-theme="dark"]) {

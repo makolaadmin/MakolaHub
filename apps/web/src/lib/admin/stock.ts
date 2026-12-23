@@ -12,6 +12,8 @@ export interface StockItem {
   readonly name: string;
   readonly size: string | null;
   readonly mode: StockMode;
+  /** What it is counted in: "each", or "lb" for an item sold by weight. */
+  readonly unit: string;
   readonly onHand: number;
   readonly lowStockAt: number | null;
   readonly updatedAt: string | null;
@@ -54,15 +56,17 @@ export function stockState(item: Pick<StockItem, "onHand" | "lowStockAt" | "mode
   return "in_stock";
 }
 
-/** "12", "1.5", "−3": quantities as people write them (no trailing zeros). */
-export function formatQuantity(value: number): string {
-  const text = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(Math.abs(value));
+/** "12", "1.5 lb", "−3": quantities as people write them (no trailing zeros). */
+export function formatQuantity(value: number, unit = "each"): string {
+  const text =
+    new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(Math.abs(value)) +
+    (unit === "each" ? "" : ` ${unit}`);
   return value < 0 ? `−${text}` : text;
 }
 
 /** A change with its sign: "+12", "−2". */
-export function formatChange(value: number): string {
-  return value > 0 ? `+${formatQuantity(value)}` : formatQuantity(value);
+export function formatChange(value: number, unit = "each"): string {
+  return value > 0 ? `+${formatQuantity(value, unit)}` : formatQuantity(value, unit);
 }
 
 export type MovementReason =
@@ -86,6 +90,7 @@ export interface StockMovement {
   readonly name: string;
   readonly size: string | null;
   readonly quantity: number;
+  readonly unit: string;
   readonly reason: MovementReason;
   readonly note: string | null;
   readonly unitCostCents: number | null;
@@ -95,7 +100,7 @@ export interface StockMovement {
 
 export type ActivityKind = "receipt" | "adjustment" | "count" | "sale";
 
-/** Each kind of change has its own page under /kitchen/stock/<slug>. */
+/** Each kind of change has its own page under /kitchen/stock/<slug> and /store/stock/<slug>. */
 export const ACTIVITY_KINDS: ReadonlyArray<{
   key: ActivityKind;
   slug: string;
@@ -137,6 +142,7 @@ export function toStockLevels(raw: Json): StockLevels {
       name: String(i.name),
       size: (i.size as string | null) ?? null,
       mode: i.mode === "tracked_allow_negative" ? "tracked_allow_negative" : "tracked",
+      unit: String(i.unit ?? "each"),
       onHand: Number(i.on_hand ?? 0),
       lowStockAt: i.low_stock_at === null || i.low_stock_at === undefined ? null : Number(i.low_stock_at),
       updatedAt: (i.updated_at as string | null) ?? null,
@@ -154,6 +160,7 @@ export function toMovements(raw: Json): { rows: StockMovement[]; more: boolean }
       name: String(m.name),
       size: (m.size as string | null) ?? null,
       quantity: Number(m.quantity),
+      unit: String(m.unit ?? "each"),
       reason: m.reason as MovementReason,
       note: (m.note as string | null) ?? null,
       unitCostCents: m.unit_cost_cents === null || m.unit_cost_cents === undefined ? null : Number(m.unit_cost_cents),

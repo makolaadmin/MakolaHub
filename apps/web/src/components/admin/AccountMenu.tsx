@@ -1,12 +1,27 @@
 "use client";
 
 import { useRef } from "react";
+import type { DivisionCode } from "@makola/config";
 import { Menu, type MenuEntry } from "@makola/ui";
 import { signOutStaff } from "@/lib/auth/staff-actions";
+import { useCurrentDivision } from "./current-division";
 import styles from "./admin.module.css";
 
 /** The avatar and account menu (UI_UX §4.2). */
-export function AccountMenu({ name, username, storefront }: { name: string; username: string; storefront: string }) {
+export function AccountMenu({
+  name,
+  username,
+  storefronts,
+  divisions,
+  remembered,
+}: {
+  name: string;
+  username: string;
+  storefronts: Record<DivisionCode, string>;
+  divisions: readonly DivisionCode[];
+  remembered: string | null;
+}) {
+  const storefront = storefronts[useCurrentDivision(divisions, remembered) ?? "kitchen"];
   const signOut = useRef<HTMLFormElement>(null);
   const items: MenuEntry[] = [
     { label: "View storefront", onSelect: () => window.open(storefront, "_blank", "noopener") },

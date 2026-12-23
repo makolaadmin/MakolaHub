@@ -25,12 +25,13 @@ import {
   saveOrdering,
   saveTillRegistration,
 } from "@/lib/admin/outlet-settings-actions";
+import { useDivision } from "../useDivision";
 import styles from "./settings.module.css";
 
 /**
  * Admin → Ordering (M3.1, ADR-066; ADR-033): pause online orders (FR-S-06), where the
- * Kitchen sells, timing, and payment and handover. Pausing applies at once; the rest
- * waits for Save changes. View only without settings.edit; Kitchen staff still pause and
+ * division sells, timing, and payment and handover. Pausing applies at once; the rest
+ * waits for Save changes. View only without settings.edit; staff still pause and
  * reopen online orders (orders.pause_online, ADR-069). Delivery fees by distance are set
  * here too (ADR-070); delivery itself stays off. Card payment (ADR-074) turns Pay now
  * on at checkout; it can only be turned on while Stripe is set up on the server.
@@ -70,6 +71,7 @@ export function OrderingSettings({
   stripe: "test" | "live" | null;
 }) {
   const router = useRouter();
+  const { code, words } = useDivision();
   const { flash, region } = useAdminFlash();
   const [pending, start] = useTransition();
   const [baseline, setBaseline] = useState(() => orderingInput(settings));
@@ -258,7 +260,7 @@ export function OrderingSettings({
         <div className={styles.main}>
           <section className={styles.card} aria-labelledby="sells-title">
             <div className={styles.cardHead}>
-              <h2 id="sells-title">Where the Kitchen sells</h2>
+              <h2 id="sells-title">Where the {words.name} sells</h2>
             </div>
             <div className={styles.block}>
               <Switch
@@ -301,7 +303,7 @@ export function OrderingSettings({
                 disabled={!edit}
                 onChange={(e) => setAccept((a) => ({ ...a, pos: e.target.checked }))}
               />
-              <p className={styles.hint}>Otherwise new orders wait in Pending until the Kitchen accepts them.</p>
+              <p className={styles.hint}>Otherwise new orders wait in Pending until the {words.name} accepts them.</p>
             </div>
           </section>
 
@@ -339,7 +341,7 @@ export function OrderingSettings({
               <Badge>Off</Badge>
             </div>
             <div className={styles.block}>
-              <Field label="Kitchen location">
+              <Field label={`${words.name} location`}>
                 <Input
                   value={delivery.point}
                   placeholder="Latitude, longitude"
@@ -462,7 +464,7 @@ export function OrderingSettings({
                 {tillOnly
                   ? "Only tills paired in Admin → Devices can take orders."
                   : "Any signed-in cashier's device can take orders."}{" "}
-                Shared with the Store.
+                Shared with the {code === "store" ? "Kitchen" : "Store"}.
               </p>
             </div>
           </section>

@@ -42,50 +42,62 @@
   color: var(--brand-green-ink);
 }
 
-/* Rail */
+/* Rail: the Kitchen site's sidebar (UI_UX §5.4) with the till's slate selection. */
 .rail {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 16px 0 14px;
+  padding: 0 12px;
   border-right: 1px solid var(--line);
-  background: var(--rail);
+  background: var(--panel);
 }
 
 .railHeader {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 12px;
-  padding-bottom: 12px;
+  padding: 26px 0 6px;
+  border-bottom: 1px solid var(--line);
 }
 
 .railList {
   flex: 1;
+  min-height: 0;
   margin: 0;
-  padding: 0;
+  padding: 12px 0;
   overflow-y: auto;
-  border-top: 1px solid var(--rail-line);
   list-style: none;
+  scrollbar-gutter: stable;
+}
+
+/* The scrollbar's room is the rail's own right padding, so the rows keep their width. */
+@media (pointer: fine) {
+  .railList {
+    margin-right: -6px;
+  }
 }
 
 .railItem {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   width: 100%;
-  min-height: 52px;
-  padding: 0 16px;
+  /* The rows share the height left under the logo; 40px is the least a finger needs. */
+  min-height: clamp(40px, calc((100dvh - 200px) / 16), 48px);
+  padding: 0 10px;
   border: 0;
-  border-bottom: 1px solid var(--rail-line);
+  border-radius: var(--ui-radius-md);
   background: transparent;
   color: var(--text);
-  font: 500 14px/20px var(--ui-font);
+  font: 500 15px/20px var(--ui-font);
   text-align: left;
   cursor: pointer;
 }
 
 .railItem:hover {
-  background: var(--rail-hover);
+  background: var(--gray-1);
 }
 
 .railItem[aria-pressed="true"] {
@@ -95,35 +107,64 @@
 
 .railItem:focus-visible {
   outline: 2px solid var(--sel);
-  outline-offset: -4px;
+  outline-offset: -2px;
 }
 
 .railItem[aria-pressed="true"]:focus-visible {
   outline-color: var(--on-sel);
+  outline-offset: -4px;
 }
 
 .railIcon {
   display: inline-flex;
-  color: var(--muted);
-}
-
-.railItem[aria-pressed="true"] .railIcon {
-  color: inherit;
+  flex: none;
 }
 
 .railIcon :where(svg) {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   stroke-width: 1.8;
 }
 
+.railLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .railHeading {
-  padding: 12px 16px 6px;
+  padding: 14px 10px 6px;
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.4px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
   text-transform: uppercase;
-  color: var(--rail-muted);
+  color: var(--muted);
+}
+
+/* A narrow rail (small tablets): the icon over its name, so names keep the full width. */
+@container (max-width: 110px) {
+  .railItem {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-height: 60px;
+    padding: 6px 2px;
+    font-size: 12px;
+    line-height: 15px;
+    text-align: center;
+  }
+
+  .railLabel {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .railHeading {
+    padding-inline: 0;
+    text-align: center;
+  }
 }
 
 .railFooter {
@@ -209,6 +250,12 @@
   border: 1px solid var(--btn-line);
   border-radius: var(--ui-radius-md);
   background: var(--field);
+}
+
+/* Clearing the search must not make the bar taller than it was. */
+.search > button {
+  height: 46px;
+  min-height: 0;
 }
 
 /* Focus is shown by the border colour alone: no glow around the field. */
@@ -337,8 +384,7 @@
 }
 
 .soldOut {
-  top: 8px;
-  left: 8px;
+  inset: var(--tile-sold-out-inset, 8px auto auto 8px);
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--text);
@@ -365,8 +411,22 @@
   white-space: nowrap;
 }
 
+/* A fact about the product (few left, in store only): neutral, above an offer if there is one. */
+.note {
+  bottom: 8px;
+  left: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+}
+.note[data-above] {
+  bottom: 34px;
+}
+
+/* Fills the card, so the prices of a row line up when one name takes two lines. */
 .band {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
   padding: 10px 12px 12px;
@@ -381,8 +441,23 @@
   text-overflow: ellipsis;
 }
 
+.tileDetail {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tileUnit {
+  margin-left: -2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
 .tilePrice {
   display: flex;
+  margin-top: auto;
   align-items: baseline;
   gap: 6px;
   font-size: 15px;
@@ -420,7 +495,19 @@
 .cartBody {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  /* Never sideways: the steppers' wider touch areas reach past the edge. */
+  overflow: hidden auto;
+}
+
+/* Room for the scrollbar from the first line, so the buttons stay put when the cart grows. */
+.cartBody:has(> .lines) {
+  scrollbar-gutter: stable;
+}
+
+@media (pointer: fine) {
+  .cartBody .line:not(.lineFixed) {
+    padding-right: 4px;
+  }
 }
 
 .cartEmpty {
@@ -540,6 +627,26 @@ button.lineName:focus-visible {
 .lineFixed .lineName {
   cursor: default;
 }
+/* The size of the stepper it stands in for, so prices and bins line up. */
+.lineMeasure {
+  min-width: 86px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-control-border);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-chip-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lineMeasure:hover {
+  background: var(--hover);
+}
+
 .lineQty {
   min-width: 24px;
   color: var(--sel);

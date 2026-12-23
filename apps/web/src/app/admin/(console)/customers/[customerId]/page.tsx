@@ -30,6 +30,9 @@ export default async function CustomerPage({ params }: PageProps<"/admin/custome
   // A guest record that joined an account (FR-C-43) opens as that account.
   if ("mergedInto" in customer) redirect(`/customers/${customer.mergedInto}`);
 
+  // Points are the Kitchen's own; the Store has no rewards yet.
+  const kitchen = instances.some((i) => i.key === "admin.kitchen");
+
   return (
     <AdminShell context={context} canvas>
       <div className={adminStyles.editorPage}>
@@ -48,7 +51,11 @@ export default async function CustomerPage({ params }: PageProps<"/admin/custome
         <CustomerDetailView
           customer={customer}
           timeZone={timeZone}
-          points={rewards ? <CustomerPoints customerId={customer.id} rewards={rewards} timeZone={timeZone} /> : null}
+          points={
+            rewards && kitchen ? (
+              <CustomerPoints customerId={customer.id} rewards={rewards} timeZone={timeZone} />
+            ) : null
+          }
         />
       </div>
     </AdminShell>

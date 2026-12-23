@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, MoreVertical, Package, Search, UtensilsCrossed } from "lucide-react";
+import { ChevronDown, MoreVertical, Package, Search, ShoppingBasket, UtensilsCrossed } from "lucide-react";
 import { Badge, Menu, Money, type BadgeTone, type MenuEntry } from "@makola/ui";
 import type { AdminAccess, AdminCategory, AdminProduct, OfferingStatus } from "@/lib/admin/catalogue";
 import {
@@ -12,6 +12,7 @@ import {
   setProductStatus,
   setProductsStatus,
 } from "@/lib/admin/catalogue-actions";
+import { useDivision } from "./useDivision";
 import styles from "./admin.module.css";
 
 type StatusFilter = "listed" | OfferingStatus;
@@ -44,6 +45,8 @@ export function ProductsTable({
   initialQuery: string;
 }) {
   const router = useRouter();
+  const { code, words, path } = useDivision();
+  const store = code === "store";
   const [status, setStatus] = useState<StatusFilter>("listed");
   const [category, setCategory] = useState("");
   const [query, setQuery] = useState(initialQuery);
@@ -93,7 +96,10 @@ export function ProductsTable({
     (p) =>
       inStatus(p, status) &&
       (!category || p.categoryIds.includes(category)) &&
-      (!term || p.name.toLowerCase().includes(term)),
+      (!term ||
+        p.name.toLowerCase().includes(term) ||
+        // Scanning a pack into the search box finds it (M5.1).
+        p.variants.some((v) => v.barcode === term || v.sku?.toLowerCase().includes(term))),
   );
   const filtered = Boolean(term) || Boolean(category) || status !== "listed";
   // Row selection for the bulk bar; only rows still shown count.
@@ -129,7 +135,7 @@ export function ProductsTable({
     });
 
   const menu = (p: AdminProduct): MenuEntry[] => {
-    const items: MenuEntry[] = [{ label: "Edit", onSelect: () => router.push(`/kitchen/products/${p.offeringId}`) }];
+    const items: MenuEntry[] = [{ label: "Edit", onSelect: () => router.push(path(`/products/${p.offeringId}`)) }];
     if (access.canEdit && p.status !== "archived") {
       if (p.status !== "active")
         items.push({ label: "Activate", onSelect: () => run(() => setProductStatus(p.offeringId, "active")) });
@@ -276,7 +282,7 @@ export function ProductsTable({
         ) : (
           <div style={{ overflowX: "auto" }} aria-busy={pending || undefined}>
             <table className={styles.table}>
-              <caption className="sr-only">Kitchen products</caption>
+              <caption className="sr-only">{words.name} products</caption>
               <thead>
                 <tr>
                   {selectable ? (
@@ -309,9 +315,11 @@ export function ProductsTable({
                   <th scope="col" className={styles.hideNarrow}>
                     Featured
                   </th>
-                  <th scope="col" className={`${styles.numeric} ${styles.hideSmall}`}>
-                    Prep time
-                  </th>
+                  {store ? null : (
+                    <th scope="col" className={`${styles.numeric} ${styles.hideSmall}`}>
+                      Prep time
+                    </th>
+                  )}
                   <th scope="col" className={styles.actionsHead}>
                     Actions
                   </th>
@@ -319,11 +327,11 @@ export function ProductsTable({
               </thead>
               <tbody>
                 {rows.map((p) => {
-                  const href = `/kitchen/products/${p.offeringId}`;
+                  const href = path(`/products/${p.offeringId}`);
                   const rowCategory = p.categoryIds.map((id) => categoryName.get(id)).find(Boolean);
                   // No description here (owner request, 2026-12-21): only what changes how it sells.
                   const sub = [
-                    p.variants.length > 1 ? `${p.variants.length} sizes` : null,
+                    p.variants.length > 1 ? `${p.variants.length} ${words.sizes}` : null,
                     p.availableOnline ? null : "Not online",
                     p.availablePos ? null : "Not on POS",
                   ]
@@ -354,6 +362,8 @@ export function ProductsTable({
                             // Storage images are already sized (re-encoded on upload).
                             // eslint-disable-next-line @next/next/no-img-element
                             <img src={p.imageUrl} alt="" width={40} height={40} loading="lazy" />
+                          ) : store ? (
+                            <ShoppingBasket />
                           ) : (
                             <UtensilsCrossed />
                           )}
@@ -376,7 +386,10 @@ export function ProductsTable({
                         {p.fromPriceCents === null ? (
                           "—"
                         ) : (
-                          <Money cents={p.fromPriceCents} from={p.variants.length > 1} />
+                          <>
+                            <Money cents={p.fromPriceCents} from={p.variants.length > 1} />
+                            {p.priceUnit ? ` / ${p.priceUnit}` : ""}
+                          </>
                         )}
                       </td>
                       <td className={styles.hideNarrow} onClick={(e) => e.stopPropagation()}>
@@ -424,9 +437,11 @@ export function ProductsTable({
                           }}
                         />
                       </td>
-                      <td className={`${styles.numeric} ${styles.muted} ${styles.hideSmall}`}>
-                        {p.prepMinutes === null ? "—" : `${p.prepMinutes} min`}
-                      </td>
+                      {store ? null : (
+                        <td className={`${styles.numeric} ${styles.muted} ${styles.hideSmall}`}>
+                          {p.prepMinutes === null ? "—" : `${p.prepMinutes} min`}
+                        </td>
+                      )}
                       <td className={styles.actionsCell} onClick={(e) => e.stopPropagation()}>
                         <Menu
                           label={`Actions for ${p.name}`}

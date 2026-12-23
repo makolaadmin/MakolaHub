@@ -12,7 +12,7 @@ export type OfferingStatus = "draft" | "active" | "hidden" | "archived";
 
 export interface AdminAccess {
   readonly divisionId: string;
-  /** Kitchen outlets (division_locations) the caller can see. */
+  /** The division's outlets (division_locations) the caller can see. */
   readonly outletIds: string[];
   readonly canEdit: boolean;
   readonly canPrice: boolean;
@@ -25,6 +25,11 @@ export interface AdminVariant {
   readonly name: string;
   readonly isDefault: boolean;
   readonly soldBy: string;
+  /** "each", or what the price is per: "lb". */
+  readonly unit: string;
+  /** The shop's own code and the barcode on the pack (Store products, M5.1). */
+  readonly sku: string | null;
+  readonly barcode: string | null;
   readonly priceCents: number | null;
   /** The size's own photo (0034), or null when it shows the product's photo. */
   readonly imageUrl: string | null;
@@ -52,6 +57,8 @@ export interface AdminProduct {
   readonly prepMinutes: number | null;
   readonly variants: AdminVariant[];
   readonly fromPriceCents: number | null;
+  /** "lb" when that price is per lb; null for a pack's price. */
+  readonly priceUnit: string | null;
   readonly updatedAt: string;
 }
 
@@ -109,7 +116,7 @@ const OFFERING_SELECT = `
   id, status, available_online, available_pos, is_featured, display_name, short_description,
   image_id, tax_category_id, updated_at, inventory_mode,
   products!inner ( id, slug, name, description,
-    product_variants ( id, name, is_default, sort_order, sold_by, archived_at ),
+    product_variants ( id, name, is_default, sort_order, sold_by, unit_of_measure, sku, barcode, archived_at ),
     product_images ( id, storage_path, sort_order, variant_id, created_at ) ),
   category_assignments ( category_id ),
   offering_prices ( variant_id, price_cents, location_id, effective ),
@@ -141,6 +148,9 @@ interface OfferingRow {
       is_default: boolean;
       sort_order: number;
       sold_by: string;
+      unit_of_measure: string;
+      sku: string | null;
+      barcode: string | null;
       archived_at: string | null;
     }[];
     product_images: {
@@ -187,10 +197,15 @@ function toProduct(row: OfferingRow): AdminProduct {
       name: v.name,
       isDefault: v.is_default,
       soldBy: v.sold_by,
+      unit: v.unit_of_measure,
+      sku: v.sku,
+      barcode: v.barcode,
       priceCents: prices.get(v.id) ?? null,
       imageUrl: sizePhoto(v.id),
     }));
-  const known = variants.map((v) => v.priceCents).filter((c): c is number => c !== null);
+  // The price shown is a pack's; per lb only when loose weight is all there is (ADR-088).
+  const packs = variants.filter((v) => v.soldBy === "unit");
+  const known = (packs.length ? packs : variants).map((v) => v.priceCents).filter((c): c is number => c !== null);
   // The chosen photo, else the product's first one (as the storefront shows it).
   const image =
     productPhotos.find((i) => i.id === row.image_id) ??
@@ -228,6 +243,7 @@ function toProduct(row: OfferingRow): AdminProduct {
     prepMinutes: kitchen?.prep_minutes ?? null,
     variants,
     fromPriceCents: known.length ? Math.min(...known) : null,
+    priceUnit: packs.length ? null : (variants[0]?.unit ?? null),
     updatedAt: row.updated_at,
   };
 }
@@ -246,12 +262,18 @@ export async function listProducts(client: ApiClient, divisionId: string): Promi
     .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 }
 
-export async function getProduct(client: ApiClient, offeringId: string): Promise<AdminProduct | null> {
+/** One product of one division; another division's product is not found here. */
+export async function getProduct(
+  client: ApiClient,
+  divisionId: string,
+  offeringId: string,
+): Promise<AdminProduct | null> {
   const { data, error } = await client
     .schema("public")
     .from("division_offerings")
     .select(OFFERING_SELECT)
     .eq("id", offeringId)
+    .eq("division_id", divisionId)
     .maybeSingle();
   if (error) throw new Error(`division_offerings: ${error.message}`);
   return data ? toProduct(data as unknown as OfferingRow) : null;

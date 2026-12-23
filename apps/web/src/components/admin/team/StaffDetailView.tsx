@@ -1,14 +1,16 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AtSign, Clock, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
 import { Button, ConfirmDialog, Dialog, Field, IconButton, Input, Panel, Select, Textarea } from "@makola/ui";
+import { permissionGroups } from "@/lib/admin/permissions";
 import { scopeLabel, type StaffDetail, type StaffOptions } from "@/lib/admin/staff";
 import {
   assignRole,
   grantPermission,
-  renameStaff,
+  permissionNeeds,
+  resetStaffMfa,
   resetStaffPassword,
   revokePermission,
   revokeRole,
@@ -17,17 +19,20 @@ import {
   type RoleInput,
   type StaffActionResult,
 } from "@/lib/admin/staff-actions";
+import { AccessPanel } from "./AccessPanel";
 import { RoleFields } from "./RoleFields";
+import { StaffDetails } from "./StaffDetails";
 import { TemporaryPassword } from "./TemporaryPassword";
 import adminStyles from "../admin.module.css";
 import styles from "./team.module.css";
 
-type Confirm = null | "reset" | "suspend" | "reactivate" | "deactivate" | { role: string } | { grant: string };
+type Confirm =
+  null | "reset" | "reset-mfa" | "suspend" | "reactivate" | "deactivate" | { role: string } | { grant: string };
 
 const choiceId = (w: { key: string; division_id: string | null; location_id: string | null }) =>
   `${w.key}|${w.division_id ?? ""}|${w.location_id ?? ""}`;
 
-/** One employee (ADR-073): roles, one-off permissions, account, default app and status. Admin changes; others look. */
+/** One employee (ADR-073, ADR-082): roles, extra permissions, what they add up to, account, default app and status. Admin changes; others look. */
 export function StaffDetailView({
   member,
   options,
@@ -44,9 +49,17 @@ export function StaffDetailView({
   const [password, setPassword] = useState<string | null>(null);
   const [role, setRole] = useState<RoleInput>({ role_key: "", division_id: null, location_id: null });
   const [grantOpen, setGrantOpen] = useState(false);
-  const [grant, setGrant] = useState({ permission_key: "", division_id: "", location_id: "", reason: "", until: "" });
-  const [renaming, setRenaming] = useState(false);
-  const [name, setName] = useState(member.display_name);
+  // An extra permission starts where the employee works.
+  const emptyGrant = {
+    permission_key: "",
+    division_id: member.roles[0]?.division_id ?? "",
+    location_id: member.roles[0]?.location_id ?? "",
+    reason: "",
+    until: "",
+  };
+  const [grant, setGrant] = useState(emptyGrant);
+  // What comes along with the chosen permission, and for which choice it was worked out.
+  const [needs, setNeeds] = useState<{ for: string; labels: readonly string[] | null } | null>(null);
   const [defaultApp, setDefaultAppValue] = useState(member.default_workspace ? choiceId(member.default_workspace) : "");
 
   const manage = member.can_manage && !member.is_me && member.status !== "deactivated" && options !== null;
@@ -71,6 +84,24 @@ export function StaffDetailView({
     });
 
   const permission = options?.permissions.find((p) => p.key === grant.permission_key);
+  const { permission_key: key, division_id: divisionId, location_id: locationId, until } = grant;
+  const choice = key ? [key, divisionId, locationId, until].join("|") : "";
+  useEffect(() => {
+    if (!choice) return;
+    let stale = false;
+    void permissionNeeds(member.id, {
+      permission_key: key,
+      division_id: divisionId || null,
+      location_id: locationId || null,
+      until,
+    }).then((labels) => {
+      if (!stale) setNeeds({ for: choice, labels });
+    });
+    return () => {
+      stale = true;
+    };
+  }, [choice, key, divisionId, locationId, until, member.id]);
+  const comesAlong = needs?.for === choice ? needs.labels : null;
 
   return (
     <div className={styles.detail}>
@@ -152,7 +183,8 @@ export function StaffDetailView({
               {member.grants.map((g) => (
                 <li key={g.id}>
                   <span className={styles.listText}>
-                    <strong>{g.description}</strong>
+                    <strong>{g.label}</strong>
+                    {g.includes.length > 0 ? <small>With {g.includes.join(", ")}</small> : null}
                     <small>
                       {scopeLabel(g)} · {g.reason}
                       {g.expires_at ? ` · until ${day.format(new Date(g.expires_at))}` : ""}
@@ -160,7 +192,7 @@ export function StaffDetailView({
                   </span>
                   {manage ? (
                     <IconButton
-                      label={`Remove ${g.permission_key}`}
+                      label={`Remove ${g.label}`}
                       icon={<Trash2 size={16} />}
                       size="sm"
                       variant="ghost"
@@ -172,21 +204,16 @@ export function StaffDetailView({
             </ul>
           )}
         </Panel>
+
+        {member.status === "deactivated" ? null : (
+          <AccessPanel access={member.access} mfaEnrolled={member.mfa_enrolled} />
+        )}
       </div>
 
       <div className={styles.side}>
-        <Panel
-          className={adminStyles.card}
-          title="Account"
-          headingLevel={2}
-          actions={
-            manage ? (
-              <Button size="sm" variant="ghost" onClick={() => setRenaming(true)}>
-                Edit name
-              </Button>
-            ) : undefined
-          }
-        >
+        <StaffDetails member={member} />
+
+        <Panel className={adminStyles.card} title="Account" headingLevel={2}>
           <div className={styles.facts}>
             <p className={styles.fact}>
               <AtSign aria-hidden="true" />
@@ -266,6 +293,11 @@ export function StaffDetailView({
                     Reset password
                   </Button>
                 ) : null}
+                {member.status !== "suspended" && member.mfa_enrolled ? (
+                  <Button size="sm" onClick={() => setConfirm("reset-mfa")}>
+                    Reset two-step sign-in
+                  </Button>
+                ) : null}
                 {member.status === "suspended" ? (
                   <Button size="sm" onClick={() => setConfirm("reactivate")}>
                     Reactivate
@@ -310,6 +342,16 @@ export function StaffDetailView({
         onCancel={() => setConfirm(null)}
       />
       <ConfirmDialog
+        open={confirm === "reset-mfa"}
+        title={`Reset ${member.display_name}'s two-step sign-in?`}
+        body="For a lost or replaced phone. They are signed out everywhere now and their authenticator app stops working; they set one up again at next sign-in. Their password stays the same."
+        confirmLabel="Reset two-step sign-in"
+        tone="primary"
+        pending={pending}
+        onConfirm={() => run(() => resetStaffMfa(member.id))}
+        onCancel={() => setConfirm(null)}
+      />
+      <ConfirmDialog
         open={confirm === "suspend"}
         title={`Suspend ${member.display_name}?`}
         body="They are signed out everywhere and cannot sign in until reactivated. Nothing is deleted."
@@ -342,7 +384,11 @@ export function StaffDetailView({
         title={
           confirm && typeof confirm === "object" && "role" in confirm ? "Remove this role?" : "Remove this permission?"
         }
-        body="It stops counting at once, on every Makola app."
+        body={
+          confirm && typeof confirm === "object" && "grant" in confirm
+            ? "It stops counting at once, and what came with it goes too."
+            : "It stops counting at once, on every Makola app."
+        }
         confirmLabel="Remove"
         pending={pending}
         onConfirm={() => {
@@ -369,7 +415,8 @@ export function StaffDetailView({
               <Button
                 size="sm"
                 variant="primary"
-                disabled={!grant.permission_key || !grant.reason.trim()}
+                // What comes along is on screen before it is given.
+                disabled={!grant.permission_key || !grant.reason.trim() || needs?.for !== choice}
                 pending={pending}
                 onClick={() =>
                   run(
@@ -381,7 +428,7 @@ export function StaffDetailView({
                       }),
                     () => {
                       setGrantOpen(false);
-                      setGrant({ permission_key: "", division_id: "", location_id: "", reason: "", until: "" });
+                      setGrant(emptyGrant);
                     },
                   )
                 }
@@ -395,19 +442,36 @@ export function StaffDetailView({
             <Field label="Permission" hint={permission?.requires_mfa ? "Needs two-step sign-in to count." : undefined}>
               <Select
                 value={grant.permission_key}
-                onChange={(event) => setGrant({ ...grant, permission_key: event.target.value })}
+                onChange={(event) => {
+                  const next = options.permissions.find((p) => p.key === event.target.value);
+                  setGrant({
+                    ...grant,
+                    permission_key: event.target.value,
+                    division_id: next?.cross_division ? "" : grant.division_id,
+                  });
+                }}
               >
                 <option value="">Choose a permission</option>
-                {options.permissions.map((p) => (
-                  <option key={p.key} value={p.key}>
-                    {p.description}
-                  </option>
+                {permissionGroups(options.permissions.filter((p) => !p.admin_only && p.is_live)).map((g) => (
+                  <optgroup key={g.label} label={g.label}>
+                    {g.items.map((p) => (
+                      <option key={p.key} value={p.key}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </Select>
             </Field>
+            {comesAlong && comesAlong.length > 0 ? (
+              <p className={styles.alongside} role="status">
+                Also gives: {comesAlong.join(", ")}
+              </p>
+            ) : null}
             <Field label="Division">
               <Select
                 value={grant.division_id}
+                disabled={permission?.cross_division}
                 onChange={(event) => setGrant({ ...grant, division_id: event.target.value })}
               >
                 <option value="">All divisions</option>
@@ -449,38 +513,6 @@ export function StaffDetailView({
           </div>
         </Dialog>
       ) : null}
-
-      <Dialog
-        open={renaming}
-        onClose={() => setRenaming(false)}
-        title="Edit name"
-        size="sm"
-        footer={
-          <>
-            <Button size="sm" variant="ghost" onClick={() => setRenaming(false)} disabled={pending}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={!name.trim() || name.trim() === member.display_name}
-              pending={pending}
-              onClick={() =>
-                run(
-                  () => renameStaff(member.id, name),
-                  () => setRenaming(false),
-                )
-              }
-            >
-              Save
-            </Button>
-          </>
-        }
-      >
-        <Field label="Name">
-          <Input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
-        </Field>
-      </Dialog>
 
       {password ? (
         <TemporaryPassword

@@ -2,15 +2,18 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { createEphemeralClient, type ApiClient } from "@makola/auth/server";
-import { readPublicEnv } from "@makola/config";
+import { isAppLive, readPublicEnv } from "@makola/config";
 import { makolaErrorCode } from "@makola/domain";
-import { getOfferings } from "@/lib/catalogue/catalogue";
-import type { CartLine } from "@/lib/cart/codec";
+import { readCartLines, viewCart, type CartViewLine } from "@/lib/cart/cart";
+import { lineKey, type CartLine } from "@/lib/cart/codec";
+import type { DivisionCode } from "@/lib/catalogue/paths";
+import { jointPickup, type JointPickup, type PickupTimes } from "./pickup";
 
 /**
- * Kitchen checkout (roadmap M2.4, UI_UX §5.8). The order is built from the cart
+ * The checkout (roadmap M2.4 and M5.3, UI_UX §5.8, ADR-057): one order for everything in
+ * the cart, with one part per division. The order is built from the cart
  * cookie and the catalogue only: the browser sends a pickup time, contact details
- * and the total it was shown, never a price, line or division. `api.quote_cart`
+ * and the total it was shown, never a price, line, division or group. `api.quote_cart`
  * and `api.place_order` price everything again (ADR-005, FR-C-11, FR-C-19).
  */
 
@@ -49,78 +52,149 @@ export interface SavingChoice {
 
 export { normalizeCode } from "./codes";
 
-/** The signed-in customer's Kitchen points, when the Kitchen has a rewards programme on. */
+/** The signed-in customer's points, when a division in the order has a rewards programme on. */
 export interface CheckoutRewards {
   readonly balance: number;
   readonly rewardPoints: number;
   readonly rewardValueCents: number;
 }
 
-export interface PickupTimes {
-  readonly timezone: string;
-  readonly asap: boolean;
-  readonly paused: boolean;
-  readonly prepMinutesMin: number;
-  readonly prepMinutesMax: number;
-  readonly slots: readonly string[];
-}
+export type { JointPickup } from "./pickup";
 
-export const kitchenDivisionId = cache(async (): Promise<string> => {
+const divisionIds = cache(async (): Promise<Record<DivisionCode, string>> => {
   const { data, error } = await createEphemeralClient()
     .schema("public")
     .from("divisions")
-    .select("id")
-    .eq("code", "kitchen")
-    .single();
-  if (error || !data) throw new Error(`checkout: no Kitchen division (${error?.message ?? "missing"})`);
-  return data.id;
+    .select("id, code")
+    .in("code", ["kitchen", "store"]);
+  const id = (code: DivisionCode) => {
+    const found = data?.find((d) => d.code === code);
+    if (!found) throw new Error(`checkout: no ${code} division (${error?.message ?? "missing"})`);
+    return found.id;
+  };
+  return { kitchen: id("kitchen"), store: id("store") };
 });
 
 /**
- * How long a ready Kitchen pickup order waits before it is cancelled as not
- * collected (ADR-052). One Kitchen outlet today; per outlet when there are more.
+ * How long a ready pickup order waits before it is cancelled as not collected
+ * (ADR-052), by division. One outlet each today; per outlet when there are more.
  */
-export const kitchenCollectionMinutes = cache(async (): Promise<number | null> => {
+export const collectionMinutes = cache(async (): Promise<Partial<Record<DivisionCode, number>>> => {
+  const ids = await divisionIds();
   const { data } = await createEphemeralClient()
     .schema("public")
     .from("division_locations")
-    .select("collection_deadline_minutes")
-    .eq("division_id", await kitchenDivisionId())
-    .order("id")
-    .limit(1)
-    .maybeSingle();
-  return data?.collection_deadline_minutes ?? null;
+    .select("division_id, collection_deadline_minutes")
+    .order("id");
+  const minutes = (code: DivisionCode) =>
+    data?.find((d) => d.division_id === ids[code])?.collection_deadline_minutes ?? undefined;
+  return { kitchen: minutes("kitchen"), store: minutes("store") };
 });
 
-/** The cart's Kitchen lines (the Store's own checkout arrives in Phase 5) and how many Store lines stay behind. */
-export async function splitKitchenLines(lines: readonly CartLine[]): Promise<{ kitchen: CartLine[]; other: number }> {
-  const items = await getOfferings([...new Set(lines.map((l) => l.offeringId))]);
-  const kitchenIds = new Set(items.filter((i) => i.division === "kitchen").map((i) => i.offeringId));
-  const kitchen = lines.filter((l) => kitchenIds.has(l.offeringId));
-  return { kitchen, other: lines.length - kitchen.length };
+/** Which of these offerings a guest can read: sold online, even when sold out now. */
+async function readableOfferings(offeringIds: readonly string[]): Promise<Set<string>> {
+  if (offeringIds.length === 0) return new Set();
+  const { data } = await createEphemeralClient()
+    .schema("public")
+    .from("division_offerings")
+    .select("id")
+    .in("id", [...new Set(offeringIds)]);
+  return new Set((data ?? []).map((o) => o.id));
+}
+
+/** The divisions, besides those already looked at, that take no online orders now. */
+async function divisionsOff(seen: readonly DivisionCode[]): Promise<DivisionCode[]> {
+  const others = (["kitchen", "store"] as const).filter((d) => !seen.includes(d));
+  const times = await Promise.all(others.map((d) => (isAppLive(d) ? pickupTimes(d) : null)));
+  return others.filter((_, index) => times[index] === null);
+}
+
+/** A cart line with what the catalogue says about it. */
+export interface CheckoutItem {
+  readonly division: DivisionCode;
+  readonly line: CartLine;
+  readonly view: CartViewLine;
+}
+
+export interface CheckoutCart {
+  /** What the order takes, Kitchen first; the order's lines are in this order. */
+  readonly items: readonly CheckoutItem[];
+  readonly divisions: readonly DivisionCode[];
+  /** Divisions that take no online orders: their items stay in the cart (ADR-057 §6). */
+  readonly heldBack: readonly DivisionCode[];
+  /** The cart's items that stay in it after the order. */
+  readonly staying: readonly CartLine[];
+  readonly stayingViews: readonly CartViewLine[];
+  /** Lines left out because they are sold out or gone. */
+  readonly removed: number;
+  /** Null when nothing can be ordered. */
+  readonly pickup: JointPickup | null;
+}
+
+/**
+ * The cart as the checkout takes it. The server decides each line's division from the
+ * catalogue, and which divisions can be ordered from; the browser never says.
+ */
+export async function checkoutCart(): Promise<CheckoutCart> {
+  const lines = await readCartLines();
+  const view = await viewCart(lines);
+  const lineByKey = new Map(lines.map((l) => [lineKey(l), l]));
+  const parts = await Promise.all(
+    view.groups.map(async (group) => ({
+      division: group.division,
+      items: group.lines.flatMap((v): CheckoutItem[] => {
+        const line = lineByKey.get(v.key);
+        return line ? [{ division: group.division, line, view: v }] : [];
+      }),
+      times: isAppLive(group.division) ? await pickupTimes(group.division) : null,
+    })),
+  );
+  const open = parts.flatMap((p) => (p.times ? [{ ...p, times: p.times }] : []));
+  const closed = parts.filter((p) => !p.times);
+  // While a division's online ordering is off, guests cannot read its items at all. They are
+  // not sold out (a sold-out item can still be read), so they stay in the cart too.
+  const known = new Set(parts.flatMap((p) => p.items.map((i) => lineKey(i.line))));
+  const missing = lines.filter((l) => !known.has(lineKey(l)));
+  const readable = await readableOfferings(missing.map((l) => l.offeringId));
+  const hidden = missing.filter((l) => !readable.has(l.offeringId));
+  const off = hidden.length > 0 ? await divisionsOff(parts.map((p) => p.division)) : [];
+  const waiting = off.length > 0 ? hidden : [];
+  return {
+    items: open.flatMap((p) => p.items),
+    divisions: open.map((p) => p.division),
+    heldBack: [...closed.map((p) => p.division), ...off],
+    staying: [...closed.flatMap((p) => p.items.map((i) => i.line)), ...waiting],
+    stayingViews: closed.flatMap((p) => p.items.map((i) => i.view)),
+    removed: missing.length - waiting.length,
+    pickup: jointPickup(open),
+  };
 }
 
 export interface OrderPayloadInput {
-  readonly divisionId: string;
-  readonly lines: readonly CartLine[];
+  readonly items: readonly CheckoutItem[];
   readonly scheduledFor: string | null;
   readonly saving?: SavingChoice | null;
 }
 
-/** The parts of an order both the quote and the order need. */
-export function orderBody({ divisionId, lines, scheduledFor, saving }: OrderPayloadInput) {
+/** The parts of an order both the quote and the order need: one group per division (ADR-007). */
+export async function orderBody({ items, scheduledFor, saving }: OrderPayloadInput) {
+  const ids = await divisionIds();
   return {
     ...(saving?.code ? { coupon_code: saving.code } : {}),
     ...(saving?.useReward ? { use_reward: true } : {}),
     channel: "online",
-    origin_app: "kitchen",
-    groups: [{ division_id: divisionId, method: "pickup", ...(scheduledFor ? { scheduled_for: scheduledFor } : {}) }],
-    lines: lines.map((l) => ({
-      division_id: divisionId,
-      offering_id: l.offeringId,
-      variant_id: l.variantId,
-      quantity: l.quantity,
-      modifier_option_ids: [...l.modifierIds],
+    origin_app: "landing",
+    groups: [...new Set(items.map((i) => i.division))].map((division) => ({
+      division_id: ids[division],
+      method: "pickup",
+      ...(scheduledFor ? { scheduled_for: scheduledFor } : {}),
+    })),
+    lines: items.map(({ division, line }) => ({
+      division_id: ids[division],
+      offering_id: line.offeringId,
+      variant_id: line.variantId,
+      quantity: line.quantity,
+      modifier_option_ids: [...line.modifierIds],
     })),
   };
 }
@@ -162,44 +236,61 @@ export function toQuote(raw: Json): Quote {
 export type QuoteResult =
   { readonly ok: true; readonly quote: Quote } | { readonly ok: false; readonly message: string };
 
-export async function quoteKitchen(client: ApiClient, input: OrderPayloadInput): Promise<QuoteResult> {
-  const { data, error } = await client.rpc("quote_cart", { p: orderBody(input) });
+export async function quoteOrder(client: ApiClient, input: OrderPayloadInput): Promise<QuoteResult> {
+  const { data, error } = await client.rpc("quote_cart", { p: await orderBody(input) });
   if (error) return { ok: false, message: orderErrorMessage(error.message) };
   return { ok: true, quote: toQuote(data as Json) };
 }
 
 /**
- * Whether checkout offers Pay now (ADR-074): the Kitchen takes cards, the server has
- * Stripe, and the total reaches Stripe's minimum. `null` when card payment is off.
+ * Whether checkout offers Pay now (ADR-074): every division in the order takes cards, the
+ * server has Stripe, and the total reaches Stripe's minimum. `null` when it is off.
  */
-export async function kitchenCardPayment(
+export async function cardPayment(
+  divisions: readonly DivisionCode[],
   configured: boolean,
   totalCents: number,
   minimumCents: number,
 ): Promise<{ readonly available: boolean; readonly minutes: number } | null> {
   if (!configured) return null;
-  const { data } = await createEphemeralClient().rpc("card_payments_offered", { p_division_code: "kitchen" });
-  const offered = data as { enabled?: boolean; minutes?: number } | null;
-  if (!offered?.enabled) return null;
-  return { available: totalCents >= minimumCents, minutes: Number(offered.minutes ?? 30) };
-}
-
-/** The customer's Kitchen points (api.my_rewards); null when the programme is off. */
-export async function kitchenRewards(client: ApiClient): Promise<CheckoutRewards | null> {
-  const { data, error } = await client.rpc("my_rewards");
-  if (error || !data) return null;
-  const programs = ((data as Json).programs as Json[] | null) ?? [];
-  const kitchen = programs.find((p) => p.division_code === "kitchen" && p.is_active === true);
-  if (!kitchen) return null;
+  const offers = await Promise.all(
+    divisions.map(async (division) => {
+      const { data } = await createEphemeralClient().rpc("card_payments_offered", { p_division_code: division });
+      return data as { enabled?: boolean; minutes?: number } | null;
+    }),
+  );
+  if (offers.length === 0 || !offers.every((o) => o?.enabled)) return null;
   return {
-    balance: Number(kitchen.balance ?? 0),
-    rewardPoints: Number(kitchen.reward_points ?? 0),
-    rewardValueCents: Number(kitchen.reward_value_cents ?? 0),
+    available: totalCents >= minimumCents,
+    minutes: Math.min(...offers.map((o) => Number(o?.minutes ?? 30))),
   };
 }
 
-export async function kitchenPickupTimes(): Promise<PickupTimes | null> {
-  const { data, error } = await createEphemeralClient().rpc("pickup_times", { p_division: "kitchen", p_days: 3 });
+/**
+ * The customer's points for this order (api.my_rewards); null when no programme is on.
+ * The first division with one, in the order's own order: the one the database uses.
+ */
+export async function orderRewards(
+  client: ApiClient,
+  divisions: readonly DivisionCode[],
+): Promise<CheckoutRewards | null> {
+  const { data, error } = await client.rpc("my_rewards");
+  if (error || !data) return null;
+  const programs = ((data as Json).programs as Json[] | null) ?? [];
+  const program = divisions
+    .map((division) => programs.find((p) => p.division_code === division && p.is_active === true))
+    .find(Boolean);
+  if (!program) return null;
+  return {
+    balance: Number(program.balance ?? 0),
+    rewardPoints: Number(program.reward_points ?? 0),
+    rewardValueCents: Number(program.reward_value_cents ?? 0),
+  };
+}
+
+/** Null when the division takes no online pickup orders. */
+async function pickupTimes(division: DivisionCode): Promise<PickupTimes | null> {
+  const { data, error } = await createEphemeralClient().rpc("pickup_times", { p_division: division, p_days: 3 });
   if (error || !data) return null;
   const raw = data as Json;
   return {
@@ -232,7 +323,7 @@ export async function pickupLocation(id: string): Promise<PickupLocation | null>
 export function orderErrorMessage(message: string): string {
   switch (makolaErrorCode(message)) {
     case "OUTLET_CLOSED":
-      return "The Kitchen is not taking orders for that time. Choose another pickup time.";
+      return "We are not taking orders for that time. Choose another pickup time.";
     case "ITEM_UNAVAILABLE":
     case "OUT_OF_STOCK":
       return "Something in your order is no longer available. Check your cart and try again.";
@@ -253,7 +344,7 @@ export function orderErrorMessage(message: string): string {
       return codeRejectedMessage(message);
     case "RATE_LIMITED":
       // 0051: eight online orders an hour for one customer, email or phone.
-      return "You have placed several orders in the last hour. Please wait a little, or call the Kitchen.";
+      return "You have placed several orders in the last hour. Please wait a little, or call us.";
     default:
       return "We could not place your order. Nothing was charged. Please try again.";
   }

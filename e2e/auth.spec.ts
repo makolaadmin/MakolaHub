@@ -59,15 +59,9 @@ test.describe("landing after sign-in (§12.3)", () => {
     await expect(page).toHaveURL(`${origin("admin")}/`);
     await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
     await expect(page.getByText(/for your division/)).toBeVisible();
-    await page.goBack();
-    // Modules not built yet are listed in their group, but are not links.
-    await expect(async () => {
-      // Retried: a click before hydration does not open the group.
-      const group = rail.getByRole("button", { name: "Inventory" });
-      if ((await group.getAttribute("aria-expanded")) !== "true") await group.click();
-      await expect(rail.getByText("Purchase orders")).toBeVisible({ timeout: 1_000 });
-    }).toPass();
-    await expect(rail.getByRole("link", { name: /Purchase orders/ })).toHaveCount(0);
+    // Modules not built yet show only to those who see the settings (ADR-082).
+    await expect(rail.getByText("Inventory")).toHaveCount(0);
+    await expect(rail.getByText("Administration")).toHaveCount(0);
   });
 
   test("an employee without roles sees the none-assigned screen", async ({ page }) => {
@@ -106,6 +100,10 @@ test.describe("authorization is enforced by each destination", () => {
     // The family started on pos., so pos. has a session, but no pos.access.
     const pos = await page.goto(`${origin("pos")}/`);
     expect(pos?.status()).toBe(403);
+    // The page says who is signed in here, and lets them change.
+    await expect(page.getByText(/^Signed in as .+ \(kstaff\)$/)).toBeVisible();
+    await page.getByRole("button", { name: "Sign in as someone else" }).click();
+    await expectSignInPage(page, "pos");
   });
 
   test("a cashier gets 403 on admin. modules", async ({ page }) => {
