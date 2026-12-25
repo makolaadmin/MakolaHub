@@ -351,3 +351,80 @@ test("the rest is retired and can come back", async () => {
   await expect(page.getByText(`${name} is back, in storage.`)).toBeVisible();
   await expect(page.getByRole("region", { name: "Where it is" })).toContainText("In storage");
 });
+
+test("what was made by mistake is deleted; what was used says why not (ADR-129)", async () => {
+  const oops = `Oops ${run}`;
+  // A place and a category nothing ever used go for good.
+  await page.goto(admin("/assets/setup"));
+  await page.getByRole("button", { name: "New place" }).click();
+  const newPlace = page.getByRole("dialog", { name: "New place" });
+  await newPlace.getByLabel("Name").fill(oops);
+  await newPlace.getByRole("button", { name: "Add place" }).click();
+  const places = page.getByRole("table", { name: "Places" });
+  await places.getByRole("button", { name: oops, exact: true }).click();
+  const placePanel = page.getByRole("dialog", { name: oops });
+  await placePanel.getByRole("button", { name: "Delete", exact: true }).click();
+  await placePanel.getByRole("button", { name: "Delete place" }).click();
+  await expect(page.getByText(`${oops} deleted.`)).toBeVisible();
+  await expect(places).not.toContainText(oops);
+
+  // The place the mixers live in stays, and says to switch it off instead.
+  await places.getByRole("button", { name: place, exact: true }).click();
+  const usedPlace = page.getByRole("dialog", { name: place });
+  await usedPlace.getByRole("button", { name: "Delete", exact: true }).click();
+  await usedPlace.getByRole("button", { name: "Delete place" }).click();
+  await expect(usedPlace.getByText(/assets are or were kept here; switch it off instead/i)).toBeVisible();
+  await usedPlace.getByRole("button", { name: "Back" }).click();
+  await usedPlace.getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("radio", { name: /^Categories/ }).check({ force: true });
+  await page.getByRole("button", { name: "New category" }).click();
+  const newCategory = page.getByRole("dialog", { name: "New category" });
+  await newCategory.getByLabel("Name").fill(oops);
+  await newCategory.getByRole("button", { name: "Add category" }).click();
+  const categories = page.getByRole("table", { name: "Categories" });
+  await categories.getByRole("button", { name: oops, exact: true }).click();
+  const categoryPanel = page.getByRole("dialog", { name: oops });
+  await categoryPanel.getByRole("button", { name: "Delete", exact: true }).click();
+  await categoryPanel.getByRole("button", { name: "Delete category" }).click();
+  await expect(page.getByText(`${oops} deleted.`)).toBeVisible();
+  await expect(categories).not.toContainText(oops);
+
+  // An asset added by mistake, with a plan nothing was logged under.
+  await page.goto(admin("/assets/new"));
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(oops);
+  await page.getByRole("combobox", { name: "Category" }).selectOption({ label: "Kitchen equipment" });
+  await page.getByRole("button", { name: "Add asset" }).click();
+  await expect(page).toHaveURL(/\/assets\/[0-9a-f-]{36}$/);
+  const service = page.getByRole("region", { name: "Service" });
+  await service.getByRole("button", { name: "Add plan" }).click();
+  const newPlan = page.getByRole("dialog", { name: "New plan" });
+  await newPlan.getByLabel("Name").fill("Polish");
+  await newPlan.getByRole("button", { name: "Add plan" }).click();
+  await expect(page.getByText(/Polish planned, first due/)).toBeVisible();
+  await service.getByRole("button", { name: "Polish", exact: true }).click();
+  const planPanel = page.getByRole("dialog", { name: "Edit plan" });
+  await planPanel.getByRole("button", { name: "Delete", exact: true }).click();
+  await planPanel.getByRole("button", { name: "Delete plan" }).click();
+  await expect(page.getByText("Polish deleted.")).toBeVisible();
+  await expect(service.getByRole("list", { name: "Service plans" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: `More actions for ${oops}` }).click();
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  await page
+    .getByRole("dialog", { name: `Delete ${oops}?` })
+    .getByRole("button", { name: "Delete asset" })
+    .click();
+  await expect(page).toHaveURL(admin("/assets?deleted=1"));
+  await expect(page.getByText("The asset was deleted.")).toBeVisible();
+  expect((await sql("select count(*)::int as n from public.assets where name = $1", [oops])).rows[0].n).toBe(0);
+
+  // The mixers have a history, so they stay.
+  await page.goto(assetUrl);
+  await page.getByRole("button", { name: `More actions for ${name}` }).click();
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  const used = page.getByRole("dialog", { name: `Delete ${name}?` });
+  await used.getByRole("button", { name: "Delete asset" }).click();
+  await expect(used.getByText(/retire it instead/i)).toBeVisible();
+  await used.getByRole("button", { name: "Cancel" }).click();
+});

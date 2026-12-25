@@ -25,7 +25,7 @@ export default async function SettingsPage() {
           {...settings}
           payments={
             <Suspense fallback={<PaymentsCardLoading />}>
-              <PaymentsCard client={context.client} timezone={settings.details.timezone} />
+              <PaymentsCard client={context.client} />
             </Suspense>
           }
         />

@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, useId, useRef, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { cx } from "../lib/cx";
 import styles from "./Choice.module.css";
@@ -125,17 +125,8 @@ export function SegmentedControl<T extends string>({
     refs.current[next]?.focus();
   }
 
-  // For the till's sliding thumb (Choice.module.css): how many choices, and which is chosen.
-  const place = { "--n": options.length, "--i": options.findIndex((o) => o.value === value) } as CSSProperties;
-
   return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      className={cx(styles.segmented, className)}
-      style={place}
-      onKeyDown={move}
-    >
+    <div role="radiogroup" aria-label={label} className={cx(styles.segmented, className)} onKeyDown={move}>
       {options.map((option, index) => {
         const checked = option.value === value;
         return (
@@ -156,13 +147,7 @@ export function SegmentedControl<T extends string>({
                 {option.icon}
               </span>
             ) : null}
-            {typeof option.label === "string" ? (
-              <span className={styles.segmentLabel} data-label={option.label}>
-                {option.label}
-              </span>
-            ) : (
-              option.label
-            )}
+            {option.label}
           </button>
         );
       })}

@@ -84,10 +84,10 @@ export const categoriesSection = {
   title: "Shop by category",
   items: [
     // The tile photos are decorative: the label beside each one names the tile.
-    { label: "Fried Rice", division: "kitchen", anchor: "fried-rice", image: "mak2.jpg" },
+    { label: "Fried Rice", division: "kitchen", anchor: "fried-rice", image: "mak2.jpg", crop: "close" },
     { label: "Waakye", division: "kitchen", anchor: "waakye", image: "cat3.jpg" },
     { label: "Sides", division: "kitchen", anchor: "sides", image: "cat2.jpg" },
-    { label: "Soups", division: "kitchen", anchor: "soups", image: "mak4.jpg" },
+    { label: "Soups", division: "kitchen", anchor: "soups", image: "mak4.jpg", crop: "close" },
     { label: "Family Meals", division: "kitchen", anchor: "family-meals", image: "cat.jpg" },
     { label: "Snacks", division: "store", anchor: "snacks", image: "chip2.jpg" },
   ] satisfies ReadonlyArray<{
@@ -95,6 +95,8 @@ export const categoriesSection = {
     division: "kitchen" | "store";
     anchor: string;
     image: string;
+    /** Zooms in on a plate with a wide rim, so its food is as big as in the other photos. */
+    crop?: "close";
   }>,
 };
 

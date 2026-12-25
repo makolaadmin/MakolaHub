@@ -14,7 +14,7 @@ These modules are named in the owner's brief but not yet designed:
 | Purchase requisitions and purchase orders | Small, optional orders to one supplier for one outlet, printed or copied (0126, ADR-115) | Requisitions, approval rules, budgets, sending to suppliers |
 | Goods receiving | `receipt` movements in the inventory ledger, each with its supplier (0106, ADR-110); a whole delivery with its scanned invoice, costs and recorded payments (0111, ADR-112), against a purchase order and in parts (0126, ADR-115) | One delivery for several orders, credits |
 | Inventory: adjustments, transfers, counts | Ledger reasons `adjustment`, `transfer_in`/`out`, `count`, `waste` (ADR-022); transfers between the Kitchen and the Store of one location, at once and undone in one step (0128, ADR-119) | Transfers between locations, count sessions, approvals |
-| Asset management and transfers | **Specified and being built: ADR-108, §3.** A1 (the register, moves, splits, retirements, photos and papers) built in 0097 | A3 labels and room checks, A4 import and reports |
+| Asset management and transfers | **Specified and being built: ADR-108, §3.** A1 (the register, moves, splits, retirements, photos and papers) built in 0097, A2 (service) in 0098, A3 (labels and room checks, ADR-128) in 0136 | The A3 iPhone test (R-137); A4 import and reports |
 | Maintenance | **Built 2026-12-24 (ADR-108 §12, A2, 0098):** service plans and a log of repairs and services, with the Maintenance page, inside `admin.assets`. No problem reports or work orders (owner, 2026-12-23) | — |
 | Operational reporting and documents | Order reports (M3.4) | Operations reports, attachments (invoices, delivery notes) |
 

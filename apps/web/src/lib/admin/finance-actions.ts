@@ -202,7 +202,11 @@ async function withCode(code: string) {
   if (!factor) {
     return {
       client: null,
-      refusal: { ok: false, error: "Set up the authenticator app first", field: "code" } as const,
+      refusal: {
+        ok: false,
+        error: "Your authenticator was reset. Sign out and in again to set it up.",
+        field: "code",
+      } as const,
     };
   }
   const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code: digits });

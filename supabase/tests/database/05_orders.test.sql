@@ -5,6 +5,11 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 select plan(106);
+
+-- Guests order through the server's key since 0137 (ADR-130): this stands in for the server.
+create function pg_temp.guest_order(p jsonb, p_client_hash text default null) returns jsonb
+language sql security definer as $guest$ select api.place_guest_order(p, p_client_hash) $guest$;
+grant execute on function pg_temp.guest_order(jsonb, text) to anon, authenticated;
 -- Today's numbers so far (a dev database may already hold today's orders): the next is base + 1.
 -- Cloud orders count from 5001 (ADR-076); the counter holds how many were issued.
 select 5000 + coalesce((select issued from private.order_counters where location_id = '00000000-0000-4000-8000-000000000001'
@@ -233,7 +238,7 @@ select pg_temp.ord('online',
 
 select pg_temp.as_anon();
 set local role anon;
-select api.place_order(:'mixed') as mixed_result \gset
+select pg_temp.guest_order(:'mixed') as mixed_result \gset
 reset role;
 select (:'mixed_result'::jsonb) ->> 'order_id' as mixed_id, (:'mixed_result'::jsonb) ->> 'public_token' as mixed_token \gset
 select total_cents as mixed_total from public.orders where id = :'mixed_id' \gset
@@ -293,9 +298,9 @@ select throws_like(format('select api.get_order_by_token(%L)', repeat('0', 64)),
                    'an unknown token finds nothing');
 
 -- Idempotency
-select is(api.place_order(:'mixed') ->> 'order_id', :'mixed_id', 'the same key and payload return the same order');
-select is(api.place_order(:'mixed') ->> 'public_token', :'mixed_token', 'a replay returns the same token');
-select throws_like(format('select api.place_order(%L::jsonb)', jsonb_set(:'mixed'::jsonb, '{customer_note}', '"x"')),
+select is(pg_temp.guest_order(:'mixed') ->> 'order_id', :'mixed_id', 'the same key and payload return the same order');
+select is(pg_temp.guest_order(:'mixed') ->> 'public_token', :'mixed_token', 'a replay returns the same token');
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', jsonb_set(:'mixed'::jsonb, '{customer_note}', '"x"')),
                    '%MAKOLA_IDEMPOTENCY_CONFLICT%', 'the same key with a different payload is a conflict');
 
 -- The server prices; the client cannot
@@ -322,24 +327,24 @@ select pg_temp.ord('online', jsonb_build_array(pg_temp.grp('d1')),
   jsonb_build_array(pg_temp.ln('d1', 'd0002', 'c0021', '1'))) as water_k \gset
 select pg_temp.as_anon();
 set local role anon;
-select throws_like(format('select api.place_order(%L::jsonb)', :'priced_line'), '%MAKOLA_INVALID_INPUT%',
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', :'priced_line'), '%MAKOLA_INVALID_INPUT%',
                    'a line carrying a price is rejected');
-select throws_like(format('select api.place_order(%L::jsonb)', :'priced_order'), '%MAKOLA_INVALID_INPUT%',
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', :'priced_order'), '%MAKOLA_INVALID_INPUT%',
                    'an order carrying a total is rejected');
-select throws_like(format('select api.place_order(%L::jsonb)', :'stale_total'), '%MAKOLA_PRICE_CHANGED%',
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', :'stale_total'), '%MAKOLA_PRICE_CHANGED%',
                    'a stale expected total is refused with the new total');
-select throws_like(format('select api.place_order(%L::jsonb)', (:'right_total')::jsonb - 'location_id'),
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', (:'right_total')::jsonb - 'location_id'),
                    '%MAKOLA_INVALID_INPUT%', 'with two Kitchen locations online, the order must name one');
-select is(api.place_order(:'right_total') ->> 'total_cents', '162', 'the matching expected total is accepted (150 + 12 tax)');
-select throws_like(format('select api.place_order(%L::jsonb)', :'weighed_online'), '%MAKOLA_ITEM_UNAVAILABLE%',
+select is(pg_temp.guest_order(:'right_total') ->> 'total_cents', '162', 'the matching expected total is accepted (150 + 12 tax)');
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', :'weighed_online'), '%MAKOLA_ITEM_UNAVAILABLE%',
                    'weighed items are POS-only');
-select throws_like(format('select api.place_order(%L::jsonb)', :'too_many'), '%MAKOLA_OUT_OF_STOCK%',
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', :'too_many'), '%MAKOLA_OUT_OF_STOCK%',
                    'tracked stock cannot go negative');
-select throws_like(format('select api.place_order(%L::jsonb)', :'no_protein'), '%MAKOLA_INVALID_INPUT%',
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', :'no_protein'), '%MAKOLA_INVALID_INPUT%',
                    'a required modifier group must be answered');
-select throws_like(format('select api.place_order(%L::jsonb)', :'half_water'), '%MAKOLA_INVALID_INPUT%',
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', :'half_water'), '%MAKOLA_INVALID_INPUT%',
                    'quantities follow the variant step');
-select throws_like(format('select api.place_order(%L::jsonb)', :'empty_group'), '%MAKOLA_INVALID_INPUT%',
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', :'empty_group'), '%MAKOLA_INVALID_INPUT%',
                    'every group needs a line');
 select is((api.quote_cart(:'mixed') ->> 'total_cents')::bigint, :mixed_total::bigint,
           'quote_cart prices exactly like place_order');
@@ -349,7 +354,7 @@ reset role;
 update public.division_locations set ordering_paused_until = now() + interval '1 hour' where id = pg_temp.id('a0c1');
 select pg_temp.as_anon();
 set local role anon;
-select throws_like(format('select api.place_order(%L::jsonb)', :'water_k'), '%MAKOLA_OUTLET_CLOSED%',
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', :'water_k'), '%MAKOLA_OUTLET_CLOSED%',
                    'a paused outlet refuses online orders');
 reset role;
 update public.division_locations set ordering_paused_until = null, allow_guest_checkout = false
@@ -360,9 +365,9 @@ select pg_temp.ord('online', jsonb_build_array(pg_temp.grp('d2')),
   jsonb_build_array(pg_temp.ln('d2', 'd0003', 'c0021', '1'))) as water_s \gset
 select pg_temp.as_anon();
 set local role anon;
-select throws_like(format('select api.place_order(%L::jsonb)', :'water_k'), '%MAKOLA_FORBIDDEN%',
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', :'water_k'), '%MAKOLA_FORBIDDEN%',
                    'guests need allow_guest_checkout on every outlet');
-select throws_like(format('select api.place_order(%L::jsonb)', :'water_s'),
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', :'water_s'),
                    '%MAKOLA_ITEM_UNAVAILABLE%', 'an unavailable item is refused');
 reset role;
 update public.division_locations set allow_guest_checkout = true where id = pg_temp.id('a0c1');
@@ -553,7 +558,7 @@ select is((select count(*) from public.order_events where order_id = :'late_id' 
           1::bigint, 'a supervisor override is recorded');
 select pg_temp.as_anon();
 set local role anon;
-select throws_like(format('select api.place_order(%L::jsonb)', :'water_k'), '%MAKOLA_OUTLET_CLOSED%',
+select throws_like(format('select pg_temp.guest_order(%L::jsonb)', :'water_k'), '%MAKOLA_OUTLET_CLOSED%',
                    'online orders are refused outside hours');
 reset role;
 insert into public.division_location_hours (division_location_id, weekday, opens_at, closes_at)
@@ -568,7 +573,7 @@ select pg_temp.ord('online',
   jsonb_build_array(pg_temp.jollof())) as scheduled \gset
 select pg_temp.as_anon();
 set local role anon;
-select api.place_order(:'scheduled') ->> 'order_id' as sched_id \gset
+select pg_temp.guest_order(:'scheduled') ->> 'order_id' as sched_id \gset
 reset role;
 select is((select (g.status, g.hold_reason, o.status)::text from public.fulfillment_groups g
            join public.orders o on o.id = g.order_id where o.id = :'sched_id'),
@@ -608,7 +613,7 @@ select pg_temp.ord('online', jsonb_build_array(pg_temp.grp('d1')),
   as l2_order \gset
 select pg_temp.as_anon();
 set local role anon;
-select api.place_order(:'l2_order') ->> 'order_id' as l2_id \gset
+select pg_temp.guest_order(:'l2_order') ->> 'order_id' as l2_id \gset
 reset role;
 select is((select (daily_number, left(order_ref, 4))::text from public.orders where id = :'l2_id'), '(5001,MKB-)',
           'a second location numbers its orders independently');

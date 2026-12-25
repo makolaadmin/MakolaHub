@@ -20,6 +20,7 @@ import {
   MonitorSmartphone,
   Package,
   ReceiptText,
+  ScanLine,
   ScrollText,
   Settings,
   SlidersHorizontal,
@@ -210,6 +211,8 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       { label: "Assets", icon: Warehouse, href: "/assets", workspace: "admin.assets" },
       // Service due, assets in repair and the log of repairs and services (ADR-108 A2).
       { label: "Maintenance", icon: Wrench, href: "/maintenance", workspace: "admin.assets" },
+      // Walk a room with a phone and scan the labels: what is there, missing or extra (ADR-128).
+      { label: "Room checks", icon: ScanLine, href: "/assets/checks", workspace: "admin.assets" },
       // Places and categories: what the register is organised by (ADR-108).
       { label: "Setup", icon: SlidersHorizontal, href: "/assets/setup", workspace: "admin.assets" },
     ],

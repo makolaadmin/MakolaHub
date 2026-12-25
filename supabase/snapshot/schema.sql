@@ -1145,6 +1145,64 @@ $$;
 ALTER FUNCTION "api"."asset"("p_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."asset_check"("p_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.asset_checks := private.asset_check_for(p_id, 'assets.view');
+begin
+  return private.asset_check_head(v) || jsonb_build_object(
+    'can_check', v.state = 'open' and private.asset_can(v.location_id, 'assets.check'),
+    'can_move', v.state = 'open' and private.asset_can(v.location_id, 'assets.move'),
+    'lines', coalesce((
+      select jsonb_agg(jsonb_build_object(
+          'asset_id', a.id, 'tag', a.tag, 'name', a.name,
+          'category', (select c.name from public.asset_categories c where c.id = a.category_id),
+          'quantity', a.quantity, 'status', a.status, 'version', a.version,
+          'expected', l.expected, 'found', l.found, 'by_hand', l.by_hand,
+          'found_by', private.staff_name(l.found_by), 'found_at', l.found_at,
+          'listed_place', (select pl.name from public.places pl where pl.id = l.listed_place_id),
+          'listed_here', l.listed_place_id = v.place_id,
+          'elsewhere', a.location_id <> v.location_id,
+          'moved_here', l.moved_here)
+        order by l.expected = 0, a.tag)
+      from public.asset_check_lines l join public.assets a on a.id = l.asset_id
+      where l.check_id = v.id), '[]'::jsonb),
+    'codes', coalesce((
+      select jsonb_agg(jsonb_build_object('code', c.code, 'seen_at', c.seen_at) order by c.seen_at)
+      from public.asset_check_codes c where c.check_id = v.id), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "api"."asset_check"("p_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."asset_checks"("p_location_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if not private.asset_can(p_location_id, 'assets.view') then
+    raise exception 'MAKOLA_FORBIDDEN: this needs assets.view' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object(
+    'open', coalesce((select jsonb_agg(private.asset_check_head(c) order by c.started_at desc)
+                      from public.asset_checks c where c.location_id = p_location_id and c.state = 'open'),
+                     '[]'::jsonb),
+    'ended', coalesce((select jsonb_agg(private.asset_check_head(c) order by c.finished_at desc)
+                       from public.asset_checks c
+                       where c.id in (select e.id from public.asset_checks e
+                                      where e.location_id = p_location_id and e.state <> 'open'
+                                      order by e.finished_at desc limit 50)), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "api"."asset_checks"("p_location_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."asset_history"("p_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -2061,6 +2119,41 @@ $$;
 ALTER FUNCTION "api"."correct_maintenance"("p" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."count_asset_check"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_check public.asset_checks;
+  v_found bigint := private.jint(p, 'found');
+  v_line public.asset_check_lines;
+begin
+  perform private.assert_keys(p, array['check_id', 'asset_id', 'found'], 'a count');
+  v_check := private.asset_check_for(private.juuid(p, 'check_id'), 'assets.check', true);
+  if v_check.state <> 'open' then
+    raise exception 'MAKOLA_INVALID_INPUT: this room check has ended' using errcode = 'P0001';
+  end if;
+  if v_found is null or v_found < 0 or v_found > 99999 then
+    raise exception 'MAKOLA_INVALID_INPUT: found: give a number from 0 to 99999' using errcode = 'P0001';
+  end if;
+  update public.asset_check_lines l
+  set found = v_found,
+      by_hand = case when v_found = 0 then false when l.found = 0 then true else l.by_hand end,
+      found_by = case when v_found > 0 then coalesce(l.found_by, private.my_staff_id()) end,
+      found_at = case when v_found > 0 then coalesce(l.found_at, now()) end
+  where l.check_id = v_check.id and l.asset_id = private.juuid(p, 'asset_id')
+  returning * into v_line;
+  if not found then
+    raise exception 'MAKOLA_INVALID_INPUT: this check has no such line' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object('found', v_line.found, 'expected', v_line.expected, 'by_hand', v_line.by_hand);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."count_asset_check"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."count_stock"("p" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -2537,6 +2630,110 @@ $$;
 ALTER FUNCTION "api"."customer_rewards"("p_customer_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."delete_asset"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.assets;
+  v_plan uuid;
+begin
+  perform private.assert_keys(p, array['id', 'version'], 'deleting an asset');
+  v := private.asset_for(private.juuid(p, 'id'), 'assets.retire', true);
+  perform private.asset_version(v, p);
+  if v.status = 'retired' then
+    raise exception 'MAKOLA_IN_USE: a retired asset keeps its history' using errcode = 'P0001';
+  end if;
+  if v.split_from is not null or exists (select 1 from public.assets where split_from = v.id) then
+    raise exception 'MAKOLA_IN_USE: part of a group that was split keeps its history; retire it instead'
+      using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.asset_moves where asset_id = v.id and from_location_id is not null) then
+    raise exception 'MAKOLA_IN_USE: it has been moved, so its history stays; retire it instead' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.maintenance_records where asset_id = v.id) then
+    raise exception 'MAKOLA_IN_USE: repairs or services are logged on it; retire it instead' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.asset_files where asset_id = v.id) then
+    raise exception 'MAKOLA_IN_USE: it has papers or photos; remove them first, or retire it' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.asset_check_lines where asset_id = v.id) then
+    raise exception 'MAKOLA_IN_USE: a room check has listed it; retire it instead' using errcode = 'P0001';
+  end if;
+  for v_plan in select id from public.maintenance_plans where asset_id = v.id loop
+    perform private.delete_checked('plan', v_plan);
+  end loop;
+  perform private.delete_checked('asset', v.id);
+  perform private.audit('asset.deleted', 'asset', v.id, to_jsonb(v) - 'updated_at', null, null, v.location_id);
+  return jsonb_build_object('id', v.id, 'tag', v.tag, 'name', v.name);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."delete_asset"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."delete_asset_category"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.asset_categories;
+begin
+  perform private.assert_keys(p, array['id'], 'deleting a category');
+  perform private.assets_editor_somewhere();
+  select * into v from public.asset_categories where id = private.juuid(p, 'id') for update;
+  if not found then
+    raise exception 'MAKOLA_NOT_FOUND: there is no such category' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.assets where category_id = v.id) then
+    raise exception 'MAKOLA_IN_USE: assets are in this category, retired ones too; switch it off instead'
+      using errcode = 'P0001';
+  end if;
+  perform private.delete_checked('asset_category', v.id);
+  perform private.audit('asset_category.deleted', 'asset_category', v.id, to_jsonb(v) - 'updated_at', null, null, null);
+  return jsonb_build_object('id', v.id, 'name', v.name);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."delete_asset_category"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."delete_category"("p_category_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.categories;
+begin
+  select * into v from public.categories where id = p_category_id for update;
+  if not found or not private.has_division_permission('catalogue.archive', v.division_id) then
+    raise exception 'MAKOLA_FORBIDDEN: catalogue.archive is required at every outlet of the division'
+      using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.category_assignments where category_id = v.id) then
+    raise exception 'MAKOLA_IN_USE: products are in this category, archived ones too; archive it instead'
+      using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.categories where parent_id = v.id) then
+    raise exception 'MAKOLA_IN_USE: other categories sit under it; archive it instead' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.offer_targets where category_id = v.id)
+     or exists (select 1 from public.promo_banners where link_category_id = v.id) then
+    raise exception 'MAKOLA_IN_USE: a promotion names it; archive it instead' using errcode = 'P0001';
+  end if;
+  delete from public.categories where id = v.id;
+  perform private.audit('catalogue.category_deleted', 'category', v.id, to_jsonb(v) - 'updated_at', null,
+                        v.division_id, null);
+  return jsonb_build_object('id', v.id, 'name', v.name);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."delete_category"("p_category_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."delete_customer_note"("p_note_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -2580,6 +2777,100 @@ $$;
 
 
 ALTER FUNCTION "api"."delete_device"("p_device_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."delete_maintenance_plan"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_plan public.maintenance_plans;
+  v public.assets;
+begin
+  perform private.assert_keys(p, array['id'], 'deleting a plan');
+  select * into v_plan from public.maintenance_plans where id = private.juuid(p, 'id');
+  if not found then
+    raise exception 'MAKOLA_NOT_FOUND: there is no such plan' using errcode = 'P0001';
+  end if;
+  v := private.asset_for(v_plan.asset_id, 'assets.edit', true);
+  select * into v_plan from public.maintenance_plans where id = v_plan.id for update;
+  if exists (select 1 from public.maintenance_records where plan_id = v_plan.id) then
+    raise exception 'MAKOLA_IN_USE: services are logged under this plan; switch it off instead' using errcode = 'P0001';
+  end if;
+  perform private.delete_checked('plan', v_plan.id);
+  perform private.audit('asset.plan_deleted', 'asset', v.id, to_jsonb(v_plan) - 'updated_at', null, null, v.location_id);
+  return jsonb_build_object('id', v_plan.id, 'name', v_plan.name);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."delete_maintenance_plan"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."delete_modifier_group"("p_group_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.modifier_groups;
+begin
+  select * into v from public.modifier_groups where id = p_group_id for update;
+  if not found or not private.has_division_permission('catalogue.archive', v.division_id) then
+    raise exception 'MAKOLA_FORBIDDEN: catalogue.archive is required at every outlet of the division'
+      using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.offering_modifier_groups where group_id = v.id) then
+    raise exception 'MAKOLA_IN_USE: products offer these options; take them off the products first, or archive it'
+      using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.order_item_modifiers m
+             where m.modifier_group_id = v.id
+                or m.modifier_option_id in (select id from public.modifier_options where group_id = v.id)) then
+    raise exception 'MAKOLA_IN_USE: orders have chosen these options; archive it instead' using errcode = 'P0001';
+  end if;
+  delete from public.modifier_options where group_id = v.id;
+  delete from public.modifier_groups where id = v.id;
+  perform private.audit('catalogue.option_group_deleted', 'modifier_group', v.id, to_jsonb(v) - 'updated_at', null,
+                        v.division_id, null);
+  return jsonb_build_object('id', v.id, 'name', v.name);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."delete_modifier_group"("p_group_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."delete_place"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.places;
+begin
+  perform private.assert_keys(p, array['id'], 'deleting a place');
+  select * into v from public.places where id = private.juuid(p, 'id') for update;
+  if not found then
+    raise exception 'MAKOLA_NOT_FOUND: there is no such place' using errcode = 'P0001';
+  end if;
+  if not private.asset_can(v.location_id, 'assets.edit') then
+    raise exception 'MAKOLA_FORBIDDEN: places need assets.edit at this location' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.assets where place_id = v.id)
+     or exists (select 1 from public.asset_moves where from_place_id = v.id or to_place_id = v.id) then
+    raise exception 'MAKOLA_IN_USE: assets are or were kept here; switch it off instead' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.asset_checks where place_id = v.id)
+     or exists (select 1 from public.asset_check_lines where listed_place_id = v.id) then
+    raise exception 'MAKOLA_IN_USE: a room check was done here; switch it off instead' using errcode = 'P0001';
+  end if;
+  perform private.delete_checked('place', v.id);
+  perform private.audit('place.deleted', 'place', v.id, to_jsonb(v) - 'updated_at', null, null, v.location_id);
+  return jsonb_build_object('id', v.id, 'name', v.name);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."delete_place"("p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."delete_special_day"("p_division_location_id" "uuid", "p_date" "date") RETURNS "void"
@@ -3017,6 +3308,39 @@ $$;
 
 
 ALTER FUNCTION "api"."division_orders"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."end_asset_check"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_check public.asset_checks;
+  v_how text := private.jtext(p, 'how', 20);
+begin
+  perform private.assert_keys(p, array['id', 'how'], 'ending a room check');
+  if v_how is null or v_how not in ('finished', 'given_up') then
+    raise exception 'MAKOLA_INVALID_INPUT: how: finished or given_up' using errcode = 'P0001';
+  end if;
+  v_check := private.asset_check_for(private.juuid(p, 'id'), 'assets.check', true);
+  if v_check.state <> 'open' then
+    raise exception 'MAKOLA_INVALID_INPUT: this room check has ended' using errcode = 'P0001';
+  end if;
+  update public.asset_checks
+  set state = v_how::public.asset_check_state, finished_by = private.my_staff_id(), finished_at = now()
+  where id = v_check.id
+  returning * into v_check;
+  perform private.audit(case when v_how = 'finished' then 'asset.check_finished' else 'asset.check_given_up' end,
+                        'asset_check', v_check.id, null,
+                        jsonb_build_object('place', (select pl.name from public.places pl where pl.id = v_check.place_id),
+                                           'counts', private.asset_check_counts(v_check.id)),
+                        null, v_check.location_id);
+  return private.asset_check_head(v_check);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."end_asset_check"("p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."end_my_session_family"() RETURNS "void"
@@ -4646,6 +4970,52 @@ $$;
 ALTER FUNCTION "api"."move_banner"("p_id" "uuid", "p_direction" integer) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."move_into_asset_check"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_check public.asset_checks;
+  v_line public.asset_check_lines;
+  v_asset public.assets;
+  v_place text;
+  v_moved jsonb;
+begin
+  perform private.assert_keys(p, array['check_id', 'asset_id', 'version'], 'a move into a room check');
+  v_check := private.asset_check_for(private.juuid(p, 'check_id'), 'assets.check', true);
+  if v_check.state <> 'open' then
+    raise exception 'MAKOLA_INVALID_INPUT: this room check has ended' using errcode = 'P0001';
+  end if;
+  select * into v_line from public.asset_check_lines l
+  where l.check_id = v_check.id and l.asset_id = private.juuid(p, 'asset_id') for update;
+  if not found or v_line.expected > 0 or v_line.found = 0 then
+    raise exception 'MAKOLA_INVALID_INPUT: only something found here that belongs elsewhere can be moved in'
+      using errcode = 'P0001';
+  end if;
+  if v_line.moved_here then
+    raise exception 'MAKOLA_INVALID_INPUT: it has been moved here already' using errcode = 'P0001';
+  end if;
+  select * into v_asset from public.assets where id = v_line.asset_id;
+  select name into v_place from public.places where id = v_check.place_id;
+  v_moved := api.move_asset(jsonb_build_object(
+    'id', v_asset.id, 'version', private.jint(p, 'version'),
+    'quantity', least(v_line.found, v_asset.quantity),
+    'location_id', v_check.location_id, 'place_id', v_check.place_id,
+    -- A division or a person belongs to one location: they stay only when it does.
+    'division_id', case when v_asset.location_id = v_check.location_id then v_asset.division_id end,
+    'assigned_staff_id', case when v_asset.location_id = v_check.location_id then v_asset.assigned_staff_id end,
+    'check_id', v_check.id,
+    'note', left('Found in the room check of ' || v_place, 300)));
+  update public.asset_check_lines set moved_here = true
+  where check_id = v_check.id and asset_id = v_asset.id;
+  return v_moved;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."move_into_asset_check"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."my_access"() RETURNS "jsonb"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -5426,6 +5796,70 @@ $$;
 
 
 ALTER FUNCTION "api"."pickup_times"("p_division" "text", "p_days" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."place_guest_order"("p" "jsonb", "p_client_hash" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_limits private.order_limits;
+  v_hash text := nullif(btrim(coalesce(p_client_hash, '')), '');
+  v_result jsonb;
+  v_order_id uuid;
+  v_location uuid;
+begin
+  -- The server's key only, never on behalf of a signed-in person: their orders go through
+  -- api.place_order with their own session.
+  if (select auth.uid()) is not null then
+    raise exception 'MAKOLA_FORBIDDEN: signed-in people place orders with their own session' using errcode = 'P0001';
+  end if;
+  if p is null or jsonb_typeof(p) <> 'object' or p ->> 'channel' is distinct from 'online' then
+    raise exception 'MAKOLA_INVALID_INPUT: a guest order is an online order' using errcode = 'P0001';
+  end if;
+  if v_hash is not null and v_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'MAKOLA_INVALID_INPUT: the client address is a SHA-256 in hex' using errcode = 'P0001';
+  end if;
+
+  v_result := api.place_order(p);
+  v_order_id := (v_result ->> 'order_id')::uuid;
+
+  -- The same request again (its idempotency key) returns the same order: counted once.
+  if exists (select 1 from private.guest_orders g where g.order_id = v_order_id) then
+    return v_result;
+  end if;
+
+  select o.location_id into v_location from public.orders o where o.id = v_order_id;
+  select * into v_limits from private.order_limits;
+
+  -- Keys in a fixed order (location, then address), as 0051 does, so parallel orders queue.
+  perform pg_advisory_xact_lock(hashtextextended('makola.guest_location:' || v_location::text, 0));
+  if v_hash is not null then
+    perform pg_advisory_xact_lock(hashtextextended('makola.guest_address:' || v_hash, 0));
+  end if;
+
+  if (select count(*) from private.guest_orders g
+      where g.location_id = v_location and g.created_at > now() - interval '10 minutes')
+     >= v_limits.guest_per_location_per_10_minutes then
+    raise exception 'MAKOLA_RATE_LIMITED: guest checkout is busy; try again in a few minutes, or sign in'
+      using errcode = 'P0001';
+  end if;
+  if v_hash is not null and (select count(*) from private.guest_orders g
+      where g.client_hash = v_hash and g.created_at > now() - interval '1 hour')
+     >= v_limits.guest_per_address_per_hour then
+    raise exception 'MAKOLA_RATE_LIMITED: too many guest orders from this connection; try again later'
+      using errcode = 'P0001';
+  end if;
+
+  delete from private.guest_orders where created_at < now() - interval '2 days';
+  insert into private.guest_orders (order_id, location_id, client_hash)
+  values (v_order_id, v_location, v_hash);
+  return v_result;
+end;
+$_$;
+
+
+ALTER FUNCTION "api"."place_guest_order"("p" "jsonb", "p_client_hash" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."place_order"("p" "jsonb") RETURNS "jsonb"
@@ -10112,6 +10546,93 @@ $$;
 ALTER FUNCTION "api"."save_till_registration"("p_location_id" "uuid", "p_required" boolean) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."scan_asset_check"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_check public.asset_checks;
+  v_key uuid := private.juuid(p, 'scan_key');
+  v_code text := btrim(coalesce(private.jtext(p, 'code', 200), ''));
+  v_by_hand boolean := coalesce(private.jbool(p, 'by_hand'), false);
+  v_asset public.assets;
+  v_line public.asset_check_lines;
+  v_result jsonb;
+begin
+  perform private.assert_keys(p, array['check_id', 'scan_key', 'code', 'asset_id', 'by_hand'], 'a scan');
+  if v_key is null then
+    raise exception 'MAKOLA_INVALID_INPUT: scan_key is required' using errcode = 'P0001';
+  end if;
+  -- Scans of one check wait for each other, so two people never count the same piece at once.
+  v_check := private.asset_check_for(private.juuid(p, 'check_id'), 'assets.check', true);
+  select s.result into v_result from public.asset_check_scans s
+  where s.check_id = v_check.id and s.scan_key = v_key;
+  if found then
+    return v_result;
+  end if;
+  if v_check.state <> 'open' then
+    raise exception 'MAKOLA_INVALID_INPUT: this room check has ended' using errcode = 'P0001';
+  end if;
+
+  if v_by_hand then
+    -- Only what the check lists can be ticked by hand: anything else must show its label.
+    select a.* into v_asset from public.assets a
+    join public.asset_check_lines l on l.asset_id = a.id and l.check_id = v_check.id
+    where a.id = private.juuid(p, 'asset_id');
+    if not found then
+      raise exception 'MAKOLA_INVALID_INPUT: only what this check lists can be ticked by hand' using errcode = 'P0001';
+    end if;
+  else
+    if char_length(v_code) = 0 then
+      raise exception 'MAKOLA_INVALID_INPUT: scan or type a label' using errcode = 'P0001';
+    end if;
+    select a.* into v_asset from public.assets a where a.tag = private.asset_tag_in(v_code);
+    -- An asset of another location stays unknown to someone who may not see it.
+    if found and v_asset.location_id <> v_check.location_id
+       and not private.asset_can(v_asset.location_id, 'assets.view') then
+      v_asset := null;
+    end if;
+  end if;
+
+  if v_asset.id is null then
+    insert into public.asset_check_codes (check_id, code) values (v_check.id, v_code) on conflict do nothing;
+    v_result := jsonb_build_object('outcome', 'unknown', 'code', v_code);
+  elsif v_asset.status = 'retired' and not exists (
+    select 1 from public.asset_check_lines l where l.check_id = v_check.id and l.asset_id = v_asset.id) then
+    -- A retired asset is not counted; its label is kept with the unknown ones.
+    insert into public.asset_check_codes (check_id, code) values (v_check.id, v_asset.tag) on conflict do nothing;
+    v_result := jsonb_build_object('outcome', 'retired', 'code', v_asset.tag,
+                                   'asset', jsonb_build_object('id', v_asset.id, 'tag', v_asset.tag, 'name', v_asset.name));
+  else
+    insert into public.asset_check_lines (check_id, asset_id, expected, listed_place_id)
+    values (v_check.id, v_asset.id, 0, v_asset.place_id)
+    on conflict (check_id, asset_id) do nothing;
+    update public.asset_check_lines l
+    set found = least(l.found + 1, 99999),
+        -- Ticked without its label until a scan of the label says otherwise.
+        by_hand = case when v_by_hand then l.found = 0 or l.by_hand else false end,
+        found_by = coalesce(l.found_by, private.my_staff_id()),
+        found_at = coalesce(l.found_at, now())
+    where l.check_id = v_check.id and l.asset_id = v_asset.id
+    returning * into v_line;
+    v_result := jsonb_build_object(
+      'outcome', case when v_line.expected = 0 then 'extra'
+                      when v_line.found > v_line.expected then 'more'
+                      else 'found' end,
+      'asset', jsonb_build_object('id', v_asset.id, 'tag', v_asset.tag, 'name', v_asset.name),
+      'found', v_line.found, 'expected', v_line.expected,
+      'listed_place', (select pl.name from public.places pl where pl.id = v_line.listed_place_id));
+  end if;
+
+  insert into public.asset_check_scans (check_id, scan_key, result) values (v_check.id, v_key, v_result);
+  return v_result;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."scan_asset_check"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."sell_at_counter"("p_order" "jsonb", "p_tenders" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -10452,6 +10973,47 @@ $$;
 
 
 ALTER FUNCTION "api"."set_offering_price"("p_offering_id" "uuid", "p_variant_id" "uuid", "p_price_cents" bigint, "p_location_id" "uuid", "p_effective_from" timestamp with time zone, "p_compare_at_cents" bigint) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."set_offerings_status"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_status text := private.jtext(p, 'status', 20);
+  v_ids uuid[];
+  v_id uuid;
+  v_name text;
+begin
+  perform private.assert_keys(p, array['ids', 'status'], 'a status change');
+  if v_status is null then
+    raise exception 'MAKOLA_INVALID_INPUT: status: choose a status' using errcode = 'P0001';
+  end if;
+  begin
+    select coalesce(array_agg(distinct x::uuid), '{}') into v_ids
+    from jsonb_array_elements_text(private.jarray(p, 'ids', 200)) x;
+  exception when invalid_text_representation then
+    raise exception 'MAKOLA_INVALID_INPUT: ids: products are named by their ids' using errcode = 'P0001';
+  end;
+  if cardinality(v_ids) = 0 then
+    raise exception 'MAKOLA_INVALID_INPUT: ids: choose the products' using errcode = 'P0001';
+  end if;
+  foreach v_id in array v_ids loop
+    begin
+      perform api.save_offering(jsonb_build_object('id', v_id, 'status', v_status));
+    exception when sqlstate 'P0001' then
+      select pr.name into v_name
+      from public.division_offerings o join public.products pr on pr.id = o.product_id
+      where o.id = v_id;
+      raise exception '%', sqlerrm using errcode = 'P0001', detail = coalesce(v_name, '');
+    end;
+  end loop;
+  return jsonb_build_object('count', cardinality(v_ids));
+end;
+$$;
+
+
+ALTER FUNCTION "api"."set_offerings_status"("p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."set_promotion_active"("p_kind" "text", "p_id" "uuid", "p_active" boolean) RETURNS "void"
@@ -11166,6 +11728,49 @@ $$;
 
 
 ALTER FUNCTION "api"."staff_sign_in_finish"("p_attempt_id" bigint, "p_succeeded" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."start_asset_check"("p_place_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_place public.places;
+  v_id uuid;
+begin
+  select * into v_place from public.places where id = p_place_id;
+  if not found or not private.asset_can(v_place.location_id, 'assets.check') then
+    raise exception 'MAKOLA_FORBIDDEN: checking a room needs assets.check there' using errcode = 'P0001';
+  end if;
+  select id into v_id from public.asset_checks where place_id = p_place_id and state = 'open';
+  if v_id is not null then
+    return jsonb_build_object('id', v_id, 'joined', true);
+  end if;
+  if not v_place.is_active then
+    raise exception 'MAKOLA_INVALID_INPUT: % is switched off', v_place.name using errcode = 'P0001';
+  end if;
+  insert into public.asset_checks (location_id, place_id, started_by)
+  values (v_place.location_id, v_place.id, private.my_staff_id())
+  on conflict (place_id) where state = 'open' do nothing
+  returning id into v_id;
+  if v_id is null then
+    -- Someone else started it a moment ago: join theirs.
+    select id into v_id from public.asset_checks where place_id = p_place_id and state = 'open';
+    return jsonb_build_object('id', v_id, 'joined', true);
+  end if;
+  -- The list as the register has it now. Retired assets are left out.
+  insert into public.asset_check_lines (check_id, asset_id, expected)
+  select v_id, a.id, a.quantity from public.assets a
+  where a.place_id = v_place.id and a.location_id = v_place.location_id and a.status <> 'retired';
+  perform private.audit('asset.check_started', 'asset_check', v_id, null,
+                        jsonb_build_object('place', v_place.name, 'counts', private.asset_check_counts(v_id)),
+                        null, v_place.location_id);
+  return jsonb_build_object('id', v_id, 'joined', false);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."start_asset_check"("p_place_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."stock_activity"("p" "jsonb") RETURNS "jsonb"
@@ -12596,6 +13201,89 @@ $$;
 
 
 ALTER FUNCTION "private"."asset_can"("p_location_id" "uuid", "p_permission" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."asset_check_counts"("p_check_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_build_object(
+    'listed', coalesce(sum(l.expected), 0),
+    'found', coalesce(sum(least(l.found, l.expected)), 0),
+    'missing', count(*) filter (where l.found < l.expected),
+    'missing_pieces', coalesce(sum(greatest(l.expected - l.found, 0)), 0),
+    'extra', count(*) filter (where l.expected = 0 and l.found > 0),
+    'unknown', (select count(*) from public.asset_check_codes c where c.check_id = p_check_id))
+  from public.asset_check_lines l where l.check_id = p_check_id;
+$$;
+
+
+ALTER FUNCTION "private"."asset_check_counts"("p_check_id" "uuid") OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."asset_checks" (
+    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "location_id" "uuid" NOT NULL,
+    "place_id" "uuid" NOT NULL,
+    "state" "public"."asset_check_state" DEFAULT 'open'::"public"."asset_check_state" NOT NULL,
+    "started_by" "uuid",
+    "started_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "finished_by" "uuid",
+    "finished_at" timestamp with time zone,
+    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
+    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
+    CONSTRAINT "asset_checks_check" CHECK ((("state" = 'open'::"public"."asset_check_state") = ("finished_at" IS NULL)))
+);
+
+
+ALTER TABLE "public"."asset_checks" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."asset_checks" IS 'Room checks: one place at a time, everyone checking it works on one list (ADR-108).';
+
+
+
+CREATE OR REPLACE FUNCTION "private"."asset_check_for"("p_id" "uuid", "p_permission" "text", "p_lock" boolean DEFAULT false) RETURNS "public"."asset_checks"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.asset_checks;
+begin
+  if p_lock then
+    select * into v from public.asset_checks where id = p_id for update;
+  else
+    select * into v from public.asset_checks where id = p_id;
+  end if;
+  if not found or not private.asset_can(v.location_id, 'assets.view') then
+    raise exception 'MAKOLA_NOT_FOUND: there is no such room check' using errcode = 'P0001';
+  end if;
+  if p_permission <> 'assets.view' and not private.asset_can(v.location_id, p_permission) then
+    raise exception 'MAKOLA_FORBIDDEN: this needs %', p_permission using errcode = 'P0001';
+  end if;
+  return v;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."asset_check_for"("p_id" "uuid", "p_permission" "text", "p_lock" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."asset_check_head"("p" "public"."asset_checks") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_build_object(
+    'id', p.id, 'state', p.state, 'location_id', p.location_id,
+    'place', jsonb_build_object('id', pl.id, 'name', pl.name),
+    'started_at', p.started_at, 'started_by', private.staff_name(p.started_by),
+    'finished_at', p.finished_at, 'finished_by', private.staff_name(p.finished_by),
+    'counts', private.asset_check_counts(p.id))
+  from public.places pl where pl.id = p.place_id;
+$$;
+
+
+ALTER FUNCTION "private"."asset_check_head"("p" "public"."asset_checks") OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."assets" (
@@ -14889,6 +15577,28 @@ $$;
 
 
 ALTER FUNCTION "private"."daily_takings"("p_location" "uuid", "p_from" "date", "p_to" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."delete_checked"("p_kind" "text", "p_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform set_config('makola.delete_checked', p_kind || ':' || p_id, true);
+  case p_kind
+    when 'asset' then
+      delete from public.asset_moves where asset_id = p_id;
+      delete from public.assets where id = p_id;
+    when 'place' then delete from public.places where id = p_id;
+    when 'asset_category' then delete from public.asset_categories where id = p_id;
+    when 'plan' then delete from public.maintenance_plans where id = p_id;
+  end case;
+  perform set_config('makola.delete_checked', '', true);
+end;
+$$;
+
+
+ALTER FUNCTION "private"."delete_checked"("p_kind" "text", "p_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."delivery_for"("p_id" "uuid", "p_permission" "text") RETURNS "public"."stock_deliveries"
@@ -18727,6 +19437,24 @@ $$;
 ALTER FUNCTION "private"."reject_supplier_delete"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."reject_unchecked_delete"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  -- tg_argv: the kind the setting names, and the column holding that kind's id.
+  if current_setting('makola.delete_checked', true) = tg_argv[0] || ':' || (to_jsonb(old) ->> tg_argv[1]) then
+    return old;
+  end if;
+  raise exception 'MAKOLA_IMMUTABLE: % rows are never deleted (retire, stop or take back instead)', tg_table_name
+    using errcode = 'P0001';
+end;
+$$;
+
+
+ALTER FUNCTION "private"."reject_unchecked_delete"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."release_due_groups"() RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -21384,6 +22112,22 @@ CREATE OR REPLACE VIEW "private"."groups_net" AS
 ALTER VIEW "private"."groups_net" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "private"."guest_orders" (
+    "order_id" "uuid" NOT NULL,
+    "location_id" "uuid" NOT NULL,
+    "client_hash" "text",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "guest_orders_client_hash_check" CHECK (("client_hash" ~ '^[0-9a-f]{64}$'::"text"))
+);
+
+
+ALTER TABLE "private"."guest_orders" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "private"."guest_orders" IS 'Guest orders placed through api.place_guest_order, for its per-address and per-location limits (ADR-130). Kept two days.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."order_item_removals" (
     "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
     "order_id" "uuid" NOT NULL,
@@ -21566,6 +22310,10 @@ CREATE TABLE IF NOT EXISTS "private"."order_limits" (
     "id" boolean DEFAULT true NOT NULL,
     "online_per_contact_per_hour" integer DEFAULT 8 NOT NULL,
     "pos_per_cashier_per_10_minutes" integer DEFAULT 60 NOT NULL,
+    "guest_per_address_per_hour" integer DEFAULT 10 NOT NULL,
+    "guest_per_location_per_10_minutes" integer DEFAULT 40 NOT NULL,
+    CONSTRAINT "order_limits_guest_per_address_per_hour_check" CHECK (("guest_per_address_per_hour" > 0)),
+    CONSTRAINT "order_limits_guest_per_location_per_10_minutes_check" CHECK (("guest_per_location_per_10_minutes" > 0)),
     CONSTRAINT "order_limits_id_check" CHECK ("id"),
     CONSTRAINT "order_limits_online_per_contact_per_hour_check" CHECK (("online_per_contact_per_hour" > 0)),
     CONSTRAINT "order_limits_pos_per_cashier_per_10_minutes_check" CHECK (("pos_per_cashier_per_10_minutes" > 0))
@@ -21808,28 +22556,6 @@ CREATE TABLE IF NOT EXISTS "public"."asset_check_scans" (
 
 
 ALTER TABLE "public"."asset_check_scans" OWNER TO "postgres";
-
-
-CREATE TABLE IF NOT EXISTS "public"."asset_checks" (
-    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
-    "location_id" "uuid" NOT NULL,
-    "place_id" "uuid" NOT NULL,
-    "state" "public"."asset_check_state" DEFAULT 'open'::"public"."asset_check_state" NOT NULL,
-    "started_by" "uuid",
-    "started_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "finished_by" "uuid",
-    "finished_at" timestamp with time zone,
-    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
-    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
-    CONSTRAINT "asset_checks_check" CHECK ((("state" = 'open'::"public"."asset_check_state") = ("finished_at" IS NULL)))
-);
-
-
-ALTER TABLE "public"."asset_checks" OWNER TO "postgres";
-
-
-COMMENT ON TABLE "public"."asset_checks" IS 'Room checks: one place at a time, everyone checking it works on one list (ADR-108).';
-
 
 
 CREATE TABLE IF NOT EXISTS "public"."asset_files" (
@@ -23279,6 +24005,11 @@ ALTER TABLE ONLY "private"."fulfillment_transitions"
 
 
 
+ALTER TABLE ONLY "private"."guest_orders"
+    ADD CONSTRAINT "guest_orders_pkey" PRIMARY KEY ("order_id");
+
+
+
 ALTER TABLE ONLY "private"."login_attempts"
     ADD CONSTRAINT "login_attempts_pkey" PRIMARY KEY ("id");
 
@@ -24097,6 +24828,18 @@ CREATE INDEX "customer_auth_attempts_ip_idx" ON "private"."customer_auth_attempt
 
 
 CREATE INDEX "device_pairing_failures_at_idx" ON "private"."device_pairing_failures" USING "btree" ("failed_at");
+
+
+
+CREATE INDEX "guest_orders_client_recent_idx" ON "private"."guest_orders" USING "btree" ("client_hash", "created_at") WHERE ("client_hash" IS NOT NULL);
+
+
+
+CREATE INDEX "guest_orders_created_idx" ON "private"."guest_orders" USING "btree" ("created_at");
+
+
+
+CREATE INDEX "guest_orders_location_recent_idx" ON "private"."guest_orders" USING "btree" ("location_id", "created_at");
 
 
 
@@ -25256,7 +25999,7 @@ CREATE OR REPLACE TRIGGER "asset_categories_cloud_owner" BEFORE INSERT OR DELETE
 
 
 
-CREATE OR REPLACE TRIGGER "asset_categories_no_delete" BEFORE DELETE ON "public"."asset_categories" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "asset_categories_no_delete" BEFORE DELETE ON "public"."asset_categories" FOR EACH ROW EXECUTE FUNCTION "private"."reject_unchecked_delete"('asset_category', 'id');
 
 
 
@@ -25300,7 +26043,11 @@ CREATE OR REPLACE TRIGGER "asset_files_owner" BEFORE INSERT OR DELETE OR UPDATE 
 
 
 
-CREATE OR REPLACE TRIGGER "asset_moves_append_only" BEFORE DELETE OR UPDATE ON "public"."asset_moves" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "asset_moves_append_only" BEFORE UPDATE ON "public"."asset_moves" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_moves_no_delete" BEFORE DELETE ON "public"."asset_moves" FOR EACH ROW EXECUTE FUNCTION "private"."reject_unchecked_delete"('asset', 'asset_id');
 
 
 
@@ -25308,7 +26055,7 @@ CREATE OR REPLACE TRIGGER "asset_moves_owner" BEFORE INSERT OR DELETE OR UPDATE 
 
 
 
-CREATE OR REPLACE TRIGGER "assets_no_delete" BEFORE DELETE ON "public"."assets" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "assets_no_delete" BEFORE DELETE ON "public"."assets" FOR EACH ROW EXECUTE FUNCTION "private"."reject_unchecked_delete"('asset', 'id');
 
 
 
@@ -25604,7 +26351,7 @@ CREATE OR REPLACE TRIGGER "locations_validate_timezone" BEFORE INSERT OR UPDATE 
 
 
 
-CREATE OR REPLACE TRIGGER "maintenance_plans_no_delete" BEFORE DELETE ON "public"."maintenance_plans" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "maintenance_plans_no_delete" BEFORE DELETE ON "public"."maintenance_plans" FOR EACH ROW EXECUTE FUNCTION "private"."reject_unchecked_delete"('plan', 'id');
 
 
 
@@ -25860,7 +26607,7 @@ CREATE OR REPLACE TRIGGER "places_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE
 
 
 
-CREATE OR REPLACE TRIGGER "places_no_delete" BEFORE DELETE ON "public"."places" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "places_no_delete" BEFORE DELETE ON "public"."places" FOR EACH ROW EXECUTE FUNCTION "private"."reject_unchecked_delete"('place', 'id');
 
 
 
@@ -26189,6 +26936,16 @@ ALTER TABLE ONLY "private"."device_pairing_codes"
 
 ALTER TABLE ONLY "private"."fulfillment_transitions"
     ADD CONSTRAINT "fulfillment_transitions_permission_fkey" FOREIGN KEY ("permission") REFERENCES "public"."permissions"("key");
+
+
+
+ALTER TABLE ONLY "private"."guest_orders"
+    ADD CONSTRAINT "guest_orders_location_id_fkey" FOREIGN KEY ("location_id") REFERENCES "public"."locations"("id");
+
+
+
+ALTER TABLE ONLY "private"."guest_orders"
+    ADD CONSTRAINT "guest_orders_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE CASCADE;
 
 
 
@@ -27558,6 +28315,9 @@ ALTER TABLE "private"."device_pairing_codes" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "private"."device_pairing_failures" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "private"."guest_orders" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "private"."order_limits" ENABLE ROW LEVEL SECURITY;
 
 
@@ -28150,6 +28910,16 @@ GRANT ALL ON FUNCTION "api"."asset"("p_id" "uuid") TO "authenticated";
 
 
 
+REVOKE ALL ON FUNCTION "api"."asset_check"("p_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."asset_check"("p_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."asset_checks"("p_location_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."asset_checks"("p_location_id" "uuid") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."asset_history"("p_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."asset_history"("p_id" "uuid") TO "authenticated";
 
@@ -28257,6 +29027,11 @@ GRANT ALL ON FUNCTION "api"."correct_maintenance"("p" "jsonb") TO "authenticated
 
 
 
+REVOKE ALL ON FUNCTION "api"."count_asset_check"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."count_asset_check"("p" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."count_stock"("p" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."count_stock"("p" "jsonb") TO "authenticated";
 
@@ -28312,6 +29087,21 @@ GRANT ALL ON FUNCTION "api"."customer_rewards"("p_customer_id" "uuid") TO "authe
 
 
 
+REVOKE ALL ON FUNCTION "api"."delete_asset"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."delete_asset"("p" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."delete_asset_category"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."delete_asset_category"("p" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."delete_category"("p_category_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."delete_category"("p_category_id" "uuid") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."delete_customer_note"("p_note_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."delete_customer_note"("p_note_id" "uuid") TO "authenticated";
 
@@ -28319,6 +29109,21 @@ GRANT ALL ON FUNCTION "api"."delete_customer_note"("p_note_id" "uuid") TO "authe
 
 REVOKE ALL ON FUNCTION "api"."delete_device"("p_device_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."delete_device"("p_device_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."delete_maintenance_plan"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."delete_maintenance_plan"("p" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."delete_modifier_group"("p_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."delete_modifier_group"("p_group_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."delete_place"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."delete_place"("p" "jsonb") TO "authenticated";
 
 
 
@@ -28366,6 +29171,11 @@ GRANT ALL ON FUNCTION "api"."device_rotate_token"() TO "anon";
 
 REVOKE ALL ON FUNCTION "api"."division_orders"("p" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."division_orders"("p" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."end_asset_check"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."end_asset_check"("p" "jsonb") TO "authenticated";
 
 
 
@@ -28528,6 +29338,11 @@ GRANT ALL ON FUNCTION "api"."move_banner"("p_id" "uuid", "p_direction" integer) 
 
 
 
+REVOKE ALL ON FUNCTION "api"."move_into_asset_check"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."move_into_asset_check"("p" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."my_access"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."my_access"() TO "anon";
 GRANT ALL ON FUNCTION "api"."my_access"() TO "authenticated";
@@ -28615,8 +29430,12 @@ GRANT ALL ON FUNCTION "api"."pickup_times"("p_division" "text", "p_days" integer
 
 
 
+REVOKE ALL ON FUNCTION "api"."place_guest_order"("p" "jsonb", "p_client_hash" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."place_guest_order"("p" "jsonb", "p_client_hash" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "api"."place_order"("p" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "api"."place_order"("p" "jsonb") TO "anon";
 GRANT ALL ON FUNCTION "api"."place_order"("p" "jsonb") TO "authenticated";
 
 
@@ -28997,6 +29816,11 @@ GRANT ALL ON FUNCTION "api"."save_till_registration"("p_location_id" "uuid", "p_
 
 
 
+REVOKE ALL ON FUNCTION "api"."scan_asset_check"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."scan_asset_check"("p" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."sell_at_counter"("p_order" "jsonb", "p_tenders" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."sell_at_counter"("p_order" "jsonb", "p_tenders" "jsonb") TO "authenticated";
 
@@ -29039,6 +29863,11 @@ GRANT ALL ON FUNCTION "api"."set_offering_availability"("p_offering_id" "uuid", 
 
 REVOKE ALL ON FUNCTION "api"."set_offering_price"("p_offering_id" "uuid", "p_variant_id" "uuid", "p_price_cents" bigint, "p_location_id" "uuid", "p_effective_from" timestamp with time zone, "p_compare_at_cents" bigint) FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."set_offering_price"("p_offering_id" "uuid", "p_variant_id" "uuid", "p_price_cents" bigint, "p_location_id" "uuid", "p_effective_from" timestamp with time zone, "p_compare_at_cents" bigint) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."set_offerings_status"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."set_offerings_status"("p" "jsonb") TO "authenticated";
 
 
 
@@ -29119,6 +29948,11 @@ GRANT ALL ON FUNCTION "api"."staff_sign_in_begin"("p_username" "text", "p_ip_has
 
 REVOKE ALL ON FUNCTION "api"."staff_sign_in_finish"("p_attempt_id" bigint, "p_succeeded" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."staff_sign_in_finish"("p_attempt_id" bigint, "p_succeeded" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "api"."start_asset_check"("p_place_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."start_asset_check"("p_place_id" "uuid") TO "authenticated";
 
 
 
@@ -29273,6 +30107,22 @@ REVOKE ALL ON FUNCTION "private"."assert_owner"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "private"."asset_can"("p_location_id" "uuid", "p_permission" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."asset_check_counts"("p_check_id" "uuid") FROM PUBLIC;
+
+
+
+GRANT ALL ON TABLE "public"."asset_checks" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."asset_check_for"("p_id" "uuid", "p_permission" "text", "p_lock" boolean) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."asset_check_head"("p" "public"."asset_checks") FROM PUBLIC;
 
 
 
@@ -29815,6 +30665,10 @@ REVOKE ALL ON FUNCTION "private"."daily_number"("p_origin" "public"."record_orig
 
 
 REVOKE ALL ON FUNCTION "private"."daily_takings"("p_location" "uuid", "p_from" "date", "p_to" "date") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."delete_checked"("p_kind" "text", "p_id" "uuid") FROM PUBLIC;
 
 
 
@@ -30552,6 +31406,10 @@ REVOKE ALL ON FUNCTION "private"."reject_supplier_delete"() FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."reject_unchecked_delete"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."release_due_groups"() FROM PUBLIC;
 
 
@@ -30968,10 +31826,6 @@ GRANT ALL ON TABLE "public"."asset_check_lines" TO "service_role";
 
 
 GRANT ALL ON TABLE "public"."asset_check_scans" TO "service_role";
-
-
-
-GRANT ALL ON TABLE "public"."asset_checks" TO "service_role";
 
 
 

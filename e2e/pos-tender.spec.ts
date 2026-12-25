@@ -299,9 +299,13 @@ test("the order keeps what was written down about its payments", async () => {
     .getByRole("button", { name: /^Orders/ })
     .first()
     .click();
-  // The panel opens on what is unpaid; of the cashier's own, the newest is shown.
+  // The table opens on what is unpaid; of the cashier's own, the newest is first.
   await page.getByRole("radio", { name: "Mine" }).check({ force: true });
-  await expect(page.getByRole("list", { name: "Orders" })).toBeVisible();
+  const sale = await sql("select display_number as number from public.orders order by placed_at desc limit 1");
+  await page
+    .getByRole("list", { name: "Orders" })
+    .getByRole("button", { name: new RegExp(`^${sale.rows[0].number}\\b`) })
+    .click();
   for (const text of ["No. 1042", "(713) 555-0142", "Zelle", "Ref ZL88412", "Receipt 0071"])
     await expect(page.getByText(text, { exact: true })).toBeVisible();
   await shot("tender-10-order-details");

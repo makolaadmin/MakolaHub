@@ -6,11 +6,18 @@ import { useRouter } from "next/navigation";
 import { MapPin, Plus, Tag } from "lucide-react";
 import { Badge, Button, Field, Input, Switch } from "@makola/ui";
 import { formatMonths, type AssetSetup, type Category, type Place } from "@/lib/admin/assets";
-import { saveAssetCategory, savePlace, type AssetActionResult } from "@/lib/admin/asset-actions";
+import {
+  deleteAssetCategory,
+  deletePlace,
+  saveAssetCategory,
+  savePlace,
+  type AssetActionResult,
+} from "@/lib/admin/asset-actions";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import { EmptyList } from "../EmptyList";
 import { PanelSection, SidePanel } from "../SidePanel";
+import { DeleteButton, DeleteFooter, DeleteNote } from "./DeleteStep";
 import styles from "./assets.module.css";
 import { Pager } from "../Pager";
 import { usePages } from "../usePages";
@@ -253,6 +260,7 @@ function PlacePanel({
 }) {
   const [name, setName] = useState(place?.name ?? "");
   const [active, setActive] = useState(place?.isActive ?? true);
+  const [deleting, setDeleting] = useState(false);
   const { pending, error, problems, setProblems, run } = useSave(onDone);
   const save = () => {
     if (!name.trim()) return setProblems({ name: "Give the place a name" });
@@ -268,28 +276,49 @@ function PlacePanel({
       onClose={onClose}
       dismissOnBackdrop={name === (place?.name ?? "") && active === (place?.isActive ?? true)}
       error={error}
-      footer={<Footer pending={pending} onClose={onClose} onSave={save} label={place ? "Save place" : "Add place"} />}
+      footer={
+        place && deleting ? (
+          <DeleteFooter
+            pending={pending}
+            label="Delete place"
+            onBack={() => setDeleting(false)}
+            onDelete={() => run(() => deletePlace(place.id), `${place.name} deleted.`)}
+          />
+        ) : (
+          <>
+            {place ? <DeleteButton disabled={pending} onClick={() => setDeleting(true)} /> : null}
+            <Footer pending={pending} onClose={onClose} onSave={save} label={place ? "Save place" : "Add place"} />
+          </>
+        )
+      }
     >
-      <PanelSection title="Place" quiet>
-        <div className={styles.fields}>
-          <Field label="Name" required error={problems.name}>
-            <Input
-              maxLength={60}
-              placeholder="e.g. Walk-in cooler"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </Field>
-          {place ? (
-            <Switch
-              label="In use"
-              hint={place.assets > 0 ? "Move its assets first." : undefined}
-              checked={active}
-              onChange={(e) => setActive(e.target.checked)}
-            />
-          ) : null}
-        </div>
-      </PanelSection>
+      {place && deleting ? (
+        <DeleteNote title="Delete place">
+          {place.name} goes from the list for good. Only a place that never held an asset and never had a room check can
+          be deleted; any other is switched off instead.
+        </DeleteNote>
+      ) : (
+        <PanelSection title="Place" quiet>
+          <div className={styles.fields}>
+            <Field label="Name" required error={problems.name}>
+              <Input
+                maxLength={60}
+                placeholder="e.g. Walk-in cooler"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </Field>
+            {place ? (
+              <Switch
+                label="In use"
+                hint={place.assets > 0 ? "Move its assets first." : undefined}
+                checked={active}
+                onChange={(e) => setActive(e.target.checked)}
+              />
+            ) : null}
+          </div>
+        </PanelSection>
+      )}
     </SidePanel>
   );
 }
@@ -310,6 +339,7 @@ function CategoryPanel({
   const [life, setLife] = useState(category?.usefulLifeMonths ? String(category.usefulLifeMonths) : "");
   const [residual, setResidual] = useState(String(category?.residualPercent ?? 0));
   const [active, setActive] = useState(category?.isActive ?? true);
+  const [deleting, setDeleting] = useState(false);
   const { pending, error, problems, setProblems, run } = useSave(onDone);
   const save = () => {
     const months = life.trim() ? Number(life.trim()) : null;
@@ -340,31 +370,64 @@ function CategoryPanel({
       dismissOnBackdrop={false}
       error={error}
       footer={
-        <Footer pending={pending} onClose={onClose} onSave={save} label={category ? "Save category" : "Add category"} />
+        category && deleting ? (
+          <DeleteFooter
+            pending={pending}
+            label="Delete category"
+            onBack={() => setDeleting(false)}
+            onDelete={() => run(() => deleteAssetCategory(category.id), `${category.name} deleted.`)}
+          />
+        ) : (
+          <>
+            {category ? <DeleteButton disabled={pending} onClick={() => setDeleting(true)} /> : null}
+            <Footer
+              pending={pending}
+              onClose={onClose}
+              onSave={save}
+              label={category ? "Save category" : "Add category"}
+            />
+          </>
+        )
       }
     >
-      <PanelSection title="Category" quiet>
-        <div className={styles.fields}>
-          <Field label="Name" required error={problems.name}>
-            <Input maxLength={60} placeholder="e.g. Signage" value={name} onChange={(e) => setName(e.target.value)} />
-          </Field>
-          {category ? <Switch label="In use" checked={active} onChange={(e) => setActive(e.target.checked)} /> : null}
-        </div>
-      </PanelSection>
-      {costs ? (
-        <PanelSection title="Value" quiet>
-          <div className={styles.fields}>
-            <div className={styles.pair}>
-              <Field label="Useful life, months" error={problems.life}>
-                <Input inputMode="numeric" value={life} onChange={(e) => setLife(e.target.value)} />
+      {category && deleting ? (
+        <DeleteNote title="Delete category">
+          {category.name} goes from the list for good. Only a category no asset has ever been in can be deleted; any
+          other is switched off instead.
+        </DeleteNote>
+      ) : (
+        <>
+          <PanelSection title="Category" quiet>
+            <div className={styles.fields}>
+              <Field label="Name" required error={problems.name}>
+                <Input
+                  maxLength={60}
+                  placeholder="e.g. Signage"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
               </Field>
-              <Field label="Value left, %" error={problems.residual}>
-                <Input inputMode="numeric" value={residual} onChange={(e) => setResidual(e.target.value)} />
-              </Field>
+              {category ? (
+                <Switch label="In use" checked={active} onChange={(e) => setActive(e.target.checked)} />
+              ) : null}
             </div>
-          </div>
-        </PanelSection>
-      ) : null}
+          </PanelSection>
+          {costs ? (
+            <PanelSection title="Value" quiet>
+              <div className={styles.fields}>
+                <div className={styles.pair}>
+                  <Field label="Useful life, months" error={problems.life}>
+                    <Input inputMode="numeric" value={life} onChange={(e) => setLife(e.target.value)} />
+                  </Field>
+                  <Field label="Value left, %" error={problems.residual}>
+                    <Input inputMode="numeric" value={residual} onChange={(e) => setResidual(e.target.value)} />
+                  </Field>
+                </div>
+              </div>
+            </PanelSection>
+          ) : null}
+        </>
+      )}
     </SidePanel>
   );
 }

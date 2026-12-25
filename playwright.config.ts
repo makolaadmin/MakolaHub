@@ -248,6 +248,14 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       expect: { timeout: 15_000 },
     },
+    {
+      // Asset labels and room checks (ADR-128): an admin of the spec's own (e2e-checks), its own room,
+      // store and three assets; a photo of a printed label as the camera.
+      name: "room-checks",
+      testMatch: /admin-room-checks\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
     { name: "ui", testMatch: /ui-gallery\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
     // The enforced CSP and security headers (M3.8, ADR-077): no page may report a violation.
     { name: "security", testMatch: /security\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },

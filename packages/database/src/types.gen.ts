@@ -39,6 +39,8 @@ export type Database = {
       archive_promotion: { Args: { p_id: string; p_kind: string }; Returns: undefined };
       archive_role: { Args: { p_role_id: string }; Returns: undefined };
       asset: { Args: { p_id: string }; Returns: Json };
+      asset_check: { Args: { p_id: string }; Returns: Json };
+      asset_checks: { Args: { p_location_id: string }; Returns: Json };
       asset_history: { Args: { p_id: string }; Returns: Json };
       asset_list: { Args: { p: Json }; Returns: Json };
       asset_setup: { Args: { p_location_id: string }; Returns: Json };
@@ -75,6 +77,7 @@ export type Database = {
       claim_payment_work: { Args: { p_limit?: number }; Returns: Json };
       complete_notification: { Args: { p_error?: string; p_id: string }; Returns: undefined };
       correct_maintenance: { Args: { p: Json }; Returns: Json };
+      count_asset_check: { Args: { p: Json }; Returns: Json };
       count_stock: { Args: { p: Json }; Returns: Json };
       counter_refund_order: { Args: { p: Json }; Returns: Json };
       create_approval: {
@@ -124,8 +127,14 @@ export type Database = {
       customer_auth_begin: { Args: { p_email_hash: string; p_ip_hash: string; p_kind: string }; Returns: Json };
       customer_auth_finish: { Args: { p_attempt_id: number; p_succeeded: boolean }; Returns: undefined };
       customer_rewards: { Args: { p_customer_id: string }; Returns: Json };
+      delete_asset: { Args: { p: Json }; Returns: Json };
+      delete_asset_category: { Args: { p: Json }; Returns: Json };
+      delete_category: { Args: { p_category_id: string }; Returns: Json };
       delete_customer_note: { Args: { p_note_id: string }; Returns: undefined };
       delete_device: { Args: { p_device_id: string }; Returns: undefined };
+      delete_maintenance_plan: { Args: { p: Json }; Returns: Json };
+      delete_modifier_group: { Args: { p_group_id: string }; Returns: Json };
+      delete_place: { Args: { p: Json }; Returns: Json };
       delete_special_day: { Args: { p_date: string; p_division_location_id: string }; Returns: undefined };
       delete_supplier: { Args: { p: Json }; Returns: Json };
       delete_tax_category: { Args: { p_move_to: string; p_tax_category_id: string }; Returns: number };
@@ -138,6 +147,7 @@ export type Database = {
       };
       device_rotate_token: { Args: Record<PropertyKey, never>; Returns: Json };
       division_orders: { Args: { p?: Json }; Returns: Json };
+      end_asset_check: { Args: { p: Json }; Returns: Json };
       end_my_session_family: { Args: Record<PropertyKey, never>; Returns: undefined };
       end_purchase_order: { Args: { p: Json }; Returns: undefined };
       expected_orders: { Args: { p_outlet_id: string }; Returns: Json };
@@ -195,6 +205,7 @@ export type Database = {
       mark_snap_groceries: { Args: { p_division_location_id: string }; Returns: Json };
       move_asset: { Args: { p: Json }; Returns: Json };
       move_banner: { Args: { p_direction: number; p_id: string }; Returns: undefined };
+      move_into_asset_check: { Args: { p: Json }; Returns: Json };
       my_access: { Args: Record<PropertyKey, never>; Returns: Json };
       my_order: { Args: { p_order_ref: string }; Returns: Json };
       my_orders: { Args: { p_limit?: number }; Returns: Json };
@@ -212,6 +223,7 @@ export type Database = {
       payments_attention: { Args: { p_division_location_id: string }; Returns: Json };
       payments_status: { Args: Record<PropertyKey, never>; Returns: Json };
       pickup_times: { Args: { p_days?: number; p_division: string }; Returns: Json };
+      place_guest_order: { Args: { p: Json; p_client_hash?: string }; Returns: Json };
       place_order: { Args: { p: Json }; Returns: Json };
       pos_catalogue: { Args: { p_location_id: string }; Returns: Json };
       pos_find_customers: { Args: { p_location_id: string; p_query: string }; Returns: Json };
@@ -346,6 +358,7 @@ export type Database = {
       save_staff_details: { Args: { p_details: Json; p_staff_member_id: string }; Returns: undefined };
       save_supplier: { Args: { p: Json }; Returns: Json };
       save_till_registration: { Args: { p_location_id: string; p_required: boolean }; Returns: undefined };
+      scan_asset_check: { Args: { p: Json }; Returns: Json };
       sell_at_counter: { Args: { p_order: Json; p_tenders: Json }; Returns: Json };
       set_asset_photo: { Args: { p_id: string; p_path: string }; Returns: Json };
       set_category_image: { Args: { p_category_id: string; p_storage_path: string }; Returns: string };
@@ -371,6 +384,7 @@ export type Database = {
         };
         Returns: string;
       };
+      set_offerings_status: { Args: { p: Json }; Returns: Json };
       set_promotion_active: { Args: { p_active: boolean; p_id: string; p_kind: string }; Returns: undefined };
       set_staff_status: { Args: { p_staff_member_id: string; p_status: string }; Returns: undefined };
       set_tax_rate: {
@@ -393,6 +407,7 @@ export type Database = {
       staff_session_start: { Args: { p_app: string; p_session_id: string }; Returns: string };
       staff_sign_in_begin: { Args: { p_ip_hash: string; p_username: string }; Returns: Json };
       staff_sign_in_finish: { Args: { p_attempt_id: number; p_succeeded: boolean }; Returns: undefined };
+      start_asset_check: { Args: { p_place_id: string }; Returns: Json };
       stock_activity: { Args: { p: Json }; Returns: Json };
       stock_levels: { Args: { p_outlet_id: string }; Returns: Json };
       stock_transfer: { Args: { p_id: string }; Returns: Json };

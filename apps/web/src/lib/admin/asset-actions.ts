@@ -100,6 +100,8 @@ function refusal(message: string, what: string): AssetActionResult {
       return { ok: false, error: sentence || "It is no longer there. Reload the page." };
     case "MAKOLA_INVALID_INPUT":
       return { ok: false, error: sentence || "Check the details.", field };
+    case "MAKOLA_IN_USE":
+      return { ok: false, error: sentence || "It is in use, so it is kept." };
     default:
       return { ok: false, error: "Something went wrong. Nothing was saved. Try again." };
   }
@@ -683,4 +685,42 @@ export async function exportAssets(input: {
     csv: `\uFEFF${[csvLine(head), ...lines].join("\r\n")}\r\n`,
     filename: `assets-${today}${query.show !== "all" ? `-${query.show}` : ""}.csv`,
   };
+}
+
+// ── Deleting what was made by mistake (ADR-129) ────────────────────────────────────────────
+// Each works only while nothing names the thing; the database says what to do instead.
+
+export async function deleteAsset(input: { id: string; version: number }): Promise<AssetActionResult> {
+  if (!isUuid(input.id)) return reload;
+  const { data, error } = await (
+    await client()
+  ).rpc("delete_asset", { p: { id: input.id, version: whole(input.version) } });
+  if (error) return refusal(error.message, "delete assets");
+  refreshAssets();
+  const deleted = data as { tag: string; name: string };
+  return { ok: true, id: input.id, tag: deleted.tag };
+}
+
+export async function deleteMaintenancePlan(input: { id: string; assetId: string }): Promise<AssetActionResult> {
+  if (!isUuid(input.id) || !isUuid(input.assetId)) return reload;
+  const { error } = await (await client()).rpc("delete_maintenance_plan", { p: { id: input.id } });
+  if (error) return refusal(error.message, "delete plans");
+  refreshAssets(input.assetId);
+  return { ok: true };
+}
+
+export async function deletePlace(id: string): Promise<AssetActionResult> {
+  if (!isUuid(id)) return reload;
+  const { error } = await (await client()).rpc("delete_place", { p: { id } });
+  if (error) return refusal(error.message, "delete places");
+  refreshAssets();
+  return { ok: true };
+}
+
+export async function deleteAssetCategory(id: string): Promise<AssetActionResult> {
+  if (!isUuid(id)) return reload;
+  const { error } = await (await client()).rpc("delete_asset_category", { p: { id } });
+  if (error) return refusal(error.message, "delete categories");
+  refreshAssets();
+  return { ok: true };
 }

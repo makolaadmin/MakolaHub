@@ -188,7 +188,7 @@ Guard rules, enforced in the staff API (ADR-073: `api.assign_staff_role`, `api.r
 
 | Operation | Controls |
 |---|---|
-| Order creation | `api.place_order` only. The server reprices; idempotency key. Rate limits, enforced on the table for every caller (0051, ADR-077): 8 online orders an hour per customer, email or phone; 60 till orders per 10 minutes per cashier. No per-address limit for guests, because every guest reaches the database from the app server's address (R-66). Turnstile on guest checkout is on for launch (ADR-081); it protects the page, not the API. POS orders come from a registered terminal (ADR-031, proposed). |
+| Order creation | `api.place_order` only, for signed-in customers and staff; guests through `api.place_guest_order`, which only the server may call (`service_role`), after Turnstile (ADR-130, 0137): the publishable key cannot place orders. The server reprices; idempotency key. Rate limits, enforced on the table for every caller (0051, ADR-077): 8 online orders an hour per customer, email or phone; 60 till orders per 10 minutes per cashier. Guests also: 10 an hour per network address (the hash the server passes) and 40 in 10 minutes per location (0137). Turnstile on guest checkout is on for launch (ADR-081). POS orders come from a registered terminal (ADR-031, proposed). |
 | Price changes | `catalogue.price` + MFA. Effective-dated rows (history kept). Audit log entry. |
 | Product import (ADR-098) | Store only. `catalogue.edit`; its prices `catalogue.price` + MFA and its stock `inventory.adjust`, each checked by the same functions as the product form. The file is read on the server; the database checks every row again. A missing permission stops the whole import. Audited (`catalogue.imported` and each product). |
 | Tax categories and rates | `platform.manage` (the admin) + MFA. A deleted category is archived; its products move to a category with a rate in the same transaction. Audited. |
@@ -265,6 +265,7 @@ The hardening rules:
 Built in M3.8 (ADR-077). Headers on every host:
 - **`Content-Security-Policy`, enforced**, built per request in `proxy.ts` (`apps/web/src/lib/security/csp.ts`) with a fresh nonce:
   - `script-src 'self' 'nonce-…' 'strict-dynamic'` (`'unsafe-eval'` only under `next dev`); Next puts the nonce on its own scripts;
+  - `'wasm-unsafe-eval'` only on a staff host's room-check page `/assets/checks/<id>` (ADR-128), for the WebAssembly label reader. It lets the page compile WebAssembly, not run JavaScript `eval`. The reader's file is self-hosted under `/media/vendor/`, and links into the page load it in full, because a policy stays with the page first loaded;
   - `style-src 'self' 'unsafe-inline'`; `img-src 'self' data: blob:` and the Supabase origin; `connect-src 'self'`, the Supabase origin (https and wss) and Sentry's ingest origin when a DSN is set; `font-src`, `media-src`, `manifest-src 'self'`; `worker-src 'self' blob:`;
   - Stripe only on the Pay page `/orders/<ref>/pay` of a customer host: `js.stripe.com` (script and frame), `hooks.stripe.com` (frame), `api.stripe.com` (connect), `*.stripe.com` (images);
   - Turnstile (`challenges.cloudflare.com`) only on customer hosts, and only when both Turnstile keys are set;

@@ -381,6 +381,31 @@ export async function recordStaffPasswordChanged(authUserId: string): Promise<vo
 }
 
 // ---------------------------------------------------------------------------
+// Guest orders (ADR-130). Only the server places them, after its Turnstile check: the
+// anon role cannot call api.place_order, so a script with the publishable key cannot
+// skip the check. The database limits guest orders per network address (the hash the
+// caller passes) and per location, and prices and checks everything as for any order.
+// ---------------------------------------------------------------------------
+
+export type GuestOrderAnswer =
+  | { readonly ok: true; readonly result: { readonly order_ref: string; readonly public_token: string | null } }
+  | { readonly ok: false; readonly message: string };
+
+/**
+ * Places a guest's online order. `clientHash` is the SHA-256 of the visitor's address
+ * (`clientIpHash()`), or null when the host gives none. A refusal comes back as the
+ * database's message (`MAKOLA_…`), for the checkout to explain; nothing is thrown.
+ */
+export async function placeGuestOrder(payload: object, clientHash: string | null): Promise<GuestOrderAnswer> {
+  const { data, error } = await api().rpc("place_guest_order", {
+    p: payload as never,
+    ...(clientHash ? { p_client_hash: clientHash } : {}),
+  });
+  if (error) return { ok: false, message: error.message };
+  return { ok: true, result: data as { order_ref: string; public_token: string | null } };
+}
+
+// ---------------------------------------------------------------------------
 // Online card payments (ADR-074). Called by the web server's Stripe code only: the
 // webhook (after its signature check), the payments job (after its shared-secret
 // check) and the Pay page (after it has checked, with the customer's own session or

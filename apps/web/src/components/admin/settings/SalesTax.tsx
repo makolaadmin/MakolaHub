@@ -16,21 +16,13 @@ const products = (n: number) => `${n} product${n === 1 ? "" : "s"}`;
 /**
  * Admin → Settings → Sales tax (migrations 0060 and 0087), for the admin only: one row per
  * tax category with how many products use it, the rate charged now and whether the
- * accountant confirmed it; since when is in its Edit dialog. The admin adds, renames and deletes categories. A new rate
- * applies from now on; past orders keep the rate they were charged.
+ * accountant confirmed it. The admin adds, renames and deletes categories. A new rate applies
+ * from now on; past orders keep the rate they were charged. The dialogs carry no explanations
+ * and no "optional" marks (owner, 2026-12-24: required fields are already marked).
  */
 export function SalesTax({ tax, flash }: { tax: TaxRates; flash: Flash }) {
   const [editing, setEditing] = useState<TaxCategoryRate | "new" | null>(null);
   const [deleting, setDeleting] = useState<TaxCategoryRate | null>(null);
-  const since = (c: TaxCategoryRate) =>
-    c.since
-      ? new Intl.DateTimeFormat("en-US", {
-          timeZone: tax.timezone,
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        }).format(new Date(c.since))
-      : null;
 
   return (
     <section className={styles.card} aria-labelledby="tax-title">
@@ -67,7 +59,6 @@ export function SalesTax({ tax, flash }: { tax: TaxRates; flash: Flash }) {
         <TaxCategoryDialog
           key={editing === "new" ? "new" : editing.tax_category_id}
           category={editing === "new" ? null : editing}
-          since={editing === "new" ? null : since(editing)}
           canDelete={tax.categories.length > 1}
           onClose={() => setEditing(null)}
           onDelete={(c) => {
@@ -99,8 +90,6 @@ export function SalesTax({ tax, flash }: { tax: TaxRates; flash: Flash }) {
 /** Adds a category (`category` null) or edits one: its name, description and rate. */
 function TaxCategoryDialog(props: {
   category: TaxCategoryRate | null;
-  /** The day the rate charged now started. */
-  since: string | null;
   canDelete: boolean;
   onClose: () => void;
   onDelete: (c: TaxCategoryRate) => void;
@@ -141,8 +130,7 @@ function TaxCategoryDialog(props: {
     <Dialog
       open
       size="sm"
-      title={c ? `Sales tax: ${c.name}` : "Add tax category"}
-      description="A new rate applies to new orders only."
+      title={c ? c.name : "Add tax category"}
       onClose={props.onClose}
       dismissOnBackdrop={false}
       footer={
@@ -177,7 +165,7 @@ function TaxCategoryDialog(props: {
         <Field label="Name" required>
           <Input autoComplete="off" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label="What it covers" optional>
+        <Field label="Description">
           <Input
             autoComplete="off"
             maxLength={300}
@@ -187,9 +175,7 @@ function TaxCategoryDialog(props: {
         </Field>
         <Field
           label="Rate (%)"
-          hint={
-            c?.rate_bps === null ? "Orders are refused until it has a rate." : props.since && `Since ${props.since}`
-          }
+          hint={c?.rate_bps === null ? "Orders are refused until it has a rate." : undefined}
           error={problem ?? undefined}
           required
         >
@@ -207,7 +193,7 @@ function TaxCategoryDialog(props: {
           checked={confirmed}
           onChange={(e) => setConfirmed(e.target.checked)}
         />
-        <Field label="Note" optional>
+        <Field label="Note">
           <Textarea value={note} maxLength={300} rows={2} onChange={(e) => setNote(e.target.value)} />
         </Field>
       </form>
@@ -248,7 +234,6 @@ function DeleteTaxCategoryDialog(props: {
       open
       size="sm"
       title={`Delete ${c.name}?`}
-      description="Past orders keep their tax."
       onClose={props.onClose}
       dismissOnBackdrop={false}
       footer={

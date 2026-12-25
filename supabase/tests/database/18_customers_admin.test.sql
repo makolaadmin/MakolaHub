@@ -5,6 +5,11 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(60);
 
+-- Guests order through the server's key since 0137 (ADR-130): this stands in for the server.
+create function pg_temp.guest_order(p jsonb, p_client_hash text default null) returns jsonb
+language sql security definer as $guest$ select api.place_guest_order(p, p_client_hash) $guest$;
+grant execute on function pg_temp.guest_order(jsonb, text) to anon, authenticated;
+
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
 $$;
@@ -76,8 +81,11 @@ create function pg_temp.as_anon() returns void language sql as $$
 $$;
 -- An online Kitchen pickup order of one water: as a guest with this email, or (null)
 -- as the signed-in customer.
-create function pg_temp.water(p_email text) returns jsonb language sql volatile as $$
-  select api.place_order(jsonb_strip_nulls(jsonb_build_object(
+-- Runs as the test owner, so the role check does not refuse the branch it does not take; who
+-- orders still comes from the claims.
+create function pg_temp.water(p_email text) returns jsonb language sql volatile security definer as $$
+  select case when p_email is not null then pg_temp.guest_order(x.p) else api.place_order(x.p) end
+  from (select jsonb_strip_nulls(jsonb_build_object(
     'channel', 'online', 'origin_app', 'kitchen', 'location_id', pg_temp.id('1'),
     'customer', case when p_email is not null then jsonb_build_object('name', 'A Guest', 'email', p_email) end,
     'idempotency_key', gen_random_uuid(),
@@ -85,7 +93,7 @@ create function pg_temp.water(p_email text) returns jsonb language sql volatile 
                                                    'scheduled_for', (select min((x #>> '{}')::timestamptz)
                                                      from jsonb_array_elements(api.pickup_times('kitchen') -> 'slots') x))),
     'lines', jsonb_build_array(jsonb_build_object('division_id', pg_temp.id('d1'), 'offering_id', pg_temp.id('d0016'),
-                                                  'variant_id', pg_temp.id('c0151'), 'quantity', 1)))));
+                                                  'variant_id', pg_temp.id('c0151'), 'quantity', 1)))) as p) x;
 $$;
 -- A till sale of the same water for a customer (no terminal needed at this location).
 create function pg_temp.till(p_customer uuid) returns jsonb language sql volatile as $$

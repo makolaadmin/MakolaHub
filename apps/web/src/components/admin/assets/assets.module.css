@@ -9,6 +9,15 @@
     flex-wrap: nowrap;
   }
 }
+/* Labels (ADR-128): the printer and the word; on a phone the printer alone. */
+.labelsButton {
+  height: 40px;
+}
+@media (max-width: 767px) {
+  .labelsWord {
+    display: none;
+  }
+}
 .tabBar {
   display: flex;
   align-items: center;
@@ -862,4 +871,11 @@ button.rowLink {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A panel's Delete step (ADR-129). */
+.deleteNote {
+  margin: 0;
+  color: var(--a-text);
+  font-size: 14px;
+  line-height: 22px;
 }

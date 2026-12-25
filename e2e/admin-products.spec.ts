@@ -179,6 +179,63 @@ test("Categories: a manager creates one, moves it up, and archives it", async ()
   await expect(row).toHaveCount(0);
 });
 
+test("a group or category made by mistake is deleted; one in use says why not (ADR-129)", async () => {
+  const stamp = Date.now().toString(36);
+  const group = `Oops group ${stamp}`;
+  await page.goto(`${origin("admin")}/kitchen/options`);
+  const groupDialog = page.getByRole("dialog", { name: "New group" });
+  await expect(async () => {
+    await page.getByRole("button", { name: "New group" }).click();
+    await expect(groupDialog).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await groupDialog.getByPlaceholder("e.g. Extras").fill(group);
+  await groupDialog.getByLabel("Option name").nth(0).fill("Plain");
+  await groupDialog.getByRole("button", { name: "Create group" }).click();
+  const groupRow = page.getByRole("row").filter({ hasText: group });
+  await groupRow.getByRole("button", { name: `Actions for ${group}` }).click();
+  await page.getByRole("menuitem", { name: /^Delete/ }).click();
+  await page
+    .getByRole("dialog", { name: `Delete ${group}?` })
+    .getByRole("button", { name: "Delete" })
+    .click();
+  await expect(page.getByRole("status").filter({ hasText: `${group} was deleted.` })).toBeVisible();
+  await expect(groupRow).toHaveCount(0);
+  expect((await sql("select count(*)::int as n from public.modifier_groups where name = $1", [group])).rows[0].n).toBe(
+    0,
+  );
+
+  const category = `Oops ${stamp}`;
+  await page.goto(`${origin("admin")}/kitchen/categories`);
+  const dialog = page.getByRole("dialog", { name: "New category" });
+  await expect(async () => {
+    await page.getByRole("button", { name: "New category" }).click();
+    await expect(dialog).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await dialog.getByPlaceholder("e.g. Small chops").fill(category);
+  await dialog.getByRole("button", { name: "Create category" }).click();
+  const rows = page.getByRole("table", { name: "Categories" }).getByRole("row");
+  const row = rows.filter({ hasText: category });
+  await row.getByRole("button", { name: `Actions for ${category}` }).click();
+  await page.getByRole("menuitem", { name: /^Delete/ }).click();
+  await page
+    .getByRole("dialog", { name: `Delete ${category}?` })
+    .getByRole("button", { name: "Delete" })
+    .click();
+  await expect(row).toHaveCount(0);
+  expect((await sql("select count(*)::int as n from public.categories where name = $1", [category])).rows[0].n).toBe(0);
+
+  // A category with products stays, and the pop-up says to archive it instead.
+  const used = rows.filter({ hasText: "Sides" }).first();
+  await used.getByRole("button", { name: /^Actions for Sides/ }).click();
+  await page.getByRole("menuitem", { name: /^Delete/ }).click();
+  await page
+    .getByRole("dialog", { name: /^Delete Sides/ })
+    .getByRole("button", { name: "Delete" })
+    .click();
+  await expect(page.getByText(/archive it instead/)).toBeVisible();
+  await expect(used).toBeVisible();
+});
+
 test("staff without catalogue rights cannot open the editor", async ({ browser }) => {
   const other = await browser.newPage();
   await signInStaff(other, "admin", "kstaff", "/products/new");

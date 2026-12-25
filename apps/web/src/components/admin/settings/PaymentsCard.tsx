@@ -7,11 +7,11 @@ import { askStripeAccount, stripeConfig } from "@/lib/payments/stripe";
 import styles from "./settings.module.css";
 
 /**
- * How online card payment stands (ADR-074): the Stripe account, its mode, when Stripe last
- * reached the site, and what is missing. Nothing is set here and no key is shown: the keys
+ * How online card payment stands (ADR-074): the Stripe account, its mode, and what is
+ * missing (owner, 2026-12-24: the "Last message from Stripe" row is gone). Nothing is set here and no key is shown: the keys
  * are the server's, and each division's switch is under Ordering.
  */
-export async function PaymentsCard({ client, timezone }: { client: StaffContext["client"]; timezone: string }) {
+export async function PaymentsCard({ client }: { client: StaffContext["client"] }) {
   const config = stripeConfig();
   const [{ data, error }, answer] = await Promise.all([
     client.rpc("payments_status"),
@@ -20,11 +20,6 @@ export async function PaymentsCard({ client, timezone }: { client: StaffContext[
   if (error || !data) return <Frame badge={null} problems={["This could not be loaded. Reload the page."]} rows={[]} />;
   const state = data as unknown as PaymentsState;
   const status = paymentsStatus(config, answer, state);
-  const heard = state.last_message_at
-    ? new Intl.DateTimeFormat("en-US", { timeZone: timezone, dateStyle: "medium", timeStyle: "short" }).format(
-        new Date(state.last_message_at),
-      )
-    : "None yet";
   return (
     <Frame
       badge={<Badge tone={status.badge.tone}>{status.badge.label}</Badge>}
@@ -32,7 +27,6 @@ export async function PaymentsCard({ client, timezone }: { client: StaffContext[
       calm={status.badge.tone === "neutral"}
       rows={[
         ["Stripe account", status.account],
-        ["Last message from Stripe", heard],
         ...(["kitchen", "store"] as const)
           .filter((code) => state.divisions.some((d) => d.code === code))
           .map((code) => [
@@ -52,10 +46,7 @@ export function PaymentsCardLoading() {
     <Frame
       badge={null}
       problems={[]}
-      rows={["Stripe account", "Last message from Stripe", "Kitchen card payment", "Store card payment"].map((r) => [
-        r,
-        "…",
-      ])}
+      rows={["Stripe account", "Kitchen card payment", "Store card payment"].map((r) => [r, "…"])}
     />
   );
 }

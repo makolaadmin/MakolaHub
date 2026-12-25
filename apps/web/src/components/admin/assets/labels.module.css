@@ -1,0 +1,196 @@
+/* Asset labels on Avery sheets (ADR-128). Every size is in --in, an inch: on screen the
+   preview draws a sheet at 64px to the inch; printed, it is a real inch, so a label falls on
+   the sheet's own label. */
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  max-width: 1280px;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 20px;
+  padding: 16px 20px;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+}
+
+.bar > * {
+  min-width: 0;
+}
+
+.sheetField {
+  width: 260px;
+}
+
+.startField {
+  width: 128px;
+}
+
+.perPiece {
+  align-self: center;
+}
+
+.actual {
+  margin-left: auto;
+  align-self: center;
+  color: var(--a-muted);
+  font-size: 13px;
+}
+
+.preview {
+  --in: 64px;
+
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  overflow-x: auto;
+}
+
+.sheet {
+  position: relative;
+  flex: none;
+  width: calc(8.5 * var(--in));
+  height: calc(11 * var(--in));
+  overflow: hidden;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font-family: var(--ui-font);
+}
+
+.preview .sheet {
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1px var(--a-border),
+    var(--a-shadow-card);
+}
+
+/* One label. Its place and size come from the sheet's layout, in inches. */
+.label {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: calc(0.08 * var(--in));
+  box-sizing: border-box;
+  padding: calc(0.08 * var(--in)) calc(0.1 * var(--in));
+}
+
+/* On screen, the label's edge is drawn so the preview reads as the sheet. */
+.preview .label {
+  border-radius: calc(0.06 * var(--in));
+  outline: 1px dashed var(--a-border-strong);
+  outline-offset: -1px;
+}
+
+.preview .empty {
+  background: repeating-linear-gradient(135deg, transparent 0 6px, var(--a-chip) 6px 7px);
+}
+
+.qr {
+  flex: none;
+  height: 100%;
+  aspect-ratio: 1;
+}
+
+.words {
+  display: grid;
+  min-width: 0;
+  gap: calc(0.02 * var(--in));
+}
+
+.name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: calc(var(--name) * var(--in));
+  font-weight: 600;
+  line-height: 1.15;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.tag {
+  font-size: calc(var(--tag) * var(--in));
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+}
+
+.business {
+  overflow: hidden;
+  font-size: calc(var(--small) * var(--in));
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+
+/* Type for each sheet's label size. */
+.sheet[data-sheet="5160"] {
+  --name: 0.105;
+  --tag: 0.16;
+  --small: 0.085;
+}
+
+.sheet[data-sheet="5163"] {
+  --name: 0.19;
+  --tag: 0.3;
+  --small: 0.14;
+}
+
+.sheet[data-sheet="5163"] .label {
+  gap: calc(0.16 * var(--in));
+  padding: calc(0.14 * var(--in)) calc(0.18 * var(--in));
+}
+
+/* Printed: only the sheets, at their real size, on Letter with no margin. */
+.print {
+  display: none;
+}
+
+@page labels {
+  size: letter;
+  margin: 0;
+}
+
+@media print {
+  body:has(> .print) > :not(.print) {
+    display: none !important;
+  }
+
+  .print {
+    --in: 1in;
+
+    display: block;
+    print-color-adjust: exact;
+  }
+
+  .print .sheet {
+    break-after: page;
+    page: labels;
+  }
+
+  .print .sheet:last-child {
+    break-after: auto;
+  }
+}
+
+@media (width <= 760px) {
+  .preview {
+    --in: 40px;
+  }
+
+  .sheetField,
+  .startField {
+    width: 100%;
+  }
+
+  .actual {
+    margin-left: 0;
+  }
+}

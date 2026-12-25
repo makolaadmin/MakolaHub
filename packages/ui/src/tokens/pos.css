@@ -63,6 +63,9 @@
   --bad-soft: #ffffff;
   --bad-line: #b3261e;
   --bad-hover: #fdf1f0;
+  /* Status dots, always beside their word: being worked on, and waiting for its time. */
+  --busy: #2f6fd6;
+  --waiting: #d08a12;
   --flash-bg: #1f2328;
   --flash-fg: #ffffff;
   --flash-check: #8fd3a8;
@@ -256,6 +259,22 @@
   --sel-soft: #faeeee;
   --sel-ink: #a31010;
   --hover-line: var(--dim);
+
+  /* A choice between a few, as in Admin (owner request, 2026-12-24): separate tiles in bold
+     outlines, plain words, the chosen one tinted red. */
+  --ui-seg-gap: 6px;
+  --ui-seg-pad: 0;
+  --ui-seg-track: transparent;
+  --ui-seg-h: 36px;
+  --ui-seg-radius: 8px;
+  --ui-seg-font: 400 14px/20px var(--ui-font);
+  --ui-seg-line: 2px solid var(--line-strong);
+  --ui-seg-bg: var(--panel);
+  --ui-seg-hover: var(--gray-1);
+  --ui-seg-on-line: var(--sel);
+  --ui-seg-on-bg: var(--sel-soft);
+  --ui-seg-on-fg: var(--sel-ink);
+  --ui-seg-on-shadow: none;
 }
 
 /* Makola Dark (§3.2): restaurant-wide option and the KDS default. Soft status

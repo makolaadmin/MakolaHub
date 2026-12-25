@@ -245,6 +245,10 @@ test("goat meat is sold by weight: the weight is typed, priced per lb and taken 
     .first()
     .click();
   await expect(page.getByRole("listitem").filter({ hasText: "1.35 lb Goat Meat" }).last()).toContainText("$12.14");
+  // The order opened in the table's place; Back returns to its line.
+  await expect(page.getByRole("list", { name: "Orders" })).toBeHidden();
+  await page.getByRole("button", { name: "Back to orders" }).click();
+  await expect(page.getByRole("button", { name: /Walk-in.*\$12\.14/ }).first()).toBeFocused();
   await page.getByRole("button", { name: "Close orders" }).click();
 });
 

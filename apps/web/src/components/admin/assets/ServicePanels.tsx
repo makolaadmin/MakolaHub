@@ -19,6 +19,7 @@ import {
 } from "@/lib/admin/assets";
 import {
   correctMaintenance,
+  deleteMaintenancePlan,
   logMaintenance,
   saveMaintenancePlan,
   takeBackMaintenance,
@@ -28,6 +29,7 @@ import { DateField } from "../DateField";
 
 export type { ServiceTarget };
 import { PanelSection, SidePanel } from "../SidePanel";
+import { DeleteButton, DeleteFooter, DeleteNote } from "./DeleteStep";
 import styles from "./assets.module.css";
 
 /**
@@ -116,6 +118,7 @@ export function PlanPanel({ target, suppliers, today, plan, onClose, onDone }: C
   const [dueTouched, setDueTouched] = useState(Boolean(plan));
   const [supplier, setSupplier] = useState(plan?.supplierId ?? "");
   const [active, setActive] = useState(plan?.isActive ?? true);
+  const [deleting, setDeleting] = useState(false);
   const unitId = useId();
   const { pending, error, problems, setProblems, run } = useSave(onDone);
   const n = whole(count, 1, 999);
@@ -167,74 +170,96 @@ export function PlanPanel({ target, suppliers, today, plan, onClose, onDone }: C
       dismissOnBackdrop={!edited}
       error={error}
       footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" pending={pending} pendingLabel="Saving…" onClick={save}>
-            {plan ? "Save plan" : "Add plan"}
-          </Button>
-        </>
+        plan && deleting ? (
+          <DeleteFooter
+            pending={pending}
+            label="Delete plan"
+            onBack={() => setDeleting(false)}
+            onDelete={() =>
+              run(
+                () => deleteMaintenancePlan({ id: plan.id, assetId: target.id }),
+                () => `${plan.name} deleted.`,
+              )
+            }
+          />
+        ) : (
+          <>
+            {plan ? <DeleteButton disabled={pending} onClick={() => setDeleting(true)} /> : null}
+            <Button onClick={onClose}>Cancel</Button>
+            <Button variant="primary" pending={pending} pendingLabel="Saving…" onClick={save}>
+              {plan ? "Save plan" : "Add plan"}
+            </Button>
+          </>
+        )
       }
     >
-      <PanelSection title="Plan" quiet>
-        <div className={styles.fields}>
-          <Field label="Name" required error={problems.name}>
-            <Input
-              maxLength={80}
-              placeholder="e.g. Filter change"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                setProblems({});
-              }}
-            />
-          </Field>
-          <Field label="Every" required error={problems.every}>
-            <div className={styles.pair}>
+      {plan && deleting ? (
+        <DeleteNote title="Delete plan">
+          {plan.name} goes for good. Only a plan with no services logged under it can be deleted; any other is switched
+          off instead.
+        </DeleteNote>
+      ) : (
+        <PanelSection title="Plan" quiet>
+          <div className={styles.fields}>
+            <Field label="Name" required error={problems.name}>
               <Input
-                inputMode="numeric"
-                autoComplete="off"
-                value={count}
-                onChange={(e) => often(e.target.value, unit)}
+                maxLength={80}
+                placeholder="e.g. Filter change"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setProblems({});
+                }}
               />
-              <Select
-                id={unitId}
-                aria-label="Unit"
-                value={unit}
-                onChange={(e) => often(count, e.target.value as ServiceUnit)}
-              >
-                {SERVICE_UNITS.map((u) => (
-                  <option key={u.key} value={u.key}>
-                    {n === 1 ? u.one : u.many}
+            </Field>
+            <Field label="Every" required error={problems.every}>
+              <div className={styles.pair}>
+                <Input
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={count}
+                  onChange={(e) => often(e.target.value, unit)}
+                />
+                <Select
+                  id={unitId}
+                  aria-label="Unit"
+                  value={unit}
+                  onChange={(e) => often(count, e.target.value as ServiceUnit)}
+                >
+                  {SERVICE_UNITS.map((u) => (
+                    <option key={u.key} value={u.key}>
+                      {n === 1 ? u.one : u.many}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </Field>
+            <Field label={plan ? "Next due" : "First due"} required error={problems.nextDue}>
+              <DateField
+                value={due}
+                onChange={(value) => {
+                  setDue(value);
+                  setDueTouched(true);
+                  setProblems({});
+                }}
+                today={today}
+                aria-label={plan ? "Next due" : "First due"}
+              />
+            </Field>
+            <Field label="Usually done by">
+              <Select value={supplier} onChange={(e) => setSupplier(e.target.value)}>
+                <option value="">Anyone</option>
+                {supplierChoices(suppliers, plan?.supplierId ?? null).map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
                   </option>
                 ))}
               </Select>
-            </div>
-          </Field>
-          <Field label={plan ? "Next due" : "First due"} required error={problems.nextDue}>
-            <DateField
-              value={due}
-              onChange={(value) => {
-                setDue(value);
-                setDueTouched(true);
-                setProblems({});
-              }}
-              today={today}
-              aria-label={plan ? "Next due" : "First due"}
-            />
-          </Field>
-          <Field label="Usually done by">
-            <Select value={supplier} onChange={(e) => setSupplier(e.target.value)}>
-              <option value="">Anyone</option>
-              {supplierChoices(suppliers, plan?.supplierId ?? null).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {plan ? <Switch label="In use" checked={active} onChange={(e) => setActive(e.target.checked)} /> : null}
-        </div>
-      </PanelSection>
+            </Field>
+            {plan ? <Switch label="In use" checked={active} onChange={(e) => setActive(e.target.checked)} /> : null}
+          </div>
+        </PanelSection>
+      )}
     </SidePanel>
   );
 }

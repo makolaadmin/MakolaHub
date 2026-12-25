@@ -7,6 +7,11 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(17);
 
+-- Guests order through the server's key since 0137 (ADR-130): this stands in for the server.
+create function pg_temp.guest_order(p jsonb, p_client_hash text default null) returns jsonb
+language sql security definer as $guest$ select api.place_guest_order(p, p_client_hash) $guest$;
+grant execute on function pg_temp.guest_order(jsonb, text) to anon, authenticated;
+
 select is(
   (select array_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text) from pg_proc p
    where p.oid in ('private.customer_auth_throttled(text, text, text)'::regprocedure,
@@ -105,7 +110,7 @@ update private.order_limits set online_per_contact_per_hour = 2;
 
 -- One water, online, as a guest with this email and phone.
 create function pg_temp.water(p_email text, p_phone text default null) returns jsonb language sql volatile as $$
-  select api.place_order(jsonb_strip_nulls(jsonb_build_object(
+  select pg_temp.guest_order(jsonb_strip_nulls(jsonb_build_object(
     'channel', 'online', 'origin_app', 'kitchen', 'location_id', pg_temp.id('1'),
     'customer', jsonb_strip_nulls(jsonb_build_object('name', 'A Guest', 'email', p_email, 'phone', p_phone)),
     'idempotency_key', gen_random_uuid(),

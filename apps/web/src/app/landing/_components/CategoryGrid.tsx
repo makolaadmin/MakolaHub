@@ -14,8 +14,8 @@ export function CategoryGrid() {
           href={getAppUrl(item.division, item.division === "store" ? `/category/${item.anchor}` : `/#${item.anchor}`)}
           data-division={item.division}
         >
-          <span className={styles.frame}>
-            <Image src={`${MEDIA}/${item.image}`} alt="" fill sizes="240px" />
+          <span className={styles.frame} data-crop={"crop" in item ? item.crop : undefined}>
+            <Image src={`${MEDIA}/${item.image}`} alt="" fill sizes="(max-width: 560px) 40vw, 288px" />
           </span>
           <span className={styles.categoryLabel}>{item.label}</span>
         </a>

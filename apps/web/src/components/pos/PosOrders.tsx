@@ -1,18 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronLeft, CircleDollarSign, LayoutList, Plus, User, X } from "lucide-react";
 import { Button, Dialog, Field, IconButton, Money, Notice, SegmentedControl, Textarea } from "@makola/ui";
 import { SearchField } from "@makola/ui/pos";
 import { listOrders, voidOrder, voidWithApproval, type ManagerCredentials, type PosFailure } from "@/lib/pos/actions";
 import { ManagerFields, NO_MANAGER } from "./PosApproval";
 import { paymentDetails, paymentLabel } from "@/lib/payments";
 import { formatWeight, readablePhone } from "@/lib/pos/cart";
-import type { PosAddon, PosOrder, PosRegisterInfo } from "@/lib/pos/types";
+import type { DivisionCode, PosAddon, PosOrder, PosOrderGroup, PosRegisterInfo } from "@/lib/pos/types";
 import { OrderTender, type TakenPayment } from "./OrderTender";
-import { GroupChip, PaymentPill, timeOf } from "./status";
+import { groupState, timeOf } from "./status";
 import { useLive, type LiveSource } from "./useLive";
-import styles from "./register.module.css";
+import styles from "./orders.module.css";
+import till from "./register.module.css";
 
 export type OrdersView = "mine" | "all" | "unpaid";
 
@@ -20,7 +21,10 @@ interface Props {
   readonly info: PosRegisterInfo;
   readonly live: LiveSource;
   readonly view: OrdersView;
+  /** The order to open at once; without one, the table. */
   readonly focusId: string | null;
+  /** How many wait for money, as on the Orders button. */
+  readonly unpaid: number;
   readonly onView: (view: OrdersView) => void;
   readonly onClose: () => void;
   readonly onFailure: (failure: PosFailure) => void;
@@ -35,18 +39,59 @@ interface Props {
 /** Fulfillment statuses the kitchen has not finished: an order with one takes add-ons. */
 const OPEN_GROUP = new Set(["held", "pending", "accepted", "preparing"]);
 
+const DIVISIONS: ReadonlyArray<{ code: DivisionCode; name: string }> = [
+  { code: "kitchen", name: "Kitchen" },
+  { code: "store", name: "Store" },
+];
+
+/** "Today 9:30 PM" or "Fri, Dec 26, 9:30 AM". */
+function dayAndTime(iso: string, timeZone: string): string {
+  const day = (date: Date) =>
+    date.toLocaleDateString("en-US", { timeZone, weekday: "short", month: "short", day: "numeric" });
+  const on = day(new Date(iso));
+  return on === day(new Date()) ? `Today ${timeOf(iso, timeZone)}` : `${on}, ${timeOf(iso, timeZone)}`;
+}
+
+/** A dot and a word; the dot's colour only repeats the word. */
+function GroupState({ group }: { group: PosOrderGroup }) {
+  const { word, tone } = groupState(group);
+  return (
+    <span className={styles.state} data-tone={tone}>
+      {word}
+    </span>
+  );
+}
+
+/** Only what still needs money stands out. */
+function PaymentState({ order }: { order: PosOrder }) {
+  switch (order.payment_status) {
+    case "paid":
+      return <span className={styles.settled}>Paid</span>;
+    case "voided":
+      return <span className={styles.settled}>Voided</span>;
+    case "refunded":
+    case "partially_refunded":
+      return <span className={styles.settled}>Refunded</span>;
+    case "partially_paid":
+      return <span className={styles.owing}>Part paid</span>;
+    default:
+      return <span className={styles.owing}>Unpaid</span>;
+  }
+}
+
 /**
  * Today's POS orders (FR-P-12) and the unpaid list (FR-P-21), in the
  * middle of the till, in place of the menu (owner request, 2026-12-22): the sidebar, the customer
- * and the cart stay. Each order shows
- * the whole transaction with every group's live status; payment and, for
- * supervisors, voiding an unpaid order happen from its detail.
+ * and the cart stay. A table with one
+ * line per order and each division's live status (owner's choice of three, 2026-12-24); an order opens
+ * in the table's place, with its payment, add-ons and voiding.
  */
 export function PosOrders({
   info,
   live,
   view,
   focusId,
+  unpaid,
   onView,
   onClose,
   onFailure,
@@ -59,7 +104,11 @@ export function PosOrders({
   const [query, setQuery] = useState("");
   const [orders, setOrders] = useState<PosOrder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(focusId);
+  const [openId, setOpenId] = useState<string | null>(focusId);
+  // Kept as last seen: an order that is paid leaves the Unpaid list, but stays open until closed.
+  const [lastOpen, setLastOpen] = useState<PosOrder | null>(null);
+  const tableRef = useRef<HTMLUListElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
   const [paying, setPaying] = useState<PosOrder | null>(null);
   const [voiding, setVoiding] = useState<PosOrder | null>(null);
 
@@ -88,10 +137,28 @@ export function PosOrders({
 
   useLive(live, () => void load(), true);
 
-  // The first order is open until one is chosen, so the right side is never empty.
-  const selected = orders?.find((o) => o.id === selectedId) ?? orders?.[0] ?? null;
-  const replace = (order: PosOrder) =>
+  const selected = openId
+    ? (orders?.find((o) => o.id === openId) ?? (lastOpen?.id === openId ? lastOpen : null))
+    : null;
+  const replace = (order: PosOrder) => {
+    setLastOpen(order);
     setOrders((current) => current?.map((o) => (o.id === order.id ? order : o)) ?? current);
+  };
+  const open = (order: PosOrder) => {
+    setLastOpen(order);
+    setOpenId(order.id);
+  };
+  const back = () => {
+    const id = openId;
+    setOpenId(null);
+    // Back to the line it came from, once the table shows again.
+    requestAnimationFrame(() => tableRef.current?.querySelector<HTMLElement>(`[data-order="${id}"]`)?.focus());
+  };
+  useEffect(() => {
+    if (lastOpen && openId === lastOpen.id) backRef.current?.focus();
+    // Only when another order opens, not each time its status changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId]);
   const outletOf = (id: string) => info.outlets.find((o) => o.id === id);
   const canPay = (o: PosOrder) =>
     o.due_cents > 0 &&
@@ -116,186 +183,251 @@ export function PosOrders({
   /** Without pos.order.void_unpaid at every outlet of the order, a manager approves (ADR-062). */
   const voidsAlone = (o: PosOrder) => o.groups.every((g) => outletOf(g.division_location_id)?.can_void);
 
+  // Staff of one division have one status column, unless an order here holds both.
+  const columns = DIVISIONS.filter(
+    ({ code }) =>
+      info.outlets.some((o) => o.division_code === code) ||
+      orders?.some((o) => o.groups.some((g) => g.division_code === code)),
+  );
+  const pickups = [...new Set(selected?.groups.flatMap((g) => (g.scheduled_for ? [g.scheduled_for] : [])))];
+
   return (
-    <section className={styles.menu} aria-labelledby="pos-orders-title">
-      <div className={styles.chips}>
-        <h2 id="pos-orders-title" className={styles.visuallyHidden}>
-          Orders
-        </h2>
-        <div className={styles.find}>
-          <SearchField
-            label="Search orders by number, name or phone"
-            placeholder="Number, name or phone"
-            value={query}
-            onChange={setQuery}
-          />
-        </div>
-        <SegmentedControl
-          label="Which orders"
-          className={styles.divisions}
-          value={view}
-          onChange={onView}
-          options={[
-            { value: "mine", label: "Mine" },
-            ...(info.can_view_all ? [{ value: "all" as const, label: "All" }] : []),
-            { value: "unpaid", label: "Unpaid" },
-          ]}
-        />
-        <IconButton label="Close orders" icon={<X />} onClick={onClose} />
+    <section className={till.menu} aria-labelledby="pos-orders-title">
+      <h2 id="pos-orders-title" className={till.visuallyHidden}>
+        Orders
+      </h2>
+      <div className={styles.head}>
+        {selected ? (
+          <>
+            <IconButton ref={backRef} label="Back to orders" icon={<ChevronLeft />} onClick={back} />
+            <h3 className={styles.title}>Order {selected.number}</h3>
+            <PaymentState order={selected} />
+          </>
+        ) : (
+          <>
+            <div className={styles.search}>
+              <SearchField
+                label="Search orders by number, name or phone"
+                placeholder="Number, name or phone"
+                value={query}
+                onChange={setQuery}
+              />
+            </div>
+            <SegmentedControl
+              label="Which orders"
+              className={`${till.divisions} ${styles.views}`}
+              value={view}
+              onChange={onView}
+              options={[
+                { value: "mine", label: "Mine", icon: <User /> },
+                ...(info.can_view_all ? [{ value: "all" as const, label: "All", icon: <LayoutList /> }] : []),
+                {
+                  value: "unpaid",
+                  icon: <CircleDollarSign />,
+                  label: <>Unpaid {unpaid > 0 ? <span className={styles.count}>{unpaid}</span> : null}</>,
+                },
+              ]}
+            />
+          </>
+        )}
+        <span className={styles.close}>
+          <IconButton label="Close orders" icon={<X />} onClick={onClose} />
+        </span>
       </div>
       {error ? (
         <Notice tone="bad" live>
           {error}
         </Notice>
       ) : null}
-      <div className={styles.ordersBody}>
-        <ul className={styles.list} aria-label="Orders">
+      {/* Hidden, not taken away, so Back finds it scrolled where it was. */}
+      <div className={styles.table} hidden={selected !== null} data-columns={columns.length}>
+        <div className={styles.columns} aria-hidden="true">
+          <span>Order</span>
+          <span>Customer</span>
+          <span>Time</span>
+          {columns.map((d) => (
+            <span key={d.code}>{d.name}</span>
+          ))}
+          <span className={styles.total}>Total</span>
+          <span className={styles.payment}>Payment</span>
+        </div>
+        <ul ref={tableRef} className={styles.rows} aria-label="Orders">
           {orders === null ? (
-            <li className={styles.empty}>Loading…</li>
+            <li className={till.empty}>Loading…</li>
           ) : orders.length === 0 ? (
-            <li className={styles.empty}>{view === "unpaid" ? "Nothing unpaid." : "No orders yet today."}</li>
+            <li className={till.empty}>
+              {query ? "No order matches." : view === "unpaid" ? "Nothing unpaid." : "No orders yet today."}
+            </li>
           ) : (
-            orders.map((o) => (
-              <li key={o.id}>
-                <button
-                  type="button"
-                  className={styles.orderRow}
-                  aria-current={o.id === selected?.id || undefined}
-                  onClick={() => setSelectedId(o.id)}
-                >
-                  <span className={styles.orderNumber}>{o.number}</span>
-                  <span>
-                    {o.customer ?? "Walk-in"}
-                    <span className={styles.orderMeta}>
-                      {" · "}
-                      {timeOf(o.placed_at, timezone)}
-                      {o.placed_by_me ? "" : ` · ${o.placed_by ?? ""}`}
+            orders.map((o) => {
+              const about = [o.addon_to ? `Add-on to ${o.addon_to}` : null, o.placed_by_me ? null : o.placed_by].filter(
+                Boolean,
+              );
+              return (
+                <li key={o.id}>
+                  <button type="button" className={styles.row} data-order={o.id} onClick={() => open(o)}>
+                    <span className={styles.number}>{o.number}</span>
+                    <span className={styles.customer}>
+                      <span>{o.customer ?? "Walk-in"}</span>
+                      {about.length ? <small>{about.join(" · ")}</small> : null}
                     </span>
-                    {o.addon_to ? <span className={styles.addonTag}>Add-on to {o.addon_to}</span> : null}
-                  </span>
-                  <Money cents={o.total_cents} />
-                  <span className={styles.orderChips}>
-                    {o.groups.map((g) => (
-                      <GroupChip key={g.id} group={g} />
-                    ))}
-                    <PaymentPill status={o.payment_status} />
-                  </span>
-                </button>
-              </li>
-            ))
+                    <span className={styles.time}>{timeOf(o.placed_at, timezone)}</span>
+                    <span className={styles.states}>
+                      {columns.map((d) => {
+                        const groups = o.groups.filter((g) => g.division_code === d.code);
+                        return (
+                          <span key={d.code} data-none={groups.length ? undefined : ""}>
+                            {groups.length ? <span className={styles.division}>{d.name} </span> : null}
+                            {groups.map((g) => (
+                              <GroupState key={g.id} group={g} />
+                            ))}
+                          </span>
+                        );
+                      })}
+                    </span>
+                    <span className={styles.total}>
+                      <Money cents={o.total_cents} />
+                    </span>
+                    <span className={styles.payment}>
+                      <PaymentState order={o} />
+                    </span>
+                  </button>
+                </li>
+              );
+            })
           )}
         </ul>
-        <div className={styles.detail}>
-          {selected ? (
-            <>
-              <div className={styles.groupHead}>
-                <h3>
-                  Order {selected.number} · {selected.customer ?? "Walk-in"}
-                </h3>
-                <PaymentPill status={selected.payment_status} />
-              </div>
-              <p className={styles.hint}>
-                {selected.order_ref} · {timeOf(selected.placed_at, timezone)} ·{" "}
-                {selected.channel === "phone" ? "Call-in" : "Walk-in"}
-                {selected.terminal ? ` · ${selected.terminal}` : ""}
-                {selected.phone ? ` · ${readablePhone(selected.phone)}` : ""}
-              </p>
-              {selected.addon_to || selected.addons.length ? (
-                <p className={styles.addonLine}>
-                  {selected.addon_to ? `Add-on to order ${selected.addon_to}. ` : ""}
-                  {selected.addons.length
-                    ? `Add-ons: ${selected.addons.join(", ")}, each paid on its own.`
-                    : "Paid on its own."}
-                </p>
-              ) : null}
-              {selected.groups.map((g) => (
-                <div key={g.id} className={styles.groupLine}>
-                  <div className={styles.groupHead}>
-                    <strong>{g.label}</strong>
-                    <GroupChip group={g} />
-                  </div>
-                  <ul className={styles.items}>
-                    {g.items.map((item, index) => {
-                      // Taken out (ADR-090): a whole line is struck through; some units say how many.
-                      const removed = Number(item.removed_quantity ?? 0);
-                      const gone = removed > 0 && removed >= Number(item.quantity);
-                      const line = (
-                        <>
-                          {item.unit === "each" ? `${item.quantity}×` : formatWeight(item.quantity, item.unit)}{" "}
-                          {item.name}
-                          {item.unit === "each" && item.variant && item.variant !== "Regular"
-                            ? ` (${item.variant})`
-                            : ""}
-                        </>
-                      );
-                      return (
-                        <li key={index}>
-                          <span>
-                            {gone ? <s>{line}</s> : line}
-                            {item.modifiers.length ? <small>{item.modifiers.join(", ")}</small> : null}
-                            {item.note ? <small>“{item.note}”</small> : null}
-                            {gone ? <small>Taken out</small> : removed > 0 ? <small>−{removed} taken out</small> : null}
-                          </span>
-                          {gone ? (
-                            <s>
-                              <Money cents={item.line_total_cents} />
-                            </s>
-                          ) : (
+      </div>
+      {selected ? (
+        <div className={styles.order}>
+          <div className={styles.parts}>
+            {selected.groups.map((g) => (
+              <section key={g.id} className={styles.part} aria-label={g.label}>
+                <div className={styles.partHead}>
+                  <h4>
+                    {g.division_code === "kitchen" ? "Kitchen" : "Store"} <span>{g.label}</span>
+                  </h4>
+                  <GroupState group={g} />
+                </div>
+                <ul className={styles.items}>
+                  {g.items.map((item, index) => {
+                    // Taken out (ADR-090): a whole line is struck through; some units say how many.
+                    const removed = Number(item.removed_quantity ?? 0);
+                    const gone = removed > 0 && removed >= Number(item.quantity);
+                    const line = (
+                      <>
+                        {item.unit === "each" ? `${item.quantity}×` : formatWeight(item.quantity, item.unit)}{" "}
+                        {item.name}
+                        {item.unit === "each" && item.variant && item.variant !== "Regular" ? ` (${item.variant})` : ""}
+                      </>
+                    );
+                    return (
+                      <li key={index}>
+                        <span>
+                          {gone ? <s>{line}</s> : line}
+                          {item.modifiers.length ? <small>{item.modifiers.join(", ")}</small> : null}
+                          {item.note ? <small>“{item.note}”</small> : null}
+                          {gone ? <small>Taken out</small> : removed > 0 ? <small>−{removed} taken out</small> : null}
+                        </span>
+                        {gone ? (
+                          <s>
                             <Money cents={item.line_total_cents} />
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {g.cancel_reason ? <p className={styles.hint}>{g.cancel_reason}</p> : null}
+                          </s>
+                        ) : (
+                          <Money cents={item.line_total_cents} />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {g.cancel_reason ? <p className={styles.reason}>{g.cancel_reason}</p> : null}
+              </section>
+            ))}
+          </div>
+          <div className={styles.side}>
+            <dl className={styles.facts}>
+              <dt>Customer</dt>
+              <dd>{selected.customer ?? "Walk-in"}</dd>
+              {selected.phone ? (
+                <>
+                  <dt>Phone</dt>
+                  <dd>{readablePhone(selected.phone)}</dd>
+                </>
+              ) : null}
+              <dt>Placed</dt>
+              <dd>
+                {selected.channel === "phone" ? "Call-in" : "Walk-in"}, {timeOf(selected.placed_at, timezone)}
+              </dd>
+              {pickups.length ? (
+                <>
+                  <dt>Pickup</dt>
+                  <dd>{pickups.map((at) => dayAndTime(at, timezone)).join(" · ")}</dd>
+                </>
+              ) : null}
+              {selected.terminal ? (
+                <>
+                  <dt>Till</dt>
+                  <dd>{selected.terminal}</dd>
+                </>
+              ) : null}
+              <dt>Reference</dt>
+              <dd>{selected.order_ref}</dd>
+              {selected.addon_to ? (
+                <>
+                  <dt>Add-on to</dt>
+                  <dd>{selected.addon_to}, paid on its own</dd>
+                </>
+              ) : null}
+              {selected.addons.length ? (
+                <>
+                  <dt>Add-ons</dt>
+                  <dd>{selected.addons.join(", ")}, each paid on its own</dd>
+                </>
+              ) : null}
+            </dl>
+            <dl className={styles.sums}>
+              <div>
+                <dt>Subtotal</dt>
+                <dd>
+                  <Money cents={selected.subtotal_cents} />
+                </dd>
+              </div>
+              <div>
+                <dt>Tax</dt>
+                <dd>
+                  <Money cents={selected.tax_cents} />
+                </dd>
+              </div>
+              <div className={styles.grand}>
+                <dt>Total</dt>
+                <dd>
+                  <Money cents={selected.total_cents} />
+                </dd>
+              </div>
+              {selected.owed_cents !== selected.total_cents && selected.status !== "cancelled" ? (
+                <div className={styles.grand}>
+                  <dt>Owed now</dt>
+                  <dd>
+                    <Money cents={selected.owed_cents} />
+                  </dd>
+                </div>
+              ) : null}
+              {selected.payments.map((p, index) => (
+                <div key={index}>
+                  <dt>
+                    {paymentLabel(p.method)}
+                    {paymentDetails(p, p.method).map((text) => (
+                      <small key={text}>{text}</small>
+                    ))}
+                  </dt>
+                  <dd>
+                    <Money cents={p.amount_cents} />
+                  </dd>
                 </div>
               ))}
-              <dl className={styles.details}>
-                <div>
-                  <dt>Subtotal</dt>
-                  <dd>
-                    <Money cents={selected.subtotal_cents} />
-                  </dd>
-                </div>
-                <div>
-                  <dt>Tax</dt>
-                  <dd>
-                    <Money cents={selected.tax_cents} />
-                  </dd>
-                </div>
-                <div>
-                  <dt>Total</dt>
-                  <dd>
-                    <strong>
-                      <Money cents={selected.total_cents} />
-                    </strong>
-                  </dd>
-                </div>
-                {selected.owed_cents !== selected.total_cents && selected.status !== "cancelled" ? (
-                  <div>
-                    <dt>Owed now</dt>
-                    <dd>
-                      <strong>
-                        <Money cents={selected.owed_cents} />
-                      </strong>
-                    </dd>
-                  </div>
-                ) : null}
-                {selected.payments.map((p, index) => (
-                  <div key={index}>
-                    <dt>
-                      {paymentLabel(p.method)}
-                      {paymentDetails(p, p.method).map((text) => (
-                        <small key={text}>{text}</small>
-                      ))}
-                    </dt>
-                    <dd>
-                      <Money cents={p.amount_cents} />
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-              <div className={styles.quick}>
+            </dl>
+            {canPay(selected) || canAddTo(selected) || canVoid(selected) ? (
+              <div className={styles.actions}>
                 {canPay(selected) ? (
                   <Button variant="primary" onClick={() => setPaying(selected)}>
                     Take payment · <Money cents={selected.due_cents} />
@@ -307,15 +439,15 @@ export function PosOrders({
                   </Button>
                 ) : null}
                 {canVoid(selected) ? (
-                  <Button variant="danger" onClick={() => setVoiding(selected)}>
+                  <Button variant="ghost" className={styles.void} onClick={() => setVoiding(selected)}>
                     Void order
                   </Button>
                 ) : null}
               </div>
-            </>
-          ) : null}
+            ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
       <OrderTender
         takesEbt={info.outlets.some((o) => o.ebt_snap)}
         order={paying}
@@ -422,7 +554,7 @@ function VoidDialog({
       </Field>
       {needsApproval ? <ManagerFields value={manager} onChange={setManager} disabled={pending} /> : null}
       {approvalFailed && error ? (
-        <p className={styles.approvalError} role="alert">
+        <p className={till.approvalError} role="alert">
           {error}
         </p>
       ) : null}

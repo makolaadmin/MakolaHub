@@ -4,6 +4,11 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(31);
 
+-- Guests order through the server's key since 0137 (ADR-130): this stands in for the server.
+create function pg_temp.guest_order(p jsonb, p_client_hash text default null) returns jsonb
+language sql security definer as $guest$ select api.place_guest_order(p, p_client_hash) $guest$;
+grant execute on function pg_temp.guest_order(jsonb, text) to anon, authenticated;
+
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
 $$;
@@ -91,7 +96,7 @@ update public.division_locations set ordering_paused_until = null where id = pg_
 -- ---------------------------------------------------------------------------
 select pg_temp.as_anon();
 set local role anon;
-create temp table t_guest as select api.place_order(pg_temp.water(true)) as r;
+create temp table t_guest as select pg_temp.guest_order(pg_temp.water(true)) as r;
 select ok((select r ->> 'public_token' from t_guest) is not null, 'a guest order returns a token');
 create temp table t_gview as select api.get_order_by_token((select r ->> 'public_token' from t_guest)) as v;
 select is((select v ->> 'order_ref' from t_gview), (select r ->> 'order_ref' from t_guest), 'the token view finds it');

@@ -8,6 +8,11 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(52);
 
+-- Guests order through the server's key since 0137 (ADR-130): this stands in for the server.
+create function pg_temp.guest_order(p jsonb, p_client_hash text default null) returns jsonb
+language sql security definer as $guest$ select api.place_guest_order(p, p_client_hash) $guest$;
+grant execute on function pg_temp.guest_order(jsonb, text) to anon, authenticated;
+
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
 $$;
@@ -59,8 +64,7 @@ select is(
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'api' and has_function_privilege('anon', p.oid, 'EXECUTE')),
   array['cancel_order_by_token', 'card_payments_offered', 'device_pair', 'device_rotate_token', 'get_order_by_token',
-        'health', 'kds_board', 'kds_pick', 'kds_start', 'kds_transition', 'live_banners', 'my_access', 'pickup_times', 'place_order',
-        'quote_cart'],
+        'health', 'kds_board', 'kds_pick', 'kds_start', 'kds_transition', 'live_banners', 'my_access', 'pickup_times', 'quote_cart'],
   'anonymous visitors call only ordering, guest tracking, menu banners, device and health functions');
 
 select is(
@@ -70,7 +74,7 @@ select is(
      and not has_function_privilege('anon', p.oid, 'EXECUTE')),
   array['apply_payment_event', 'attach_payment_intent', 'card_payment', 'claim_notifications', 'claim_payment_work',
         'complete_notification', 'create_first_admin', 'customer_auth_begin', 'customer_auth_finish',
-        'expire_card_payment', 'first_admin_needed', 'pos_unlock',
+        'expire_card_payment', 'first_admin_needed', 'place_guest_order', 'pos_unlock',
         'record_refund_attempt', 'redeem_workspace_handoff', 'staff_password_changed', 'staff_session_join',
         'staff_session_start', 'staff_sign_in_begin', 'staff_sign_in_finish'],
   'these run only on the server, with the secret key');
@@ -156,15 +160,19 @@ set online_ordering_enabled = true, pickup_enabled = true, allow_guest_checkout 
 where id = pg_temp.id('a0c1');
 delete from public.outlet_availability where division_location_id = pg_temp.id('a0c1');
 
-create function pg_temp.water(p_email text) returns jsonb language sql volatile as $$
-  select api.place_order(jsonb_strip_nulls(jsonb_build_object(
+-- A guest's order (with an email) goes through the server since 0137 (ADR-130); the signed-in
+-- customer's (null) with their session. Runs as the test owner, so the role check does not
+-- refuse the branch it does not take; who orders still comes from the claims.
+create function pg_temp.water(p_email text) returns jsonb language sql volatile security definer as $$
+  select case when p_email is not null then pg_temp.guest_order(x.p) else api.place_order(x.p) end
+  from (select jsonb_strip_nulls(jsonb_build_object(
     'channel', 'online', 'origin_app', 'kitchen', 'location_id', pg_temp.id('1'),
     'customer', case when p_email is not null then jsonb_build_object('name', 'Guest C25', 'email', p_email,
                                                                        'phone', '+17135550125') end,
     'idempotency_key', gen_random_uuid(),
     'groups', jsonb_build_array(jsonb_build_object('division_id', pg_temp.id('d1'), 'method', 'pickup')),
     'lines', jsonb_build_array(jsonb_build_object('division_id', pg_temp.id('d1'), 'offering_id', pg_temp.id('d0002'),
-                                                  'variant_id', pg_temp.id('c0021'), 'quantity', 1)))));
+                                                  'variant_id', pg_temp.id('c0021'), 'quantity', 1)))) as p) x;
 $$;
 
 grant select on t_users to anon, authenticated;

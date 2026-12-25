@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useTransition } from "react";
 import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
-import { LayoutGrid, Link2, Lock, LogOut, Monitor, WifiOff } from "lucide-react";
+import { ChefHat, LayoutGrid, Link2, Lock, LogOut, Monitor, ShoppingBasket, WifiOff } from "lucide-react";
 import { Button, ConfirmDialog, Notice, SegmentedControl, type MenuEntry } from "@makola/ui";
 import { CartPanel, PhotoCartLine, Rail, RailHeading, RailItem } from "@makola/ui/pos";
 import { CUSTOMER_SCREEN_PATH, CustomerFeed, saleLines } from "@/lib/pos/customer-screen";
@@ -615,6 +615,7 @@ export function PosRegister({
           locked={locked}
           notice={notice}
           orders={orders}
+          unpaid={unpaid}
           sending={sending}
           slots={slots}
           openNow={collected.every((o) => o.open)}
@@ -705,6 +706,7 @@ export function PosRegister({
             live={live}
             view={orders.view}
             focusId={orders.focus}
+            unpaid={unpaid}
             onView={(view) => setOrders((current) => current && { ...current, view })}
             onClose={() => {
               setOrders(null);
@@ -731,8 +733,12 @@ export function PosRegister({
                 value={division}
                 onChange={pickDivision}
                 options={[
-                  { value: "all", label: "All" },
-                  ...divisions.map((d) => ({ value: d as DivisionFilter, label: divisionLabel(d) })),
+                  { value: "all", label: "All", icon: <LayoutGrid /> },
+                  ...divisions.map((d) => ({
+                    value: d as DivisionFilter,
+                    label: divisionLabel(d),
+                    icon: d === "kitchen" ? <ChefHat /> : <ShoppingBasket />,
+                  })),
                 ]}
               />
             ) : null}

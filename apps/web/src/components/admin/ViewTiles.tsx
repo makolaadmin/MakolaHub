@@ -8,8 +8,8 @@ export interface ViewTile<T extends string> {
   readonly value: T;
   readonly label: string;
   readonly icon: ReactNode;
-  /** How many it lists; without one it is not there yet, and says Soon. */
-  readonly count: number | null;
+  /** How many it lists ("1/3" when there is a limit); without one it is not there yet, and says Soon. */
+  readonly count: number | string | null;
 }
 
 /**

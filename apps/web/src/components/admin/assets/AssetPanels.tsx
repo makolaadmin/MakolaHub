@@ -20,6 +20,7 @@ import {
 import {
   addAssetFile,
   bringBackAsset,
+  deleteAsset,
   moveAsset,
   removeAssetFile,
   retireAsset,
@@ -483,6 +484,51 @@ export function RemovePaperPanel({ asset, file, onClose, onDone }: PanelProps & 
             <Input maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </div>
+      </PanelSection>
+    </SidePanel>
+  );
+}
+
+// ── Delete ──────────────────────────────────────────────────────────────────────────────────
+/**
+ * Delete an asset added by mistake (ADR-129). Only one with nothing behind it can go: never
+ * moved, split, serviced, checked or given papers. The database says which; anything else is
+ * retired instead. The asset's page is gone after, so the list opens with the news.
+ */
+export function DeleteAssetPanel({ asset, onClose }: Omit<PanelProps, "onDone">) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const confirm = () =>
+    start(async () => {
+      setError(null);
+      const result = await deleteAsset({ id: asset.id, version: asset.version });
+      if (!result.ok) return setError(result.error ?? "Something went wrong.");
+      router.replace("/assets?deleted=1");
+    });
+  return (
+    <SidePanel
+      className={styles.detail}
+      title={`Delete ${asset.name}?`}
+      description={asset.tag}
+      onClose={onClose}
+      error={error}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button variant="danger-solid" pending={pending} pendingLabel="Deleting…" onClick={confirm}>
+            Delete asset
+          </Button>
+        </>
+      }
+    >
+      <PanelSection title="Delete" quiet>
+        <p className={styles.deleteNote}>
+          {asset.tag} goes for good, with its plans. Only an asset that was never moved, split, serviced, checked or
+          given papers can be deleted; any other is retired instead.
+        </p>
       </PanelSection>
     </SidePanel>
   );

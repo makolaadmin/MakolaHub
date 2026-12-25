@@ -5,6 +5,11 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(70);
 
+-- Guests order through the server's key since 0137 (ADR-130): this stands in for the server.
+create function pg_temp.guest_order(p jsonb, p_client_hash text default null) returns jsonb
+language sql security definer as $guest$ select api.place_guest_order(p, p_client_hash) $guest$;
+grant execute on function pg_temp.guest_order(jsonb, text) to anon, authenticated;
+
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
 $$;
@@ -271,7 +276,7 @@ select throws_like($$ select pg_temp.till(jsonb_build_object('related_order_id',
 reset role;
 select set_config('request.jwt.claims', '{"role":"anon"}', true), set_config('request.headers', '{}', true);
 set local role anon;
-select throws_like($$ select api.place_order(jsonb_build_object(
+select throws_like($$ select pg_temp.guest_order(jsonb_build_object(
     'channel', 'online', 'origin_app', 'kitchen', 'location_id', pg_temp.id('1'), 'idempotency_key', gen_random_uuid(),
     'customer', jsonb_build_object('name', 'Guest', 'email', 'guest-r29@test.invalid'),
     'related_order_id', (select id from t_orders where name = 'second'),

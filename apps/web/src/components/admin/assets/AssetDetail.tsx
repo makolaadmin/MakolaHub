@@ -11,6 +11,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  Printer,
   Trash2,
   Wrench,
 } from "lucide-react";
@@ -39,12 +40,12 @@ import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import { PageHeader } from "../PageHeader";
 import { AssetHistory } from "./AssetHistory";
-import { BringBackPanel, MovePanel, PaperPanel, RemovePaperPanel, RetirePanel } from "./AssetPanels";
+import { BringBackPanel, DeleteAssetPanel, MovePanel, PaperPanel, RemovePaperPanel, RetirePanel } from "./AssetPanels";
 import { CorrectPanel, LogPanel, PlanPanel, TakeBackPanel } from "./ServicePanels";
 import styles from "./assets.module.css";
 
 type Open =
-  | { kind: "move" | "retire" | "back" | "paper" | "addPlan" }
+  | { kind: "move" | "retire" | "delete" | "back" | "paper" | "addPlan" }
   | { kind: "remove"; file: AssetFile }
   | { kind: "plan"; plan: Plan }
   | { kind: "log"; planId?: string }
@@ -108,6 +109,17 @@ export function AssetDetail({
   };
 
   const more: MenuEntry[] = [
+    // A label for its QR code (ADR-128); a retired asset gets none.
+    ...(retired
+      ? []
+      : [
+          {
+            label: "Print label",
+            icon: <Printer aria-hidden="true" />,
+            onSelect: () => router.push(`/assets/labels?id=${asset.id}`),
+          },
+          ...(can.edit || can.retire ? [{ separator: true } as const] : []),
+        ]),
     ...(can.edit
       ? [
           {
@@ -122,6 +134,9 @@ export function AssetDetail({
       ? [
           ...(can.edit ? [{ separator: true } as const] : []),
           { label: "Retire…", tone: "danger" as const, onSelect: () => setOpen({ kind: "retire" }) },
+          ...(retired
+            ? []
+            : [{ label: "Delete…", tone: "danger" as const, onSelect: () => setOpen({ kind: "delete" as const }) }]),
         ]
       : []),
     ...(can.bringBack ? [{ label: "Bring back…", onSelect: () => setOpen({ kind: "back" }) }] : []),
@@ -542,6 +557,8 @@ export function AssetDetail({
         <MovePanel asset={asset} setup={setup} onClose={() => setOpen(null)} onDone={done} />
       ) : open?.kind === "retire" ? (
         <RetirePanel asset={asset} today={asset.today} onClose={() => setOpen(null)} onDone={done} />
+      ) : open?.kind === "delete" ? (
+        <DeleteAssetPanel asset={asset} onClose={() => setOpen(null)} />
       ) : open?.kind === "back" ? (
         <BringBackPanel asset={asset} onClose={() => setOpen(null)} onDone={done} />
       ) : open?.kind === "paper" ? (

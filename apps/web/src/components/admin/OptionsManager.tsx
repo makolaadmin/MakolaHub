@@ -7,7 +7,7 @@ import { Button, ConfirmDialog, Field, Input, Menu, SegmentedControl, Switch } f
 import type { AdminAccess } from "@/lib/admin/catalogue";
 import { ruleLabel } from "@/lib/admin/option-rules";
 import type { AdminOptionGroup } from "@/lib/admin/options";
-import { archiveOptionGroup, saveOptionGroup, setOptionAvailable } from "@/lib/admin/option-actions";
+import { archiveOptionGroup, deleteOptionGroup, saveOptionGroup, setOptionAvailable } from "@/lib/admin/option-actions";
 import { EmptyList } from "./EmptyList";
 import { useAdminFlash } from "./AdminFlash";
 import { PanelSection, SidePanel } from "./SidePanel";
@@ -32,6 +32,7 @@ export function OptionsManager({ groups, access }: { groups: AdminOptionGroup[];
   const { rows: onPage, pager } = usePages(groups);
   const [editing, setEditing] = useState<Editing>(null);
   const [archiving, setArchiving] = useState<AdminOptionGroup | null>(null);
+  const [deleting, setDeleting] = useState<AdminOptionGroup | null>(null);
   const [pending, start] = useTransition();
 
   return (
@@ -97,7 +98,10 @@ export function OptionsManager({ groups, access }: { groups: AdminOptionGroup[];
                         items={[
                           { label: access.canEdit ? "Edit" : "Open", onSelect: () => setEditing({ group: g }) },
                           ...(access.canArchive
-                            ? [{ label: "Archive…", tone: "danger" as const, onSelect: () => setArchiving(g) }]
+                            ? [
+                                { label: "Archive…", tone: "danger" as const, onSelect: () => setArchiving(g) },
+                                { label: "Delete…", tone: "danger" as const, onSelect: () => setDeleting(g) },
+                              ]
                             : []),
                         ]}
                       />
@@ -147,6 +151,27 @@ export function OptionsManager({ groups, access }: { groups: AdminOptionGroup[];
           });
         }}
         body="It leaves every dish. Past orders keep the choices they had."
+      />
+      <ConfirmDialog
+        open={deleting !== null}
+        title={`Delete ${deleting?.name ?? ""}?`}
+        confirmLabel="Delete"
+        tone="danger"
+        pending={pending}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          const group = deleting;
+          if (!group) return;
+          start(async () => {
+            const result = await deleteOptionGroup(group.id);
+            setDeleting(null);
+            if (result.ok) {
+              flash(`${group.name} was deleted.`);
+              router.refresh();
+            } else flash(result.error ?? "Something went wrong.", "bad");
+          });
+        }}
+        body="It goes for good, with its choices. Only a group no dish offers and no order has chosen can be deleted; any other is archived instead."
       />
       {region}
     </>

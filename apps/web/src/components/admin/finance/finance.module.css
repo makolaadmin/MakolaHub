@@ -273,7 +273,7 @@ form.oneRow select {
   margin: 0;
   font: 700 18px/24px var(--ui-font);
 }
-.gate p {
+.gate > p {
   margin: -8px 0 0;
   color: var(--a-muted);
 }

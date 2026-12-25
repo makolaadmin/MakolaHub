@@ -172,10 +172,36 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
       else next.add(id);
       return next;
     });
+  // The bar changes every selected row at once on screen, as the row's own select does, and saves
+  // them in one call (ADR-127). Each shown value's base is the server's status at the click, so a
+  // refreshed list clears it (forgetSettled); a refusal puts every row back. Archiving is not
+  // shown ahead: the select has no Archived, so those rows only wait.
   const bulk = (to: OfferingStatus) => {
-    const ids = [...chosen];
-    run(() => setProductsStatus(ids, to));
+    const changed = chosenRows.filter((p) => p.status !== to);
+    const ids = changed.map((p) => p.offeringId);
     setPicked(new Set());
+    if (ids.length === 0) return;
+    const forget = (m: Shown<OfferingStatus>) => {
+      const next = { ...m };
+      for (const id of ids) delete next[id];
+      return next;
+    };
+    if (to !== "archived") {
+      setShownStatus((m) => {
+        const next = { ...m };
+        for (const p of changed) next[p.offeringId] = { value: to, base: p.status };
+        return next;
+      });
+    }
+    setSaving((s) => new Set([...s, ...ids]));
+    startTransition(async () => {
+      const result = await setProductsStatus(ids, to);
+      setSaving((s) => new Set([...s].filter((id) => !ids.includes(id))));
+      if (result.error) {
+        setShownStatus(forget);
+        flash(result.error, "bad");
+      }
+    });
   };
   const clear = () => {
     setQuery("");

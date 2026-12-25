@@ -3,10 +3,12 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { createEphemeralClient } from "@makola/auth/server";
+import { placeGuestOrder } from "@makola/database/admin";
 import { checkSameOrigin } from "@makola/auth";
 import { getAppOrigin } from "@makola/config";
 import { makolaErrorCode } from "@makola/domain";
 import { getCustomer } from "@/lib/auth/customer";
+import { clientIpHash } from "@/lib/auth/request";
 import { writeCartLines } from "@/lib/cart/cart";
 import { getCurrentApp } from "@/lib/current-app";
 import {
@@ -156,7 +158,6 @@ async function submitOrder(form: FormData, entered: CheckoutEntered): Promise<Ch
     return { status: "error", message: "Paying online is not available right now. Choose Pay at pickup." };
   }
 
-  const client = customer?.client ?? createEphemeralClient();
   const payload = {
     ...(await orderBody({
       items,
@@ -169,16 +170,27 @@ async function submitOrder(form: FormData, entered: CheckoutEntered): Promise<Ch
     ...(note ? { customer_note: note } : {}),
     ...(payNow ? { payment: "card" } : {}),
   };
-  const { data, error } = await client.rpc("place_order", { p: payload });
-  if (error) {
-    if (makolaErrorCode(error.message) === "PRICE_CHANGED") {
-      const total = changedTotal(error.message);
+  // A signed-in customer orders with their own session. A guest's order goes through the
+  // server alone, after Turnstile, with a hash of their address for the database's limits
+  // (ADR-130): the publishable key cannot place orders.
+  const answer = customer
+    ? await customer.client
+        .rpc("place_order", { p: payload })
+        .then(({ data, error }) =>
+          error
+            ? ({ ok: false, message: error.message } as const)
+            : ({ ok: true, result: data as { order_ref: string; public_token: string | null } } as const),
+        )
+    : await placeGuestOrder(payload, await clientIpHash());
+  if (!answer.ok) {
+    if (makolaErrorCode(answer.message) === "PRICE_CHANGED") {
+      const total = changedTotal(answer.message);
       if (total !== null) return { status: "price_changed", totalCents: total };
     }
-    return { status: "error", message: orderErrorMessage(error.message) };
+    return { status: "error", message: orderErrorMessage(answer.message) };
   }
 
-  const result = data as { order_ref: string; public_token: string | null };
+  const result = answer.result;
   // The ordered lines leave the cart, and so do sold-out ones; what cannot be ordered yet stays.
   await writeCartLines(staying);
   if (result.public_token) await rememberGuestOrder(result.order_ref, result.public_token);

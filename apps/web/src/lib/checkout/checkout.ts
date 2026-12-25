@@ -343,7 +343,12 @@ export function orderErrorMessage(message: string): string {
     case "CODE_REJECTED":
       return codeRejectedMessage(message);
     case "RATE_LIMITED":
-      // 0051: eight online orders an hour for one customer, email or phone.
+      // 0137 (ADR-130): many guests at once at the location.
+      if (message.includes("guest checkout is busy")) {
+        return "Guest checkout is very busy right now. Please try again in a few minutes, sign in, or call us.";
+      }
+      // 0051: eight online orders an hour for one customer, email or phone; 0137: ten guest
+      // orders an hour from one connection.
       return "You have placed several orders in the last hour. Please wait a little, or call us.";
     default:
       return "We could not place your order. Nothing was charged. Please try again.";

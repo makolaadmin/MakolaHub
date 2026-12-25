@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Hammer,
   Plus,
+  Printer,
   Search,
   ShieldAlert,
   Warehouse,
@@ -143,6 +144,15 @@ export function AssetsView({ setup, list, query }: { setup: AssetSetup; list: As
         <h1 className={adminStyles.productsTitle}>Assets</h1>
         <div className={`${adminStyles.headActions} ${styles.headActions}`}>
           <ExportButton onClick={download} pending={exporting} />
+          <Button
+            className={styles.labelsButton}
+            aria-label="Print labels"
+            title="Print labels"
+            icon={<Printer aria-hidden="true" />}
+            onClick={() => router.push(assetsHref({ ...query, page: 1 }, "/assets/labels"))}
+          >
+            <span className={styles.labelsWord}>Labels</span>
+          </Button>
           {can.edit ? (
             <Button variant="primary" onClick={() => router.push("/assets/new")}>
               <Plus aria-hidden="true" />

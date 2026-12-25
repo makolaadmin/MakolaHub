@@ -1,0 +1,452 @@
+/* Orders, in the menu's place (owner's choice of three designs, 2026-12-24): a table with one line
+   per order, all the same height, and the open order in the table's place. */
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.title {
+  margin: 0;
+  font: 600 20px/26px var(--font-ui);
+}
+
+.close {
+  margin-left: auto;
+}
+
+.search {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.search > * {
+  min-width: 0;
+}
+
+.count {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* A dot and a word */
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.state::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.state[data-tone="neutral"] {
+  color: var(--muted);
+}
+
+.state[data-tone="info"]::before {
+  background: var(--busy);
+}
+
+.state[data-tone="good"]::before {
+  background: var(--good);
+}
+
+.state[data-tone="warn"]::before {
+  background: var(--waiting);
+}
+
+.state[data-tone="bad"]::before {
+  background: var(--bad);
+}
+
+.settled {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.owing {
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* The table */
+.table {
+  --cols: 52px minmax(0, 1fr) 72px 124px 124px 76px 86px;
+
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+.table[data-columns="1"] {
+  --cols: 52px minmax(0, 1fr) 72px 124px 76px 86px;
+}
+
+.table[hidden] {
+  display: none;
+}
+
+.columns,
+.row {
+  display: grid;
+  grid-template-columns: var(--cols);
+  align-items: center;
+  gap: 0 12px;
+  padding: 0 16px;
+}
+
+.columns {
+  flex: none;
+  height: 36px;
+  overflow: hidden;
+  background: var(--gray-1);
+  color: var(--muted);
+  font-size: 13px;
+  scrollbar-gutter: stable;
+}
+
+.rows {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.row {
+  width: 100%;
+  height: 52px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: none;
+  color: var(--text);
+  font: 400 14px/18px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--hover);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--ui-focus-color);
+  outline-offset: -2px;
+}
+
+.number {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.customer {
+  min-width: 0;
+}
+
+.customer > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.customer small {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 16px;
+}
+
+.time {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.states {
+  display: contents;
+}
+
+/* Said to screen readers; the column's heading says it to everyone else. */
+.division {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.states [data-none]::before {
+  content: "–" / "";
+  color: var(--dim);
+}
+
+.total {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.payment {
+  padding-left: 10px;
+}
+
+/* The open order */
+.order {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  min-height: 0;
+  font: 400 14px/20px var(--font-ui);
+}
+
+.parts {
+  padding: 4px 20px;
+  overflow-y: auto;
+}
+
+.part {
+  padding: 12px 0;
+}
+
+.part + .part {
+  border-top: 1px solid var(--line-soft);
+}
+
+.partHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.partHead h4 {
+  margin: 0;
+  font: inherit;
+}
+
+.partHead h4 span,
+.reason {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.reason {
+  margin: 6px 0 0;
+}
+
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.items li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+}
+
+.items small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  overflow-y: auto;
+  border-left: 1px solid var(--line-soft);
+  background: var(--gray-2);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 5px 8px;
+  margin: 0;
+}
+
+.facts dd,
+.sums dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.facts dt,
+.sums > div {
+  color: var(--muted);
+}
+
+.sums {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.sums > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sums small {
+  display: block;
+  font-size: 13px;
+}
+
+.sums > .grand {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.actions {
+  position: sticky;
+  bottom: -16px;
+  display: grid;
+  gap: 8px;
+  margin: auto -18px -16px;
+  padding: 12px 18px 16px;
+  background: var(--gray-2);
+}
+
+.actions .void {
+  color: var(--bad);
+}
+
+/* A small tablet: two lines per order, and the order's two sides one above the other. */
+@container (max-width: 700px) {
+  .columns {
+    display: none;
+  }
+
+  .row {
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+    grid-template-areas: "number customer total" "time states payment";
+    align-content: center;
+    gap: 3px 12px;
+    height: auto;
+    min-height: 62px;
+    padding-block: 8px;
+  }
+
+  .number {
+    grid-area: number;
+  }
+
+  .customer {
+    display: flex;
+    grid-area: customer;
+    gap: 8px;
+    align-items: baseline;
+  }
+
+  .time {
+    grid-area: time;
+    font-size: 12px;
+  }
+
+  .states {
+    display: flex;
+    flex-wrap: wrap;
+    grid-area: states;
+    gap: 2px 14px;
+  }
+
+  .states [data-none] {
+    display: none;
+  }
+
+  .division {
+    position: static;
+    width: auto;
+    height: auto;
+    margin-right: 6px;
+    clip-path: none;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .row .total {
+    grid-area: total;
+  }
+
+  .payment {
+    grid-area: payment;
+    text-align: right;
+  }
+}
+
+@media (max-width: 1180px) {
+  /* The search needs the room more than the tiles need their icons. */
+  .views [aria-hidden="true"] {
+    display: none;
+  }
+
+  .order {
+    display: block;
+    overflow-y: auto;
+    background: var(--gray-2);
+  }
+
+  .parts {
+    background: var(--panel);
+  }
+
+  .parts,
+  .side {
+    overflow: visible;
+  }
+
+  .side {
+    border-top: 1px solid var(--line-soft);
+    border-left: 0;
+  }
+
+  .actions {
+    bottom: 0;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .head {
+    flex-wrap: wrap;
+  }
+
+  /* A line of its own. */
+  .search {
+    flex: 1 0 200px;
+  }
+}

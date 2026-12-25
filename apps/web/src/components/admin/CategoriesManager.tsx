@@ -16,7 +16,13 @@ import type { DivisionCode } from "@makola/config";
 import { Button, ConfirmDialog, Field, Input, Menu, Switch } from "@makola/ui";
 import type { AdminAccess } from "@/lib/admin/catalogue";
 import type { AdminCategoryRow } from "@/lib/admin/categories";
-import { archiveCategory, reorderCategories, saveCategory, setCategoryPhoto } from "@/lib/admin/category-actions";
+import {
+  archiveCategory,
+  deleteCategory,
+  reorderCategories,
+  saveCategory,
+  setCategoryPhoto,
+} from "@/lib/admin/category-actions";
 import { DIVISION_WORDS, showOf } from "@/lib/admin/division";
 import { categoriesPath } from "@/lib/admin/product-paths";
 import { CATEGORY_ICONS, CategoryIcon } from "@/components/kitchen/CategoryIcon";
@@ -69,6 +75,7 @@ export function CategoriesManager({ sides }: { sides: readonly CategorySide[] })
   const { rows: onPage, pager } = usePages(rows, show);
   const [editing, setEditing] = useState<{ category: Row | null; code: DivisionCode } | null>(null);
   const [archiving, setArchiving] = useState<Row | null>(null);
+  const [deleting, setDeleting] = useState<Row | null>(null);
   const [shown, setShown] = useState<Record<string, boolean>>({});
   const [pending, start] = useTransition();
   const editable = listed.filter((s) => s.access.canEdit).map((s) => s.code);
@@ -232,7 +239,10 @@ export function CategoriesManager({ sides }: { sides: readonly CategorySide[] })
                           items={[
                             { label: canEdit ? "Edit" : "Open", onSelect: () => setEditing({ category: c, code }) },
                             ...(canArchive
-                              ? [{ label: "Archive…", tone: "danger" as const, onSelect: () => setArchiving(c) }]
+                              ? [
+                                  { label: "Archive…", tone: "danger" as const, onSelect: () => setArchiving(c) },
+                                  { label: "Delete…", tone: "danger" as const, onSelect: () => setDeleting(c) },
+                                ]
                               : []),
                           ]}
                         />
@@ -282,6 +292,27 @@ export function CategoriesManager({ sides }: { sides: readonly CategorySide[] })
           });
         }}
         body={`It leaves the ${archiving?.division === "store" ? "Store" : "menu"}, and its products stay without it.`}
+      />
+      <ConfirmDialog
+        open={deleting !== null}
+        title={`Delete ${deleting?.name ?? ""}?`}
+        confirmLabel="Delete"
+        tone="danger"
+        pending={pending}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          const category = deleting;
+          if (!category) return;
+          start(async () => {
+            const result = await deleteCategory(category.division, category.id);
+            setDeleting(null);
+            if (result.ok) {
+              flash(`${category.name} was deleted.`);
+              router.refresh();
+            } else flash(result.error ?? "Something went wrong.", "bad");
+          });
+        }}
+        body="It goes for good. Only a category that never had products or promotions can be deleted; any other is archived instead."
       />
       {region}
     </>

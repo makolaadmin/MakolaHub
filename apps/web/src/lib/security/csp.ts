@@ -39,6 +39,13 @@ export interface CspInput {
 /** The Pay page (ADR-074), the only page that loads Stripe. */
 const PAY_PATH = /^\/orders\/[^/]+\/pay\/?$/;
 
+/**
+ * A room check (ADR-128), the only page that compiles WebAssembly: the label reader for
+ * browsers without a QR reader of their own (iPhone Safari). A policy stays with the page
+ * first opened, so links into this page load it in full (RoomChecksView).
+ */
+const ROOM_CHECK_PATH = /^\/assets\/checks\/[^/]+\/?$/;
+
 const STRIPE = {
   script: ["https://js.stripe.com"],
   frame: ["https://js.stripe.com", "https://hooks.stripe.com"],
@@ -77,6 +84,7 @@ export function buildCsp(input: CspInput): string {
   const customer = input.audience === "customer";
   const pay = customer && PAY_PATH.test(input.pathname);
   const turnstile = customer && input.turnstile;
+  const wasm = !customer && ROOM_CHECK_PATH.test(input.pathname);
 
   const list = (...values: (string | null | false | undefined)[]) =>
     [...new Set(values.filter((v): v is string => Boolean(v)))].join(" ");
@@ -92,6 +100,8 @@ export function buildCsp(input: CspInput): string {
         // Ignored by browsers that understand 'strict-dynamic'; a fallback for older ones.
         ...(pay ? STRIPE.script : []),
         turnstile && TURNSTILE,
+        // Compiling WebAssembly only; JavaScript eval stays off.
+        wasm && "'wasm-unsafe-eval'",
         input.development && "'unsafe-eval'",
       ),
     ],

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { origin } from "./env";
+import { resetThrottling } from "./auth-helpers";
+import { IS_LOCAL, origin } from "./env";
 import { checkoutFromCart, checkoutReady, expectInCart } from "./cart-helpers";
 
 /**
@@ -24,6 +25,11 @@ async function addSoboloAndCheckout(page: Page) {
 }
 
 const place = (page: Page) => page.getByRole("button", { name: /^Place Order/ });
+
+// Guest orders from this machine count against one address's limit (ADR-130); start each run afresh.
+test.beforeAll(async () => {
+  if (IS_LOCAL) await resetThrottling();
+});
 
 test("a guest places a pickup order, sees it, and can cancel it", async ({ page }) => {
   await addSoboloAndCheckout(page);

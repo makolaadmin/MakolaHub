@@ -82,7 +82,7 @@ test("the manager makes an offer on one dish", async () => {
 });
 
 test("the manager makes a $5 promo code and a menu banner", async () => {
-  await manager.getByRole("tab", { name: /^Promo codes/ }).click();
+  await manager.getByRole("radio", { name: /^Promo codes/ }).click();
   await manager.getByRole("button", { name: "New code" }).click();
   const codePanel = manager.getByRole("dialog", { name: "New promo code" });
   await codePanel.getByRole("textbox", { name: "Code", exact: true }).fill(CODE.toLowerCase());
@@ -92,7 +92,7 @@ test("the manager makes a $5 promo code and a menu banner", async () => {
   await expect(codePanel).toBeHidden();
   await expect(manager.getByRole("row").filter({ hasText: CODE })).toContainText("$5.00 off");
 
-  await manager.getByRole("tab", { name: /^Banners/ }).click();
+  await manager.getByRole("radio", { name: /^Banners/ }).click();
   await manager.getByRole("button", { name: "New banner" }).click();
   const bannerPanel = manager.getByRole("dialog", { name: "New banner" });
   await bannerPanel.getByRole("textbox", { name: "Headline" }).fill(BANNER);
@@ -111,19 +111,19 @@ test("switching tabs moves nothing, and a problem shows under its field without 
   // Each tab has one row now (from the tests above): the same places in all three.
   const places = () =>
     manager.evaluate(() =>
-      [...document.querySelectorAll("#main header button, [role=tab], #promo-panel, #promo-panel th")].map((el) => {
+      [...document.querySelectorAll("#main header button, [role=radio], #promo-panel, #promo-panel th")].map((el) => {
         const { x, y, width } = el.getBoundingClientRect();
         return [x, y, width].map(Math.round);
       }),
     );
-  await manager.getByRole("tab", { name: /^Offers/ }).click();
+  await manager.getByRole("radio", { name: /^Offers/ }).click();
   const offers = await places();
   for (const name of [/^Promo codes/, /^Banners/]) {
-    await manager.getByRole("tab", { name }).click();
+    await manager.getByRole("radio", { name }).click();
     expect(await places()).toEqual(offers);
   }
 
-  await manager.getByRole("tab", { name: /^Offers/ }).click();
+  await manager.getByRole("radio", { name: /^Offers/ }).click();
   const panel = manager.getByRole("dialog", { name: "New offer" });
   // Retried: a click before hydration is lost.
   await expect(async () => {

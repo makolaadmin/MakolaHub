@@ -809,14 +809,14 @@ test("Promotions is one list, and a new one is made for the Kitchen or the Store
     // Old links arrive on the one list, on their tab.
     await page.goto(admin("/kitchen/promotions?tab=codes"));
     await expect(page).toHaveURL(admin("/promotions?tab=codes"));
-    await expect(page.getByRole("tab", { name: /^Promo codes/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("radio", { name: /^Promo codes/ })).toHaveAttribute("aria-checked", "true");
     // No Kitchen / Store choice on the page itself.
     await expect(page.getByRole("combobox", { name: "Kitchen or Store" })).toHaveCount(0);
 
     // Its panel asks, and what it applies to follows.
     const offer = page.getByRole("dialog", { name: "New offer" });
     await expect(async () => {
-      await page.getByRole("tab", { name: /^Offers/ }).click();
+      await page.getByRole("radio", { name: /^Offers/ }).click();
       await page.getByRole("button", { name: "New offer" }).click();
       await expect(offer).toBeVisible({ timeout: 1_000 });
     }).toPass();
@@ -830,7 +830,7 @@ test("Promotions is one list, and a new one is made for the Kitchen or the Store
     await expect(offer.getByRole("checkbox", { name: "Jollof Rice", exact: true })).toHaveCount(0);
     await offer.getByRole("button", { name: "Cancel" }).click();
 
-    await page.getByRole("tab", { name: /^Promo codes/ }).click();
+    await page.getByRole("radio", { name: /^Promo codes/ }).click();
     await page.getByRole("button", { name: "New code" }).click();
     const panel = page.getByRole("dialog", { name: "New promo code" });
     await panel.getByRole("radio", { name: "Store" }).click();

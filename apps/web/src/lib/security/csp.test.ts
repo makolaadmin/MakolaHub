@@ -65,6 +65,20 @@ describe("buildCsp (ADR-077)", () => {
     expect(buildCsp({ ...base, audience: "staff", pathname: "/orders/x/pay" })).not.toContain("stripe");
   });
 
+  it("compiles WebAssembly on a room check only, on staff hosts only (ADR-128)", () => {
+    const staff = { ...base, audience: "staff" as const };
+    expect(
+      directive(buildCsp({ ...staff, pathname: "/assets/checks/0b6c1f8e-1d2a-4b8e-9a51-6f0c2d7e4a11" }), "script-src"),
+    ).toBe("'self' 'nonce-bm9uY2Vub25jZW5vbmNl' 'strict-dynamic' 'wasm-unsafe-eval'");
+    expect(buildCsp({ ...staff, pathname: "/assets/checks" })).not.toContain("wasm");
+    expect(buildCsp({ ...staff, pathname: "/assets/checks/x/y" })).not.toContain("wasm");
+    expect(buildCsp({ ...staff, pathname: "/assets" })).not.toContain("wasm");
+    expect(buildCsp({ ...base, pathname: "/assets/checks/x" })).not.toContain("wasm");
+    expect(directive(buildCsp({ ...staff, pathname: "/assets/checks/x" }), "script-src")?.split(" ")).not.toContain(
+      "'unsafe-eval'",
+    );
+  });
+
   it("allows Turnstile on customer hosts when it is on, never on staff hosts", () => {
     const on = buildCsp({ ...base, turnstile: true });
     expect(directive(on, "frame-src")).toBe("https://challenges.cloudflare.com");

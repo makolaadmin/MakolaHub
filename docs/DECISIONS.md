@@ -2344,7 +2344,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 ## ADR-108 — Assets: the register, moves that split groups, costs kept to those who see them
 
-**Status: Accepted (owner decisions, 2026-12-23). Stage A1 (the register) built 2026-12-23 and A2 (service) built 2026-12-24; A3 (labels and room checks) and A4 (import and reports) to come.** Migrations 0097 and 0098 (0104 and 0105 reserved for A3 and A4; 0099 was left unused when the till's 0100–0101 were applied first); pgTAP 48 and 49 (50 reserved). Made from the behaviour of the owner's IBMS asset module, re-implemented for Makola: no IBMS code was copied.
+**Status: Accepted (owner decisions, 2026-12-23). Stage A1 (the register) built 2026-12-23, A2 (service) and A3 (labels and room checks, ADR-128: migration 0136, pgTAP 66) built 2026-12-24; A4 (import and reports) to come.** Migrations 0097 and 0098 (0104 and 0105 reserved for A3 and A4; 0099 was left unused when the till's 0100–0101 were applied first); pgTAP 48 and 49 (50 reserved). Made from the behaviour of the owner's IBMS asset module, re-implemented for Makola: no IBMS code was copied.
 
 **Context.** Admin → Facilities → Assets and Maintenance were marked Soon. The owner asked for the asset module "powerfully, and with great standard", from what IBMS does. IBMS keeps every piece of equipment with its place, keeper, papers, service and room checks; it also had weak spots this module must not repeat: a split copied the serial number, the quantity could be typed down, taking a repair back did not restore its plan's due date, retired assets showed up in room checks, warranty windows differed between screens, and records could be deleted for good.
 
@@ -2365,7 +2365,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 8. **Photos and papers** go to the private bucket `asset-files` (4 MB; WebP and PDF): `assets/{asset}/{uuid}.webp` for the photo, `assets/{asset}/files/{uuid}.{webp|pdf}` for a paper. A photo goes through the product photo intake. A paper is kept as sent when its first bytes are `%PDF-`, otherwise it is decoded and re-encoded to WebP at up to 2400px. The storage policy lets `assets.edit` upload for assets that are not retired. They are read through 10-minute signed links that the read policy decides. A paper is taken off with a reason and stops opening; its row stays.
 9. **The register** follows the products list: four overview cards over the list (assets, service due within 30 days, in repair, warranty ending within 60 days; owner request 2026-12-24, replacing tabs; each links to the same choice as the Show filter), a Show filter beside the others (all, service due, in repair, warranty ending, no place, retired), a search where every word must match, category, place and division filters, sortable columns and pages of 50, all in the address and done by the database. A typed or scanned label (`A-12`, or a label's link) and Enter opens the asset. **Export** writes the filtered list as CSV, with purchase and value columns for those who see costs; cells a spreadsheet would run as a formula are made harmless. **One asset** follows the order page: Details, Value, Service and History on the left; Photo, Where it is, Papers and Group on the right; Move, Retire, Bring back and papers in the side panel; Edit opens the editor. **Setup** (Facilities → Setup, `/assets/setup`; it was Places and categories) switches between Places, Categories and Suppliers.
 10. **Sync (ADR-022):** places, categories and suppliers belong to the cloud. The asset tables belong to the site, like orders.
-11. **Still to come.** A2: plans (every n days, weeks, months or years), logging, correcting and taking back repairs and services (a take-back restores the plan's due date), and the Maintenance page. A3: QR labels (rolls and Avery sheets) and room checks. A check snapshots the list when it starts and leaves out retired assets; anyone can join one that is open; scans are idempotent; things found that belong elsewhere can be moved in. The camera uses `BarcodeDetector`, with a WASM reader for iOS; the admin host's CSP gains `'wasm-unsafe-eval'` for that page only. A4: an all-or-nothing CSV import, and reports by place, division and category, service due, repairs by asset, warranties ending, retired and room checks. 0098 also gives the list the cost columns, so the export no longer reads each asset.
+11. **Still to come.** A2: plans (every n days, weeks, months or years), logging, correcting and taking back repairs and services (a take-back restores the plan's due date), and the Maintenance page. A3 (built 2026-12-24 as ADR-128, on Avery sheets; no rolls): QR labels and room checks. A check snapshots the list when it starts and leaves out retired assets; anyone can join one that is open; scans are idempotent; things found that belong elsewhere can be moved in. The camera uses `BarcodeDetector`, with a WASM reader for iOS; the admin host's CSP gains `'wasm-unsafe-eval'` for that page only. A4: an all-or-nothing CSV import, and reports by place, division and category, service due, repairs by asset, warranties ending, retired and room checks. 0098 also gives the list the cost columns, so the export no longer reads each asset.
 
 12. **Service as built (A2, 0098, 2026-12-24).**
     - **Plans** (`api.save_maintenance_plan`, `assets.edit`): what is done, every 1–999 days, weeks, months or years, the next due day and who usually does it. Two plans of an asset in use never share a name. A plan is paused, never deleted.
@@ -2698,3 +2698,100 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Consequences.** Every export adds one audit entry; a file built in the browser can be copied off the screen without one, as the page itself can. The CSV is built on the server for Products and Customers and in the browser for Stock and Orders, from rows the person can already read.
 
 **Tests.** pgTAP `67_delete_unused_supplier` (13); `54_suppliers` still finds a plain delete refused; `68_export_audit` (11: who may note which list, unknown lists, counts and filters refused, what is kept). Vitest `exports.test.ts` (6: the four files, a product sheet read back through Import, the formula guard); `audit.test.ts` (labels, the Exports area, filters in words). e2e `admin-customers` and `admin-stock` find their export's audit entry; the Assets, Transactions and Reports exports pass with the entry written. e2e: `admin-products`, `admin-stock`, `admin-customers` (staff see no Export), `admin-orders` each download and read their file; `admin-suppliers` deletes one added by mistake and is refused for one with deliveries. Passed 2026-12-24.
+
+## ADR-127 — The Products bulk bar changes every status in one call and shows it at once
+
+**Status: Accepted (owner, 2026-12-24: "when i change a product status via the bulk selection, why does it take a while?" … "yes, fix it").**
+
+**Context.** The bulk bar called `api.save_offering` once per selected product, one after the other, then the page was built twice: once in the action's answer and again by a `router.refresh()`. Until both came back the rows kept their old status, while the bar had already gone, so nothing seemed to happen.
+
+**Decision.**
+1. **One call**: `api.set_offerings_status` (0133) runs the same `api.save_offering` for each id (at most 200, each once) in one transaction, so every check and audit entry is unchanged, and either all the products change or none does. A refusal keeps its code and names the product in the error's detail; the bar's message starts with it ("Goat Meat: …").
+2. **Shown at once**: the selected rows show the new status on the click, as the row's own Status select already did, with the server's status at the click as each one's base, so the refreshed list clears it; if the call is refused, every row goes back and the message shows. Archiving is not shown ahead (the select has no Archived); those rows wait.
+3. **One page build**: the action's `refreshDivisions()` sends the refreshed page in its answer; the bar no longer asks for a second one.
+
+**Alternatives.** Running the saves in parallel: still one round trip each, and a half-done change on a refusal. A new set-based update: it would restate `save_offering`'s checks.
+
+**Consequences.** A bulk change that one product refuses now changes nothing (before, the ones before it stayed changed). Timed on the dev server: five products show their new status 72ms after the click and are saved 190ms after it.
+
+**Tests.** pgTAP `69_bulk_offering_status` (11: who may, two products in one call, the same id once, one refusal refuses all, unknown status, no ids, bad ids, other keys, each product audited, the product named in the detail). e2e `admin-products-bulk` (the shown status with a row changed by hand) and `admin` pass.
+
+## ADR-128 — Asset labels on Avery sheets, and room checks with the phone's camera
+
+**Status: Accepted (owner, 2026-12-24: "start facilities A3 labels and room checks"; chose Avery sheets, the asset's name and the business on each label, and a WebAssembly reader for iPhone).** Builds stage A3 of ADR-108. Migration 0136 (written as 0134 and renamed because 0135 was applied first; 0134 stays unused, and the 0104 that ADR-108 reserved went to other work); pgTAP 66.
+
+**Context.** The register (ADR-108) knows where each asset should be, but checking a room against it meant reading tags by hand. ADR-108 planned QR labels and room checks.
+
+**Decision.**
+1. **Labels.** `/assets/labels` prints labels for one asset (`?id=`: Print label in the asset's ⋮ menu) or for the register as filtered (Labels in the Assets header; up to 600). Sheets: Avery 5160 (30 a sheet, 2⅝ × 1 in) and Avery 5163 (10 a sheet, 4 × 2 in), laid out in inches for printing at 100%. Start at label uses a sheet already begun; One per piece gives each piece of a group its own label. A label holds a QR code (error correction M, one SVG path drawn with `uqr`), the name, the tag and "Makola · <location>": no price, serial number or person. Retired assets get none. Label rolls (ADR-108 item 11) are not built, because the owner chose sheets.
+2. **A label's link** is the Admin origin from `getAppOrigin` plus `/a/<tag>` (`/a/A-0042`). Any phone camera opens it; `/a/[tag]` finds the asset with `api.find_asset` and opens its page for someone signed in who may see it. Anyone else gets the sign-in page or Not found. The register's search already accepted a scanned link (ADR-108).
+3. **A room check** (Facilities → Room checks, `/assets/checks`) checks one place. Starting one snapshots the place's assets that are not retired, each expected at its quantity. If the place already has an open check, the person joins it: there is one open check per place (a unique index). A switched-off place cannot start one. Anyone with `assets.check` at the location may scan; `assets.view` may look.
+4. **Each scan counts one piece.** A scanned label or a typed tag adds one piece to its line. A group of ten chairs sharing one label is either scanned ten times or counted with the stepper (All here). A single asset can be ticked by hand.
+   - The label of an asset the register lists elsewhere counts as extra ("belongs in Walk-in").
+   - A label no asset has, or a retired asset's, is kept as unknown.
+   - An asset at another location that the person cannot see is also treated as unknown, so a scan reveals nothing about it.
+5. **A scan counts once.** The browser makes a key for each scan and resends it unchanged after a lost connection. `api.scan_asset_check` returns the first answer for a key it has already seen, even after the check has ended. The camera counts a label when it comes into view, and again only after it has been out of view for 1.5 s.
+6. **Moving in.** From the check, something extra can be moved into the place (`api.move_into_asset_check`, `assets.move`). It calls `api.move_asset` with the check's id, the pieces found (a group found only in part splits) and the note "Found in the room check of <place>".
+7. **Finish or give up.** A finished check lists what is missing (not every piece found) and what is extra. Each asset's history then shows seen, missing or elsewhere (`api.asset_history`, since 0097). A check given up counts nowhere. Starting, finishing and giving up are audited (`asset.check_started`, `asset.check_finished`, `asset.check_given_up`).
+8. **The camera.** The back camera is read a few times a second. The reader is the browser's own `BarcodeDetector` where it reads QR codes, otherwise `zxing-wasm` 3.1.9 (MIT, ZXing built for WebAssembly), loaded only when the camera starts. Its `.wasm` file is served from `/media/vendor/zxing-wasm/<version>/`, never from a CDN: `pnpm vendor:zxing` copies it, and a unit test checks its sha256. Admin's Permissions-Policy already allowed the camera (ADR-112).
+9. **CSP.** WebAssembly needs `'wasm-unsafe-eval'` in `script-src`. It is added on staff hosts for the room-check page (`/assets/checks/<id>`) only. It lets the page compile WebAssembly, not run JavaScript `eval`. A policy stays with the page first loaded, so every link that opens a check loads the page in full.
+
+**Alternatives.**
+- Label rolls on a label printer: the shop has no such printer.
+- A label with only the tag: a phone camera could not open it.
+- The reader from a CDN: one more origin in the CSP, and a file that could change under us.
+- WebAssembly allowed on all of Admin: wider than needed.
+- One scan counting a whole group: a check could not tell 3 chairs from 10.
+
+**Consequences.** Labels line up only when printed at 100% (actual size), which the page says. On iPhone the reader is the WebAssembly one (about 1 MB, loaded once). A check open on two phones refreshes every 4 seconds. A place or asset that a room check has listed can no longer be deleted (ADR-129).
+
+**Tests.**
+- pgTAP `66_room_checks` (46): who may start, join, scan and end a check; the snapshot leaves out retired assets; a second start joins the open check; a scan sent twice counts once and still answers after the end; unknown labels, retired assets and another location's assets; counting a group; moving in, with a split; history after finishing; giving up.
+- Vitest `asset-checks.test.ts` and `asset-check-reader.test.ts`: what a scan says, which camera frames count, the label layout on both sheets, scan keys, and the vendored file's hash. `csp.test.ts`: WebAssembly only on a room check, and only on staff hosts.
+- e2e `room-checks`: the labels page and its print copy; a label's link; a check that counts typed labels, says what belongs elsewhere and moves it in; the fake camera reading a printed label once with the WebAssembly reader; a finished check with what is missing. `assets` passes too. Passed 2026-12-24.
+- Not tested here: an iPhone (R-137).
+
+## ADR-129 — Assets, places, asset categories, plans, catalogue categories and option groups made by mistake can be deleted
+
+**Status: Accepted (owner, 2026-12-24: "now i can delete suppliers safely. what about devices, assets and other items? especially when mistakenlly created?"; chose all four: assets; places and asset categories; maintenance plans; catalogue categories and option groups).**
+
+**Context.** ADR-126 let a supplier nobody used be deleted. The other things people add by hand could only be switched off, archived or retired, so one added by mistake (a typo, a duplicate) stayed in every list and filter for good. Devices already had Delete while never paired (ADR-059); a paired one is revoked.
+
+**Decision.**
+1. **Delete while nothing uses it.** Each has a security-definer function (0135) that deletes it only while nothing points at it, and otherwise refuses with `MAKOLA_IN_USE` and a sentence saying what uses it and what to do instead:
+   - `api.delete_asset({id, version})` (`assets.retire`): not retired, never split, never moved, no service records, papers or photos, never listed by a room check (rule from the room-checks work, ADR-128). Its plans go with it. Audited `asset.deleted`.
+   - `api.delete_maintenance_plan({id})` (`assets.edit`): no service logged under it. Audited `asset.plan_deleted`.
+   - `api.delete_place({id})` (`assets.edit` at its location): no asset in it now or ever (moves), and no room check done there. Audited `place.deleted`.
+   - `api.delete_asset_category({id})` (an assets editor somewhere): no asset, retired ones too. Audited `asset_category.deleted`.
+   - `api.delete_category(id)` (`catalogue.archive`): no products, archived ones too, no categories under it, no promotion naming it. Audited `catalogue.category_deleted`.
+   - `api.delete_modifier_group(id)` (`catalogue.archive`): no product offers it and no order chose it or its options; its options go with it. Audited `catalogue.option_group_deleted`.
+2. **The no-delete triggers stay.** A plain `delete` is still refused. `private.reject_unchecked_delete(kind, id column)` lets through only the row the function names in the transaction-local `makola.delete_checked` (`asset:<id>`, and so on), as `makola.delete_supplier` does for suppliers. `asset_moves` stays append-only; only an asset's first move (its "added" row) goes with it.
+3. **In Admin**, each is a second step in what is already open, never a dialog over a panel: the place, asset category and plan panels have a red-text **Delete** that swaps the panel to a short note and **Delete place / category / plan**; the asset's ⋮ menu has **Delete…** (not for retired ones) with its own panel, after which the list opens with "The asset was deleted."; the Categories and Options & extras ⋮ menus have **Delete…** beside Archive…, confirmed like it. A refusal shows the database's sentence in the panel or the pop-up.
+
+**Alternatives.** Deleting with everything that hangs on it: history and orders would lose their names. A hidden flag: switched off, archived and retired already hide. Deleting a moved or serviced asset after a second confirmation: the audit trail of money and repairs is why the register exists.
+
+**Consequences.** Only what was never used can go, so a mistake noticed late is switched off, archived or retired as before.
+
+**Tests.** pgTAP `70_delete_unused_items` (28: each kind deleted while unused; kept when moved or serviced (asset), with services (plan), holding or once holding assets (place), used by assets (asset category), with products (category), on a product (option group); staff refused; an old version refused; plans, options and the added row go with their owner; each deletion audited; a plain delete of an asset, a move or a place still refused, and the way through passes only the row it names). The other refusals (papers, splits, room checks, promotions, child categories, order choices) are in the functions and not yet covered by a test. e2e `admin-assets` deletes a place, an asset category, a plan and an asset added by mistake and is refused for the place and the asset in use; `admin` (`admin-products`) deletes an option group and a category and is refused for Sides, which has products. Passed 2026-12-24.
+
+## ADR-130 — Guest orders go only through the server, with limits per address and per location
+
+**Status: Accepted (owner, 2026-12-24: "fix the guest order issue from the report", Finding 1 of `docs/security/PENTEST_REPORT.md`; closes R-66).**
+
+**Context.** Guests placed orders with the publishable key: `api.place_order` was granted to `anon`, so a script could skip the checkout's Turnstile check. The only limit was 0051's eight online orders an hour per customer, email or phone, and a script that changes them each time passes it. Every order prints tickets, holds stock and takes one of the location's daily order numbers (about 44,000, `private.daily_number`), so a script could also use them up and stop all ordering, the till included, until the next day.
+
+**Decision.**
+1. **`anon` can no longer call `api.place_order`** (0137). Signed-in customers and staff still call it with their own session and its limits (0051).
+2. **Guests go through `api.place_guest_order(p, p_client_hash)`**, granted to `service_role` only. The checkout calls it through `placeGuestOrder` in `packages/database/src/admin.ts`, after Turnstile passes, with `clientIpHash()` (null when the host gives no address). It refuses a signed-in caller and anything but an online order, then runs `api.place_order` unchanged, so every price, availability and contact check stays where it was.
+3. **Two limits no change of contact details gets around**, in `private.order_limits`: 10 guest orders an hour from one address (`guest_per_address_per_hour`) and 40 guest orders in 10 minutes at one location (`guest_per_location_per_10_minutes`, a ceiling even for many addresses; at most 5,760 a day, far under the numbering limit). Signed-in customers and the till are not counted. Each guest order is noted in `private.guest_orders` (order, location, address hash; kept two days). The limits are counted after the order is placed, in the same transaction, so a refused order rolls back with everything it made; a retried request (same idempotency key) returns the same order and is counted once.
+4. **The checkout explains a refusal**: "Guest checkout is very busy right now…" for the location ceiling, and the existing "several orders in the last hour" message for an address.
+
+**Alternatives.** Turnstile in the database: it cannot call Cloudflare. A per-address limit without moving the call: every guest reached the database from the app server's address, so it could not be told apart. Counting before placing the order: the location is known only once the order is resolved, and a count after a rolled-back insert is the same.
+
+**Consequences.**
+- The per-address limit is only as good as the address the host reports. `clientIpHash()` reads the first `X-Forwarded-For` value (Finding 2 of the report, still open); where a client can set it, the location ceiling still holds.
+- The secret key now places guest orders, so `placeGuestOrder` is one more named operation that must be called only after the checkout's own checks.
+- A busy hour of real guests above 40 in 10 minutes at one location would be refused; raise the column if that happens (signed-in customers are unaffected).
+- e2e: `resetThrottling()` clears `private.guest_orders`, because every local run orders from one address.
+
+**Tests.** pgTAP `71_guest_orders_server_only` (20: grants; a direct anon order refused; the server places a guest order and notes it; bad address, non-online, non-object and signed-in callers refused; a retry is one order counted once; the per-address limit, its rollback, another address and no address; the location ceiling; a signed-in customer still orders). pgTAP 05, 08, 15, 18, 25, 26, 28, 29 and 36 now place guest orders through the server, and 25's grant lists name the change; the whole suite passes (67 files, 2,529 tests). e2e `kitchen-checkout`, `joint-checkout`, `store-site` and `admin-customers` pass (36). Live: the publishable key gets "permission denied" for both functions. Passed 2026-12-24.

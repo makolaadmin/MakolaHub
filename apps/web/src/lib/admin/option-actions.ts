@@ -36,13 +36,18 @@ function friendly(message: string): string {
   const detail = rest.join(": ");
   switch (code) {
     case "MAKOLA_FORBIDDEN":
-      return detail.includes("catalogue.price")
-        ? "Extra prices need a manager signed in with two-step verification."
+      if (detail.includes("catalogue.price"))
+        return "Extra prices need a manager signed in with two-step verification.";
+      return detail.includes("catalogue.archive")
+        ? "Archiving and deleting need a manager signed in with two-step verification."
         : "You don't have permission to do that.";
     case "MAKOLA_INVALID_INPUT":
       return detail ? detail.charAt(0).toUpperCase() + detail.slice(1) + "." : "Check the group.";
     case "MAKOLA_NOT_FOUND":
       return "This group no longer exists.";
+    case "MAKOLA_IN_USE":
+      // The database says what still uses it and what to do instead (ADR-129).
+      return detail ? detail.charAt(0).toUpperCase() + detail.slice(1) + "." : "It is in use.";
     default:
       return "Something went wrong. Please try again.";
   }
@@ -98,6 +103,18 @@ export async function archiveOptionGroup(groupId: string): Promise<OptionActionR
   const { context } = await requireWorkspace("admin.kitchen");
   try {
     await rpc(context.client, "archive_modifier_group", { p_group_id: groupId });
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: friendly(error instanceof Error ? error.message : "") };
+  }
+}
+
+/** Delete a group made by mistake (ADR-129): only one no product offers and no order chose. */
+export async function deleteOptionGroup(groupId: string): Promise<OptionActionResult> {
+  const { context } = await requireWorkspace("admin.kitchen");
+  try {
+    await rpc(context.client, "delete_modifier_group", { p_group_id: groupId });
     refresh();
     return { ok: true };
   } catch (error) {

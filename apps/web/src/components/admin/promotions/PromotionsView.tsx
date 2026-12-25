@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { BadgePercent, Eye, GalleryHorizontal, MoreVertical, Plus, TicketPercent } from "lucide-react";
 import { Badge, Button, ConfirmDialog, Menu, type MenuEntry } from "@makola/ui";
@@ -26,15 +26,16 @@ import adminStyles from "../admin.module.css";
 import { BannerPanel, CodePanel, OfferPanel } from "./PromotionPanels";
 import styles from "./promotions.module.css";
 import { Pager } from "../Pager";
+import { ViewTiles } from "../ViewTiles";
 import { usePages } from "../usePages";
 
 export type PromotionTab = "offers" | "codes" | "banners";
 type Kind = "offer" | "code" | "banner";
 
-const TABS: ReadonlyArray<{ key: PromotionTab; label: string; noun: string; kind: Kind }> = [
-  { key: "offers", label: "Offers", noun: "offer", kind: "offer" },
-  { key: "codes", label: "Promo codes", noun: "code", kind: "code" },
-  { key: "banners", label: "Banners", noun: "banner", kind: "banner" },
+const TABS: ReadonlyArray<{ key: PromotionTab; label: string; noun: string; kind: Kind; icon: ReactNode }> = [
+  { key: "offers", label: "Offers", noun: "offer", kind: "offer", icon: <BadgePercent /> },
+  { key: "codes", label: "Promo codes", noun: "code", kind: "code", icon: <TicketPercent /> },
+  { key: "banners", label: "Banners", noun: "banner", kind: "banner", icon: <GalleryHorizontal /> },
 ];
 
 /** What the side panel has open; `side` is the division it belongs to, null for a new one. */
@@ -44,7 +45,8 @@ type Editing =
   | { kind: "banner"; item: Banner | null; side: PromotionSide | null };
 
 /**
- * Promotions (M3.5, ADR-079, owner request: clean and clear). Three tabs in one card:
+ * Promotions (M3.5, ADR-079, owner request: clean and clear). Three lists, chosen with the
+ * view tiles above the card (ADR-118; owner, 2026-12-24: "our new design"):
  * offers (automatic, on the menu), promo codes (typed at checkout or the till) and
  * banners (up to three in each division). The Kitchen's and the Store's are one list, the
  * Kitchen's first; whose a new one is, is chosen when it is made (ADR-093). Each row has an on/off switch with its state, and a menu;
@@ -69,7 +71,6 @@ export function PromotionsView({
   // A switch moves at once; the server's value returns with the refresh.
   const [switched, setSwitched] = useState<Record<string, boolean>>({});
   const [pending, start] = useTransition();
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const both = sides.length > 1;
   const manageable = sides.filter((s) => s.promotions.canManage);
   const canManage = manageable.length > 0;
@@ -86,15 +87,6 @@ export function PromotionsView({
   const chooseTab = (next: PromotionTab) => {
     setTab(next);
     window.history.replaceState(null, "", next === "offers" ? "?" : `?tab=${next}`);
-  };
-  const moveTab = (event: KeyboardEvent<HTMLDivElement>) => {
-    const index = TABS.findIndex((t) => t.key === tab);
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
-    event.preventDefault();
-    const next = (index + step + TABS.length) % TABS.length;
-    chooseTab(TABS[next]!.key);
-    tabRefs.current[next]?.focus();
   };
 
   const toggle = (kind: Kind, id: string, on: boolean) => {
@@ -202,32 +194,15 @@ export function PromotionsView({
         )}
       </header>
 
-      <section className={adminStyles.productsCard} aria-label="Promotions">
-        <div className={styles.tabBar}>
-          <div role="tablist" aria-label="Promotions" className={styles.tabs} onKeyDown={moveTab}>
-            {TABS.map((t, i) => (
-              <button
-                key={t.key}
-                ref={(el) => {
-                  tabRefs.current[i] = el;
-                }}
-                type="button"
-                role="tab"
-                id={`promo-tab-${t.key}`}
-                aria-selected={t.key === tab}
-                aria-controls="promo-panel"
-                tabIndex={t.key === tab ? 0 : -1}
-                className={styles.tab}
-                onClick={() => chooseTab(t.key)}
-              >
-                {t.label}
-                <span className={styles.tabCount}>{counts[t.key]}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+      <ViewTiles
+        label="Show"
+        tiles={TABS.map((t) => ({ value: t.key, label: t.label, icon: t.icon, count: counts[t.key] }))}
+        value={tab}
+        onChange={chooseTab}
+      />
 
-        <div id="promo-panel" className={styles.panel} role="tabpanel" aria-labelledby={`promo-tab-${tab}`}>
+      <section className={adminStyles.productsCard} aria-label="Promotions">
+        <div id="promo-panel" className={styles.panel}>
           {tab === "offers" ? (
             rows.offers.length === 0 ? (
               <EmptyList icon={<BadgePercent />}>No offers yet</EmptyList>

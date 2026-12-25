@@ -6,88 +6,15 @@
   min-height: 40px;
 }
 
-/* A long list in one tab and a short one in the next: the page's scrollbar comes and
+/* A long list in one view and a short one in the next: the page's scrollbar comes and
    goes without moving anything. */
-:root:has(.tabBar) {
+:root:has(.panel) {
   scrollbar-gutter: stable;
 }
 
 /* The strip kept for the scrollbar continues the grey page; under it, the white top bar. */
-body:has(.tabBar) {
+body:has(.panel) {
   background: linear-gradient(var(--a-bg) 64px, var(--a-subtle) 64px) fixed var(--a-subtle);
-}
-
-/* Tabs */
-.tabBar {
-  display: flex;
-  align-items: center;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--a-border);
-}
-
-.tabs {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.tab {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  height: 48px;
-  padding: 0 12px;
-  border: 0;
-  background: none;
-  color: var(--a-muted);
-  font: 600 14px/20px var(--ui-font);
-  cursor: pointer;
-}
-
-.tab:hover {
-  color: var(--a-text);
-}
-
-.tab[aria-selected="true"] {
-  color: var(--a-text);
-}
-
-.tab[aria-selected="true"]::after {
-  position: absolute;
-  right: 12px;
-  bottom: -1px;
-  left: 12px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--a-text);
-  content: "";
-}
-
-.tab:focus-visible {
-  border-radius: 8px;
-  outline: 2px solid var(--a-text);
-  outline-offset: -4px;
-}
-
-.tabCount {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--a-chip);
-  color: var(--a-muted);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Phones: the three tabs fit without sliding. */
-@media (width <= 480px) {
-  .tabCount {
-    display: none;
-  }
 }
 
 /* The same width for "New offer", "New code" and "New banner". */

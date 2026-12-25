@@ -6,7 +6,7 @@ import { ImageRejected, processProductImage } from "./image";
 
 /**
  * Category writes (ADR-068). The database checks the permissions (catalogue.edit;
- * catalogue.archive to archive) and every value.
+ * catalogue.archive to archive or delete) and every value.
  */
 
 export interface CategoryActionResult {
@@ -22,12 +22,15 @@ function friendly(message: string): string {
   switch (code) {
     case "MAKOLA_FORBIDDEN":
       return detail.includes("catalogue.archive")
-        ? "Archiving needs a manager signed in with two-step verification."
+        ? "Archiving and deleting need a manager signed in with two-step verification."
         : "You don't have permission to do that.";
     case "MAKOLA_INVALID_INPUT":
       return detail ? detail.charAt(0).toUpperCase() + detail.slice(1) + "." : "Check the category.";
     case "MAKOLA_NOT_FOUND":
       return "This category no longer exists.";
+    case "MAKOLA_IN_USE":
+      // The database says what still uses it and what to do instead (ADR-129).
+      return detail ? detail.charAt(0).toUpperCase() + detail.slice(1) + "." : "It is in use.";
     default:
       return "Something went wrong. Please try again.";
   }
@@ -70,6 +73,11 @@ export async function reorderCategories(division: string, ids: readonly string[]
 
 export async function archiveCategory(division: string, id: string): Promise<CategoryActionResult> {
   return run(division, "archive_category", () => ({ p_category_id: id }));
+}
+
+/** Delete a category made by mistake (ADR-129): only one nothing has ever used. */
+export async function deleteCategory(division: string, id: string): Promise<CategoryActionResult> {
+  return run(division, "delete_category", () => ({ p_category_id: id }));
 }
 
 /**

@@ -45,6 +45,8 @@ interface Props {
   readonly locked: boolean;
   readonly notice: string | null;
   readonly orders: { readonly view: OrdersView; readonly focus: string | null; readonly opened: number } | null;
+  /** How many orders wait for money, as on the Orders button. */
+  readonly unpaid: number;
   /** True while a payment is on its way: the sale must not change. */
   readonly sending: RefObject<boolean>;
   readonly slots: readonly string[] | null;
@@ -91,6 +93,7 @@ export function PosCheckout({
   locked,
   notice,
   orders,
+  unpaid,
   sending,
   slots,
   openNow,
@@ -304,6 +307,7 @@ export function PosCheckout({
             live={live}
             view={orders.view}
             focusId={orders.focus}
+            unpaid={unpaid}
             onView={(view) => onOrders(view)}
             onClose={() => {
               onOrders(null);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { sql } from "./auth-helpers";
+import { resetThrottling, sql } from "./auth-helpers";
 import { IS_LOCAL, origin } from "./env";
 import { expectInCart } from "./cart-helpers";
 
@@ -74,6 +74,11 @@ const facts = async (ref: string) =>
       [ref],
     )
   ).rows[0];
+
+// Guest orders from this machine count against one address's limit (ADR-130); start each run afresh.
+test.beforeAll(async () => {
+  if (IS_LOCAL) await resetThrottling();
+});
 
 test("dishes and groceries make one order, one payment and two parts", async ({ page }) => {
   await add(page, "kitchen", "drinks", "Drinks", "Chilled Sobolo", 1);

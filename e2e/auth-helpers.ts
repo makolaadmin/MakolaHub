@@ -69,6 +69,8 @@ export async function openAllDay(outletIds: readonly string[]): Promise<() => Pr
 export async function resetThrottling(): Promise<void> {
   await sql("delete from private.login_attempts");
   await sql("delete from private.customer_auth_attempts");
+  // Every local run orders as a guest from one address: its limit (ADR-130) starts afresh.
+  await sql("delete from private.guest_orders");
 }
 
 export async function signInStaff(page: Page, host: "admin" | "pos", username: string, next?: string) {

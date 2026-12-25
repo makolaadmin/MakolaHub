@@ -1,30 +1,33 @@
 import { Badge, type BadgeTone } from "@makola/ui";
 import type { PaymentStatus, PosOrderGroup } from "@/lib/pos/types";
 
-/** "Kitchen · Preparing", "Store · Handed over" (UI_UX §3.7, FR-P-12). Text, never colour alone. */
-export function groupStatus(group: PosOrderGroup): { label: string; tone: BadgeTone } {
-  const division = group.division_code === "kitchen" ? "Kitchen" : "Store";
+/** Where one division's part of an order is, in a word or two. Text, never colour alone. */
+export function groupState(group: PosOrderGroup): { word: string; tone: BadgeTone } {
   switch (group.status) {
     case "held":
-      return { label: `${division} · Scheduled`, tone: "info" };
+      return { word: "Scheduled", tone: "warn" };
     case "pending":
-      return { label: `${division} · New`, tone: "warn" };
+      return { word: "New", tone: "warn" };
     case "accepted":
-      return { label: `${division} · Accepted`, tone: "info" };
+      return { word: "Accepted", tone: "info" };
     case "preparing":
-      return { label: `${division} · Preparing`, tone: "info" };
+      return { word: "Preparing", tone: "info" };
     case "ready":
-      return { label: `${division} · Ready`, tone: "good" };
+      return { word: "Ready", tone: "good" };
     case "out_for_delivery":
-      return { label: `${division} · Out for delivery`, tone: "info" };
+      return { word: "Out for delivery", tone: "info" };
     case "completed":
-      return {
-        label: `${division} · ${group.method === "counter_handover" ? "Handed over" : "Picked up"}`,
-        tone: "neutral",
-      };
+      return { word: group.method === "counter_handover" ? "Handed over" : "Picked up", tone: "neutral" };
     case "cancelled":
-      return { label: `${division} · Cancelled`, tone: "bad" };
+      return { word: "Cancelled", tone: "bad" };
   }
+}
+
+/** "Kitchen · Preparing", "Store · Handed over" (UI_UX §3.7, FR-P-12), on the sent card. */
+export function groupStatus(group: PosOrderGroup): { label: string; tone: BadgeTone } {
+  const { word, tone } = groupState(group);
+  const division = group.division_code === "kitchen" ? "Kitchen" : "Store";
+  return { label: `${division} · ${word}`, tone: group.status === "held" ? "info" : tone };
 }
 
 export function GroupChip({ group }: { group: PosOrderGroup }) {

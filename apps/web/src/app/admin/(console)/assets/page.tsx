@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { forbidden } from "next/navigation";
 import { Notice } from "@makola/ui";
+import { FlashOnce } from "@/components/admin/AdminFlash";
 import { AdminShell } from "@/components/admin/AdminShell";
 import styles from "@/components/admin/admin.module.css";
 import { AssetsView } from "@/components/admin/assets/AssetsView";
@@ -35,6 +36,8 @@ export default async function AssetsPage({
   return (
     <AdminShell context={context} canvas>
       <div className={styles.productsPage}>
+        {/* An asset's page returns here after deleting it (ADR-129). */}
+        {params.deleted === "1" ? <FlashOnce message="The asset was deleted." /> : null}
         {setup.ok && list.ok ? (
           <AssetsView setup={setup.value} list={list.value} query={query} />
         ) : (

@@ -4,6 +4,11 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(77);
 
+-- Guests order through the server's key since 0137 (ADR-130): this stands in for the server.
+create function pg_temp.guest_order(p jsonb, p_client_hash text default null) returns jsonb
+language sql security definer as $guest$ select api.place_guest_order(p, p_client_hash) $guest$;
+grant execute on function pg_temp.guest_order(jsonb, text) to anon, authenticated;
+
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
 $$;
@@ -192,7 +197,7 @@ select is((select q ->> 'discount_cents' || '/' || (q ->> 'tax_cents') || '/' ||
 select is((select q #>> '{lines,0,offer_label}' || ' ' || (q #>> '{lines,0,line_discount_cents}') from t_q1),
           'Grill night 440', 'quote: each line names its offer');
 select is((select q #>> '{savings,offers_cents}' from t_q1), '620', 'quote: savings totals the offers');
-create temp table t_o1 as select api.place_order(pg_temp.cart(jsonb_build_array(
+create temp table t_o1 as select pg_temp.guest_order(pg_temp.cart(jsonb_build_array(
   pg_temp.ln('d0008', 'c0071', 2), pg_temp.ln('d0002', 'c0021', 1), pg_temp.ln('d0006', 'c0051', 1)),
   pg_temp.guest('g0@test.invalid') || jsonb_build_object('expected_total_cents', 3277))) as r;
 reset role;
@@ -270,15 +275,15 @@ select throws_like($$select api.quote_cart(pg_temp.cart(pg_temp.coconut(3), '{"c
                    '%MAKOLA_CODE_REJECTED%not both%', 'a code and points cannot be used together');
 
 -- Allocation: 2 Coconut Rice (25.98) and Fried Rice (12.99) with 5.00 off → 3.33 and 1.67.
-create temp table t_o2 as select api.place_order(pg_temp.cart(jsonb_build_array(
+create temp table t_o2 as select pg_temp.guest_order(pg_temp.cart(jsonb_build_array(
   pg_temp.ln('d0006', 'c0051', 2), pg_temp.ln('d0005', 'c0041', 1)),
   pg_temp.guest('g1@test.invalid') || '{"coupon_code":"SAVE5"}')) as r;
-select throws_like($$select api.place_order(pg_temp.cart(pg_temp.coconut(3),
+select throws_like($$select pg_temp.guest_order(pg_temp.cart(pg_temp.coconut(3),
                        pg_temp.guest('G1@test.invalid') || '{"coupon_code":"SAVE5"}'))$$,
                    '%MAKOLA_CODE_REJECTED%already used%', 'one use per customer (matched by email)');
-create temp table t_o3 as select api.place_order(pg_temp.cart(pg_temp.coconut(3),
+create temp table t_o3 as select pg_temp.guest_order(pg_temp.cart(pg_temp.coconut(3),
   pg_temp.guest('g2@test.invalid') || '{"coupon_code":"SAVE5"}')) as r;
-select throws_like($$select api.place_order(pg_temp.cart(pg_temp.coconut(3),
+select throws_like($$select pg_temp.guest_order(pg_temp.cart(pg_temp.coconut(3),
                        pg_temp.guest('g3@test.invalid') || '{"coupon_code":"SAVE5"}'))$$,
                    '%MAKOLA_CODE_REJECTED%used up%', 'two uses in all');
 reset role;

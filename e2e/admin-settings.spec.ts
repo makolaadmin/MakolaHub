@@ -494,7 +494,7 @@ test("sales tax: the admin changes a rate, sees it and changes it back", async (
 
       // A new rate, confirmed: the row shows it and the old rate stays on record.
       await row.getByRole("button", { name: "Edit Prepared food" }).click();
-      const dialog = admin.getByRole("dialog", { name: "Sales tax: Prepared food" });
+      const dialog = admin.getByRole("dialog", { name: "Prepared food" });
       await dialog.getByLabel("Rate (%)").fill("abc");
       await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
       await dialog.getByLabel("Rate (%)").fill(percent(next));
@@ -548,17 +548,14 @@ test("sales tax: the admin changes a rate, sees it and changes it back", async (
       await expect(added).toContainText("8.25%");
       await expect(added).toContainText("0 products");
       await added.getByRole("button", { name: "Edit e2e Soft drinks" }).click();
-      const edit = admin.getByRole("dialog", { name: "Sales tax: e2e Soft drinks" });
+      const edit = admin.getByRole("dialog", { name: "e2e Soft drinks" });
       await edit.getByLabel("Name").fill("e2e Candy and soda");
       await edit.getByRole("button", { name: "Save" }).click();
       await expect(edit).toBeHidden();
       const renamed = card.getByRole("listitem").filter({ hasText: "e2e Candy and soda" });
       await expect(renamed).toBeVisible();
       await renamed.getByRole("button", { name: "Edit e2e Candy and soda" }).click();
-      await admin
-        .getByRole("dialog", { name: "Sales tax: e2e Candy and soda" })
-        .getByRole("button", { name: "Delete" })
-        .click();
+      await admin.getByRole("dialog", { name: "e2e Candy and soda" }).getByRole("button", { name: "Delete" }).click();
       const remove = admin.getByRole("dialog", { name: "Delete e2e Candy and soda?" });
       await remove.getByRole("button", { name: "Delete category" }).click();
       await expect(remove).toBeHidden();

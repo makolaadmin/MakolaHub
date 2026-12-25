@@ -4,6 +4,11 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(14);
 
+-- Guests order through the server's key since 0137 (ADR-130): this stands in for the server.
+create function pg_temp.guest_order(p jsonb, p_client_hash text default null) returns jsonb
+language sql security definer as $guest$ select api.place_guest_order(p, p_client_hash) $guest$;
+grant execute on function pg_temp.guest_order(jsonb, text) to anon, authenticated;
+
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
 $$;
@@ -52,18 +57,18 @@ select is((select (q ->> 'total_cents')::bigint from t_quote),
           'the parts add up to the total');
 
 create temp table t_order as
-select api.place_order(pg_temp.cart('landing', (select lines from t_lines), (select at from t_slot))
+select pg_temp.guest_order(pg_temp.cart('landing', (select lines from t_lines), (select at from t_slot))
                        || jsonb_build_object('expected_total_cents', (select q -> 'total_cents' from t_quote))) as r;
 create temp table t_seen as select api.get_order_by_token((select r ->> 'public_token' from t_order)) as v;
 select is((select array_agg(g ->> 'division_code' order by g ->> 'division_code')
            from t_seen, jsonb_array_elements(v -> 'groups') g), array['kitchen', 'store'], 'the customer sees both parts');
 select is((select v ->> 'can_cancel' from t_seen), 'true', 'and can cancel the whole order');
-select throws_like($$ select api.place_order(pg_temp.cart('admin', (select lines from t_lines), (select at from t_slot))) $$,
+select throws_like($$ select pg_temp.guest_order(pg_temp.cart('admin', (select lines from t_lines), (select at from t_slot))) $$,
                    '%origin_app must be landing, kitchen or store%', 'an online order names a customer site');
 select throws_like(format($$ select api.quote_cart(pg_temp.cart('landing', %L, (select at from t_slot))) $$,
                           jsonb_build_array(pg_temp.line('d2', 'goat-meat', 1))),
                    'MAKOLA_%', 'an item sold by weight cannot be ordered online');
-select lives_ok($$ select api.place_order(pg_temp.cart('landing', jsonb_build_array(pg_temp.line('d2', 'chin-chin', 1)),
+select lives_ok($$ select pg_temp.guest_order(pg_temp.cart('landing', jsonb_build_array(pg_temp.line('d2', 'chin-chin', 1)),
                                                         (select at from t_slot))) $$, 'groceries alone are an order too');
 reset role;
 

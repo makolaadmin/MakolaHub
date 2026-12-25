@@ -36,6 +36,7 @@
     "db:concurrency": "node scripts/db-concurrency.mjs",
     "load:rate-limits": "node scripts/load-rate-limits.mjs",
     "db:clean-test": "node scripts/db-clean-test-data.mjs",
+    "vendor:zxing": "node scripts/vendor-zxing.mjs",
     "check": "pnpm check:independence && pnpm check:secrets && pnpm format:check && pnpm typecheck && pnpm lint && pnpm lint:css && pnpm test",
     "test:ui": "playwright test --project=ui",
     "test:auth": "playwright test --project=auth",

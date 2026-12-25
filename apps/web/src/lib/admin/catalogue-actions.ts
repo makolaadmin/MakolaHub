@@ -407,17 +407,20 @@ export async function setProductStatus(offeringId: string, status: OfferingStatu
   return {};
 }
 
-/** Bulk bar: the same status change for every selected product, one at a time. */
+/**
+ * Bulk bar: the same status for every selected product, in one database call (ADR-127): all of
+ * them change or none does, and a refusal names the product. The refreshed page comes back in
+ * this action's answer (refreshDivisions), so the table needs no second refresh.
+ */
 export async function setProductsStatus(offeringIds: string[], status: OfferingStatus): Promise<QuickActionResult> {
+  const ids = [...new Set(Array.isArray(offeringIds) ? offeringIds : [])].filter((id) => UUID.test(id)).slice(0, 200);
+  if (ids.length === 0) return { error: "Choose the products again." };
   const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
-  try {
-    for (const id of offeringIds.slice(0, 200)) {
-      await rpc(context.client, "save_offering", { p: { id, status } });
-    }
-  } catch (error) {
-    return { error: friendly(error instanceof Error ? error.message : "") };
-  } finally {
-    refreshDivisions();
+  const { error } = await context.client.rpc("set_offerings_status", { p: { ids, status } });
+  refreshDivisions();
+  if (error) {
+    const why = friendly(error.message);
+    return { error: error.details ? `${error.details}: ${why}` : why };
   }
   return {};
 }
