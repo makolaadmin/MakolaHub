@@ -14,6 +14,7 @@ import {
 } from "./finance";
 import { financeLock } from "./finance-lock-server";
 import { transactionsParams } from "./finance-server";
+import { auditExport, EXPORT_NOT_RECORDED } from "./export-audit";
 
 /**
  * Finance writes (ADR-113). The database checks finance.manage (the admin, with the
@@ -354,5 +355,10 @@ export async function exportTransactions(
   });
   if (error) return refusal(error.message);
   const result = toTransactions(data);
+  const asked = clean(query);
+  const filters = Object.fromEntries(Object.entries(asked).filter(([, v]) => typeof v === "string"));
+  if (!(await auditExport(supabase, "transactions", result.transactions.length, filters))) {
+    return { ok: false, error: EXPORT_NOT_RECORDED };
+  }
   return { ok: true, rows: result.transactions, truncated: result.truncated };
 }

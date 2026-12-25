@@ -228,7 +228,7 @@ test.describe("customer email links (SECURITY §7.4)", () => {
     await page.getByLabel("First name").fill("Kojo");
     await page.getByLabel("Last name").fill("Reset");
     await page.getByLabel("Email").fill(email);
-    await page.getByLabel("Password").fill("customer-pass-1");
+    await page.getByRole("textbox", { name: "Password" }).fill("customer-pass-1");
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page).toHaveURL(`${origin("store")}/account`);
     await page.getByRole("button", { name: "Sign out" }).click();
@@ -247,7 +247,7 @@ test.describe("customer email links (SECURITY §7.4)", () => {
     await page.goto(link);
     await page.getByRole("button", { name: "Continue to choose a new password" }).click();
     await expect(page).toHaveURL(`${origin("store")}/account/password`);
-    await page.getByLabel("New password").fill("customer-pass-2");
+    await page.getByRole("textbox", { name: "New password" }).fill("customer-pass-2");
     await page.getByRole("button", { name: "Save password" }).click();
     await expect(page.getByText("Your password has been changed.")).toBeVisible();
 
@@ -275,7 +275,7 @@ test.describe("customer sign-out", () => {
     await page.getByLabel("First name").fill("A".repeat(40));
     await page.getByLabel("Last name").fill("B".repeat(40));
     await page.getByLabel("Email").fill(`chunks-${Date.now()}@example.test`);
-    await page.getByLabel("Password").fill("customer-pass-1");
+    await page.getByRole("textbox", { name: "Password" }).fill("customer-pass-1");
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page).toHaveURL(`${origin("store")}/account`);
     const session = async () => (await context.cookies()).filter((c) => /^mk-cust(\.\d+)?$/.test(c.name));
@@ -324,10 +324,10 @@ test.describe("customer sign-in throttle (R-38, ADR-077)", () => {
     await page.goto(`${origin("kitchen")}/sign-in`);
     await page.getByLabel("Email").fill(email);
     const attempt = async (i: number) => {
-      await page.getByLabel("Password").fill(`wrong-pass-${i}`);
+      await page.getByRole("textbox", { name: "Password" }).fill(`wrong-pass-${i}`);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       // The form clears the password when the answer comes, and keeps the email.
-      await expect(page.getByLabel("Password")).toHaveValue("");
+      await expect(page.getByRole("textbox", { name: "Password" })).toHaveValue("");
       await expect(page.getByLabel("Email")).toHaveValue(email);
     };
     for (let i = 0; i < 5; i++) {

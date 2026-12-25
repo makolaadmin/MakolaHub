@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarClock, ChevronDown, ClipboardCheck, Hammer, ListChecks, Search, Wrench } from "lucide-react";
+import { CalendarClock, ChevronDown, ClipboardCheck, Hammer, ListChecks, Plus, Search, Wrench } from "lucide-react";
 import { Badge, Button } from "@makola/ui";
 import {
   everyWords,
@@ -22,9 +22,11 @@ import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import { EmptyList } from "../EmptyList";
 import { Overview } from "../Overview";
+import { AssetChooser } from "./AssetChooser";
 import { LogPanel } from "./ServicePanels";
 import styles from "./assets.module.css";
 import { Pager } from "../Pager";
+import { usePreload } from "../usePreload";
 
 type Period = "all" | "this_month" | "last_month" | "this_year" | "last_year";
 const PERIODS: ReadonlyArray<{ key: Period; label: string }> = [
@@ -63,10 +65,14 @@ function periodOf(query: MaintenanceQuery, today: string): Period | null {
   return found?.key ?? null;
 }
 
+/** A read worth keeping (usePreload): one that found the asset. */
+const targetRead = (result: Awaited<ReturnType<typeof loadServiceTarget>>) => result.ok;
+
 /**
  * Maintenance (ADR-108 A2): what is due (within 30 days, late first), what is in repair, the log
  * of what was done (with its cost for those who see costs) and every plan. Everything is in the
- * address; the database filters. Logging opens the same panel as on the asset's page.
+ * address; the database filters. Logging opens the same panel as on the asset's page; **Log work**
+ * in the header opens it without an asset, to choose one first (owner request, 2026-12-24).
  */
 export function MaintenanceView({
   setup,
@@ -86,6 +92,11 @@ export function MaintenanceView({
   const [log, setLog] = useState<{ target: ServiceTarget; planId: string | null; kind: "repair" | "service" } | null>(
     null,
   );
+  // Log work from the header: the asset is chosen in the panel first.
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<ServiceTarget | null>(null);
+  const [choosing, setChoosing] = useState<string | null>(null);
+  const [pickQuery, setPickQuery] = useState("");
   const { can, location } = setup;
   const { counts } = list;
   const listed = list.list;
@@ -103,12 +114,28 @@ export function MaintenanceView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
+  // The asset starts loading when the pointer rests on Log, so the panel opens at once.
+  const targets = usePreload(loadServiceTarget, targetRead, list);
   const openLog = (asset: AssetRef, kind: "repair" | "service", planId: string | null = null) =>
     startOpening(async () => {
-      const result = await loadServiceTarget(asset.id);
+      const result = await targets.load(asset.id);
       if (!result.ok) return flash(result.error, "bad");
       setLog({ target: result.target, planId, kind });
     });
+  const pick = (id: string) => {
+    setChoosing(id);
+    startOpening(async () => {
+      const result = await targets.load(id);
+      setChoosing(null);
+      if (!result.ok) return flash(result.error, "bad");
+      setPicked(result.target);
+    });
+  };
+  const stopPicking = () => {
+    setPicking(false);
+    setPicked(null);
+    setPickQuery("");
+  };
 
   const period = periodOf(query, list.today);
   const suppliers = setup.suppliers.filter((s) => s.isActive || s.id === query.supplier);
@@ -128,6 +155,14 @@ export function MaintenanceView({
     <>
       <header className={adminStyles.productsHead}>
         <h1 className={adminStyles.productsTitle}>Maintenance</h1>
+        {can.edit ? (
+          <div className={adminStyles.headActions}>
+            <Button variant="primary" onClick={() => setPicking(true)}>
+              <Plus aria-hidden="true" />
+              Log work
+            </Button>
+          </div>
+        ) : null}
       </header>
 
       <Overview
@@ -311,6 +346,8 @@ export function MaintenanceView({
                                 size="sm"
                                 variant="ghost"
                                 aria-label={`Log ${p.name} on ${p.asset.name}`}
+                                {...targets.row(p.asset.id)}
+                                {...targets.focus(p.asset.id)}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   openLog(p.asset, "service", p.id);
@@ -355,6 +392,8 @@ export function MaintenanceView({
                               size="sm"
                               variant="ghost"
                               aria-label={`Log a repair on ${a.name}`}
+                              {...targets.row(a.id)}
+                              {...targets.focus(a.id)}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 openLog(a, "repair");
@@ -435,6 +474,22 @@ export function MaintenanceView({
           onClose={() => setLog(null)}
           onDone={(message) => {
             setLog(null);
+            flash(message, "good");
+          }}
+        />
+      ) : null}
+      {picking ? (
+        <LogPanel
+          target={picked}
+          suppliers={setup.suppliers}
+          today={location.today}
+          choose={
+            <AssetChooser locationId={location.id} q={pickQuery} onQ={setPickQuery} opening={choosing} onPick={pick} />
+          }
+          onBack={() => setPicked(null)}
+          onClose={stopPicking}
+          onDone={(message) => {
+            stopPicking();
             flash(message, "good");
           }}
         />

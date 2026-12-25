@@ -99,21 +99,16 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ord
       {/* The products page's frame (owner request, 2026-12-21): the same 1280px
           width, header line and card. */}
       <div className={adminStyles.productsPage}>
-        <header className={adminStyles.productsHead}>
-          <h1 className={adminStyles.productsTitle}>Orders</h1>
-          <LiveOrders config={{ url, publishableKey, topics: outlets.map((id) => `outlet:${id}`) }} />
-        </header>
-        <PaymentsAttention {...mergeAttention(attention)} />
-        <div>
-          <OrdersBoard
-            rows={rows}
-            divisions={divisions}
-            timeZone={timeZone}
-            date={date}
-            today={today}
-            screens={screens}
-          />
-        </div>
+        <OrdersBoard
+          rows={rows}
+          divisions={divisions}
+          timeZone={timeZone}
+          date={date}
+          today={today}
+          screens={screens}
+          live={<LiveOrders config={{ url, publishableKey, topics: outlets.map((id) => `outlet:${id}`) }} />}
+          above={<PaymentsAttention {...mergeAttention(attention)} />}
+        />
       </div>
     </AdminShell>
   );

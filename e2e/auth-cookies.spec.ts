@@ -18,7 +18,7 @@ test("one customer sign-in covers kitchen. and store.; staff hosts ignore it", a
   await page.getByLabel("First name").fill("Abena");
   await page.getByLabel("Last name").fill("Test");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("customer-pass-1");
+  await page.getByRole("textbox", { name: "Password" }).fill("customer-pass-1");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(`${origin("kitchen")}/account`);
   await expect(page.getByText(email)).toBeVisible();
@@ -82,7 +82,7 @@ test("a staff account cannot sign in on a customer site", async ({ page }) => {
   );
   await page.goto(`${origin("kitchen")}/sign-in`);
   await page.getByLabel("Email").fill(rows[0].email as string);
-  await page.getByLabel("Password").fill(DEV_PASSWORD);
+  await page.getByRole("textbox", { name: "Password" }).fill(DEV_PASSWORD);
   await page.getByRole("main").getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("The email or password is incorrect.")).toBeVisible();
   const me = await page.request.get(`${origin("kitchen")}/api/me`);
@@ -99,7 +99,7 @@ test("the Makola account on the main site: sign up there, greeted in the header,
   await page.getByLabel("First name").fill("Efua");
   await page.getByLabel("Last name").fill("Mensah");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("customer-pass-1");
+  await page.getByRole("textbox", { name: "Password" }).fill("customer-pass-1");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(`${origin(null)}/account`);
   await expect(page.getByText(email)).toBeVisible();
@@ -127,7 +127,7 @@ test("signing in on the main site returns to the market", async ({ page }) => {
   await page.getByLabel("First name").fill("Kojo");
   await page.getByLabel("Last name").fill("Test");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("customer-pass-1");
+  await page.getByRole("textbox", { name: "Password" }).fill("customer-pass-1");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(`${origin("kitchen")}/account`);
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -139,7 +139,7 @@ test("signing in on the main site returns to the market", async ({ page }) => {
   await page.locator("header").getByRole("link", { name: "Sign in" }).click();
   const dialog = page.getByRole("dialog", { name: "Sign in" });
   await dialog.getByLabel("Email").fill(email);
-  await dialog.getByLabel("Password").fill("customer-pass-1");
+  await dialog.getByRole("textbox", { name: "Password" }).fill("customer-pass-1");
   await dialog.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(`${origin(null)}/`);
   await expect(page.locator("header").getByRole("button", { name: "Hi, Kojo, Account" })).toBeVisible();

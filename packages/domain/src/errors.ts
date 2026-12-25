@@ -44,6 +44,8 @@ export const ERROR_CODES = [
   "CODE_REJECTED",
   /** A name already used where it must be unique, such as an asset's service plan (ADR-108). */
   "CONFLICT",
+  /** A row something else still names, so it is kept, such as a supplier with deliveries (ADR-126). */
+  "IN_USE",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

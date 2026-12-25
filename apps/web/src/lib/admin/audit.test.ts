@@ -69,3 +69,17 @@ describe("audit log (M3.7, ADR-080)", () => {
     expect(log).toMatchObject({ total: 51, timeZone: "America/New_York", people: [{ id: "p", name: "Ama" }] });
   });
 });
+
+describe("exports in the log (ADR-126)", () => {
+  it("names each export and its area", () => {
+    expect(actionLabel("export.customers")).toBe("Customers exported");
+    expect(areaLabel("export.stock")).toBe("Exports");
+  });
+  it("shows the filters as plain words", () => {
+    expect(fieldChanges(null, { rows: 42, filters: { search: "ama", type: "guest" } })).toEqual([
+      { field: "filters", before: null, after: "Search: ama · Type: guest" },
+      { field: "rows", before: null, after: "42" },
+    ]);
+    expect(fieldChanges(null, { rows: 0, filters: {} })[0]!.after).toBe("None");
+  });
+});

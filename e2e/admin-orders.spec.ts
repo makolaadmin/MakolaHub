@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql } from "./auth-helpers";
 import { origin } from "./env";
@@ -11,6 +12,21 @@ import { origin } from "./env";
  */
 
 test.describe.configure({ mode: "serial" });
+
+/** Clicks Export and reads the file it gives: its name and its lines. */
+async function exported(on: Page) {
+  const download = on.waitForEvent("download");
+  await on.getByRole("button", { name: "Export as CSV" }).click();
+  const file = await download;
+  const text = await readFile((await file.path())!, "utf8");
+  return {
+    name: file.suggestedFilename(),
+    lines: text
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .split("\r\n"),
+  };
+}
 
 const id = (suffix: string) => `00000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
 const customer = `Mixed ${Date.now().toString(36)}`;
@@ -82,6 +98,12 @@ test("the list shows the Kitchen part of a mixed order, without the Store items"
   await expect(row).toContainText("2× Chilled Sobolo");
   await expect(row).toContainText("Mixed");
   await expect(row).not.toContainText("Tom Brown");
+  // Export gives the orders the filters show.
+  const { name, lines } = await exported(page);
+  expect(name).toMatch(/^orders-\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(lines[0]).toBe("Order,Reference,Placed,Division,Channel,Method,Status,Customer,Items,Total,Paid");
+  expect(lines.slice(1).every((l) => l.includes(",Scheduled,"))).toBe(true);
+  expect(lines.find((l) => l.includes(customer))).toContain("2× Chilled Sobolo");
   await row.getByRole("link").click();
   await expect(page).toHaveURL(`${origin("admin")}/orders/${groupId}`);
 });

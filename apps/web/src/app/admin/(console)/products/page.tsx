@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Eye } from "lucide-react";
 import { FlashOnce } from "@/components/admin/AdminFlash";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { ExportProductsButton } from "@/components/admin/ExportProductsButton";
 import { ImportProductsButton, NewProductButton } from "@/components/admin/NewProductButton";
 import { ProductsTable } from "@/components/admin/ProductsTable";
 import { getAccess, listAdminCategories, listProducts } from "@/lib/admin/catalogue";
@@ -53,14 +54,18 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
           {editable.length ? (
             <div className={styles.headActions}>
               {editable.includes("store") ? <ImportProductsButton divisions={sides.map((s) => s.code)} /> : null}
+              <ExportProductsButton />
               <NewProductButton editable={editable} divisions={sides.map((s) => s.code)} />
             </div>
           ) : (
             // Staff without catalogue.edit see why there is no New product button.
-            <span className={styles.viewOnly} title="Only a manager can add or edit products.">
-              <Eye aria-hidden="true" />
-              View only
-            </span>
+            <div className={styles.headActions}>
+              <ExportProductsButton />
+              <span className={styles.viewOnly} title="Only a manager can add or edit products.">
+                <Eye aria-hidden="true" />
+                View only
+              </span>
+            </div>
           )}
         </header>
         {savedName ? (

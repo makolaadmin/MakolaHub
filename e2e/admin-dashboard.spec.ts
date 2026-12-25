@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
+import { resetThrottling, signInStaff } from "./auth-helpers";
 import { origin } from "./env";
+import { ensureSpecAdmin, signInSpecAdmin } from "./spec-admin";
 
 /**
  * The Admin Dashboard (ADR-125). An admin of the spec's own (`e2e-dashboard`, made once and
@@ -12,66 +13,23 @@ import { origin } from "./env";
 
 test.describe.configure({ mode: "serial" });
 
-const USER = "e2e-dashboard";
-const AUTH_ID = "00000000-0000-4000-8000-0000000dda01";
-const STAFF_ID = "00000000-0000-4000-8000-0000000ddb01";
+const ADMIN = {
+  username: "e2e-dashboard",
+  authId: "00000000-0000-4000-8000-0000000dda01",
+  staffId: "00000000-0000-4000-8000-0000000ddb01",
+  displayName: "Dashboard Tester",
+};
 const admin = (p: string) => `${origin("admin")}${p}`;
 const MONEY = /\$[\d,]+\.\d{2}/;
 
 let page: Page;
 
-/** The admin of this spec, made the way the dev seed makes its staff. */
-async function ensureAdmin() {
-  await sql(
-    `insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
-       raw_app_meta_data, raw_user_meta_data, created_at, updated_at, confirmation_token, recovery_token,
-       email_change_token_new, email_change, email_change_token_current, phone_change, phone_change_token,
-       reauthentication_token)
-     values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
-       $2 || '@staff-login.localtest.me', extensions.crypt('makola-dev-password', extensions.gen_salt('bf', 10)), now(),
-       '{"provider":"email","providers":["email"],"account_type":"staff"}', '{}', now(), now(), '', '', '', '', '', '', '', '')
-     on conflict (id) do nothing`,
-    [AUTH_ID, STAFF_ID],
-  );
-  await sql(
-    `insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
-     select gen_random_uuid(), $1::uuid, $1::text,
-            jsonb_build_object('sub', $1::text, 'email', $2 || '@staff-login.localtest.me', 'email_verified', true),
-            'email', now(), now(), now()
-     where not exists (select 1 from auth.identities where user_id = $1::uuid)`,
-    [AUTH_ID, STAFF_ID],
-  );
-  await sql(
-    `insert into public.staff_members (id, auth_user_id, username, display_name, status, must_change_password)
-     values ($1, $2, $3, 'Dashboard Tester', 'active', false) on conflict (id) do nothing`,
-    [STAFF_ID, AUTH_ID, USER],
-  );
-  await sql(
-    `insert into public.staff_role_assignments (staff_member_id, role_id)
-     select $1, r.id from public.roles r
-     where r.key = 'platform_admin'
-       and not exists (select 1 from public.staff_role_assignments a
-                       where a.staff_member_id = $1 and a.role_id = r.id and a.revoked_at is null)`,
-    [STAFF_ID],
-  );
-  await sql("delete from auth.mfa_factors where user_id = $1", [AUTH_ID]);
-}
-
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(90_000);
   await resetThrottling();
-  await ensureAdmin();
+  await ensureSpecAdmin(ADMIN);
   page = await browser.newPage();
-  await signInStaff(page, "admin", USER, "/");
-  await expect(page).toHaveURL(/\/mfa/);
-  await page.getByRole("button", { name: "Set up authenticator app" }).click();
-  const secret = (await page
-    .locator("span", { hasText: /^[A-Z2-7]{16,}$/ })
-    .first()
-    .textContent())!.trim();
-  await page.getByLabel("Authenticator code").fill(totp(secret));
-  await page.getByRole("button", { name: "Verify" }).click();
-  await expect(page).toHaveURL(admin("/"));
+  await signInSpecAdmin(page, ADMIN, "/");
 });
 
 test.afterAll(async () => {

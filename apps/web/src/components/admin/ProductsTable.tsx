@@ -30,6 +30,20 @@ const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
   { key: "draft", label: "Drafts" },
   { key: "archived", label: "Archived" },
 ];
+/** Drops the shown values whose base the server no longer has; the same object when none goes. */
+function forgetSettled<T>(
+  shown: Record<string, { value: T; base: T }>,
+  server: (id: string) => T | undefined,
+): Record<string, { value: T; base: T }> {
+  let next: Record<string, { value: T; base: T }> | null = null;
+  for (const [id, entry] of Object.entries(shown)) {
+    if (server(id) === entry.base) continue;
+    next ??= { ...shown };
+    delete next[id];
+  }
+  return next ?? shown;
+}
+
 /** What the inline status select offers; archiving stays in the row menu. */
 const EDITABLE: OfferingStatus[] = ["active", "hidden", "draft"];
 
@@ -79,6 +93,17 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
   type Shown<T> = Record<string, { value: T; base: T }>;
   const [shownStatus, setShownStatus] = useState<Shown<OfferingStatus>>({});
   const [shownFeatured, setShownFeatured] = useState<Shown<boolean>>({});
+  // When a refreshed list arrives, a shown value whose base the server no longer has is
+  // forgotten. Kept, it would show again once the server came back to that base: a row moved
+  // Active → Hidden → Active by hand and then hidden from the bulk bar kept showing Active
+  // (owner report, 2026-12-24).
+  const [seenSides, setSeenSides] = useState(sides);
+  if (seenSides !== sides) {
+    setSeenSides(sides);
+    const server = new Map(sides.flatMap((s) => s.products).map((p) => [p.offeringId, p]));
+    setShownStatus((m) => forgetSettled(m, (id) => server.get(id)?.status));
+    setShownFeatured((m) => forgetSettled(m, (id) => server.get(id)?.isFeatured));
+  }
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const saveRow = async <T,>(
     id: string,

@@ -7,9 +7,6 @@
 
 export const MEDIA = "/media/landing";
 
-/** Product filters: everything, or one division. */
-export type FilterKey = "All" | "kitchen" | "store";
-
 export const business = {
   name: "Makola Marketplace",
   tagline: "African groceries & more",
@@ -85,15 +82,14 @@ export const browseMenu = {
 /** Category tiles link to the category on its division's site (ADR-049). */
 export const categoriesSection = {
   title: "Shop by category",
-  viewAll: "View all products",
   items: [
     // The tile photos are decorative: the label beside each one names the tile.
-    { label: "Rice dishes", division: "kitchen", anchor: "jollof-rice", image: "mak.jpeg" },
-    { label: "Grills", division: "kitchen", anchor: "beef", image: "suya.jpg" },
-    { label: "Stews", division: "kitchen", anchor: "soups", image: "mak4.jpg" },
-    { label: "African pantry", division: "store", anchor: "pantry", image: "chips.jpg" },
+    { label: "Fried Rice", division: "kitchen", anchor: "fried-rice", image: "mak2.jpg" },
+    { label: "Waakye", division: "kitchen", anchor: "waakye", image: "cat3.jpg" },
+    { label: "Sides", division: "kitchen", anchor: "sides", image: "cat2.jpg" },
+    { label: "Soups", division: "kitchen", anchor: "soups", image: "mak4.jpg" },
+    { label: "Family Meals", division: "kitchen", anchor: "family-meals", image: "cat.jpg" },
     { label: "Snacks", division: "store", anchor: "snacks", image: "chip2.jpg" },
-    { label: "Meat & fish", division: "store", anchor: "meat-fish", image: "cat3.jpg" },
   ] satisfies ReadonlyArray<{
     label: string;
     division: "kitchen" | "store";
@@ -104,24 +100,32 @@ export const categoriesSection = {
 
 export const productsSection = {
   title: "Market favorites",
-  viewAll: "Shop all",
-  filtersLabel: "Filter products",
-  filters: [
-    { filter: "All", label: "All products" },
-    { filter: "kitchen", label: "Restaurant" },
-    { filter: "store", label: "Groceries" },
-  ] satisfies ReadonlyArray<{ filter: FilterKey; label: string }>,
-  empty: "Nothing here yet. Try another filter.",
+  /**
+   * The categories shown, in order (owner's choice, 2026-12-24); none is also in "Shop by
+   * category". The name is the one set in Admin, and so is the photo when the category has one.
+   * Until then `image` stands in, or with none, the first photo among the category's own items.
+   */
+  items: [
+    { division: "kitchen", slug: "jollof-rice", image: null },
+    { division: "kitchen", slug: "beef", image: "suya.jpg" },
+    { division: "store", slug: "pantry", image: "chips.jpg" },
+    { division: "store", slug: "meat-fish", image: "mak.jpeg" },
+  ] satisfies ReadonlyArray<{ division: "kitchen" | "store"; slug: string; image: string | null }>,
+  /** Where the card leads. */
+  places: { kitchen: "Kitchen", store: "Store" },
   unavailable: "Our online menu is being updated. Call us or visit the market.",
 };
 
+/**
+ * The banner above the footer (owner's choice, 2026-12-24). It opens Family Meals on the
+ * Kitchen's menu; the words name only what that category sells (Family Feast for 4).
+ */
 export const marketSection = {
-  eyebrow: "A little closer to home",
-  title: "Discover the flavors of Africa, all in one place.",
-  body: "From familiar pantry staples to the ingredients for your favorite dishes, Makola Marketplace makes it easier to bring a taste of home to your table.",
-  cta: { label: "Explore the market", href: "#categories" },
-  image: "suya.jpg",
-  alt: "Beef suya with sliced peppers and onions",
+  title: "Feeding a crowd?",
+  body: "Jollof, fried rice, chicken, beef and plantain for four.",
+  cta: { label: "See Family Meals", anchor: "family-meals" },
+  image: "cat.jpg",
+  alt: "Trays of jollof rice, fried rice and stews",
 };
 
 export const footer = {
@@ -130,7 +134,6 @@ export const footer = {
   exploreTitle: "Explore",
   explore: [
     { label: "Shop", href: "#categories" },
-    { label: "About Makola", href: "#market" },
     { label: "Store hours & location", href: "#visit" },
   ],
   madeWith: "Made for the love of good food.",

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { processPaper } from "./asset-files";
+import { auditExport, EXPORT_NOT_RECORDED } from "./export-audit";
 import {
   LIVE_STATUSES,
   SERVICE_UNITS,
@@ -18,6 +19,7 @@ import {
   serviceTarget,
   toAsset,
   type AssetQuery,
+  type AssetStatus,
   type FileKind,
   type ServiceTarget,
   type Retirement,
@@ -551,6 +553,31 @@ export async function loadServiceTarget(
   return { ok: true, target: serviceTarget(asset) };
 }
 
+/**
+ * Maintenance → Log work (owner request, 2026-12-24): the assets at the location a name, tag or
+ * serial finds, at most eight, retired ones left out, to choose the one the work was on.
+ */
+export async function findAssetsToLog(input: {
+  locationId: string;
+  q: string;
+}): Promise<
+  | { ok: true; rows: readonly { id: string; tag: string; name: string; status: AssetStatus }[] }
+  | { ok: false; error: string }
+> {
+  if (!isUuid(input.locationId)) return { ok: false, error: "Reload the page and try again." };
+  const q = typeof input.q === "string" ? input.q.trim().slice(0, 120) : "";
+  const { context, instances } = await requireWorkspace("admin.assets");
+  if (assetLocation(instances, input.locationId) !== input.locationId) {
+    return { ok: false, error: "You don't have access to this location." };
+  }
+  const result = await loadAssetList(context.client, input.locationId, { ...parseAssetQuery({ q }), page: 1 }, 8);
+  if (!result.ok) return { ok: false, error: "The assets could not be searched. Try again." };
+  return {
+    ok: true,
+    rows: result.value.rows.map((r) => ({ id: r.id, tag: r.tag, name: r.name, status: r.status })),
+  };
+}
+
 export async function takeBackMaintenance(input: {
   id: string;
   assetId: string;
@@ -638,6 +665,18 @@ export async function exportAssets(input: {
         : []),
     ]);
   });
+  const filters = {
+    location: setup.value.location.name,
+    show: query.show === "all" ? null : query.show,
+    search: query.q,
+    category: query.category,
+    place: query.place,
+    division: query.division,
+    supplier: query.supplier,
+  };
+  if (!(await auditExport(context.client, "assets", rows.length, filters))) {
+    return { ok: false, error: EXPORT_NOT_RECORDED };
+  }
   const today = setup.value.location.today || new Date().toISOString().slice(0, 10);
   return {
     ok: true,

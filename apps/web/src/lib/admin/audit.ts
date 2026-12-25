@@ -45,6 +45,7 @@ export const AUDIT_AREAS: ReadonlyArray<{ key: string; label: string }> = [
   { key: "catalogue", label: "Catalogue" },
   { key: "inventory", label: "Stock" },
   { key: "supplier", label: "Suppliers" },
+  { key: "export", label: "Exports" },
   { key: "promotion", label: "Promotions" },
   { key: "rewards", label: "Rewards" },
   { key: "customer", label: "Customers" },
@@ -60,6 +61,13 @@ export const AUDIT_AREAS: ReadonlyArray<{ key: string; label: string }> = [
 ];
 
 const ACTION_LABEL: Record<string, string> = {
+  "export.products": "Products exported",
+  "export.stock": "Stock exported",
+  "export.customers": "Customers exported",
+  "export.orders": "Orders exported",
+  "export.assets": "Assets exported",
+  "export.transactions": "Transactions exported",
+  "export.reports": "Report exported",
   "approval.granted": "Manager approval given",
   "catalogue.availability_changed": "Availability changed",
   "catalogue.categories_reordered": "Categories reordered",
@@ -239,6 +247,11 @@ function show(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
+  // A few plain values (an export's filters): "Search: ama · Type: guest", or "None".
+  if (isRecord(value) && Object.values(value).every((v) => v === null || typeof v !== "object")) {
+    const parts = Object.entries(value).map(([k, v]) => `${fieldLabel(k)}: ${String(v)}`);
+    return parts.length ? parts.join(" · ") : "None";
+  }
   return JSON.stringify(value);
 }
 

@@ -3,6 +3,7 @@
 export { Button, IconButton } from "./components/Button";
 export type { ButtonProps, ButtonSize, ButtonVariant, IconButtonProps } from "./components/Button";
 export { Field, Input, Select, Textarea } from "./components/Field";
+export { PasswordInput } from "./components/PasswordInput";
 export type { FieldProps, InputProps, SelectProps, TextareaProps } from "./components/Field";
 export { Chip, OptionGroup, OptionTile, SegmentedControl, Switch } from "./components/Choice";
 export type {

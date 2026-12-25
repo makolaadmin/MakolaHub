@@ -144,6 +144,7 @@ const ADMIN_ONLY: Pair[] = [
   ["--a-primary-text", "--ui-surface", TEXT, "link on a panel"],
   ["--a-on-primary", "--a-brand", TEXT, "logo"],
   ["--a-sheet", "--ui-surface", UI, "Export icon"],
+  ["--a-sheet", "--a-positive-tint", UI, "Export and Import icons on their square"],
 ];
 
 const themes: ReadonlyArray<{ name: string; vars: Vars; pairs: Pair[] }> = (() => {

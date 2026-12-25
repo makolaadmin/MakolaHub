@@ -127,6 +127,7 @@ export type Database = {
       delete_customer_note: { Args: { p_note_id: string }; Returns: undefined };
       delete_device: { Args: { p_device_id: string }; Returns: undefined };
       delete_special_day: { Args: { p_date: string; p_division_location_id: string }; Returns: undefined };
+      delete_supplier: { Args: { p: Json }; Returns: Json };
       delete_tax_category: { Args: { p_move_to: string; p_tax_category_id: string }; Returns: number };
       deliveries: { Args: { p: Json }; Returns: Json };
       delivery: { Args: { p_id: string }; Returns: Json };
@@ -200,6 +201,7 @@ export type Database = {
       my_rewards: { Args: Record<PropertyKey, never>; Returns: Json };
       my_staff_session: { Args: Record<PropertyKey, never>; Returns: Json };
       my_workspaces: { Args: Record<PropertyKey, never>; Returns: Json };
+      note_export: { Args: { p: Json }; Returns: Json };
       order_detail: { Args: { p_order_id: string }; Returns: Json };
       order_payments: { Args: { p_order_id: string }; Returns: Json };
       outlet_order: { Args: { p_group_id: string }; Returns: Json };

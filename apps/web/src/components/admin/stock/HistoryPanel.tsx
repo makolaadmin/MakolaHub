@@ -19,7 +19,26 @@ import { DivisionFilter } from "../DivisionFilter";
 import { EmptyList } from "../EmptyList";
 import { Pager } from "../Pager";
 import { SidePanel } from "../SidePanel";
+import { GhostChanges } from "./Ghost";
 import styles from "./stock.module.css";
+
+/** The key a page of the history is read by: whose stock, the kind's slug and the page. */
+export const historyKey = (show: Show, kind: string, page: number) => `${show}|${kind}|${page}`;
+
+/** Reads a page of the history by `historyKey`, for these outlets (usePreload). */
+export function historyReader(outlets: readonly StockOutlet[]) {
+  return (key: string) => {
+    const [show = "all", kind = "", page = "1"] = key.split("|");
+    return stockHistory({
+      outlets: outlets.filter((o) => show === "all" || o.division === show),
+      kind: historyTab(kind).kind ?? undefined,
+      page: Number(page) || 1,
+    });
+  };
+}
+
+/** A read worth keeping (usePreload): one that answered. */
+export const historyRead = (result: Awaited<ReturnType<typeof stockHistory>>) => result.ok;
 
 /**
  * The stock history over the Stock list (ADR-112): every change, or one kind of it, newest
@@ -29,6 +48,7 @@ export function HistoryPanel({
   outlets,
   show,
   kind,
+  load,
   timeZone,
   onChange,
   onClose,
@@ -37,6 +57,8 @@ export function HistoryPanel({
   show: Show;
   /** The kind of change's `?history=` value. */
   kind: string;
+  /** Reads a page by `historyKey`; the Stock page passes one that may have started on hover. */
+  load?: ReturnType<typeof historyReader>;
   timeZone: string;
   onChange: (show: Show, kind: string) => void;
   onClose: () => void;
@@ -51,22 +73,24 @@ export function HistoryPanel({
   const both = outlets.length > 1;
 
   // The outlets are the page's own; only the choices ask again.
-  const ask = useRef(outlets);
+  const [own] = useState(() => historyReader(outlets));
+  const read = load ?? own;
   useEffect(() => {
     let live = true;
-    void stockHistory({
-      outlets: ask.current.filter((o) => show === "all" || o.division === show),
-      kind: historyTab(kind).kind ?? undefined,
-      page,
-    }).then((result) => {
-      if (!live) return;
-      setLoaded(result.ok ? { rows: result.rows, total: result.total, of } : { error: result.error, of });
-      top.current?.parentElement?.scrollTo({ top: 0 });
-    });
+    read(historyKey(show, kind, page)).then(
+      (result) => {
+        if (!live) return;
+        setLoaded(result.ok ? { rows: result.rows, total: result.total, of } : { error: result.error, of });
+        top.current?.parentElement?.scrollTo({ top: 0 });
+      },
+      () => {
+        if (live) setLoaded({ error: "The history could not be loaded.", of });
+      },
+    );
     return () => {
       live = false;
     };
-  }, [show, kind, page, of]);
+  }, [show, kind, page, of, read]);
 
   const when = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -97,7 +121,7 @@ export function HistoryPanel({
         />
       </div>
       {loaded === null ? (
-        <p className={styles.historyEmpty}>Loading…</p>
+        <GhostChanges count={8} />
       ) : "error" in loaded ? (
         <p className={styles.historyEmpty} role="alert">
           {loaded.error}

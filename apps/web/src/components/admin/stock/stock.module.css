@@ -237,3 +237,27 @@
     display: block;
   }
 }
+
+/* While changes load: grey lines where they go, so the panel keeps its shape. */
+.ghost {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ghost li {
+  display: grid;
+  gap: 6px;
+}
+.ghost span {
+  display: block;
+  width: 55%;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--a-subtle);
+}
+.ghost span + span {
+  width: 80%;
+  height: 10px;
+}

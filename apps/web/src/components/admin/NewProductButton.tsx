@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Plus, ShoppingBasket, Upload, UtensilsCrossed } from "lucide-react";
+import { Plus, ShoppingBasket, UtensilsCrossed } from "lucide-react";
 import type { DivisionCode } from "@makola/config";
 import { Button, Menu } from "@makola/ui";
 import { DIVISION_WORDS, showOf } from "@/lib/admin/division";
 import { newProductPath } from "@/lib/admin/product-paths";
 import { useAdminFlash } from "./AdminFlash";
+import { ImportButton } from "./ExportButton";
 import { ProductImport } from "./ProductImport";
 import styles from "./admin.module.css";
 
@@ -65,11 +66,7 @@ export function ImportProductsButton({ divisions }: { divisions: readonly Divisi
   const { flash, region } = useAdminFlash();
   return (
     <>
-      {show === "kitchen" ? null : (
-        <Button icon={<Upload aria-hidden="true" />} onClick={() => setOpen(true)}>
-          Import
-        </Button>
-      )}
+      {show === "kitchen" ? null : <ImportButton onClick={() => setOpen(true)} />}
       {open ? (
         <ProductImport
           onClose={() => setOpen(false)}

@@ -26,6 +26,7 @@ import {
   Field,
   IconButton,
   Input,
+  PasswordInput,
   Menu,
   Money,
   Notice,
@@ -182,6 +183,9 @@ function Primitives({ themeId }: { themeId: ThemeId }) {
           </Field>
           <Field label="Email" error="Enter an email address, like ama@example.com.">
             <Input type="email" defaultValue="ama@" />
+          </Field>
+          <Field label="Password">
+            <PasswordInput defaultValue="example" autoComplete="off" />
           </Field>
           <Field label="Special instructions" optional>
             <Textarea

@@ -15,7 +15,7 @@ export function CategoryGrid() {
           data-division={item.division}
         >
           <span className={styles.frame}>
-            <Image src={`${MEDIA}/${item.image}`} alt="" fill sizes="(max-width: 1000px) 30vw, 190px" />
+            <Image src={`${MEDIA}/${item.image}`} alt="" fill sizes="240px" />
           </span>
           <span className={styles.categoryLabel}>{item.label}</span>
         </a>

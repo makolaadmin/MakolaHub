@@ -7,7 +7,8 @@ import {
   expectMapWindow,
   expectUnderCart,
 } from "./cart-helpers";
-import { FIXED_TIME, origin } from "./env";
+import { sql } from "./auth-helpers";
+import { FIXED_TIME, IS_LOCAL, origin } from "./env";
 
 /** The Kitchen's menu (ADR-049) inside the marketplace's header, cart and footer (ADR-105, UI_UX §5.7). */
 
@@ -221,6 +222,64 @@ test("the dish dialog: choices update the total, and Escape, × or the backdrop 
   await expectInCart(page, 0);
 });
 
+test("an optional add-on comes off again: a second press or the space bar", async ({ page }) => {
+  test.skip(!IS_LOCAL, "adds an add-on group in the local database");
+  const name = `Extra ${Date.now().toString(36)}`;
+  const offering = `select o.id, o.division_id from public.division_offerings o
+    join public.products p on p.id = o.product_id
+    join public.divisions d on d.id = o.division_id
+    where p.slug = 'jollof-rice' and d.code = 'kitchen'`;
+  try {
+    await sql(
+      `with o as (${offering}),
+         g as (insert into public.modifier_groups (division_id, name, min_select, max_select)
+               select division_id, $1, 0, 1 from o returning id),
+         c as (insert into public.modifier_options (group_id, name, price_delta_cents, sort_order)
+               select g.id, x.name, 100, x.n from g, (values ('Coleslaw', 1), ('Plantain', 2)) x(name, n))
+       insert into public.offering_modifier_groups (offering_id, group_id, sort_order)
+       select o.id, g.id, 90 from o, g`,
+      [name],
+    );
+    await page.goto(`${origin("kitchen")}/`);
+    await dishes(page)
+      .getByRole("button", { name: /Jollof Rice from/ })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Jollof Rice" });
+    const group = dialog.getByRole("button", { name: new RegExp(`^${name}`) });
+    const total = dialog.getByRole("button", { name: /^Add to Order/ });
+    await group.click();
+    const box = dialog.getByRole("group", { name }).getByRole("checkbox", { name: /Coleslaw/ });
+    const other = dialog.getByRole("group", { name }).getByRole("checkbox", { name: /Plantain/ });
+    await box.click();
+    await expect(box).toBeChecked();
+    await expect(total).toContainText("$13.99");
+    // One at most: the other takes its place.
+    await other.click();
+    await expect(box).not.toBeChecked();
+    await expect(group).toContainText("Plantain");
+    await other.click();
+    await expect(other).not.toBeChecked();
+    await expect(group).toContainText("None");
+    await expect(total).toContainText("$12.99");
+    await box.press("Space");
+    await expect(box).toBeChecked();
+    await box.press("Space");
+    await expect(box).not.toBeChecked();
+  } finally {
+    await sql(
+      `delete from public.offering_modifier_groups where group_id in
+      (select id from public.modifier_groups where name = $1)`,
+      [name],
+    );
+    await sql(
+      `delete from public.modifier_options where group_id in
+      (select id from public.modifier_groups where name = $1)`,
+      [name],
+    );
+    await sql(`delete from public.modifier_groups where name = $1`, [name]);
+  }
+});
+
 test("the heart saves a dish and Favorites lists it; a second press goes back to every dish", async ({ page }) => {
   await page.goto(`${origin("kitchen")}/`);
   await expectInCart(page, 0);
@@ -274,7 +333,7 @@ test("signed out, the account menu opens sign-in as a modal over the menu, as on
   await signUp.getByLabel("First name").fill("Esi");
   await signUp.getByLabel("Last name").fill("Modal");
   await signUp.getByLabel("Email").fill(email);
-  await signUp.getByLabel("Password").fill("customer-pass-1");
+  await signUp.getByRole("textbox", { name: "Password" }).fill("customer-pass-1");
   await signUp.getByRole("button", { name: "Create account" }).click();
   await expect(signUp).toHaveURL(`${origin("kitchen")}/account`);
   await maker.close();
@@ -313,16 +372,26 @@ test("signed out, the account menu opens sign-in as a modal over the menu, as on
 
   // A wrong password is said inside the dialog; Escape closes it.
   await dialog.getByLabel("Email").fill(email);
-  await dialog.getByLabel("Password").fill("not-the-password");
+  const password = dialog.getByRole("textbox", { name: "Password" });
+  await password.fill("not-the-password");
+  // The eye shows and hides it, the field keeps the focus, and sending the form hides it again.
+  await expect(password).toHaveAttribute("type", "password");
+  await dialog.getByRole("button", { name: "Show password" }).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await expect(password).toBeFocused();
+  await dialog.getByRole("button", { name: "Hide password" }).click();
+  await expect(password).toHaveAttribute("type", "password");
+  await dialog.getByRole("button", { name: "Show password" }).click();
   await dialog.getByRole("button", { name: "Sign in" }).click();
   await expect(dialog.getByText("The email or password is incorrect.")).toBeVisible();
+  await expect(password).toHaveAttribute("type", "password");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
   // Signing in comes back to the menu, and the header greets the customer.
   await openSignIn();
   await dialog.getByLabel("Email").fill(email);
-  await dialog.getByLabel("Password").fill("customer-pass-1");
+  await dialog.getByRole("textbox", { name: "Password" }).fill("customer-pass-1");
   await dialog.getByRole("button", { name: "Sign in" }).click();
   await expect(account).toHaveAccessibleName("Hi, Esi, Account");
   await expect(page).toHaveURL(`${origin("kitchen")}/`);

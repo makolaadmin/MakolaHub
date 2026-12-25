@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
@@ -17,6 +18,21 @@ const PHOTO = path.join(
 );
 
 test.describe.configure({ mode: "serial" });
+
+/** Clicks Export and reads the file it gives: its name and its lines. */
+async function exported(on: Page) {
+  const download = on.waitForEvent("download");
+  await on.getByRole("button", { name: "Export as CSV" }).click();
+  const file = await download;
+  const text = await readFile((await file.path())!, "utf8");
+  return {
+    name: file.suggestedFilename(),
+    lines: text
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .split("\r\n"),
+  };
+}
 
 let page: Page;
 const name = `Kelewele ${Date.now().toString(36)}`;
@@ -58,6 +74,13 @@ test("the products table lists the Kitchen menu", async () => {
     await search.fill("goat");
     await expect(table.getByRole("row")).toHaveCount(3, { timeout: 1_000 }); // header + 2 goat dishes
   }).toPass();
+});
+
+test("Export gives every product with its division's price", async () => {
+  const { name, lines } = await exported(page);
+  expect(name).toMatch(/^products-\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(lines[0]).toMatch(/^Name,Brand,Pack,Price,Barcode,SKU,Category,Tax,Description,Division,Status/);
+  expect(lines.find((l) => l.startsWith("Jollof Rice,"))).toMatch(/,Kitchen,Active,/);
 });
 
 test("a new product with a photo is created and appears on the Kitchen menu", async ({ browser }) => {

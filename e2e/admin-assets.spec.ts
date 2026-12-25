@@ -280,10 +280,31 @@ test("Maintenance lists the plans and the log, and logs from them", async () => 
   await log.getByRole("button", { name: "Log service" }).click();
   await expect(page.getByText(/Service logged; Descale is next due/)).toBeVisible();
 
+  // Log work in the header: the asset is chosen in the same panel first, and Back chooses again.
+  const start = page.getByRole("dialog", { name: "Log work" });
+  await expect(start).toHaveCount(0);
+  await page.getByRole("button", { name: "Log work" }).click();
+  const found = start
+    .getByRole("list", { name: "Assets" })
+    .getByRole("button", { name: new RegExp(name) })
+    .first();
+  await start.getByLabel("Find the asset").fill(name);
+  await found.click();
+  await expect(start.getByLabel("Work")).toBeVisible();
+  await start.getByRole("button", { name: "Back" }).click();
+  await expect(start.getByLabel("Find the asset")).toBeVisible();
+  await found.click();
+  await start.getByLabel("Work").fill("Tightened the lid hinge");
+  await start.getByLabel("Status after").selectOption("");
+  await start.getByRole("button", { name: "Log repair" }).click();
+  await expect(page.getByText("Repair logged.", { exact: true })).toBeVisible();
+  await expect(start).toHaveCount(0);
+
   await page.getByRole("combobox", { name: "Show" }).selectOption({ label: "Work done" });
   await expect(page).toHaveURL(/show=log/);
   const done = page.getByRole("table", { name: "Repairs and services" });
   await expect(done).toContainText("Checked the seals");
+  await expect(done).toContainText("Tightened the lid hinge");
   await expect(done).toContainText("Descaled the bowl");
   await expect(done.getByRole("row", { name: /Belt replaced/ })).toContainText("Taken back");
   await expect(page.getByText(/\$45\.00 in all/)).toBeVisible();

@@ -50,7 +50,10 @@ export async function expectMapWindow(page: Page) {
 /** Opens the cart and presses its Checkout. */
 export async function checkoutFromCart(page: Page) {
   await cartButton(page).click();
-  await page.getByRole("dialog", { name: "Your cart" }).getByRole("link", { name: "Checkout", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Your cart" })
+    .getByRole("link", { name: /^Checkout \$/ })
+    .click();
 }
 
 /**

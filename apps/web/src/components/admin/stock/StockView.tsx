@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
 import { Boxes, ChevronDown, History, PackagePlus, Search } from "lucide-react";
 import type { DivisionCode } from "@makola/config";
 import { Badge, Button } from "@makola/ui";
 import { DIVISION_WORDS, showOf, type Show } from "@/lib/admin/division";
+import { recordExport } from "@/lib/admin/export-audit-actions";
+import { localToday } from "@/lib/admin/order-dates";
 import type { ExpectedOrder } from "@/lib/admin/purchase-orders";
 import {
   formatQuantity,
@@ -19,17 +21,21 @@ import {
   type StockLevels,
   type StockState,
 } from "@/lib/admin/stock";
+import { stockCsv } from "@/lib/admin/stock-export";
 import type { SupplierChoice } from "@/lib/admin/suppliers";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import { DivisionFilter } from "../DivisionFilter";
 import { EmptyList } from "../EmptyList";
-import { HistoryPanel } from "./HistoryPanel";
+import { ExportButton } from "../ExportButton";
+import { saveCsv } from "../saveCsv";
+import { historyKey, historyRead, historyReader, HistoryPanel } from "./HistoryPanel";
 import { ReceivePanel } from "./ReceivePanel";
-import { StockPanel } from "./StockPanel";
+import { activityKey, activityRead, readActivity, StockPanel } from "./StockPanel";
 import styles from "./stock.module.css";
 import { Pager } from "../Pager";
 import { usePages } from "../usePages";
+import { usePreload } from "../usePreload";
 
 type Filter = "all" | "low" | "out";
 
@@ -91,6 +97,7 @@ export function StockView({
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<Line | null>(null);
   const [query, setQuery] = useState("");
+  const [exporting, startExport] = useTransition();
 
   const lines: Line[] = stock.flatMap(({ division, levels }) =>
     levels.items.map((item) => ({
@@ -116,12 +123,39 @@ export function StockView({
   const { rows, pager } = usePages(shown, [show, filter, term].join("|"));
   const current = open ? (lines.find((line) => line.key === open.key) ?? open) : null;
 
+  // An item's changes, and the history's first page, start loading when the pointer rests on
+  // the row or the button, so the panel usually opens filled. Read afresh with the page.
+  const outlets = useMemo(() => stock.map((s) => ({ id: s.levels.outletId, division: s.division })), [stock]);
+  const readHistory = useMemo(() => historyReader(outlets), [outlets]);
+  const activity = usePreload(readActivity, activityRead, stock);
+  const changes = usePreload(readHistory, historyRead, stock);
+  const firstPage = historyKey(show, historyTab("all").slug, 1);
+
   return (
     <>
       <header className={adminStyles.productsHead}>
         <h1 className={adminStyles.productsTitle}>Stock</h1>
         <div className={adminStyles.headActions}>
-          <Button onClick={() => go(show, "all")}>
+          <ExportButton
+            disabled={shown.length === 0}
+            pending={exporting}
+            onClick={() =>
+              startExport(async () => {
+                // Written to the audit log first; the file follows (ADR-126 §3).
+                const noted = await recordExport({
+                  list: "stock",
+                  rows: shown.length,
+                  filters: { show, level: filter, search: term },
+                });
+                if (!noted.ok) return flash(noted.error, "bad");
+                saveCsv(
+                  stockCsv(shown, timeZone),
+                  `stock-${localToday(timeZone)}${show === "all" ? "" : `-${show}`}${filter === "all" ? "" : `-${filter}`}.csv`,
+                );
+              })
+            }
+          />
+          <Button onClick={() => go(show, "all")} {...changes.row(firstPage)} {...changes.focus(firstPage)}>
             <History aria-hidden="true" />
             History
           </Button>
@@ -214,9 +248,18 @@ export function StockView({
                 {rows.map((line) => {
                   const { key, division, item, state } = line;
                   return (
-                    <tr key={key} onClick={() => setOpen(line)}>
+                    <tr
+                      key={key}
+                      onClick={() => setOpen(line)}
+                      {...activity.row(activityKey(line.levels.outletId, item.variantId))}
+                    >
                       <td>
-                        <button type="button" className={styles.rowLink} onClick={() => setOpen(line)}>
+                        <button
+                          type="button"
+                          className={styles.rowLink}
+                          onClick={() => setOpen(line)}
+                          {...activity.focus(activityKey(line.levels.outletId, item.variantId))}
+                        >
                           <span className={styles.name}>{item.name}</span>
                         </button>
                         {item.size ? <span className={styles.size}>{item.size}</span> : null}
@@ -259,6 +302,7 @@ export function StockView({
           item={current.item}
           levels={current.levels}
           at={both ? DIVISION_WORDS[current.division].name : null}
+          load={activity.load}
           timeZone={timeZone}
           onClose={() => setOpen(null)}
           onSaved={(message) => {
@@ -269,9 +313,10 @@ export function StockView({
       ) : null}
       {history === null ? null : (
         <HistoryPanel
-          outlets={stock.map((s) => ({ id: s.levels.outletId, division: s.division }))}
+          outlets={outlets}
           show={show}
           kind={historyTab(history).slug}
+          load={changes.load}
           timeZone={timeZone}
           onChange={go}
           onClose={() => go(show, null)}

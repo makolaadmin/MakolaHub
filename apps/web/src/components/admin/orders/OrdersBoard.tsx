@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   BellRing,
@@ -19,9 +19,13 @@ import { Badge, Menu, Money } from "@makola/ui";
 import type { OrderRow } from "@/lib/admin/orders";
 import { DIVISION_WORDS, showOf, type Show } from "@/lib/admin/division";
 import { hideTicket, restoreTicket } from "@/lib/admin/device-actions";
+import { recordExport } from "@/lib/admin/export-audit-actions";
 import { moveGroup, startGroupNow } from "@/lib/admin/order-actions";
 import { useAdminFlash } from "../AdminFlash";
 import { EmptyList } from "../EmptyList";
+import { ExportButton } from "../ExportButton";
+import { saveCsv } from "../saveCsv";
+import { ordersCsv } from "./order-export";
 import { DateFilter } from "./DateFilter";
 import { CHANNEL, STATUS, TABS, UNKNOWN, itemSummary, nextStep, type Tab } from "./order-status";
 import adminStyles from "../admin.module.css";
@@ -40,6 +44,10 @@ interface Props {
   today: string;
   /** Kitchen-screen state of open tickets, only for staff who may hide them (ADR-063). */
   screens: Record<string, { hideable: boolean; hidden: boolean }>;
+  /** The live status, beside Export in the header. */
+  live?: ReactNode;
+  /** What sits between the header and the list (payments that need someone). */
+  above?: ReactNode;
 }
 
 const SOUND_KEY = "makola.orders.sound";
@@ -79,7 +87,7 @@ function chime() {
 }
 
 /** The order list (FR-S-01, ADR-093): both divisions, every channel, by status, date, channel and search; new-order alert. */
-export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }: Props) {
+export function OrdersBoard({ rows, divisions, timeZone, date, today, screens, live, above }: Props) {
   const router = useRouter();
   // Kept in the address, so a refresh, Back and the day picker keep it.
   const search = useSearchParams();
@@ -96,6 +104,7 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
   const { flash, region } = useAdminFlash();
   const [busy, setBusy] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+  const [exporting, startExport] = useTransition();
   const sound = useSyncExternalStore(soundStore.subscribe, soundStore.get, () => false);
   // New-order alert: pending groups that were not there when the page opened (or since "Show").
   const pendingNow = rows.filter((r) => r.status === "pending");
@@ -178,254 +187,281 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
 
   return (
     <>
-      {freshRows.length ? (
-        <div className={styles.alert} role="alert">
-          <BellRing aria-hidden="true" />
-          <span>
-            {freshRows.length === 1
-              ? `New order ${freshRows[0]!.label}`
-              : `${freshRows.length} new orders: ${freshRows.map((r) => r.label).join(", ")}`}
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setBaseline(new Set(pendingNow.map((r) => r.id)));
-              setTab("new");
-              toFirst();
-              // A new order of the division filtered out must show too.
-              if (show !== "all" && freshRows.some((r) => r.division_code !== show)) choose("all");
-            }}
-          >
-            Show
-          </button>
-        </div>
-      ) : null}
-      {region}
-      {/* The products table's card, filter bar and table (owner request, 2026-12-21):
-          one fact per column, as little text as possible. */}
-      <section className={`${adminStyles.productsCard} ${styles.ordersCard}`} aria-label="Order list">
-        <div className={`${adminStyles.toolbar} ${styles.ordersToolbar}`} role="search" aria-label="Filter orders">
-          <label className={adminStyles.filterSearch}>
-            <Search aria-hidden="true" />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search number or name…"
-              aria-label="Search orders"
-            />
-          </label>
-          <DivisionFilter divisions={divisions} all="All orders" value={show} onChange={choose} />
-          <span className={adminStyles.filterSelect}>
-            <select value={tab} aria-label="Status" onChange={(event) => setTab(event.target.value as Tab)}>
-              {TABS.map((t) => (
-                <option key={t.key} value={t.key}>
-                  {t.key === "all" ? "All statuses" : t.label} (
-                  {rows.filter((r) => inTab(r, t.key) && matches(r)).length})
-                </option>
-              ))}
-            </select>
-            <ChevronDown aria-hidden="true" />
-          </span>
-          <DateFilter
-            value={date}
-            today={today}
-            onChange={(value) => router.push(ordersPath(show, value === today ? null : value))}
+      <header className={adminStyles.productsHead}>
+        <h1 className={adminStyles.productsTitle}>Orders</h1>
+        <div className={adminStyles.headActions}>
+          <ExportButton
+            disabled={visible.length === 0}
+            pending={exporting}
+            onClick={() =>
+              startExport(async () => {
+                // Written to the audit log first; the file follows (ADR-126 §3).
+                const noted = await recordExport({
+                  list: "orders",
+                  rows: visible.length,
+                  filters: { day: date, show, status: tab, channel, search: term },
+                });
+                if (!noted.ok) return flash(noted.error, "bad");
+                saveCsv(ordersCsv(visible, timeZone), `orders-${date}${show === "all" ? "" : `-${show}`}.csv`);
+              })
+            }
           />
-          <span className={adminStyles.filterSelect}>
-            <select value={channel} onChange={(event) => setChannel(event.target.value)} aria-label="Channel">
-              <option value="all">All channels</option>
-              <option value="online">Online</option>
-              <option value="pos">POS</option>
-              <option value="phone">Phone</option>
-            </select>
-            <ChevronDown aria-hidden="true" />
-          </span>
-          <button type="button" className={adminStyles.filterButton} onClick={clear} disabled={!filtered}>
-            Clear
-          </button>
-          <button
-            type="button"
-            className={styles.soundButton}
-            aria-pressed={sound}
-            aria-label="New-order sound"
-            title={sound ? "Sound on" : "Sound off"}
-            onClick={() => {
-              soundStore.set(!sound);
-              if (!sound) chime();
-            }}
-          >
-            {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
-          </button>
+          {live}
         </div>
-
-        {visible.length === 0 ? (
-          <EmptyList icon={<ClipboardList />}>
-            {rows.length ? "No orders here" : date === today ? "No orders yet today" : "No orders that day"}
-          </EmptyList>
-        ) : (
-          <div className={styles.tableScroll}>
-            <table className={`${adminStyles.table} ${styles.ordersTable}`} aria-label="Orders">
-              {/* Set widths: choosing a filter changes the rows and moves no column. */}
-              <colgroup>
-                <col className={styles.colOrder} />
-                {both ? <col className={`${styles.colSoldBy} ${styles.narrow}`} /> : null}
-                <col className={`${styles.colCustomer} ${styles.narrow}`} />
-                <col className={styles.narrow} />
-                <col className={`${styles.colPickup} ${styles.narrow}`} />
-                <col className={`${styles.colChannel} ${styles.narrow}`} />
-                <col className={styles.colTotal} />
-                <col className={`${styles.colPayment} ${styles.narrow}`} />
-                <col className={styles.colStatus} />
-                <col className={`${styles.colActions} ${styles.narrow}`} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th scope="col">Order</th>
-                  {both ? (
-                    <th scope="col" className={styles.narrow}>
-                      Sold by
-                    </th>
-                  ) : null}
-                  <th scope="col" className={styles.narrow}>
-                    Customer
-                  </th>
-                  <th scope="col" className={styles.narrow}>
-                    Items
-                  </th>
-                  <th scope="col" className={styles.narrow}>
-                    Pickup
-                  </th>
-                  <th scope="col" className={styles.narrow}>
-                    Channel
-                  </th>
-                  <th scope="col" className={styles.num}>
-                    Total
-                  </th>
-                  <th scope="col" className={styles.narrow}>
-                    Payment
-                  </th>
-                  <th scope="col">Status</th>
-                  <th scope="col" className={`${styles.actionHead} ${styles.narrow}`}>
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {onPage.map((row) => {
-                  // Not marked collected: a manager settles it on the order page (ADR-103).
-                  const step = row.unknown_at ? null : nextStep(row.status, row.method);
-                  const href = `/orders/${row.id}`;
-                  const items = itemSummary(row.items);
-                  return (
-                    <tr
-                      key={row.id}
-                      data-status={row.status}
-                      data-fresh={row.status === "pending" && !baseline.has(row.id) ? "" : undefined}
-                      onClick={(event) => {
-                        if ((event.target as HTMLElement).closest("a, button")) return;
-                        router.push(href);
-                      }}
-                    >
-                      <td className={styles.nowrap}>
-                        <Link className={styles.orderNumber} href={href}>
-                          {row.label}
-                        </Link>
-                        {row.other_groups ? (
-                          <span className={styles.mixed} title="Also has items from another division">
-                            Mixed
-                          </span>
-                        ) : null}
-                        <span className={`${styles.sub} ${styles.phoneName}`}>{row.contact_name ?? "Walk-in"}</span>
-                      </td>
-                      {both ? (
-                        <td className={`${styles.muted} ${styles.narrow}`}>{DIVISION_WORDS[row.division_code].name}</td>
-                      ) : null}
-                      <td className={styles.narrow}>
-                        <span className={styles.customer}>
-                          <span className={styles.customerName} title={row.contact_name ?? undefined}>
-                            {row.contact_name ?? "Walk-in"}
-                          </span>
-                          {row.customer_note ? (
-                            <span className={styles.noteMark} title={`Note: ${row.customer_note}`}>
-                              <StickyNote aria-hidden="true" />
-                              <span className="sr-only">Note: {row.customer_note}</span>
-                            </span>
-                          ) : null}
-                        </span>
-                      </td>
-                      <td className={styles.narrow}>
-                        <span className={styles.itemsCell} title={items}>
-                          {items}
-                        </span>
-                      </td>
-                      <td className={`${styles.nowrap} ${styles.narrow}`}>
-                        {row.scheduled_for ? day.format(new Date(row.scheduled_for)) : "ASAP"}
-                      </td>
-                      <td className={`${styles.muted} ${styles.narrow}`}>{CHANNEL[row.channel] ?? row.channel}</td>
-                      <td className={styles.num}>
-                        <Money cents={row.total_cents} />
-                      </td>
-                      <td className={styles.narrow}>
-                        {row.status === "cancelled" ? (
-                          <span className={styles.muted}>—</span>
-                        ) : (
-                          <Badge tone={row.payment_status === "paid" ? "good" : "warn"}>
-                            {row.payment_status === "paid" ? "Paid" : "Unpaid"}
-                          </Badge>
-                        )}
-                      </td>
-                      <td>
-                        <span className={styles.statusCell}>
-                          {row.status === "ready" && row.unknown_at ? (
-                            <Badge tone={UNKNOWN.tone}>{UNKNOWN.label}</Badge>
-                          ) : (
-                            <Badge tone={STATUS[row.status].tone}>{STATUS[row.status].label}</Badge>
-                          )}
-                          {screens[row.id]?.hidden ? (
-                            <span className={styles.hiddenMark} title="Hidden from kitchen screens">
-                              <EyeOff aria-hidden="true" />
-                              <span className="sr-only">Hidden from kitchen screens</span>
-                            </span>
-                          ) : null}
-                        </span>
-                      </td>
-                      <td
-                        className={`${styles.actionCell} ${styles.narrow}`}
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <Menu
-                          label={`Actions for order ${row.label}`}
-                          iconOnly
-                          trigger={<MoreVertical size={16} />}
-                          items={[
-                            ...(step
-                              ? [
-                                  {
-                                    label: busy === row.id ? `${step.label}…` : step.label,
-                                    disabled: busy === row.id,
-                                    onSelect: () => advance(row),
-                                  },
-                                ]
-                              : []),
-                            ...(screens[row.id]?.hidden
-                              ? [{ label: "Show on kitchen screens", onSelect: () => toggleScreens(row, false) }]
-                              : screens[row.id]?.hideable
-                                ? [{ label: "Hide from kitchen screens", onSelect: () => toggleScreens(row, true) }]
-                                : []),
-                            { label: "Open order", onSelect: () => router.push(href) },
-                          ]}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      </header>
+      {above}
+      <div>
+        {freshRows.length ? (
+          <div className={styles.alert} role="alert">
+            <BellRing aria-hidden="true" />
+            <span>
+              {freshRows.length === 1
+                ? `New order ${freshRows[0]!.label}`
+                : `${freshRows.length} new orders: ${freshRows.map((r) => r.label).join(", ")}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setBaseline(new Set(pendingNow.map((r) => r.id)));
+                setTab("new");
+                toFirst();
+                // A new order of the division filtered out must show too.
+                if (show !== "all" && freshRows.some((r) => r.division_code !== show)) choose("all");
+              }}
+            >
+              Show
+            </button>
           </div>
-        )}
-        <Pager {...pager} />
-      </section>
+        ) : null}
+        {region}
+        {/* The products table's card, filter bar and table (owner request, 2026-12-21):
+          one fact per column, as little text as possible. */}
+        <section className={`${adminStyles.productsCard} ${styles.ordersCard}`} aria-label="Order list">
+          <div className={`${adminStyles.toolbar} ${styles.ordersToolbar}`} role="search" aria-label="Filter orders">
+            <label className={adminStyles.filterSearch}>
+              <Search aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search number or name…"
+                aria-label="Search orders"
+              />
+            </label>
+            <DivisionFilter divisions={divisions} all="All orders" value={show} onChange={choose} />
+            <span className={adminStyles.filterSelect}>
+              <select value={tab} aria-label="Status" onChange={(event) => setTab(event.target.value as Tab)}>
+                {TABS.map((t) => (
+                  <option key={t.key} value={t.key}>
+                    {t.key === "all" ? "All statuses" : t.label} (
+                    {rows.filter((r) => inTab(r, t.key) && matches(r)).length})
+                  </option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden="true" />
+            </span>
+            <DateFilter
+              value={date}
+              today={today}
+              onChange={(value) => router.push(ordersPath(show, value === today ? null : value))}
+            />
+            <span className={adminStyles.filterSelect}>
+              <select value={channel} onChange={(event) => setChannel(event.target.value)} aria-label="Channel">
+                <option value="all">All channels</option>
+                <option value="online">Online</option>
+                <option value="pos">POS</option>
+                <option value="phone">Phone</option>
+              </select>
+              <ChevronDown aria-hidden="true" />
+            </span>
+            <button type="button" className={adminStyles.filterButton} onClick={clear} disabled={!filtered}>
+              Clear
+            </button>
+            <button
+              type="button"
+              className={styles.soundButton}
+              aria-pressed={sound}
+              aria-label="New-order sound"
+              title={sound ? "Sound on" : "Sound off"}
+              onClick={() => {
+                soundStore.set(!sound);
+                if (!sound) chime();
+              }}
+            >
+              {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+            </button>
+          </div>
+
+          {visible.length === 0 ? (
+            <EmptyList icon={<ClipboardList />}>
+              {rows.length ? "No orders here" : date === today ? "No orders yet today" : "No orders that day"}
+            </EmptyList>
+          ) : (
+            <div className={styles.tableScroll}>
+              <table className={`${adminStyles.table} ${styles.ordersTable}`} aria-label="Orders">
+                {/* Set widths: choosing a filter changes the rows and moves no column. */}
+                <colgroup>
+                  <col className={styles.colOrder} />
+                  {both ? <col className={`${styles.colSoldBy} ${styles.narrow}`} /> : null}
+                  <col className={`${styles.colCustomer} ${styles.narrow}`} />
+                  <col className={styles.narrow} />
+                  <col className={`${styles.colPickup} ${styles.narrow}`} />
+                  <col className={`${styles.colChannel} ${styles.narrow}`} />
+                  <col className={styles.colTotal} />
+                  <col className={`${styles.colPayment} ${styles.narrow}`} />
+                  <col className={styles.colStatus} />
+                  <col className={`${styles.colActions} ${styles.narrow}`} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">Order</th>
+                    {both ? (
+                      <th scope="col" className={styles.narrow}>
+                        Sold by
+                      </th>
+                    ) : null}
+                    <th scope="col" className={styles.narrow}>
+                      Customer
+                    </th>
+                    <th scope="col" className={styles.narrow}>
+                      Items
+                    </th>
+                    <th scope="col" className={styles.narrow}>
+                      Pickup
+                    </th>
+                    <th scope="col" className={styles.narrow}>
+                      Channel
+                    </th>
+                    <th scope="col" className={styles.num}>
+                      Total
+                    </th>
+                    <th scope="col" className={styles.narrow}>
+                      Payment
+                    </th>
+                    <th scope="col">Status</th>
+                    <th scope="col" className={`${styles.actionHead} ${styles.narrow}`}>
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {onPage.map((row) => {
+                    // Not marked collected: a manager settles it on the order page (ADR-103).
+                    const step = row.unknown_at ? null : nextStep(row.status, row.method);
+                    const href = `/orders/${row.id}`;
+                    const items = itemSummary(row.items);
+                    return (
+                      <tr
+                        key={row.id}
+                        data-status={row.status}
+                        data-fresh={row.status === "pending" && !baseline.has(row.id) ? "" : undefined}
+                        onClick={(event) => {
+                          if ((event.target as HTMLElement).closest("a, button")) return;
+                          router.push(href);
+                        }}
+                      >
+                        <td className={styles.nowrap}>
+                          <Link className={styles.orderNumber} href={href}>
+                            {row.label}
+                          </Link>
+                          {row.other_groups ? (
+                            <span className={styles.mixed} title="Also has items from another division">
+                              Mixed
+                            </span>
+                          ) : null}
+                          <span className={`${styles.sub} ${styles.phoneName}`}>{row.contact_name ?? "Walk-in"}</span>
+                        </td>
+                        {both ? (
+                          <td className={`${styles.muted} ${styles.narrow}`}>
+                            {DIVISION_WORDS[row.division_code].name}
+                          </td>
+                        ) : null}
+                        <td className={styles.narrow}>
+                          <span className={styles.customer}>
+                            <span className={styles.customerName} title={row.contact_name ?? undefined}>
+                              {row.contact_name ?? "Walk-in"}
+                            </span>
+                            {row.customer_note ? (
+                              <span className={styles.noteMark} title={`Note: ${row.customer_note}`}>
+                                <StickyNote aria-hidden="true" />
+                                <span className="sr-only">Note: {row.customer_note}</span>
+                              </span>
+                            ) : null}
+                          </span>
+                        </td>
+                        <td className={styles.narrow}>
+                          <span className={styles.itemsCell} title={items}>
+                            {items}
+                          </span>
+                        </td>
+                        <td className={`${styles.nowrap} ${styles.narrow}`}>
+                          {row.scheduled_for ? day.format(new Date(row.scheduled_for)) : "ASAP"}
+                        </td>
+                        <td className={`${styles.muted} ${styles.narrow}`}>{CHANNEL[row.channel] ?? row.channel}</td>
+                        <td className={styles.num}>
+                          <Money cents={row.total_cents} />
+                        </td>
+                        <td className={styles.narrow}>
+                          {row.status === "cancelled" ? (
+                            <span className={styles.muted}>—</span>
+                          ) : (
+                            <Badge tone={row.payment_status === "paid" ? "good" : "warn"}>
+                              {row.payment_status === "paid" ? "Paid" : "Unpaid"}
+                            </Badge>
+                          )}
+                        </td>
+                        <td>
+                          <span className={styles.statusCell}>
+                            {row.status === "ready" && row.unknown_at ? (
+                              <Badge tone={UNKNOWN.tone}>{UNKNOWN.label}</Badge>
+                            ) : (
+                              <Badge tone={STATUS[row.status].tone}>{STATUS[row.status].label}</Badge>
+                            )}
+                            {screens[row.id]?.hidden ? (
+                              <span className={styles.hiddenMark} title="Hidden from kitchen screens">
+                                <EyeOff aria-hidden="true" />
+                                <span className="sr-only">Hidden from kitchen screens</span>
+                              </span>
+                            ) : null}
+                          </span>
+                        </td>
+                        <td
+                          className={`${styles.actionCell} ${styles.narrow}`}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <Menu
+                            label={`Actions for order ${row.label}`}
+                            iconOnly
+                            trigger={<MoreVertical size={16} />}
+                            items={[
+                              ...(step
+                                ? [
+                                    {
+                                      label: busy === row.id ? `${step.label}…` : step.label,
+                                      disabled: busy === row.id,
+                                      onSelect: () => advance(row),
+                                    },
+                                  ]
+                                : []),
+                              ...(screens[row.id]?.hidden
+                                ? [{ label: "Show on kitchen screens", onSelect: () => toggleScreens(row, false) }]
+                                : screens[row.id]?.hideable
+                                  ? [{ label: "Hide from kitchen screens", onSelect: () => toggleScreens(row, true) }]
+                                  : []),
+                              { label: "Open order", onSelect: () => router.push(href) },
+                            ]}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <Pager {...pager} />
+        </section>
+      </div>
     </>
   );
 }

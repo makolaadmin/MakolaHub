@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { openAllDay, resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
@@ -14,6 +15,21 @@ import { receiveItems, removeDeliveries } from "./receive-helpers";
  */
 
 test.describe.configure({ mode: "serial" });
+
+/** Clicks Export and reads the file it gives: its name and its lines. */
+async function exported(on: Page) {
+  const download = on.waitForEvent("download");
+  await on.getByRole("button", { name: "Export as CSV" }).click();
+  const file = await download;
+  const text = await readFile((await file.path())!, "utf8");
+  return {
+    name: file.suggestedFilename(),
+    lines: text
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .split("\r\n"),
+  };
+}
 
 const OUTLET = "00000000-0000-4000-8000-00000000a0c1";
 const ITEM = "Chilled Sobolo";
@@ -145,6 +161,17 @@ test("receiving 12 puts it back on the menu", async ({ page }) => {
   await expect(row).toContainText("In stock");
   await row.getByRole("button", { name: ITEM }).click();
   await expect(panel.getByRole("region", { name: "Latest changes" })).toContainText("Received+12");
+  await manager.keyboard.press("Escape");
+  const { name, lines } = await exported(manager);
+  expect(name).toMatch(/^stock-\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(lines[0]).toBe("Item,Size,Division,On hand,Unit,Status,Low at,At zero,Barcode,SKU,Last change");
+  expect(lines.find((l) => l.startsWith(`${ITEM},`))).toMatch(/,\d+,each,In stock,/);
+  const audit = await sql(
+    `select a.after from public.audit_logs a join public.staff_members s on a.actor_id in (s.id, s.auth_user_id)
+     where s.username = 'kmanager' and a.action = 'export.stock' and a.occurred_at > now() - interval '1 minute'`,
+  );
+  expect(audit.rows.map((r) => r.after.rows)).toContain(lines.length - 1);
+  await row.getByRole("button", { name: ITEM }).click();
 
   // With reduced motion nothing is mid-animation when axe reads the colours (as a11y.spec).
   await manager.emulateMedia({ reducedMotion: "reduce" });

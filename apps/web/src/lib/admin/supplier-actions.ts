@@ -5,7 +5,7 @@ import { requireWorkspace } from "@/lib/auth/staff";
 import { SUPPLIER_WORKSPACES } from "./suppliers-server";
 
 /**
- * Adding and changing a supplier (ADR-110). The database checks the permission (assets.edit or
+ * Adding, changing and deleting a supplier (ADR-110, ADR-126). The database checks the permission (assets.edit or
  * inventory.receive) and every value; this only shapes the request and turns its answer into a
  * sentence, with the field it is about.
  */
@@ -30,6 +30,11 @@ function refusal(message: string): SupplierActionResult {
       return { ok: false, error: "You don't have permission to change suppliers." };
     case "MAKOLA_NOT_FOUND":
       return { ok: false, error: "It is no longer there. Reload the page." };
+    case "MAKOLA_IN_USE":
+      return {
+        ok: false,
+        error: "This supplier has deliveries, orders or items, so it is kept. Switch off In use instead.",
+      };
     case "MAKOLA_INVALID_INPUT":
       return named
         ? {
@@ -73,4 +78,19 @@ export async function saveSupplier(input: {
     revalidatePath(path, "layout");
   }
   return { ok: true, id: (data as { id: string }).id };
+}
+
+/**
+ * Deletes a supplier nothing names yet: one added by mistake (ADR-126). The database refuses a
+ * supplier any delivery, order, stock change, asset or service record names; that one is switched off.
+ */
+export async function deleteSupplier(id: string): Promise<SupplierActionResult> {
+  if (!UUID.test(id)) return { ok: false, error: "Reload the page and try again." };
+  const { context } = await requireWorkspace(SUPPLIER_WORKSPACES);
+  const { error } = await context.client.rpc("delete_supplier", { p: { id } });
+  if (error) return refusal(error.message);
+  for (const path of ["/admin/suppliers", "/admin/stock", "/admin/assets", "/admin/maintenance"]) {
+    revalidatePath(path, "layout");
+  }
+  return { ok: true, id };
 }

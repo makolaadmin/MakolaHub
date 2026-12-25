@@ -12,7 +12,8 @@ import { invoicePhoto, receiveItems, removeDeliveries } from "./receive-helpers"
  * (`kmanager`, two-step sign-in): a supplier is added and found; a delivery from it is taken in
  * with a scan of its invoice, from a photo and with a camera; the manager reads the number, the
  * total and the costs off the scan and pays it in two parts; another is taken back; and the
- * supplier, switched off, cannot be chosen any more. Kitchen staff cannot open Suppliers. The
+ * supplier, switched off, cannot be chosen any more. One added by mistake is deleted; one with
+ * deliveries cannot be. Kitchen staff cannot open Suppliers. The
  * drink's setting and stock are put back, and the spec's suppliers, deliveries and receipts
  * removed. `MAKOLA_SHOTS=<folder>` saves pictures.
  */
@@ -481,6 +482,35 @@ test("its page lists the item with its cost; switched off, it cannot be chosen",
   await start();
   await expect(receive.getByRole("option", { name: `${NAME} two` })).toHaveCount(1);
   await expect(receive.getByRole("option", { name: NAME, exact: true })).toHaveCount(0);
+});
+
+test("a supplier added by mistake is deleted; one with deliveries is kept", async () => {
+  await sql("insert into public.suppliers (name) values ($1)", [`${NAME} typo`]);
+  await page.goto(admin("/suppliers"));
+  await page.getByRole("link", { name: `${NAME} typo` }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  let panel = page.getByRole("dialog", { name: `${NAME} typo` });
+  await panel.getByRole("button", { name: "Delete", exact: true }).click();
+  // The second step swaps the panel's content, with no dialog over it.
+  await expect(panel.getByText("goes from the list for good")).toBeVisible();
+  await expect(panel.getByLabel("Name")).toHaveCount(0);
+  await shot("supplier-delete");
+  await panel.getByRole("button", { name: "Delete supplier" }).click();
+  await expect(page).toHaveURL(admin("/suppliers?deleted=1"));
+  await expect(page.getByRole("status").getByText("The supplier was deleted.")).toBeVisible();
+  await expect(page.getByRole("link", { name: `${NAME} typo` })).toHaveCount(0);
+  expect(
+    (await sql("select count(*)::int as n from public.suppliers where name = $1", [`${NAME} typo`])).rows[0].n,
+  ).toBe(0);
+
+  await page.getByRole("link", { name: NAME, exact: true }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  panel = page.getByRole("dialog", { name: NAME });
+  await panel.getByRole("button", { name: "Delete", exact: true }).click();
+  await panel.getByRole("button", { name: "Delete supplier" }).click();
+  await expect(panel.getByText("so it is kept. Switch off In use instead.")).toBeVisible();
+  await expect(panel.getByLabel("Name")).toHaveValue(NAME);
+  await page.keyboard.press("Escape");
 });
 
 test("a supplier with more than 50 deliveries has pages, and paying the last one on a page shows the one before", async () => {

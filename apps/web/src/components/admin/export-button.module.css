@@ -1,17 +1,42 @@
-/* As high as the button beside it; 36px when alone. */
-button.export {
+/* Export and Import: white, a thin line, and the sheet on its own pale green square. As high as the
+   red button beside them (40px), and the same alone. */
+button.sheet {
   --ui-btn-bg: var(--a-bg);
   --ui-btn-hover-bg: var(--a-subtle);
+  --ui-btn-hover-border: var(--a-outline);
 
-  align-self: stretch;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 2px solid var(--a-outline);
+  gap: 8px;
+  height: 40px;
+  padding: 0 13px 0 5px;
+  border-color: var(--a-border-strong);
   border-radius: 8px;
-  font: 400 13.5px/20px var(--ui-font);
+  font: 500 14px/20px var(--ui-font);
 }
-.export svg {
-  width: 19px;
-  height: 19px;
+/* A 44px touch target (UI_UX §7). */
+button.sheet::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
+.mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--a-positive-tint);
   color: var(--a-sheet);
+}
+.mark svg {
+  width: 17px;
+  height: 17px;
+}
+/* A phone: the sheet alone, so the header's buttons stay on one line. */
+@media (max-width: 767px) {
+  button.sheet {
+    padding: 0 5px;
+  }
+  .sheet .word {
+    display: none;
+  }
 }

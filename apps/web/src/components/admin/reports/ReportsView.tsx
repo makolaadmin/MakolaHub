@@ -17,6 +17,8 @@ import {
   type RangeKey,
   type SalesReport,
 } from "@/lib/admin/reports";
+import { recordExport } from "@/lib/admin/export-audit-actions";
+import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import { DateField } from "../DateField";
 import { DivisionFilter } from "../DivisionFilter";
@@ -54,6 +56,8 @@ interface Props {
 export function ReportsView({ report, range, period, today, divisions, show }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [exporting, startExport] = useTransition();
+  const { flash, region } = useAdminFlash();
   // The choice shows at once; its figures follow from the server.
   const [chosen, setChosen] = useOptimistic(show);
   // The bar clicked, kept lit until its parts are here.
@@ -102,7 +106,18 @@ export function ReportsView({ report, range, period, today, divisions, show }: P
     startTransition(() => router.push(pathTo(chosen, parent.open), { scroll: false }));
   };
 
-  const exportCsv = () => {
+  const exportCsv = () =>
+    startExport(async () => {
+      // Written to the audit log first; the file follows (ADR-126 §3).
+      const noted = await recordExport({
+        list: "reports",
+        rows: current.rows.length,
+        filters: { tab: current.label, from: report.from, to: report.to, show },
+      });
+      if (!noted.ok) return flash(noted.error, "bad");
+      download();
+    });
+  const download = () => {
     const columns = current.columns;
     const header = columns.map((c) => c.label);
     const rows = current.rows.map((row) => columns.map((c) => c.csv(row as never)));
@@ -134,8 +149,9 @@ export function ReportsView({ report, range, period, today, divisions, show }: P
     <>
       <header className={adminStyles.productsHead}>
         <h1 className={adminStyles.productsTitle}>Reports</h1>
-        <ExportButton onClick={exportCsv} disabled={current.rows.length === 0} />
+        <ExportButton onClick={exportCsv} pending={exporting} disabled={current.rows.length === 0} />
       </header>
+      {region}
       <div
         className={styles.report}
         data-pending={pending ? (opening === null ? "all" : "opening") : undefined}

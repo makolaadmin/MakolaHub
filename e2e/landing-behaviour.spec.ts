@@ -6,11 +6,9 @@ import { expectInCart } from "./cart-helpers";
 
 /** Product cards: links to product pages, from the demo catalogue (seed/02_catalogue.sql). */
 const cards = (page: Page) => page.locator("#products a[data-division]:visible");
-// The cards are whatever is Featured, which staff change: tests pick by division, not by dish.
+// Staff can rename or hide a category: tests pick by division, not by name.
 const kitchenCard = (page: Page) => cards(page).and(page.locator('[data-division="kitchen"]')).first();
 const storeCard = (page: Page) => cards(page).and(page.locator('[data-division="store"]')).first();
-const pill = (page: Page, label: string) =>
-  page.getByRole("group", { name: "Filter products" }).getByRole("button", { name: label, exact: true });
 const navRow = (page: Page) => page.getByRole("navigation", { name: "Main navigation" });
 const siteHeader = (page: Page) => page.locator("header").locator("..");
 
@@ -24,26 +22,28 @@ test.beforeEach(async ({ page }) => {
   await page.goto(`${origin(null)}/`);
 });
 
-test("shows four favorites from each division with the All filter by default", async ({ page }) => {
-  await expect(pill(page, "All products")).toHaveAttribute("aria-pressed", "true");
-  await expect(cards(page)).toHaveCount(8);
-  await expect(cards(page).filter({ hasText: "Kitchen" }).first()).toBeVisible();
-  await expect(cards(page).filter({ hasText: "Store" }).first()).toBeVisible();
-});
-
-test("pills filter by division", async ({ page }) => {
-  await pill(page, "Restaurant").click();
+test("market favorites are categories: tall photos that open the Kitchen's menu or the Store", async ({ page }) => {
   await expect(cards(page)).toHaveCount(4);
-  for (const card of await cards(page).all()) await expect(card).toHaveAttribute("data-division", "kitchen");
-  await expect(page.locator("#products h2")).toBeInViewport();
-
-  await pill(page, "Groceries").click();
-  await expect(cards(page)).toHaveCount(4);
-  await expect(cards(page).first()).toHaveAttribute("data-division", "store");
-
-  await pill(page, "All products").click();
-  await expect(cards(page)).toHaveCount(8);
-  await expect(pill(page, "All products")).toHaveAttribute("aria-pressed", "true");
+  await expect(kitchenCard(page)).toContainText("Kitchen");
+  await expect(storeCard(page)).toContainText("Store");
+  // No category is in both sections.
+  const hrefs = (links: Element[]) => links.map((a) => a.getAttribute("href"));
+  const favorites = await cards(page).evaluateAll(hrefs);
+  const above = await page.locator("#categories a[data-division]").evaluateAll(hrefs);
+  expect(above).toHaveLength(6);
+  expect(above.filter((href) => favorites.includes(href))).toEqual([]);
+  // Categories, not products: no price on them.
+  await expect(page.locator("#products")).not.toContainText("$");
+  // Four in a row; two on a tablet or phone, with nothing past the edge.
+  const box = async (n: number) => (await cards(page).nth(n).boundingBox())!;
+  const [first, fourth] = [await box(0), await box(3)];
+  expect(first.height / first.width).toBeCloseTo(4 / 3, 1);
+  expect(fourth.y).toBeCloseTo(first.y, 0);
+  for (const width of [820, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect((await box(2)).y).toBeGreaterThan((await box(1)).y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  }
 });
 
 test("search pops open matches from everything sold online, with Enter, arrows and Escape", async ({ page }) => {
@@ -51,9 +51,7 @@ test("search pops open matches from everything sold online, with Enter, arrows a
     items: { name: string; description: string | null; href: string; division: string }[];
   };
   expect(items.length).toBeGreaterThan(8);
-  // An item that is not on the page: the search is not limited to the favorites.
-  const shown = await cards(page).evaluateAll((links) => links.map((a) => a.getAttribute("href")));
-  const other = items.find((i) => i.division === "kitchen" && !shown.includes(i.href))!;
+  const other = items.find((i) => i.division === "kitchen")!;
 
   const search = page.getByRole("searchbox", { name: "Search products" });
   const results = page.getByRole("list", { name: "Search results" });
@@ -64,7 +62,7 @@ test("search pops open matches from everything sold online, with Enter, arrows a
   }).toPass();
   await expect(results.getByRole("link").first()).toContainText(/\$\d/);
   await expect(results).toBeInViewport();
-  await expect(cards(page)).toHaveCount(8);
+  await expect(cards(page)).toHaveCount(4);
 
   // Enter goes to the first match, Up goes back to the field, Escape closes.
   await search.press("Enter");
@@ -95,22 +93,33 @@ test("the search data is public only: staff hosts have none", async ({ page }) =
   expect((await page.request.get(`${origin("admin")}/api/search`)).status()).toBe(404);
 });
 
-test("product cards and category tiles open the division's site; the landing page has no add-to-cart", async ({
-  page,
-}) => {
-  const dish = (await kitchenCard(page).getAttribute("href"))!;
-  expect(dish.startsWith(`${origin("kitchen")}/menu/`)).toBe(true);
-  expect((await storeCard(page).getAttribute("href"))!.startsWith(`${origin("store")}/products/`)).toBe(true);
-  await expect(page.locator("#categories").getByRole("link", { name: /Meat & fish/ })).toHaveAttribute(
+test("the last banner opens Family Meals on the Kitchen's menu", async ({ page }) => {
+  const banner = page.locator("#market");
+  await expect(banner.getByRole("heading", { name: "Feeding a crowd?" })).toBeVisible();
+  await banner.getByRole("link", { name: "See Family Meals" }).click();
+  await expect(page).toHaveURL(`${origin("kitchen")}/#family-meals`);
+  await expect(page.getByRole("region", { name: "Dishes" })).toContainText("Family Feast for 4");
+});
+
+test("favorites and category tiles open the division's site; the landing page has no add-to-cart", async ({ page }) => {
+  const menu = (await kitchenCard(page).getAttribute("href"))!;
+  expect(menu.startsWith(`${origin("kitchen")}/#`)).toBe(true);
+  const shelf = (await storeCard(page).getAttribute("href"))!;
+  expect(shelf.startsWith(`${origin("store")}/category/`)).toBe(true);
+  await expect(page.locator("#categories").getByRole("link", { name: "Snacks" })).toHaveAttribute(
     "href",
-    `${origin("store")}/category/meat-fish`,
+    `${origin("store")}/category/snacks`,
   );
   await expect(page.locator("#products").getByRole("button", { name: /add|basket/i })).toHaveCount(0);
 
+  // Each lands on its category: the Kitchen's menu at that part, the Store's page for it.
+  const kitchenName = (await kitchenCard(page).innerText()).split("\n")[0]!.trim();
+  const storeName = (await storeCard(page).innerText()).split("\n")[0]!.trim();
   await kitchenCard(page).click();
-  await expect(page).toHaveURL(dish);
-  // The Kitchen opens on its menu with the dish's window open.
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page).toHaveURL(menu);
+  await expect(page.getByRole("heading", { name: kitchenName, exact: true }).first()).toBeInViewport();
+  await page.goto(shelf);
+  await expect(page.getByRole("heading", { name: storeName, exact: true }).first()).toBeVisible();
 });
 
 test("one cart across the sites: an item added on the Kitchen shows on the landing page", async ({ page }) => {
@@ -130,7 +139,7 @@ test("one cart across the sites: an item added on the Kitchen shows on the landi
   await expect(panel.getByRole("region", { name: "Makola Kitchen" })).toContainText("Jollof Rice");
   await expect(panel).toContainText("$12.99");
   // The one checkout opens with the same cart.
-  await panel.getByRole("link", { name: "Checkout", exact: true }).click();
+  await panel.getByRole("link", { name: /^Checkout \$/ }).click();
   await expect(page).toHaveURL(`${origin(null)}/checkout`);
   await expect(page.getByRole("heading", { name: "Checkout", level: 1 })).toBeVisible();
   await expect(page.getByRole("main")).toContainText("Jollof Rice");
@@ -247,7 +256,7 @@ test("creating an account and resetting a password stay in the modal", async ({ 
   await signUp.getByLabel("First name").fill("Ama");
   await signUp.getByLabel("Last name").fill("Modal");
   await signUp.getByLabel("Email").fill(`lmodal-${Date.now()}@example.test`);
-  await signUp.getByLabel("Password").fill("short");
+  await signUp.getByRole("textbox", { name: "Password" }).fill("short");
   await signUp.getByRole("button", { name: "Create account" }).click();
   await expect(signUp.getByText("Use at least 8 characters.")).toBeVisible();
   await expect(page).toHaveURL(`${origin(null)}/`);

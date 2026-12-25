@@ -159,10 +159,17 @@ test("the header's search finds groceries, and the results page lists every matc
 test("Add turns into a stepper; the shared cart and the landing page agree", async ({ page }) => {
   await page.goto(`${store}/category/snacks`);
   await live(page);
+  const size = async () => {
+    const box = (await card(page, "Peace Chin Chin").boundingBox())!;
+    return [box.width, box.height];
+  };
+  const before = await size();
   await card(page, "Peace Chin Chin").getByRole("button", { name: "Add to cart, Peace Chin Chin" }).click();
   await continueShopping(page);
   const stepper = page.getByRole("group", { name: "Peace Chin Chin in cart" });
   await expect(stepper).toContainText("1 in cart", { timeout: 15_000 });
+  // The stepper takes the round +'s place beside the price: the card stays as it was.
+  expect(await size()).toEqual(before);
   await stepper.getByRole("button", { name: "Add one Peace Chin Chin" }).click();
   await expect(stepper).toContainText("2 in cart", { timeout: 15_000 });
   await expect(cartButton(page)).toHaveAccessibleName("Cart $7.98, 2 items");
@@ -223,8 +230,19 @@ test("Add opens the cart (no small card), half the window tall, with Continue sh
   const box = (await cart.boundingBox())!;
   expect(box.height).toBeLessThanOrEqual(Math.max(440, size.height / 2 - 24) + 1);
   const keep = cart.getByRole("button", { name: "Continue shopping" });
-  const checkout = cart.getByRole("link", { name: "Checkout" });
-  expect(Math.abs((await keep.boundingBox())!.y - (await checkout.boundingBox())!.y)).toBeLessThan(2);
+  // The amount is on the button; there is no row of its own for it.
+  const amount = (await cartButton(page).getAttribute("aria-label"))!.match(/\$[\d,]+\.\d\d/)![0];
+  const checkout = cart.getByRole("link", { name: `Checkout ${amount}`, exact: true });
+  await expect(cart.getByText("Subtotal")).toHaveCount(0);
+  // Level with each other, read in one go: the row is still unfolding when the cart opens.
+  await expect(checkout).toBeVisible();
+  const tops = await cart.evaluate((el) =>
+    [...el.querySelectorAll("button, a")]
+      .filter((b) => /^(Continue shopping|Checkout)/.test(b.textContent!.trim()))
+      .map((b) => b.getBoundingClientRect().top),
+  );
+  expect(tops).toHaveLength(2);
+  expect(Math.abs(tops[0]! - tops[1]!)).toBeLessThan(2);
   // Continue shopping closes it and leaves the customer where they were.
   const url = page.url();
   await keep.click();

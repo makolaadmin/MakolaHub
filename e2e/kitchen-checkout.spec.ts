@@ -163,7 +163,7 @@ test("a signed-in customer: a changed total must be confirmed, and a double subm
   await page.getByLabel("First name").fill("Efua");
   await page.getByLabel("Last name").fill("Buyer");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("customer-pass-1");
+  await page.getByRole("textbox", { name: "Password" }).fill("customer-pass-1");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(`${origin("kitchen")}/account`);
   await expect(page.getByText("No orders yet.")).toBeVisible();

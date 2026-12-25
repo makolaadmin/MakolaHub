@@ -789,3 +789,77 @@ button.rowLink {
     white-space: nowrap;
   }
 }
+/* Maintenance → Log work: finding the asset, in the panel. */
+.chooserSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border: 2px solid var(--a-outline);
+  border-radius: 10px;
+  background: var(--a-bg);
+}
+.chooserSearch:focus-within {
+  border-color: var(--a-text);
+}
+.chooserSearch svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--a-muted);
+}
+.chooserSearch input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--a-text);
+  font: 400 14px/20px var(--ui-font);
+}
+.chooserNote {
+  margin: 12px 2px 0;
+  color: var(--a-muted);
+  font-size: 13px;
+}
+.chooser {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.chooser li + li {
+  border-top: 1px solid var(--a-border);
+}
+.chooser button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--a-text);
+  font: 400 14px/20px var(--ui-font);
+  text-align: left;
+  cursor: pointer;
+}
+.chooser button:hover:not(:disabled) {
+  background: var(--a-subtle);
+}
+.chooser button:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: -2px;
+}
+.chooser button:disabled {
+  cursor: progress;
+}
+.chooserName {
+  flex: 1;
+  min-width: 0;
+  margin-right: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

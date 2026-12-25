@@ -19,8 +19,8 @@ import { StoreProductCard } from "./StoreProductCard";
 import { keepInSight } from "@/components/storefront/keep-in-sight";
 import styles from "./store.module.css";
 
-/** Products shown at first, and added by each Show more: ten full rows of five (owner request, 2026-12-24). */
-const PAGE = 50;
+/** Products shown at first, and added by each Show more: full rows at five, four, three or two across. */
+const PAGE = 60;
 
 /** Brands listed before "Show all brands". */
 const BRANDS_SHOWN = 8;

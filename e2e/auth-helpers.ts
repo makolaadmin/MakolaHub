@@ -74,7 +74,7 @@ export async function resetThrottling(): Promise<void> {
 export async function signInStaff(page: Page, host: "admin" | "pos", username: string, next?: string) {
   await page.goto(`${origin(host)}/sign-in${next ? `?next=${encodeURIComponent(next)}` : ""}`);
   await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Password").fill(DEV_PASSWORD);
+  await page.getByRole("textbox", { name: "Password" }).fill(DEV_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 

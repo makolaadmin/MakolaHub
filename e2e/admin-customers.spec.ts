@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
@@ -11,6 +12,21 @@ import { checkoutFromCart, expectInCart } from "./cart-helpers";
  */
 
 test.describe.configure({ mode: "serial" });
+
+/** Clicks Export and reads the file it gives: its name and its lines. */
+async function exported(on: Page) {
+  const download = on.waitForEvent("download");
+  await on.getByRole("button", { name: "Export as CSV" }).click();
+  const file = await download;
+  const text = await readFile((await file.path())!, "utf8");
+  return {
+    name: file.suggestedFilename(),
+    lines: text
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .split("\r\n"),
+  };
+}
 
 const STAMP = Date.now().toString(36);
 // Each run its own phone: online orders are limited per phone each hour.
@@ -90,6 +106,25 @@ test("the Type filter keeps the search and shows only that type", async () => {
   await expect(manager).toHaveURL(/type=guest/);
   await expect(table.getByRole("row")).toHaveCount(2);
   await expect(table).toContainText(NAME);
+});
+
+test("the manager exports what the search finds", async () => {
+  await manager.goto(`${origin("admin")}/customers?q=${encodeURIComponent(EMAIL)}`);
+  await expect(manager.getByRole("table", { name: "Customers" }).getByRole("row")).toHaveCount(2);
+  const { name, lines } = await exported(manager);
+  expect(name).toMatch(/^customers-\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toBe("Name,Email,Phone,Type,Orders,Last order,Since,Blocked");
+  expect(lines[1]).toContain(`${NAME},${EMAIL},`);
+  expect(lines[1]).toContain(",Guest,");
+  // The audit log keeps who took it, how many rows and the search (ADR-126 §3).
+  const audit = await sql(
+    `select a.after from public.audit_logs a join public.staff_members s on a.actor_id in (s.id, s.auth_user_id)
+     where s.username = 'kmanager' and a.action = 'export.customers' and a.after #>> '{filters,search}' = $1`,
+    [EMAIL],
+  );
+  expect(audit.rows).toHaveLength(1);
+  expect(audit.rows[0].after.rows).toBe(1);
 });
 
 test("page numbers walk through a long list and keep the search (ADR-072)", async () => {
@@ -192,6 +227,8 @@ test("Kitchen staff see customers read-only", async ({ page }) => {
   await signInStaff(page, "admin", "kstaff", "/customers");
   await expect(page.getByRole("heading", { name: "Customers", level: 1 })).toBeVisible();
   await expect(page.getByText("View only")).toBeVisible();
+  // Names, emails and phones leave the system only with a manager (ADR-126).
+  await expect(page.getByRole("button", { name: "Export as CSV" })).toHaveCount(0);
   await page.goto(`${origin("admin")}/customers/${customerId}`);
   await expect(page.getByRole("heading", { name: NAME, level: 1 })).toBeVisible();
   await expect(page.getByRole("region", { name: "Online ordering" })).toContainText("View only.");

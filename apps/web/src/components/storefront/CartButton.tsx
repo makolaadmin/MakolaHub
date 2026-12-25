@@ -264,28 +264,22 @@ export function CartButton({ className, rich = false }: { className?: string; ri
           <div className={styles.foot}>
             <Reveal open={Boolean(checkoutUrl)}>
               <div className={styles.panelFoot}>
-                <p>
-                  <span>Subtotal</span>
-                  <span>{formatCents(foot.subtotal)}</span>
-                </p>
-                <div className={styles.footActions}>
-                  {/* Closes the cart and leaves the customer where they were. */}
-                  <button type="button" className={styles.continue} onClick={dismiss}>
-                    Continue shopping
-                  </button>
-                  <a
-                    className={styles.checkout}
-                    href={foot.checkoutUrl}
-                    onClick={(event) => {
-                      // Already there: the page behind has followed the cart, so just close.
-                      if (window.location.href.split(/[?#]/)[0] !== foot.checkoutUrl) return;
-                      event.preventDefault();
-                      dismiss();
-                    }}
-                  >
-                    Checkout
-                  </a>
-                </div>
+                {/* Closes the cart and leaves the customer where they were. */}
+                <button type="button" className={styles.continue} onClick={dismiss}>
+                  Continue shopping
+                </button>
+                <a
+                  className={styles.checkout}
+                  href={foot.checkoutUrl}
+                  onClick={(event) => {
+                    // Already there: the page behind has followed the cart, so just close.
+                    if (window.location.href.split(/[?#]/)[0] !== foot.checkoutUrl) return;
+                    event.preventDefault();
+                    dismiss();
+                  }}
+                >
+                  <span>Checkout</span> <span>{formatCents(foot.subtotal)}</span>
+                </a>
               </div>
             </Reveal>
           </div>

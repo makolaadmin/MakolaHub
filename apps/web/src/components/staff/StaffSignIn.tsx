@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button, Field, Input } from "@makola/ui";
+import { Button, Field, Input, PasswordInput } from "@makola/ui";
 import { continueToLanding, signInStaff, type StaffFormState } from "@/lib/auth/staff-actions";
 import { HandoffSubmit } from "./HandoffSubmit";
 import { StaffCard } from "./StaffCard";
@@ -57,7 +57,7 @@ export function StaffSignIn({ appLabel, next, notice, signedInAs }: Props) {
               />
             </Field>
             <Field label="Password" error={state.error}>
-              <Input name="password" type="password" autoComplete="current-password" required />
+              <PasswordInput name="password" autoComplete="current-password" required />
             </Field>
             <Button type="submit" variant="action" size="lg" fullWidth pending={pending} pendingLabel="Signing in">
               Sign in

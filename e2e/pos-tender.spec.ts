@@ -412,12 +412,12 @@ test("a till that locks covers the window; unlocked, the money tapped is still t
   );
   await accept().click();
   const lock = page.getByRole("dialog", { name: "Ama Unified" });
-  await expect(lock.getByLabel("Password")).toBeInViewport({ ratio: 1 });
+  await expect(lock.getByRole("textbox", { name: "Password" })).toBeInViewport({ ratio: 1 });
   await shot("tender-locked");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(lock).toBeVisible();
-  await lock.getByLabel("Password").fill(DEV_PASSWORD);
+  await lock.getByRole("textbox", { name: "Password" }).fill(DEV_PASSWORD);
   await lock.getByRole("button", { name: "Unlock" }).click();
   await expect(lock).toBeHidden();
   expect(await count()).toBe(before);

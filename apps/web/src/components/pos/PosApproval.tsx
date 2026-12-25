@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { ShieldCheck } from "lucide-react";
-import { Button, Dialog, Field, Input } from "@makola/ui";
+import { Button, Dialog, Field, Input, PasswordInput } from "@makola/ui";
 import type { ManagerCredentials } from "@/lib/pos/actions";
 import styles from "./register.module.css";
 
@@ -38,8 +38,7 @@ export function ManagerFields({
           />
         </Field>
         <Field label="Manager password">
-          <Input
-            type="password"
+          <PasswordInput
             value={value.password}
             autoComplete="off"
             disabled={disabled}

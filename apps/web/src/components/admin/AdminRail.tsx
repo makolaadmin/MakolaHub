@@ -165,7 +165,8 @@ export function AdminRail({
                 <span className={styles.railLabel}>Sign out</span>
               </button>
             </form>
-            <AskButton />
+            {/* On a phone the drawer steps aside, so the page is there to search or point at. */}
+            <AskButton onOpen={() => setDrawer(false)} />
           </div>
         </div>
       </nav>

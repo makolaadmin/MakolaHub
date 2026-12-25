@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, Hash, Mail, Package, Pencil, Phone, Truck, UserRound, Warehouse } from "lucide-react";
 import { Badge, Button, Money, Panel } from "@makola/ui";
@@ -52,6 +53,7 @@ export function SupplierDetailView({
   timeZone: string;
 }) {
   const { flash, region } = useAdminFlash();
+  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState<Tab>("deliveries");
   const [open, setOpen] = useState<string | null>(null);
@@ -313,6 +315,7 @@ export function SupplierDetailView({
             setEditing(false);
             flash(message, "good");
           }}
+          onDeleted={() => router.replace("/suppliers?deleted=1")}
         />
       ) : null}
       {open ? (

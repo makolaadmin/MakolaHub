@@ -2603,6 +2603,48 @@ $$;
 ALTER FUNCTION "api"."delete_special_day"("p_division_location_id" "uuid", "p_date" "date") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."delete_supplier"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_id uuid := private.juuid(p, 'id');
+  v public.suppliers;
+begin
+  perform private.assert_keys(p, array['id'], 'deleting a supplier');
+  if not private.can_edit_suppliers() then
+    raise exception 'MAKOLA_FORBIDDEN: this needs assets.edit or inventory.receive' using errcode = 'P0001';
+  end if;
+  if v_id is null then
+    raise exception 'MAKOLA_INVALID_INPUT: id: name the supplier' using errcode = 'P0001';
+  end if;
+  select * into v from public.suppliers where id = v_id for update;
+  if not found then
+    raise exception 'MAKOLA_NOT_FOUND: there is no such supplier' using errcode = 'P0001';
+  end if;
+  -- The row lock above keeps a new delivery or order from naming the supplier while this runs:
+  -- their foreign keys take a share lock on it.
+  if exists (select 1 from public.stock_deliveries where supplier_id = v_id)
+     or exists (select 1 from public.purchase_orders where supplier_id = v_id)
+     or exists (select 1 from public.inventory_movements where supplier_id = v_id)
+     or exists (select 1 from public.assets where supplier_id = v_id)
+     or exists (select 1 from public.maintenance_plans where supplier_id = v_id)
+     or exists (select 1 from public.maintenance_records where supplier_id = v_id) then
+    raise exception 'MAKOLA_IN_USE: this supplier has deliveries, orders or items, so it is kept; switch it off instead'
+      using errcode = 'P0001';
+  end if;
+  perform set_config('makola.delete_supplier', v_id::text, true);
+  delete from public.suppliers where id = v_id;
+  perform set_config('makola.delete_supplier', '', true);
+  perform private.audit('supplier.deleted', 'supplier', v.id, to_jsonb(v) - 'updated_at', null, null, null);
+  return jsonb_build_object('id', v.id, 'name', v.name);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."delete_supplier"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."delete_tax_category"("p_tax_category_id" "uuid", "p_move_to" "uuid") RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -4810,6 +4852,53 @@ $$;
 
 
 ALTER FUNCTION "api"."my_workspaces"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."note_export"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_list text := private.jtext(p, 'list', 20);
+  v_rows integer := private.jint(p, 'rows');
+  v_filters jsonb := coalesce(p -> 'filters', '{}'::jsonb);
+  v_allowed boolean;
+begin
+  perform private.assert_keys(p, array['list', 'rows', 'filters'], 'an export');
+  if private.my_staff_id() is null then
+    raise exception 'MAKOLA_FORBIDDEN: exports are for staff' using errcode = 'P0001';
+  end if;
+  if v_rows is null or v_rows < 0 or v_rows > 1000000 then
+    raise exception 'MAKOLA_INVALID_INPUT: rows: give the number of rows' using errcode = 'P0001';
+  end if;
+  -- A small object of plain values: the filters as the page shows them.
+  if jsonb_typeof(v_filters) <> 'object' or length(v_filters::text) > 2000
+     or exists (select 1 from jsonb_each(v_filters) f where jsonb_typeof(f.value) in ('object', 'array')) then
+    raise exception 'MAKOLA_INVALID_INPUT: filters: a few plain values' using errcode = 'P0001';
+  end if;
+  v_allowed := case v_list
+    when 'products' then cardinality(private.my_outlets('catalogue.view')) > 0
+    when 'stock' then cardinality(private.my_outlets('inventory.view')) > 0
+    when 'customers' then cardinality(private.my_outlets('customers.manage')) > 0
+    when 'orders' then cardinality(private.my_outlets('orders.view')) > 0
+    when 'assets' then cardinality(private.my_locations('assets.view')) > 0
+    when 'transactions' then private.has_platform_permission('finance.manage')
+    when 'reports' then cardinality(private.my_outlets('reports.view')) > 0
+  end;
+  if v_allowed is null then
+    raise exception 'MAKOLA_INVALID_INPUT: list: there is no such list' using errcode = 'P0001';
+  end if;
+  if not v_allowed then
+    raise exception 'MAKOLA_FORBIDDEN: this list is not yours to export' using errcode = 'P0001';
+  end if;
+  perform private.audit('export.' || v_list, 'export', null, null,
+                        jsonb_build_object('rows', v_rows, 'filters', v_filters), null, null);
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."note_export"("p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."order_detail"("p_order_id" "uuid") RETURNS "jsonb"
@@ -18621,6 +18710,23 @@ $$;
 ALTER FUNCTION "private"."reject_delete"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."reject_supplier_delete"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if current_setting('makola.delete_supplier', true) = old.id::text then
+    return old;
+  end if;
+  raise exception 'MAKOLA_IMMUTABLE: % rows are never deleted (retire, stop or take back instead)', tg_table_name
+    using errcode = 'P0001';
+end;
+$$;
+
+
+ALTER FUNCTION "private"."reject_supplier_delete"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."release_due_groups"() RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -26038,7 +26144,7 @@ CREATE OR REPLACE TRIGGER "suppliers_cloud_owner" BEFORE INSERT OR DELETE OR UPD
 
 
 
-CREATE OR REPLACE TRIGGER "suppliers_no_delete" BEFORE DELETE ON "public"."suppliers" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "suppliers_no_delete" BEFORE DELETE ON "public"."suppliers" FOR EACH ROW EXECUTE FUNCTION "private"."reject_supplier_delete"();
 
 
 
@@ -28221,6 +28327,11 @@ GRANT ALL ON FUNCTION "api"."delete_special_day"("p_division_location_id" "uuid"
 
 
 
+REVOKE ALL ON FUNCTION "api"."delete_supplier"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."delete_supplier"("p" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."delete_tax_category"("p_tax_category_id" "uuid", "p_move_to" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."delete_tax_category"("p_tax_category_id" "uuid", "p_move_to" "uuid") TO "authenticated";
 
@@ -28445,6 +28556,11 @@ GRANT ALL ON FUNCTION "api"."my_staff_session"() TO "authenticated";
 
 REVOKE ALL ON FUNCTION "api"."my_workspaces"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."my_workspaces"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."note_export"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."note_export"("p" "jsonb") TO "authenticated";
 
 
 
@@ -30429,6 +30545,10 @@ REVOKE ALL ON FUNCTION "private"."reject_change"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "private"."reject_delete"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."reject_supplier_delete"() FROM PUBLIC;
 
 
 

@@ -15,7 +15,7 @@
   --a-border: #e4e4e4;
   --a-border-strong: #d6d6d6;
   --a-outline: #c4c4c4; /* the bold outline of a choice */
-  --a-sheet: #107c41; /* the spreadsheet on Export, whatever the color of Admin */
+  --a-sheet: #107c41; /* the spreadsheet on Export and Import, whatever the color of Admin */
   /* Brand */
   /* The storefront's brand red (owner request, 2026-12-21: the admin matches the storefront). */
   --a-brand: #b11111; /* the logo, whatever the color of Admin */

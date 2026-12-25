@@ -55,7 +55,7 @@ async function cashierSignIn(password: string, outcome: "in" | "refused" = "in")
   const page = await cashier.newPage();
   await page.goto(`${origin("pos")}/sign-in`);
   await page.getByLabel("Username").fill(USERNAME);
-  await page.getByLabel("Password").fill(password);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   if (outcome === "in") await expect(page).not.toHaveURL(/\/sign-in/);
   // Suspended and deactivated accounts get the same answer as a wrong password.
@@ -84,7 +84,7 @@ async function expectAccessible(page: Page) {
 async function signInWith(page: Page, app: "admin" | "pos", username: string, password: string) {
   await page.goto(`${origin(app)}/sign-in`);
   await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Password").fill(password);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).not.toHaveURL(/\/sign-in/);
 }

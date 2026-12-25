@@ -549,10 +549,10 @@ test("a Kitchen-only cashier sees only Kitchen items on the same till", async ()
   const dialog = page.getByRole("dialog", { name: `Void order ${second}?` });
   await dialog.getByLabel("Reason").fill("Rang up twice");
   await dialog.getByLabel("Manager username").fill("psuper");
-  await dialog.getByLabel("Manager password").fill("not-the-password");
+  await dialog.getByRole("textbox", { name: "Manager password" }).fill("not-the-password");
   await dialog.getByRole("button", { name: "Approve and void" }).click();
   await expect(dialog.getByRole("alert")).toHaveText("That username or password is not right.");
-  await dialog.getByLabel("Manager password").fill(DEV_PASSWORD);
+  await dialog.getByRole("textbox", { name: "Manager password" }).fill(DEV_PASSWORD);
   await dialog.getByRole("button", { name: "Approve and void" }).click();
   await expect(dialog).toBeHidden();
   const { rows } = await sql(
@@ -584,7 +584,7 @@ test("past the last-order time a manager approves the order first, or a supervis
     await page.getByRole("button", { name: "Manager approval" }).click();
     const dialog = page.getByRole("dialog", { name: "Approve a late order" });
     await dialog.getByLabel("Manager username").fill("psuper");
-    await dialog.getByLabel("Manager password").fill(DEV_PASSWORD);
+    await dialog.getByRole("textbox", { name: "Manager password" }).fill(DEV_PASSWORD);
     await dialog.getByRole("button", { name: "Approve" }).click();
     // Only now is there a total to read out.
     await page.getByRole("button", { name: /^Submit \$/ }).click();
@@ -647,10 +647,10 @@ test("after the idle minutes the register locks; only the cashier's password ope
     .catch(() => undefined);
   const lock = page.getByRole("dialog", { name: "Abena Supervisor" });
   await expect(lock).toBeVisible();
-  await lock.getByLabel("Password").fill("not-the-password");
+  await lock.getByRole("textbox", { name: "Password" }).fill("not-the-password");
   await lock.getByRole("button", { name: "Unlock" }).click();
   await expect(lock).toContainText("That password is not right.");
-  await lock.getByLabel("Password").fill(DEV_PASSWORD);
+  await lock.getByRole("textbox", { name: "Password" }).fill(DEV_PASSWORD);
   await lock.getByRole("button", { name: "Unlock" }).click();
   await expect(lock).toBeHidden();
   // The cart was kept under the lock, and the server quotes it again.

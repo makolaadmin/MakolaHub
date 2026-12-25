@@ -243,14 +243,15 @@ function ItemSheet({
   const choose = (group: ModifierGroup, optionId: string) => {
     const now = selected[group.id] ?? [];
     let next: string[];
-    if (group.maxSelect === 1) next = [optionId];
-    else if (now.includes(optionId)) next = now.filter((id) => id !== optionId);
+    // A second press takes an answer back, except the one answer a group must have.
+    if (now.includes(optionId) && !oneNeeded(group)) next = now.filter((id) => id !== optionId);
+    else if (group.maxSelect === 1) next = [optionId];
     else if (now.length < group.maxSelect) next = [...now, optionId];
     else return;
     const updated = { ...selected, [group.id]: next };
     setSelected(updated);
     // A single choice is complete: guide the eye to the next required choice.
-    if (group.maxSelect === 1) {
+    if (group.maxSelect === 1 && next.length > 0) {
       const after = groups.slice(groups.indexOf(group) + 1).find((g) => (updated[g.id] ?? []).length < g.minSelect);
       if (after) window.setTimeout(() => reveal(after.id, false), 180);
     }
@@ -467,6 +468,7 @@ function ItemSheet({
                 legend={group.name}
                 chosen={chosenText}
                 required={required}
+                checkboxes={!oneNeeded(group)}
                 several={group.maxSelect > 1}
                 open={!folds || open === group.id}
                 onToggle={folds ? () => toggle(group.id) : null}
@@ -477,7 +479,7 @@ function ItemSheet({
                   return (
                     <Choice
                       key={o.id}
-                      type={group.maxSelect === 1 ? "radio" : "checkbox"}
+                      type={oneNeeded(group) ? "radio" : "checkbox"}
                       name={group.id}
                       label={o.name}
                       aside={
@@ -490,11 +492,6 @@ function ItemSheet({
                       checked={checked}
                       disabled={!o.isAvailable || (full && !checked)}
                       onChange={() => choose(group, o.id)}
-                      onClear={
-                        group.maxSelect === 1 && !required
-                          ? () => setSelected({ ...selected, [group.id]: [] })
-                          : undefined
-                      }
                     />
                   );
                 })}
@@ -579,6 +576,9 @@ function ItemSheet({
   );
 }
 
+/** A group that must have exactly one answer: radios. Any other can be emptied: checkboxes, as on the till. */
+const oneNeeded = (group: ModifierGroup) => group.minSelect > 0 && group.maxSelect === 1;
+
 /* A choice group (owner choice "C", 2026-12-23): one line with its name, a red asterisk when a
    choice is needed, and what is chosen; pressing it opens its choices and folds the others. A
    dish with a single group has nothing to fold. */
@@ -589,6 +589,7 @@ function Section({
   chosen,
   required,
   several = false,
+  checkboxes = false,
   nudged,
   open,
   onToggle,
@@ -600,8 +601,10 @@ function Section({
   /** What is chosen, or what to do when nothing is. */
   chosen: string;
   required: boolean;
-  /** Several may be chosen: checkboxes, not radios. */
+  /** Several may be chosen. */
   several?: boolean;
+  /** Its choices can be taken off again: checkboxes, not radios. */
+  checkboxes?: boolean;
   nudged: boolean;
   open: boolean;
   /** Null when it is the only group, which stays open. */
@@ -650,7 +653,12 @@ function Section({
         </div>
       )}
       <Reveal open={open}>
-        <div id={choicesId} role={several ? "group" : "radiogroup"} aria-labelledby={nameId} className={styles.choices}>
+        <div
+          id={choicesId}
+          role={checkboxes ? "group" : "radiogroup"}
+          aria-labelledby={nameId}
+          className={styles.choices}
+        >
           {children}
         </div>
       </Reveal>
@@ -667,7 +675,6 @@ function Choice({
   checked,
   disabled,
   onChange,
-  onClear,
 }: {
   type: "radio" | "checkbox";
   name: string;
@@ -678,19 +685,10 @@ function Choice({
   checked: boolean;
   disabled?: boolean;
   onChange: () => void;
-  /** An optional single choice: pressing the chosen one again takes it off. */
-  onClear?: () => void;
 }) {
   return (
     <label className={styles.choice}>
-      <input
-        type={type}
-        name={name}
-        checked={checked}
-        disabled={disabled}
-        onChange={onChange}
-        onClick={checked ? onClear : undefined}
-      />
+      <input type={type} name={name} checked={checked} disabled={disabled} onChange={onChange} />
       <span className={styles.choiceLabel}>{label}</span>
       {note ? <span className={styles.choiceNote}>{note}</span> : null}
       {aside ? <span className={styles.choiceAside}>{aside}</span> : null}

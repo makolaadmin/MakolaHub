@@ -50,11 +50,12 @@ interface Box {
  * Only Hide or Escape hide it (a click elsewhere does not: owner, 2026-12-24), and what was
  * typed stays. Point at something and Hide are icons alone, named on hover.
  */
-export function AskButton({ className }: { className?: string }) {
+export function AskButton({ className, onOpen }: { className?: string; onOpen?: () => void }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const hint = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [target, setTarget] = useState<string | null>(null);
@@ -73,7 +74,8 @@ export function AskButton({ className }: { className?: string }) {
     if (!panel.matches(":popover-open")) panel.showPopover();
     setOpen(true);
     input.current?.focus();
-  }, []);
+    onOpen?.();
+  }, [onOpen]);
   const hide = useCallback(() => {
     if (box.current?.matches(":popover-open")) box.current.hidePopover();
     setOpen(false);
@@ -83,7 +85,10 @@ export function AskButton({ className }: { className?: string }) {
   useEffect(() => {
     if (!pointing) return;
     const mine = (at: Element | null) =>
-      !at || Boolean(box.current?.contains(at)) || Boolean(button.current?.contains(at));
+      !at ||
+      Boolean(box.current?.contains(at)) ||
+      Boolean(button.current?.contains(at)) ||
+      Boolean(hint.current?.contains(at));
     const move = (event: PointerEvent) => {
       const at = document.elementFromPoint(event.clientX, event.clientY);
       if (mine(at)) return setHover(null);
@@ -99,6 +104,8 @@ export function AskButton({ className }: { className?: string }) {
     const pick = (event: MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
+      // The hint's Cancel (a phone has no Escape key).
+      if (hint.current?.contains(event.target as Node)) return done(null);
       const at = document.elementFromPoint(event.clientX, event.clientY);
       done(mine(at) ? null : describe(at!));
     };
@@ -189,6 +196,7 @@ export function AskButton({ className }: { className?: string }) {
             className={styles.tool}
             onClick={() => {
               hide();
+              onOpen?.();
               setPointing(true);
             }}
             // The icon alone; the name shows on hover (owner, 2026-12-24).
@@ -210,8 +218,9 @@ export function AskButton({ className }: { className?: string }) {
         ? createPortal(
             <>
               {hover ? <div className={styles.pick} style={hover} aria-hidden="true" /> : null}
-              <div className={styles.pickHint} role="status">
-                Click something on the page · Esc to cancel
+              <div ref={hint} className={styles.pickHint} role="status">
+                {matchMedia("(pointer: coarse)").matches ? "Tap something on the page" : "Click something on the page"}
+                <button type="button">Cancel</button>
               </div>
             </>,
             document.body,

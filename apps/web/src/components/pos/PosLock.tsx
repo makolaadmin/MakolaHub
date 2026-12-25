@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useLayoutEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Field, Input } from "@makola/ui";
+import { Button, Field, PasswordInput } from "@makola/ui";
 import { unlockRegister, type UnlockState } from "@/lib/pos/actions";
 import { signOutStaff } from "@/lib/auth/staff-actions";
 import { StaffCard } from "@/components/staff/StaffCard";
@@ -50,7 +50,7 @@ export function PosLock({ name, username, onUnlocked }: { name: string; username
         <form action={action} className={staff.form}>
           <input type="hidden" name="username" value={username} autoComplete="username" />
           <Field label="Password" error={state.error}>
-            <Input name="password" type="password" autoComplete="current-password" autoFocus required />
+            <PasswordInput name="password" autoComplete="current-password" autoFocus required />
           </Field>
           <Button type="submit" variant="action" size="lg" fullWidth pending={pending}>
             Unlock

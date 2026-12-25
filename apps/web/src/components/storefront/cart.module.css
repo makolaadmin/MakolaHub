@@ -410,24 +410,17 @@
 .foot {
   flex: none;
 }
+/* Continue shopping and Checkout on one row; Checkout is the one red action and carries the amount. */
 .panelFoot {
-  padding: 16px 24px 20px;
-  border-top: 1px solid var(--sf-border);
-}
-.panelFoot p {
-  display: flex;
-  justify-content: space-between;
-  margin: 0 0 14px;
-  font-variant-numeric: tabular-nums;
-}
-/* Continue shopping and Checkout on one row; Checkout is the one red action. */
-.footActions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, auto) minmax(max-content, 1fr);
   gap: 10px;
+  padding: 16px 24px;
+  border-top: 1px solid var(--sf-border);
 }
 .continue {
   height: 48px;
+  padding: 0 16px;
   border: 1px solid var(--sf-border-strong);
   border-radius: var(--ui-control-radius);
   background: var(--sf-bg);
@@ -444,13 +437,17 @@
   outline-offset: 2px;
 }
 .checkout {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   height: 48px;
+  padding: 0 18px;
   border-radius: var(--ui-control-radius);
   background: var(--sf-brand);
   color: var(--sf-on-brand);
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   text-decoration: none;
 }
 .checkout:hover {
@@ -465,5 +462,12 @@
 
     --from: 100%;
     --faint: 1;
+  }
+  .continue {
+    padding: 0 8px;
+    line-height: 18px;
+  }
+  .checkout {
+    padding: 0 14px;
   }
 }

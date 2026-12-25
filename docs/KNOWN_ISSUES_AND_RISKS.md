@@ -208,6 +208,7 @@
 | R-129 | Finance's code window (ADR-121) is enforced by the app, not the database: the environment is not visible to Postgres. | The database still requires `finance.manage` with two-step sign-in for every Finance row; staff session cookies are HttpOnly, so the browser cannot call the API around the app. A database setting can follow if the window must hold for direct API calls too. |
 | R-135 | The Dashboard's order figures (ADR-125) come from `api.division_orders`, which returns at most 200 parts, as the Orders page does: on a day with more than 200 parts open or placed, Orders today, Coming up and the late count undercount, and so does the Orders page. | Far above the shop's volume today. Raise the cap, or count in the database, when a day nears it. |
 | R-136 | The Dashboard reads about a dozen functions per visit and again every minute while open (ADR-125). | Small at one location. If it grows slow, gather the figures in one database function that calls the pages' own ones, rather than restating them. |
+| R-138 | ~~Exports were not written to the audit log.~~ **Closed 2026-12-24 (ADR-126 §3, 0132):** every export writes `export.<list>` with who, the rows and the filters before its file is made. | — |
 
 ## 7. Unresolved business questions (non-blocking)
 Kitchen display hardware, printers and rewards were on this list; they are now Q-17, Q-15/Q-16 and Q-23.

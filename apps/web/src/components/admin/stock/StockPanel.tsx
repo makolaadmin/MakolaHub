@@ -14,10 +14,23 @@ import {
 } from "@/lib/admin/stock";
 import { countStock, setLowStock, stockActivity, wasteStock } from "@/lib/admin/stock-actions";
 import { PanelSection, SidePanel } from "../SidePanel";
+import { GhostChanges } from "./Ghost";
 import styles from "./stock.module.css";
 
 type Action = "waste" | "count";
 type Problem = { field: "quantity" | "note" | "low"; text: string };
+
+/** The key a stock item's changes are read by: its outlet and variant. */
+export const activityKey = (outletId: string, variantId: string) => `${outletId}|${variantId}`;
+
+/** Reads an item's latest changes by `activityKey` (usePreload). */
+export function readActivity(key: string) {
+  const [outletId = "", variantId = ""] = key.split("|");
+  return stockActivity({ outletId, variantId });
+}
+
+/** A read worth keeping (usePreload): one that answered. */
+export const activityRead = (result: Awaited<ReturnType<typeof stockActivity>>) => result.ok;
 
 /**
  * One item's stock (ADR-080), like the coupon panel: Waste or Count over the same two rows of
@@ -29,6 +42,7 @@ export function StockPanel({
   item,
   levels,
   at,
+  load = readActivity,
   timeZone,
   onClose,
   onSaved,
@@ -37,6 +51,8 @@ export function StockPanel({
   levels: StockLevels;
   /** Whose stock this is, for someone who sees both divisions. */
   at: string | null;
+  /** Reads the latest changes by `activityKey`; the list passes one that may have started on hover. */
+  load?: typeof readActivity;
   timeZone: string;
   onClose: () => void;
   onSaved: (message: string) => void;
@@ -62,13 +78,18 @@ export function StockPanel({
 
   useEffect(() => {
     let live = true;
-    void stockActivity({ outletId: levels.outletId, variantId: item.variantId }).then((result) => {
-      if (live) setHistory(result.ok ? result.rows : []);
-    });
+    load(activityKey(levels.outletId, item.variantId)).then(
+      (result) => {
+        if (live) setHistory(result.ok ? result.rows : []);
+      },
+      () => {
+        if (live) setHistory([]);
+      },
+    );
     return () => {
       live = false;
     };
-  }, [levels.outletId, item.variantId]);
+  }, [levels.outletId, item.variantId, load]);
 
   const name = item.size ? `${item.name} (${item.size})` : item.name;
   const weighed = item.unit !== "each";
@@ -217,8 +238,10 @@ export function StockPanel({
       ) : null}
 
       <PanelSection title="Latest changes">
-        {history === null || history.length === 0 ? (
-          <p className={styles.historyEmpty}>{history ? "No changes yet" : "Loading…"}</p>
+        {history === null ? (
+          <GhostChanges count={3} />
+        ) : history.length === 0 ? (
+          <p className={styles.historyEmpty}>No changes yet</p>
         ) : (
           <ul className={styles.history}>
             {history.slice(0, 5).map((m) => (

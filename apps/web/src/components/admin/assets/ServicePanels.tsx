@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useId, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Field, Input, SegmentedControl, Select, Switch, Textarea } from "@makola/ui";
 import {
@@ -283,31 +283,67 @@ function WhoFields({
  * next day becomes the day done plus its interval (unless a later service is already logged).
  * The asset's status can change with it: a repair logged when it comes back sets it back in use.
  */
+/**
+ * Logs a repair or a service. Opened from the Maintenance page's header it starts without an
+ * asset (`target` null): the panel shows `choose`, and once an asset is chosen the same panel
+ * shows the form, with Back to choose again (no panel over a panel).
+ */
 export function LogPanel({
   target,
   suppliers,
   today,
   kind: firstKind = "repair",
   planId: firstPlan = null,
+  choose,
+  onBack,
   onClose,
   onDone,
-}: Common & { kind?: MaintenanceKind; planId?: string | null }) {
+}: Omit<Common, "target"> & {
+  target: ServiceTarget | null;
+  kind?: MaintenanceKind;
+  planId?: string | null;
+  /** What the panel shows until an asset is chosen. */
+  choose?: ReactNode;
+  /** Back to choosing the asset. */
+  onBack?: () => void;
+}) {
   const [kind, setKind] = useState<MaintenanceKind>(firstPlan ? "service" : firstKind);
   const [planId, setPlanId] = useState(firstPlan ?? "");
   const [doneOn, setDoneOn] = useState(today);
   const [work, setWork] = useState("");
   // Under a plan, whoever usually does it.
-  const [supplier, setSupplier] = useState(target.plans.find((p) => p.id === firstPlan)?.supplierId ?? "");
+  const [supplier, setSupplier] = useState(target?.plans.find((p) => p.id === firstPlan)?.supplierId ?? "");
   const [doneBy, setDoneBy] = useState("");
   const [cost, setCost] = useState("");
   // A repair logged while it is in repair: it has come back.
-  const [status, setStatus] = useState<AssetStatus | "">(
-    firstKind === "repair" && !firstPlan && target.status === "in_repair" ? "in_use" : "",
-  );
+  const cameBack = (t: ServiceTarget | null) =>
+    firstKind === "repair" && !firstPlan && t?.status === "in_repair" ? "in_use" : "";
+  const [status, setStatus] = useState<AssetStatus | "">(cameBack(target));
+  // Another asset chosen: what depends on it starts again.
+  const [forAsset, setForAsset] = useState(target?.id ?? null);
+  if ((target?.id ?? null) !== forAsset) {
+    setForAsset(target?.id ?? null);
+    setStatus(cameBack(target));
+    setPlanId("");
+  }
   const { pending, error, problems, setProblems, run } = useSave(onDone);
-  const plan = kind === "service" ? target.plans.find((p) => p.id === planId) : undefined;
+  const plan = kind === "service" ? target?.plans.find((p) => p.id === planId) : undefined;
   const moves = plan && doneOn && (!plan.lastDone || doneOn >= plan.lastDone);
   const edited = Boolean(work || cost || doneBy || supplier);
+
+  if (!target) {
+    return (
+      <SidePanel
+        className={styles.detail}
+        title="Log work"
+        description="Which asset was it?"
+        onClose={onClose}
+        footer={<Button onClick={onClose}>Cancel</Button>}
+      >
+        {choose}
+      </SidePanel>
+    );
+  }
 
   const save = () => {
     const costCents = target.costs ? parseDollars(cost) : null;
@@ -348,7 +384,13 @@ export function LogPanel({
       error={error}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          {onBack ? (
+            <Button onClick={onBack} disabled={pending}>
+              Back
+            </Button>
+          ) : (
+            <Button onClick={onClose}>Cancel</Button>
+          )}
           <Button variant="primary" pending={pending} pendingLabel="Saving…" onClick={save}>
             Log {kind}
           </Button>

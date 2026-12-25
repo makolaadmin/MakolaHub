@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button, Field, Input, Notice } from "@makola/ui";
+import { Button, Field, Input, Notice, PasswordInput } from "@makola/ui";
 import {
   requestPasswordReset,
   signInCustomer,
@@ -38,7 +38,7 @@ export function SignInForm({ next, turnstileSiteKey }: { next: string | null; tu
         <Input name="email" type="email" autoComplete="email" required defaultValue={state.email} />
       </Field>
       <Field label="Password" required error={errorFor(state, "password")}>
-        <Input name="password" type="password" autoComplete="current-password" required />
+        <PasswordInput name="password" autoComplete="current-password" required />
       </Field>
       <Turnstile siteKey={turnstileSiteKey} action="sign_in" resetKey={state} />
       <Button type="submit" variant="primary" fullWidth pending={pending} pendingLabel="Signing in">
@@ -65,7 +65,7 @@ export function SignUpForm({ turnstileSiteKey }: { turnstileSiteKey: string | nu
         <Input name="email" type="email" autoComplete="email" required />
       </Field>
       <Field label="Password" hint="At least 8 characters." required error={errorFor(state, "password")}>
-        <Input name="password" type="password" autoComplete="new-password" minLength={8} required />
+        <PasswordInput name="password" autoComplete="new-password" minLength={8} required />
       </Field>
       <Turnstile siteKey={turnstileSiteKey} action="sign_up" resetKey={state} />
       <Button type="submit" variant="primary" fullWidth pending={pending} pendingLabel="Creating account">
@@ -96,7 +96,7 @@ export function NewPasswordForm() {
   return (
     <form action={action} className={styles.form} noValidate>
       <Field label="New password" hint="At least 8 characters." required error={errorFor(state, "password")}>
-        <Input name="password" type="password" autoComplete="new-password" minLength={8} required />
+        <PasswordInput name="password" autoComplete="new-password" minLength={8} required />
       </Field>
       <Button type="submit" variant="primary" fullWidth pending={pending} pendingLabel="Saving">
         Save password

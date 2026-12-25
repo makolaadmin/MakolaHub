@@ -240,6 +240,14 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       expect: { timeout: 15_000 },
     },
+    {
+      // The Products bulk bar (owner report, 2026-12-24): an admin of the spec's own (e2e-products);
+      // it moves one Kitchen dish between Hidden and Drafts only, and puts it back.
+      name: "products-bulk",
+      testMatch: /admin-products-bulk\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
     { name: "ui", testMatch: /ui-gallery\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
     // The enforced CSP and security headers (M3.8, ADR-077): no page may report a violation.
     { name: "security", testMatch: /security\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
