@@ -82,6 +82,8 @@ export default defineConfig([
   globalIgnores([
     ".next/**",
     "**/.next/**",
+    // The shop server's site-mode dev build (scripts/site-dev.mjs web).
+    "**/.next-site/**",
     "out/**",
     "build/**",
     "**/next-env.d.ts",

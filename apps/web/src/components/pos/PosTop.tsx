@@ -4,6 +4,7 @@ import { useEffect, type RefObject } from "react";
 import { ReceiptText, ScanBarcode, Search, X } from "lucide-react";
 import { Menu, type MenuEntry } from "@makola/ui";
 import { PosLogo } from "@makola/ui/pos";
+import { SiteSyncLight } from "@/components/staff/SiteSyncLight";
 import { SideSwitch } from "./SideSwitch";
 import type { Side } from "./till-side";
 import styles from "./checkout.module.css";
@@ -28,6 +29,8 @@ interface Props {
   readonly locked: boolean;
   /** A payment has the keyboard: digits are money, not a barcode. */
   readonly paying: boolean;
+  /** On a shop server (ADR-133): the sync light stands by the logo. */
+  readonly site?: boolean;
 }
 
 /** Two letters stand for the cashier: "Ama Unified" is AU. */
@@ -59,6 +62,7 @@ export function PosTop({
   offline,
   locked,
   paying,
+  site = false,
 }: Props) {
   useEffect(() => {
     // Not on a touch screen, where it would open the on-screen keyboard.
@@ -119,8 +123,13 @@ export function PosTop({
   }, [locked, paying, scanRef]);
 
   return (
-    <header className={styles.top}>
+    <header className={styles.top} data-site={site || undefined}>
       <PosLogo />
+      {site ? (
+        <div className={styles.sync}>
+          <SiteSyncLight />
+        </div>
+      ) : null}
       {onSide ? <SideSwitch side={side} onChange={onSide} /> : null}
       <form
         role="search"

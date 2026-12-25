@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCents, isCents, makolaErrorCode, toCents } from "./index";
+import { formatCents, isCents, makolaErrorCode, notOwnerMessage, toCents } from "./index";
 
 describe("money", () => {
   it("accepts whole, non-negative, bounded cents only", () => {
@@ -23,5 +23,15 @@ describe("error codes", () => {
     expect(makolaErrorCode("MAKOLA_SOMETHING_NEW: x")).toBeNull();
     expect(makolaErrorCode("permission denied for table orders")).toBeNull();
     expect(makolaErrorCode(undefined)).toBeNull();
+  });
+
+  it("says where a change is made when the other side owns the row (ADR-133)", () => {
+    expect(notOwnerMessage("MAKOLA_NOT_OWNER: products is owned by the cloud; change it in the online Admin")).toMatch(
+      /online Admin/,
+    );
+    expect(notOwnerMessage("MAKOLA_NOT_OWNER: this orders row belongs to 01a2-…; send a request to its owner")).toMatch(
+      /at the shop/,
+    );
+    expect(notOwnerMessage("MAKOLA_STALE: x")).toBeNull();
   });
 });

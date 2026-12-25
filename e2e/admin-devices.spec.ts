@@ -72,6 +72,8 @@ test("a Kitchen manager sees the Kitchen displays and no tills", async () => {
   await expect(page.getByRole("heading", { name: "Devices", exact: true })).toBeVisible();
   await expect(row(till)).toHaveCount(0);
   await expect(page.getByRole("radiogroup", { name: "Type of device" })).toHaveCount(0);
+  // The shop server (ADR-133) is for those who manage every device.
+  await expect(page.getByRole("region", { name: "Shop server" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Add display" }).click();
   const add = page.getByRole("complementary", { name: "Add a display" });
@@ -101,6 +103,11 @@ test("with every device to manage: tills and displays in one list, with a filter
   await shows(till, { Type: "POS till", Mode: "Order", Kiosk: "—" });
   if (process.env.MAKOLA_SHOTS) await page.screenshot({ path: `${process.env.MAKOLA_SHOTS}/devices-list.png` });
   await expect(row(screen)).toBeVisible();
+  // The location has no shop server yet (ADR-133); setting one up is covered by pgTAP 73.
+  const server = page.getByRole("region", { name: "Shop server" });
+  await expect(server).toContainText("Not set up");
+  await expect(server).toContainText("still follows the outage plan");
+  await expect(server.getByRole("button", { name: "Set up shop server" })).toBeVisible();
 
   const filter = page.getByRole("radiogroup", { name: "Type of device" });
   const place = await filter.boundingBox();

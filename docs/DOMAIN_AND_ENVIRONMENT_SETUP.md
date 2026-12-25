@@ -1005,7 +1005,7 @@ The full specification is in [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md §4](LOCAL_
 
 ## 11. Location hostnames and the Local Operations Server (ADR-044; approved, built after K1)
 
-> **Approved 2026-12-20, built in Phase L after K1.** The separate domain is still to be confirmed (Q-32). Details: [OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md) §4 and §10.
+> **Approved 2026-12-20; the software is built (2026-12-25, ADR-133), the domain and certificates are not.** The separate domain is still to be confirmed (Q-32). A shop server runs the same app with `MAKOLA_DEPLOYMENT=site`, `NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN=<site>.<ops-domain>` and its own Supabase URL and keys. It serves `admin.` and `pos.` only, and refuses a hosted Supabase project at start-up. Locally: `node scripts/site-dev.mjs web` (`admin.bellfort.localtest.me:3100`). Server set-up: [infra/site/README.md](../infra/site/README.md). Details: [OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md) §4 and §10.
 
 | Item | Proposal |
 |---|---|

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { makolaErrorCode } from "@makola/domain";
+import { makolaErrorCode, notOwnerMessage } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { normalizePhone } from "@/lib/checkout/contact";
 import { runPaymentSweep, stripeConfig } from "@/lib/payments/stripe";
@@ -22,6 +22,8 @@ export interface ActionResult {
 }
 
 function friendly(message: string): ActionResult {
+  const owner = notOwnerMessage(message);
+  if (owner) return { ok: false, error: owner };
   switch (makolaErrorCode(message)) {
     case "STALE":
       return { ok: false, stale: true, error: "Already updated. The order has been refreshed." };

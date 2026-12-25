@@ -117,9 +117,30 @@
 }
 
 /* What the bell opens: under it, in the browser's top layer. */
+/* The bell (ADR-131): a number when something needs someone, and a small drop-down. */
+.bell {
+  position: relative;
+  display: inline-flex;
+}
+.bellCount {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 2px solid var(--a-bg);
+  border-radius: 999px;
+  background: var(--a-primary);
+  color: var(--a-on-primary);
+  font: 700 11px/14px var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: none;
+}
 .bellPanel {
   inset: 60px 62px auto auto;
-  width: 280px;
+  width: 340px;
   max-width: calc(100vw - 78px);
   margin: 0;
   padding: 16px;
@@ -149,14 +170,97 @@
   }
 }
 .bellPanel h2 {
-  margin: 0 0 4px;
+  margin: 0 0 8px;
   font-size: 15px;
   font-weight: 700;
 }
-.bellPanel p {
+.bellQuiet {
   margin: 0;
   color: var(--ui-text-muted);
   font-size: 14px;
+}
+.bellClear {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 0;
+  font: 500 14px/20px var(--ui-font);
+}
+.bellClear > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--a-positive);
+  stroke-width: 1.75;
+}
+.bellList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: min(420px, calc(100vh - 140px));
+  margin: 0 -8px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.bellList > li + li {
+  border-top: 1px solid var(--a-border);
+}
+.bellRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--a-text);
+  font: 400 14px/20px var(--ui-font);
+  text-decoration: none;
+}
+.bellRow:hover {
+  background: var(--a-subtle);
+}
+.bellRow:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: -2px;
+}
+.bellDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--a-info);
+}
+.bellDot[data-tone="danger"] {
+  background: var(--a-primary);
+}
+.bellDot[data-tone="warn"] {
+  background: var(--a-warning);
+}
+.bellLabel {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.bellNote {
+  color: var(--a-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+.bellNumber {
+  min-width: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--a-chip);
+  font: 600 13px/22px var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.bellChevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--a-faint);
 }
 
 /* Rail */

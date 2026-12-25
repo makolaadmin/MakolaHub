@@ -105,6 +105,7 @@ export type Database = {
         Args: { p_auth_user_id: string; p_display_name: string; p_staff_member_id: string; p_username: string };
         Returns: string;
       };
+      create_site: { Args: { p: Json }; Returns: Json };
       create_staff_member: {
         Args: {
           p_auth_user_id: string;
@@ -146,6 +147,7 @@ export type Database = {
         Returns: Json;
       };
       device_rotate_token: { Args: Record<PropertyKey, never>; Returns: Json };
+      division_order_counts: { Args: { p?: Json }; Returns: Json };
       division_orders: { Args: { p?: Json }; Returns: Json };
       end_asset_check: { Args: { p: Json }; Returns: Json };
       end_my_session_family: { Args: Record<PropertyKey, never>; Returns: undefined };
@@ -198,6 +200,7 @@ export type Database = {
       kitchen_queue: { Args: { p_location_id: string }; Returns: Json };
       kitchen_settings: { Args: { p_division_location_id: string }; Returns: Json };
       list_devices: { Args: { p_location_id: string }; Returns: Json };
+      list_sites: { Args: Record<PropertyKey, never>; Returns: Json };
       live_banners: { Args: { p_division_code: string }; Returns: Json };
       location_details: { Args: { p_division_location_id: string }; Returns: Json };
       log_maintenance: { Args: { p: Json }; Returns: Json };
@@ -386,6 +389,7 @@ export type Database = {
       };
       set_offerings_status: { Args: { p: Json }; Returns: Json };
       set_promotion_active: { Args: { p_active: boolean; p_id: string; p_kind: string }; Returns: undefined };
+      set_site_status: { Args: { p: Json }; Returns: Json };
       set_staff_status: { Args: { p_staff_member_id: string; p_status: string }; Returns: undefined };
       set_tax_rate: {
         Args: { p_confirmed: boolean; p_note: string; p_rate_bps: number; p_tax_category_id: string };
@@ -393,6 +397,8 @@ export type Database = {
       };
       set_till_side: { Args: { p_device_id: string; p_opens_on: string }; Returns: undefined };
       settle_refund: { Args: { p: Json }; Returns: Json };
+      site_retry_uploads: { Args: Record<PropertyKey, never>; Returns: Json };
+      site_sync_status: { Args: Record<PropertyKey, never>; Returns: Json };
       staff_customer: { Args: { p_customer_id: string }; Returns: Json };
       staff_customers: {
         Args: { p_blocked_only?: boolean; p_kind?: string; p_offset?: number; p_query?: string };
@@ -414,6 +420,10 @@ export type Database = {
       stock_transfers: { Args: { p: Json }; Returns: Json };
       supplier: { Args: { p_id: string }; Returns: Json };
       suppliers: { Args: Record<PropertyKey, never>; Returns: Json };
+      sync_hello: { Args: { p?: Json }; Returns: Json };
+      sync_ingest: { Args: { p: Json }; Returns: Json };
+      sync_pull: { Args: { p?: Json }; Returns: Json };
+      sync_staff_auth: { Args: { p?: Json }; Returns: Json };
       take_back_maintenance: { Args: { p: Json }; Returns: Json };
       tax_rates_admin: { Args: Record<PropertyKey, never>; Returns: Json };
       transfer_stock: { Args: { p: Json }; Returns: Json };
@@ -1641,6 +1651,8 @@ export type Database = {
           id: string;
           marketing_opt_in: boolean;
           merged_into_id: string | null;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
           phone_e164: string | null;
           updated_at: string;
         };
@@ -1657,6 +1669,8 @@ export type Database = {
           id?: string;
           marketing_opt_in?: boolean;
           merged_into_id?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
           phone_e164?: string | null;
           updated_at?: string;
         };
@@ -1672,6 +1686,8 @@ export type Database = {
           id?: string;
           marketing_opt_in?: boolean;
           merged_into_id?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
           phone_e164?: string | null;
           updated_at?: string;
         };
@@ -1681,6 +1697,13 @@ export type Database = {
             columns: ["merged_into_id"];
             isOneToOne: false;
             referencedRelation: "customers";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "customers_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
             referencedColumns: ["id"];
           },
         ];
@@ -5756,10 +5779,15 @@ export type Database = {
         Row: {
           code: string;
           created_at: string;
+          device_id: string | null;
           id: string;
           last_contact_at: string | null;
+          last_pull_at: string | null;
+          last_upload_at: string | null;
           location_id: string;
           min_version: string | null;
+          pulled_pos: number;
+          software_version: string | null;
           status: string;
           updated_at: string;
         };
@@ -5767,24 +5795,41 @@ export type Database = {
         Insert: {
           code: string;
           created_at?: string;
+          device_id?: string | null;
           id?: string;
           last_contact_at?: string | null;
+          last_pull_at?: string | null;
+          last_upload_at?: string | null;
           location_id: string;
           min_version?: string | null;
+          pulled_pos?: number;
+          software_version?: string | null;
           status?: string;
           updated_at?: string;
         };
         Update: {
           code?: string;
           created_at?: string;
+          device_id?: string | null;
           id?: string;
           last_contact_at?: string | null;
+          last_pull_at?: string | null;
+          last_upload_at?: string | null;
           location_id?: string;
           min_version?: string | null;
+          pulled_pos?: number;
+          software_version?: string | null;
           status?: string;
           updated_at?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "sites_device_id_fkey";
+            columns: ["device_id"];
+            isOneToOne: true;
+            referencedRelation: "devices";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "sites_location_id_fkey";
             columns: ["location_id"];

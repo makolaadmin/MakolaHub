@@ -1024,10 +1024,13 @@ test("settings pages have a Kitchen or Store dropdown, and the sidebar keeps the
     await page.getByRole("button", { name: /^Account: / }).click();
     await expect(page.getByRole("menuitem", { name: /^View / })).toHaveText(["View Kitchen site", "View Store site"]);
     await page.keyboard.press("Escape");
-    const bell = page.getByRole("button", { name: "Notifications" });
+    const bell = page.getByRole("button", { name: /^Notifications/ });
     const notices = page.getByRole("region", { name: "Notifications" });
     await bell.click();
     await expect(notices).toBeVisible();
+    // The Dashboard's Needs attention, as lines or All clear (ADR-131); never "Coming soon".
+    await expect(notices.getByText("Coming soon")).toHaveCount(0);
+    await expect(notices.getByRole("link").first().or(notices.getByText("All clear"))).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(notices).toBeHidden();
     await expect(bell).toBeFocused();

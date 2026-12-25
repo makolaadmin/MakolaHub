@@ -12,12 +12,12 @@ import {
   changeOf,
   comingUp,
   daysBetween,
-  orderFigures,
   outletLine,
   periodOf,
   soFarBefore,
   soFarLastWeek,
   stockCounts,
+  toOrderFigures,
   wallClock,
   type AttentionItem,
   type BestSeller,
@@ -114,6 +114,13 @@ async function loadDevices(client: Client, instances: readonly WorkspaceInstance
   return { offline };
 }
 
+/** Today's order figures, counted in the database with no row limit (ADR-132). */
+async function orderCounts(client: Client, dayStart: Date): Promise<OrderFigures> {
+  const { data, error } = await client.rpc("division_order_counts", { p: { since: dayStart.toISOString() } });
+  if (error) throw new Error(`order counts: ${error.message}`);
+  return toOrderFigures(data);
+}
+
 /** Net sales for a run of days, as Reports counts them (api.sales_report_together). */
 async function netOf(client: Client, ids: string[], from: string, to: string): Promise<number> {
   const { data, error } = await client.rpc("sales_report_together", { p_outlet_ids: ids, p_from: from, p_to: to });
@@ -150,73 +157,28 @@ async function periodSales(
   return { from, cents, change: changeOf(cents, full + partial) };
 }
 
+/** The shop's clock: the first outlet the person sees, else the first location's. */
+async function shopTimeZone(client: Client, instances: readonly WorkspaceInstance[], outletZone: string | null) {
+  if (outletZone) return outletZone;
+  const locationId = instances.find((i) => i.location_id)?.location_id;
+  const { data } = locationId
+    ? await client.schema("public").from("locations").select("timezone").eq("id", locationId).maybeSingle()
+    : { data: null };
+  return data?.timezone ?? "UTC";
+}
+
 /**
- * Everything the Dashboard shows, each part read through the same function as the page it
- * opens, with the person's own session: the database decides what they may see, and a part
- * it refuses is simply left out.
+ * What Needs attention looks at besides today's orders: payments, refunds, stock, devices and
+ * service. Each part is null when the person may not read it.
  */
-export async function loadDashboard(
-  context: StaffContext,
+async function attentionParts(
+  client: Client,
   instances: readonly WorkspaceInstance[],
-  now = new Date(),
-): Promise<DashboardData> {
-  const client = context.client;
-  const [orderDivisions, orderOutlets, reportOutlets] = await Promise.all([
-    divisionsWith(instances, "orders.view"),
-    divisionOutlets(client, instances, "orders.view"),
-    divisionOutlets(client, instances, "reports.view"),
-  ]);
-  const settingsDivisions = [
-    ...new Set([...orderDivisions, ...(await divisionsWith(instances, "settings.view"))]),
-  ].sort();
-
-  // The shop's clock: the first outlet the person sees, else the first location's.
-  let timeZone = orderOutlets[0]?.timeZone ?? reportOutlets[0]?.timeZone ?? null;
-  if (!timeZone) {
-    const locationId = instances.find((i) => i.location_id)?.location_id;
-    const { data } = locationId
-      ? await client.schema("public").from("locations").select("timezone").eq("id", locationId).maybeSingle()
-      : { data: null };
-    timeZone = data?.timezone ?? "UTC";
-  }
-  const today = localToday(timeZone, now);
-  const dayStart = startOfLocalDay(today, timeZone);
-  const reportIds = reportOutlets.map((o) => o.id);
-  const lastWeekDate = addDays(today, -7);
-  const from = addDays(today, -13);
+  orderOutlets: readonly { id: string }[],
+  now: Date,
+) {
   const assets = has(instances, "admin.assets");
-
-  const [
-    settings,
-    rows,
-    todayReport,
-    daysReport,
-    lastWeekHours,
-    week,
-    month,
-    payments,
-    stock,
-    devices,
-    maintenance,
-    refunds,
-  ] = await Promise.all([
-    Promise.all(
-      settingsDivisions.map(async (division) => {
-        const s = await quietly(() =>
-          divisionOutletSettings(
-            client,
-            instances.filter((i) => i.division_code === division),
-          ),
-        );
-        return s ? outletLine(division, s, now) : null;
-      }),
-    ),
-    orderDivisions.length ? quietly(() => listOrders(client, dayStart)) : null,
-    reportIds.length ? quietly(() => loadSalesReport(client, reportIds, today, today)) : null,
-    reportIds.length ? quietly(() => loadSalesReport(client, reportIds, from, today)) : null,
-    reportIds.length ? quietly(() => hoursOf(client, reportIds, lastWeekDate)) : null,
-    reportIds.length ? quietly(() => periodSales(client, reportIds, "week", today, now)) : null,
-    reportIds.length ? quietly(() => periodSales(client, reportIds, "month", today, now)) : null,
+  const [payments, stock, devices, maintenance, refunds] = await Promise.all([
     orderOutlets.length
       ? quietly(async () => {
           const read = await Promise.all(orderOutlets.map((o) => getPaymentsAttention(client, o.id)));
@@ -252,8 +214,97 @@ export async function loadDashboard(
         })
       : null,
   ]);
+  return { payments, stock, devices, maintenance, refunds };
+}
 
-  const orders = rows ? orderFigures(rows, dayStart, now) : null;
+export interface Notifications {
+  readonly items: readonly AttentionItem[];
+  /** Whether anything could be read: without it the bell says so rather than "All clear". */
+  readonly watching: boolean;
+  /** The outlets' private topics, so a new order shows at once (ADR-038). */
+  readonly topics: readonly string[];
+}
+
+/**
+ * The bell (ADR-131): the Dashboard's Needs attention, read the same way with the person's own
+ * session, so both always agree.
+ */
+export async function loadNotifications(
+  context: StaffContext,
+  instances: readonly WorkspaceInstance[],
+  now = new Date(),
+): Promise<Notifications> {
+  const client = context.client;
+  const [orderDivisions, orderOutlets] = await Promise.all([
+    divisionsWith(instances, "orders.view"),
+    divisionOutlets(client, instances, "orders.view"),
+  ]);
+  const timeZone = await shopTimeZone(client, instances, orderOutlets[0]?.timeZone ?? null);
+  const dayStart = startOfLocalDay(localToday(timeZone, now), timeZone);
+  const [orders, parts] = await Promise.all([
+    orderDivisions.length ? quietly(() => orderCounts(client, dayStart)) : null,
+    attentionParts(client, instances, orderOutlets, now),
+  ]);
+  return {
+    items: attentionItems({ orders, ...parts }),
+    watching: [orders, ...Object.values(parts)].some((part) => part !== null),
+    topics: orderOutlets.map((o) => `outlet:${o.id}`),
+  };
+}
+
+/**
+ * Everything the Dashboard shows, each part read through the same function as the page it
+ * opens, with the person's own session: the database decides what they may see, and a part
+ * it refuses is simply left out.
+ */
+export async function loadDashboard(
+  context: StaffContext,
+  instances: readonly WorkspaceInstance[],
+  now = new Date(),
+): Promise<DashboardData> {
+  const client = context.client;
+  const [orderDivisions, orderOutlets, reportOutlets] = await Promise.all([
+    divisionsWith(instances, "orders.view"),
+    divisionOutlets(client, instances, "orders.view"),
+    divisionOutlets(client, instances, "reports.view"),
+  ]);
+  const settingsDivisions = [
+    ...new Set([...orderDivisions, ...(await divisionsWith(instances, "settings.view"))]),
+  ].sort();
+
+  const timeZone = await shopTimeZone(
+    client,
+    instances,
+    orderOutlets[0]?.timeZone ?? reportOutlets[0]?.timeZone ?? null,
+  );
+  const today = localToday(timeZone, now);
+  const dayStart = startOfLocalDay(today, timeZone);
+  const reportIds = reportOutlets.map((o) => o.id);
+  const lastWeekDate = addDays(today, -7);
+  const from = addDays(today, -13);
+
+  const [settings, rows, orders, todayReport, daysReport, lastWeekHours, week, month, parts] = await Promise.all([
+    Promise.all(
+      settingsDivisions.map(async (division) => {
+        const s = await quietly(() =>
+          divisionOutletSettings(
+            client,
+            instances.filter((i) => i.division_code === division),
+          ),
+        );
+        return s ? outletLine(division, s, now) : null;
+      }),
+    ),
+    orderDivisions.length ? quietly(() => listOrders(client, dayStart)) : null,
+    orderDivisions.length ? quietly(() => orderCounts(client, dayStart)) : null,
+    reportIds.length ? quietly(() => loadSalesReport(client, reportIds, today, today)) : null,
+    reportIds.length ? quietly(() => loadSalesReport(client, reportIds, from, today)) : null,
+    reportIds.length ? quietly(() => hoursOf(client, reportIds, lastWeekDate)) : null,
+    reportIds.length ? quietly(() => periodSales(client, reportIds, "week", today, now)) : null,
+    reportIds.length ? quietly(() => periodSales(client, reportIds, "month", today, now)) : null,
+    attentionParts(client, instances, orderOutlets, now),
+  ]);
+
   const sales =
     todayReport?.ok && daysReport?.ok
       ? (() => {
@@ -271,7 +322,7 @@ export async function loadDashboard(
           } satisfies DashboardSales;
         })()
       : null;
-  const watching = [orders, payments, stock, devices, maintenance, refunds].some((part) => part !== null);
+  const watching = [orders, ...Object.values(parts)].some((part) => part !== null);
 
   return {
     name: context.session.display_name,
@@ -284,7 +335,7 @@ export async function loadDashboard(
     sales,
     orders,
     upcoming: rows ? comingUp(rows) : [],
-    attention: attentionItems({ orders, payments, stock, devices, maintenance, refunds }),
+    attention: attentionItems({ orders, ...parts }),
     watching,
     topics: orderOutlets.map((o) => `outlet:${o.id}`),
   };

@@ -238,41 +238,25 @@ export interface OrderFigures {
   readonly late: number;
 }
 
-/** What the Orders page lists, counted as its tabs count it. */
-export function orderFigures(rows: readonly OrderRow[], dayStart: Date, now: Date): OrderFigures {
-  const placedToday = new Map<string, OrderRow["channel"]>();
-  let fresh = 0;
-  let inProgress = 0;
-  let ready = 0;
-  let unknown = 0;
-  let late = 0;
-  for (const row of rows) {
-    if (Date.parse(row.placed_at) >= dayStart.getTime() && row.status !== "cancelled") {
-      placedToday.set(row.order_id, row.channel);
-    }
-    if (row.status === "pending") fresh++;
-    if (row.status === "accepted" || row.status === "preparing") inProgress++;
-    if (row.status === "ready" || row.status === "out_for_delivery") {
-      ready++;
-      if (row.unknown_at) unknown++;
-    }
-    if (
-      (row.status === "pending" || row.status === "accepted" || row.status === "preparing") &&
-      dueAt(row) < now.getTime()
-    ) {
-      late++;
-    }
-  }
-  const channels = [...placedToday.values()];
+/**
+ * The order figures as api.division_order_counts gives them (ADR-132): counted in the database
+ * with no row limit, by the rules the Orders page uses. Anything missing reads as 0.
+ */
+export function toOrderFigures(value: unknown): OrderFigures {
+  const v = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const n = (key: string) => {
+    const x = v[key];
+    return typeof x === "number" && Number.isFinite(x) && x >= 0 ? Math.trunc(x) : 0;
+  };
   return {
-    today: placedToday.size,
-    online: channels.filter((c) => c === "online").length,
-    counter: channels.filter((c) => c !== "online").length,
-    fresh,
-    inProgress,
-    ready,
-    unknown,
-    late,
+    today: n("today"),
+    online: n("online"),
+    counter: n("counter"),
+    fresh: n("fresh"),
+    inProgress: n("in_progress"),
+    ready: n("ready"),
+    unknown: n("unknown"),
+    late: n("late"),
   };
 }
 

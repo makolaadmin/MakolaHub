@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { forbidden } from "next/navigation";
-import { getAppUrl } from "@makola/config";
+import { getAppUrl, readDeployment } from "@makola/config";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { Devices } from "@/components/admin/devices/Devices";
 import { deviceScope, devicesInScope, type AccessOutlet } from "@/components/admin/devices/scope";
+import type { SiteHealthRow, SiteRow } from "@/components/admin/devices/ShopServer";
 import type { DeviceRow, KitchenSettings } from "@/components/admin/devices/types";
 import { requireWorkspace } from "@/lib/auth/staff";
 
@@ -29,7 +30,7 @@ export default async function DevicesPage() {
       .select("id, divisions!inner(name, code)")
       .eq("location_id", locationId)
       .eq("is_active", true),
-    db.schema("public").from("locations").select("timezone").eq("id", locationId).maybeSingle(),
+    db.schema("public").from("locations").select("timezone, code").eq("id", locationId).maybeSingle(),
   ]);
 
   const scope = deviceScope(
@@ -47,24 +48,44 @@ export default async function DevicesPage() {
     })
     // The Kitchen first, then the Store.
     .sort((a, b) => a.code.localeCompare(b.code));
-  const [devices, ...settings] = await Promise.all([
+  // The shop server (ADR-133), for those who manage every device: registered and switched live
+  // in the online Admin; on the shop server itself, its own sync instead.
+  const onSite = readDeployment() === "site";
+  const [devices, sites, ...settings] = await Promise.all([
     db.rpc("list_devices", { p_location_id: locationId }),
+    !scope.all ? Promise.resolve({ data: null }) : onSite ? db.rpc("site_sync_status") : db.rpc("list_sites"),
     ...displayOutlets.map((o) => db.rpc("kitchen_settings", { p_division_location_id: o.id })),
   ]);
 
+  // The shop server is shown in its own section, not among the tills and screens.
+  const listed = (devices.data as unknown as DeviceRow[] | null) ?? [];
   return (
     <AdminShell context={context}>
       <Devices
         locationId={locationId}
         outlets={displayOutlets}
         everyKind={scope.all}
-        devices={devicesInScope((devices.data as unknown as DeviceRow[] | null) ?? [], scope)}
+        devices={devicesInScope(
+          listed.filter((d) => d.kind !== "site_server"),
+          scope,
+        )}
         settings={settings
           .map((r) => r.data as unknown as KitchenSettings | null)
           .filter((s): s is KitchenSettings => s !== null)}
         now={new Date().toISOString()}
         timeZone={location.data?.timezone ?? "UTC"}
         pairUrls={{ kds_display: getAppUrl("admin", "/kds/pair"), pos_terminal: getAppUrl("pos", "/pair") }}
+        siteHealth={onSite && scope.all ? ((sites.data as unknown as SiteHealthRow | null) ?? null) : null}
+        shopServer={
+          scope.all && !onSite
+            ? {
+                locationCode: location.data?.code ?? "",
+                site:
+                  ((sites.data as unknown as SiteRow[] | null) ?? []).find((x) => x.location_id === locationId) ?? null,
+                deviceId: listed.find((d) => d.kind === "site_server" && d.status !== "revoked")?.id ?? null,
+              }
+            : null
+        }
       />
     </AdminShell>
   );

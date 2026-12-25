@@ -146,8 +146,9 @@ select throws_like(format($$ update public.fulfillment_groups set owner_site_id 
 select pg_temp.apply(true);
 select lives_ok(format($$ update public.fulfillment_groups set owner_site_id = %L where order_id = %L $$,
                        :'site', :'order1'), 'the sync agent hands the group over');
-select throws_like(format($$ update public.orders set owner_site_id = %L where id = %L $$, :'site', :'order1'),
-                   '%MAKOLA_IMMUTABLE%', 'the order header stays the cloud''s for life');
+-- ADR-133 (amends OFFLINE_FIRST §5.3): the whole released order goes to the site, header included.
+select lives_ok(format($$ update public.orders set owner_site_id = %L where id = %L $$, :'site', :'order1'),
+                'the sync agent hands the order header over too (ADR-133)');
 select pg_temp.apply(false);
 select throws_like(format($$ update public.fulfillment_groups set status = 'accepted' where order_id = %L $$, :'order1'),
                    '%MAKOLA_NOT_OWNER%', 'the cloud can no longer move a handed-over group');
@@ -176,8 +177,9 @@ select lives_ok(format($$ update public.fulfillment_groups set owner_site_id = o
                        :'order1'), 'a handed-over group is the site''s to change');
 select throws_like($$ update public.products set name = name where false $$, '%MAKOLA_NOT_OWNER%',
                    'a site never writes a cloud-owned table, even zero rows');
-select throws_like($$ delete from public.notification_outbox where false $$, '%MAKOLA_NOT_OWNER%',
+select throws_like($$ delete from public.payment_events where false $$, '%MAKOLA_NOT_OWNER%',
                    'nor a cloud-only one');
+-- (A site does queue customer emails: they are forwarded to the cloud, which sends them; ADR-133.)
 select pg_temp.apply(true);
 select lives_ok($$ update public.products set name = name where false $$,
                 'the sync agent applies the cloud''s changes at the site');
@@ -219,8 +221,8 @@ select ok(not has_table_privilege('authenticated', 'public.sites', 'select')
           'sites, review flags and allocations are not readable directly');
 select ok(has_table_privilege('anon', 'public.outlet_availability', 'select'),
           'the 86 switch is readable where the listing is (the storefront reads it)');
-select is((select count(*)::int from information_schema.tables where table_schema = 'sync'), 10,
-          'the sync tables exist, empty until L3');
+select is((select count(*)::int from information_schema.tables where table_schema = 'sync'), 13,
+          'the sync tables exist (0140 applied_movements, 0142 agent_state, 0144 fresh_site_rows)');
 
 select * from finish();
 rollback;

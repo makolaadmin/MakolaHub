@@ -1,0 +1,8 @@
+# /etc/systemd/system/makola-backup.service (run hourly by makola-backup.timer).
+[Unit]
+Description=Makola shop server: encrypted database backup
+After=makola-site.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/makola/infra/site/backup.sh

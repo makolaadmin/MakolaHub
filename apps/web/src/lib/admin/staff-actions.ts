@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { staffLoginDomain } from "@makola/auth";
 import { readPublicEnv } from "@makola/config";
-import { makolaErrorCode } from "@makola/domain";
+import { makolaErrorCode, notOwnerMessage } from "@makola/domain";
 import {
   createStaffAuthUser,
   deleteUnusedStaffAuthUser,
@@ -33,6 +33,8 @@ const FORBIDDEN =
   "Only the admin manages staff, signed in with two-step verification. Sign out and back in if you just set it up.";
 
 function friendly(message: string): StaffActionResult {
+  const owner = notOwnerMessage(message);
+  if (owner) return { ok: false, error: owner };
   switch (makolaErrorCode(message)) {
     case "FORBIDDEN":
     case "MFA_REQUIRED": {

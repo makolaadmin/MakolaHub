@@ -1,0 +1,27 @@
+# The shop server's own services (ADR-133), next to the self-hosted Supabase core
+# (the official supabase/docker bundle, pinned in README step 2, project name "supabase").
+# Started at boot by makola-site.service.
+name: makola
+
+services:
+  sync:
+    image: makola-sync:${MAKOLA_VERSION:-local}
+    build:
+      context: ../..
+      dockerfile: infra/site/sync.Dockerfile
+    restart: always
+    command: ["run"]
+    env_file: /etc/makola/site.env
+    environment:
+      MAKOLA_SITE_TOKEN_FILE: /run/makola/site.token
+    volumes:
+      - /etc/makola/site.token:/run/makola/site.token:ro
+    networks: [supabase]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+networks:
+  supabase:
+    name: supabase_default
+    external: true

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { makolaErrorCode } from "@makola/domain";
+import { makolaErrorCode, notOwnerMessage } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { refreshDivisions } from "./division-server";
 import { parsePercent } from "./tax";
@@ -19,6 +19,8 @@ type Result = { ok: boolean; error?: string };
 const UUID = /^[0-9a-f-]{36}$/i;
 
 function refused(message: string): Result {
+  const owner = notOwnerMessage(message);
+  if (owner) return { ok: false, error: owner };
   switch (makolaErrorCode(message)) {
     case "FORBIDDEN":
     case "MFA_REQUIRED":

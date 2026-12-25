@@ -57,3 +57,14 @@ export function makolaErrorCode(message: string | null | undefined): ErrorCode |
   const match = /^MAKOLA_([A-Z_]+)\b/.exec(message ?? "");
   return match && known.has(match[1]!) ? (match[1] as ErrorCode) : null;
 }
+
+/**
+ * The words for MAKOLA_NOT_OWNER (ADR-133): every row has one owner, the online system or
+ * a location's shop server, and only the owner changes it. Null for any other error.
+ */
+export function notOwnerMessage(message: string | null | undefined): string | null {
+  if (makolaErrorCode(message) !== "NOT_OWNER") return null;
+  return /the cloud/.test(message ?? "")
+    ? "This is changed in the online Admin, not on the shop server."
+    : "The shop's own server holds this now. Make the change at the shop.";
+}

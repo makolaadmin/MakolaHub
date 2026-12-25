@@ -364,7 +364,14 @@ The staff member changes the password at first sign-in (`must_change_password`):
 
 ## 11. Security of the Local Operations Server (ADR-044; approved, built after K1)
 
-> **Approved 2026-12-20, not built (Phase L, after K1).** Full threat table and rules: [OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md) §13.
+> **Approved 2026-12-20; software built 2026-12-25 (ADR-133), on trial until the pilot (L6).** Full threat table and rules: [OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md) §13.
+>
+> As built (ADR-133):
+> - The server pairs as a `site_server` device. It calls the cloud with the publishable key and its own token (`x-makola-device-token`, kept in `/etc/makola/site.token`, mode 600). It can reach only `api.sync_*`, for its own location (`private.require_site`). There is no mTLS client certificate.
+> - It never holds the cloud's secret key.
+> - Staff accounts, MFA secrets included, are copied to the server whole (Q-29). The server's disk is encrypted, and backups are encrypted to a key kept off the server.
+> - On the server, a person's permissions narrow to its location (0146).
+> - Ingest checks every event: the payload must match its hash, the table must be a site table, and the row must belong to that site.
 
 - **Site identity.** Each LOS is a `site_server` device (ADR-027), paired by a manager with MFA. Its token (plus a recommended mTLS client certificate) can call only `api.sync_*`, scoped to its own location. Revocation is immediate.
 - **Secrets.**

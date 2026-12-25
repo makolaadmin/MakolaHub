@@ -1,0 +1,5 @@
+# Only the agent goes into its image (BuildKit reads <Dockerfile>.dockerignore).
+*
+!apps/sync/package.json
+!apps/sync/src/
+apps/sync/src/**/*.test.ts

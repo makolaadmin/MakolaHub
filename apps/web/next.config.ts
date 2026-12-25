@@ -56,6 +56,9 @@ export default function config(phase: string): NextConfig {
 
   return {
     reactStrictMode: true,
+    // A second dev server (the shop server's site mode on :3100, scripts/site-dev.mjs web)
+    // builds into its own folder, so it never disturbs the main one.
+    distDir: process.env.MAKOLA_DIST_DIR || ".next",
     // Development hosts (DOMAIN §3.8): the dev server accepts its own subdomains.
     allowedDevOrigins: rootHost ? [rootHost, `*.${rootHost}`] : [],
     poweredByHeader: false,

@@ -49,6 +49,19 @@
   zoom: 0.8;
 }
 
+/* On a shop server (ADR-133) the sync light stands before Orders. */
+.top[data-site] {
+  grid-template-columns: calc(var(--rail-w) - 16px) auto minmax(0, 760px) minmax(0, 1fr) auto auto auto;
+  grid-template-areas: "logo switch scan . sync orders who";
+}
+
+.sync {
+  display: flex;
+  grid-area: sync;
+  justify-self: end;
+  min-width: 0;
+}
+
 /* Plain radios, as ASAP and Schedule on the customers' checkout; the whole label can be tapped. */
 .switch {
   display: flex;
@@ -1289,11 +1302,16 @@
     overflow: visible;
   }
 
-  .top {
+  .top,
+  .top[data-site] {
     grid-template-columns: minmax(0, 1fr) auto auto auto;
     grid-template-areas: "logo switch orders who" "scan scan scan scan";
     gap: 10px 12px;
     padding: 10px 12px;
+  }
+
+  .sync {
+    grid-area: logo;
   }
 
   .payPlace {
@@ -1343,7 +1361,8 @@
     visibility: hidden;
   }
 
-  .top {
+  .top,
+  .top[data-site] {
     grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-areas: "logo orders who" "switch switch switch" "scan scan scan";
   }

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { WorkspaceKey } from "@makola/config";
-import { makolaErrorCode } from "@makola/domain";
+import { makolaErrorCode, notOwnerMessage } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { stripeConfig } from "@/lib/payments/stripe";
 import { ADMIN_DIVISION_KEYS } from "./division-server";
@@ -24,6 +24,8 @@ const FORBIDDEN =
   "Only a manager can change this, signed in with two-step verification. Sign out and back in if you just set it up.";
 
 function friendly(message: string): SettingsActionResult {
+  const owner = notOwnerMessage(message);
+  if (owner) return { ok: false, error: owner };
   switch (makolaErrorCode(message)) {
     case "FORBIDDEN":
     case "MFA_REQUIRED":

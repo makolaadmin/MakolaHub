@@ -1,0 +1,35 @@
+/* The shop server's sync light (ADR-133): a small outlined pill in a top bar. */
+.light {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1.5px solid var(--ui-border-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ui-text);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-good);
+}
+
+.light[data-state="catching_up"] .dot {
+  background: var(--ui-warn-ink);
+}
+
+.light[data-state="offline"] .dot {
+  background: var(--ui-danger-fg);
+}
+
+@media (max-width: 640px) {
+  .label {
+    display: none;
+  }
+}

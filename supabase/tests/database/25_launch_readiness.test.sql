@@ -64,8 +64,10 @@ select is(
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'api' and has_function_privilege('anon', p.oid, 'EXECUTE')),
   array['cancel_order_by_token', 'card_payments_offered', 'device_pair', 'device_rotate_token', 'get_order_by_token',
-        'health', 'kds_board', 'kds_pick', 'kds_start', 'kds_transition', 'live_banners', 'my_access', 'pickup_times', 'quote_cart'],
-  'anonymous visitors call only ordering, guest tracking, menu banners, device and health functions');
+        'health', 'kds_board', 'kds_pick', 'kds_start', 'kds_transition', 'live_banners', 'my_access', 'pickup_times', 'quote_cart',
+        -- site servers, with their device token (0140, ADR-133)
+        'sync_hello', 'sync_ingest', 'sync_pull', 'sync_staff_auth'],
+  'anonymous visitors call only ordering, guest tracking, menu banners, device, sync and health functions');
 
 select is(
   (select array_agg(p.proname::text order by p.proname)

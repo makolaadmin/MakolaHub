@@ -15,6 +15,8 @@ export interface DeviceActionResult {
   readonly error?: string;
   readonly code?: string;
   readonly expiresAt?: string;
+  /** retrySiteUploads: how many were sent again. */
+  readonly retried?: number;
 }
 
 function friendly(
@@ -219,4 +221,43 @@ export async function hideTicket(groupId: string) {
 export async function restoreTicket(groupId: string) {
   const { error } = await rpc("restore_kds_group", { p_group_id: groupId });
   return error ? friendly(error.message) : { ok: true };
+}
+
+/**
+ * The location's shop server (Phase L, ADR-133): registered here, it pairs once with the
+ * code, copies the location's data, and goes live when a manager says so. Every step needs
+ * devices.manage at the location, checked by the database.
+ */
+function shopServerError(message: string): DeviceActionResult {
+  const text = message.split(": ").slice(1).join(": ");
+  const sentence = text ? text[0]!.toUpperCase() + text.slice(1) + "." : "";
+  switch (makolaErrorCode(message)) {
+    case "IN_USE":
+    case "INVALID_INPUT":
+      return { ok: false, error: sentence || "Check the details." };
+    case "FORBIDDEN":
+      return {
+        ok: false,
+        error: "The shop server needs the location manager, signed in with two-step verification.",
+      };
+    default:
+      return { ok: false, error: "Something went wrong. Please try again." };
+  }
+}
+
+export async function setUpShopServer(locationId: string, code: string) {
+  const { data, error } = await rpc("create_site", { p: { location_id: locationId, code } });
+  return error ? shopServerError(error.message) : withCode(data);
+}
+
+export async function setShopServerStatus(siteId: string, status: "active" | "suspended") {
+  const { error } = await rpc("set_site_status", { p: { site_id: siteId, status } });
+  return error ? shopServerError(error.message) : { ok: true };
+}
+
+/** On a shop server: send the uploads the online system refused again (api.site_retry_uploads). */
+export async function retrySiteUploads() {
+  const { data, error } = await rpc("site_retry_uploads", {});
+  if (error) return shopServerError(error.message);
+  return { ok: true, retried: (data as { retried?: number } | null)?.retried ?? 0 };
 }

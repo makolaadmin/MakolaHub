@@ -1,10 +1,36 @@
 # Offline-First Architecture, Local Operations and Cloud Synchronization
 
-> Status: **Approved by the owner on 2026-12-20: "approved, build the local server after K1"** (ADR-044, ADR-045, ADR-046 accepted; Q-26 and Q-27 answered). Nothing in this document is built yet. The sync-ready schema changes (L2) are made before K1 production data exists; the server and synchronization (L1, L3–L6) follow K1. Until pilot L6 passes, ADR-039 remains in force: the platform is cloud-dependent, uses a manual fallback during outages, and **no offline operation is claimed** anywhere in the product.
+> Status: **Approved by the owner on 2026-12-20** (ADR-044 to ADR-046). **Built in software from 2026-12-25 (owner: "begin phase L", ADR-133), which simplifies the design: see §0.1 "As built".** Still open: the hardware checks of L1 on the mini PC and the pilot at the shop (L6). Until L6 passes, ADR-039 remains in force: the platform is cloud-dependent, uses a manual fallback during outages, and **no offline operation is claimed** anywhere in the product.
 >
 > Related: [ARCHITECTURE.md](ARCHITECTURE.md), [DATABASE_DESIGN.md](DATABASE_DESIGN.md), [SECURITY_AND_PERMISSIONS.md](SECURITY_AND_PERMISSIONS.md), [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md), [DOMAIN_AND_ENVIRONMENT_SETUP.md](DOMAIN_AND_ENVIRONMENT_SETUP.md), [BUSINESS_OPERATIONS_AND_PROCUREMENT_ARCHITECTURE.md](BUSINESS_OPERATIONS_AND_PROCUREMENT_ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md) (ADR-039, ADR-044 to ADR-046).
 
 ---
+
+## 0.1 As built (ADR-133, 2026-12-25)
+
+The rest of this document is the approved proposal. What was built keeps its goals and differs as follows:
+
+| Proposal | As built |
+|---|---|
+| Requests from non-owners (§5.5) | Not built. What a site may not change, it changes in the online Admin. |
+| Fulfillment groups handed over one by one when the site acknowledges (§5.3) | The **whole online order** goes to the site at commit, when its location's site is `active`. Card payments stay the cloud's and go down read-only. |
+| Allocations of stock to the cloud (§9.3) | Not built. Online ordering at a site's location **pauses after 2 minutes without contact**, and an oversell is flagged for review. The site counts stock from the movement ledger, which includes the cloud's movements at its stock rooms. |
+| Realtime wake-ups plus a 60-second pull (§8.4) | A round every **5 seconds** (upload, pull, staff accounts), with backoff from 2 s to 5 min when the cloud cannot be reached. |
+| Snapshot API for the first sync (§7.3) | `sync.seed_site` writes everything the site needs into its change log. `makola-sync init` empties a fresh database, pulls, copies the staff accounts and makes it the site. |
+| Warm standby, pgBackRest (§7.1, §7.4) | A **spare unit**, an hourly `age`-encrypted `pg_dump`, and a resync from the cloud ([infra/site/README.md](../infra/site/README.md)). |
+| Mutual TLS for the site (§13.2) | HTTPS plus the `site_server` device token. The server never holds the cloud's secret key. |
+| Cloud Sites page | A **Shop server** section on Admin → Devices: set up (pairing code), status, contact, lag, problems, Go live / Stop. On the server itself the same section shows its own sync and "Send again". |
+| Sync indicators (§8.7) | A light in the Admin and till top bars on a shop server: Synced, Catching up, Sync needs a look, No internet. |
+
+The engine:
+- **Up:** a trigger writes `sync.outbox` in the same transaction. The agent sends events in order to `api.sync_ingest`, which answers *applied*, *duplicate*, *deferred* (FK not there yet: stop and resend) or *rejected* (kept in `sync.failures`, sent again with `api.site_retry_uploads`).
+- **Down:** a trigger logs every needed cloud row in `sync.change_log` per site. Positions are given at pull time, so a late commit is never skipped. The site applies rows as the database owner with triggers off, then runs `sync.after_apply`.
+- **Code:** migrations 0140–0146, `apps/sync`, `infra/site`, `scripts/site-dev.mjs`, `scripts/site-dev-soak.mjs`.
+- **Tests:** pgTAP `73_sync_engine`; the soak G-11 passed on 2026-12-25.
+
+A site works only for its own location: staff permissions narrow to it, and it takes no order for another location (0146).
+
+Known limits are listed in ADR-133 and KNOWN_ISSUES (R-139 to R-146).
 
 ## 0. Summary for the decision
 

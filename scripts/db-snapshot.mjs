@@ -9,7 +9,7 @@ const target = path.join(repoRoot, "supabase/snapshot/schema.sql");
 const check = process.argv.includes("--check");
 const tmp = path.join(repoRoot, "supabase/snapshot/.schema.sql.tmp");
 
-supabase(["db", "dump", "--local", "--schema", "public,api,private", "-f", path.relative(repoRoot, tmp)]);
+supabase(["db", "dump", "--local", "--schema", "public,api,private,sync", "-f", path.relative(repoRoot, tmp)]);
 const normalise = (text) => text.replace(/\r\n/g, "\n");
 const dumped = normalise(readFileSync(tmp, "utf8"));
 if (!dumped.includes("CREATE TABLE")) {

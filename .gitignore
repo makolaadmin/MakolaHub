@@ -1,5 +1,6 @@
 node_modules/
 .next/
+.next-site/
 out/
 dist/
 coverage/
@@ -26,3 +27,6 @@ supabase/.branches/
 .bridge-out/
 .DS_Store
 Thumbs.db
+
+# Phase L: the local site stack (scripts/site-dev.mjs)
+.site-dev/

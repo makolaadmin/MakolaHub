@@ -1,0 +1,18 @@
+# /etc/systemd/system/makola-site.service: the shop server's services at boot (ADR-133).
+[Unit]
+Description=Makola shop server (Supabase core and sync agent)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/makola
+ExecStart=/usr/bin/docker compose -p supabase -f /opt/supabase/docker/docker-compose.yml up -d
+ExecStart=/usr/bin/docker compose -f infra/site/compose.yml up -d
+ExecStop=/usr/bin/docker compose -f infra/site/compose.yml down
+ExecStop=/usr/bin/docker compose -p supabase -f /opt/supabase/docker/docker-compose.yml stop
+
+[Install]
+WantedBy=multi-user.target

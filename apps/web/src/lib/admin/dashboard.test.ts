@@ -7,12 +7,12 @@ import {
   dueAt,
   firstName,
   greeting,
-  orderFigures,
   outletLine,
   periodOf,
   soFarBefore,
   soFarLastWeek,
   stockCounts,
+  toOrderFigures,
   wallClock,
   weekStart,
 } from "./dashboard";
@@ -182,29 +182,20 @@ describe("where a shop stands", () => {
 });
 
 describe("orders, counted as the Orders page counts them", () => {
-  const dayStart = new Date("2026-12-24T06:00:00Z");
-
-  it("counts orders placed today once each, and parts by their state", () => {
-    const rows = [
-      row({ id: "g1", order_id: "a1", status: "pending" }),
-      row({ id: "g2", order_id: "a1", status: "accepted", division_code: "store", label: "1001-S" }),
-      row({ id: "g3", order_id: "a2", status: "ready", channel: "pos" }),
-      row({ id: "g4", order_id: "a3", status: "ready", unknown_at: "2026-12-24T20:00:00Z" }),
-      row({ id: "g5", order_id: "a4", status: "cancelled" }),
-      // Placed yesterday and still open: not today's, but still in progress.
-      row({ id: "g6", order_id: "a5", status: "preparing", placed_at: "2026-12-23T20:00:00Z" }),
-    ];
-    expect(orderFigures(rows, dayStart, NOW)).toEqual({
+  it("reads the database's counts (ADR-132), anything missing or wrong as 0", () => {
+    const counts = { today: 3, online: 2, counter: 1, fresh: 108, in_progress: 2, ready: 2, unknown: 1, late: 301 };
+    expect(toOrderFigures(counts)).toEqual({
       today: 3,
       online: 2,
       counter: 1,
-      fresh: 1,
+      fresh: 108,
       inProgress: 2,
       ready: 2,
       unknown: 1,
-      // Each open part was due 20 minutes after it was placed, before 5:30 PM.
-      late: 3,
+      late: 301,
     });
+    expect(toOrderFigures({ fresh: -1, late: "4", ready: Number.NaN })).toMatchObject({ fresh: 0, late: 0, ready: 0 });
+    expect(toOrderFigures(null).today).toBe(0);
   });
 
   it("is due at its pickup time, or its prep time from when the kitchen took it", () => {

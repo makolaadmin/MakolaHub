@@ -36,6 +36,7 @@ import {
   RevokedList,
 } from "./DeviceForms";
 import { KitchenSettingsForm, SETTINGS_FORM_ID } from "./KitchenSettingsForm";
+import { ShopServer, SiteHealth, type SiteHealthRow, type SiteRow } from "./ShopServer";
 import { isTill, type DeviceRow, type KitchenSettings } from "./types";
 import table from "../admin.module.css";
 import styles from "./devices.module.css";
@@ -69,6 +70,14 @@ export interface DevicesProps {
   readonly timeZone: string;
   /** Where a Kitchen display pairs (admin host) and where a till pairs (pos host). */
   readonly pairUrls: Readonly<Record<DeviceKind, string>>;
+  /** The location's shop server (ADR-133), for those who manage every device; null hides it. */
+  readonly shopServer: {
+    readonly locationCode: string;
+    readonly site: SiteRow | null;
+    readonly deviceId: string | null;
+  } | null;
+  /** On a shop server: its own sync, in place of the registration above. */
+  readonly siteHealth?: SiteHealthRow | null;
 }
 
 type Panel =
@@ -417,6 +426,18 @@ export function Devices(props: DevicesProps) {
             </div>
           ) : null}
         </section>
+
+        {props.siteHealth ? <SiteHealth health={props.siteHealth} clock={(iso) => clock(iso)} /> : null}
+        {props.shopServer ? (
+          <ShopServer
+            locationId={props.locationId}
+            locationCode={props.shopServer.locationCode}
+            site={props.shopServer.site}
+            deviceId={props.shopServer.deviceId}
+            now={props.now}
+            clock={(iso) => clock(iso)}
+          />
+        ) : null}
 
         {code ? (
           <Dialog

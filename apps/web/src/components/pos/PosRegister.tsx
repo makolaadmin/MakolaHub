@@ -68,6 +68,8 @@ interface Props {
   readonly payCodes?: Readonly<Record<string, string>>;
   /** Names this sign-in and the till's own side: the cashier's choice lasts as long as it. */
   readonly stay?: string;
+  /** On a shop server (ADR-133): the top bar shows the sync light. */
+  readonly site?: boolean;
 }
 
 type Panel = "cart" | "sent";
@@ -95,6 +97,7 @@ export function PosRegister({
   initialSide = "order",
   payCodes = NO_CODES,
   stay = "",
+  site = false,
 }: Props) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -567,6 +570,7 @@ export function PosRegister({
       offline={offline}
       locked={locked}
       paying={paying}
+      site={site}
     />
   );
 

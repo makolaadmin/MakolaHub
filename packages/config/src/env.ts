@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AppId } from "./apps";
-import { checkSupabaseTarget, parseLiveApps } from "./deployments";
+import { checkSupabaseTarget, parseDeployment, parseLiveApps, type DeploymentKind } from "./deployments";
 
 // The enforced CSP has no unsafe-eval (ADR-077). Zod otherwise probes for eval with
 // `new Function`, which the browser reports as a violation on every page load.
@@ -93,15 +93,22 @@ const serverSchema = z.object({
 
 export interface ServerEnv extends PublicEnv {
   readonly trustForwardedHost: boolean;
+  /** The online system, or a location's shop server (`MAKOLA_DEPLOYMENT`, ADR-133). */
+  readonly deployment: DeploymentKind;
   /** Apps this deployment serves; the others answer with a holding page (M1.9). */
   readonly liveApps: readonly AppId[];
 }
 
 let cachedLiveApps: readonly AppId[] | undefined;
 
+/** Whether this server is the online system or a shop server (validated at startup). Server only. */
+export function readDeployment(): DeploymentKind {
+  return parseDeployment(process.env.MAKOLA_DEPLOYMENT);
+}
+
 /** The live apps for this server (`MAKOLA_LIVE_APPS`, validated at startup). Cached. */
 export function readLiveApps(): readonly AppId[] {
-  cachedLiveApps ??= parseLiveApps(process.env.MAKOLA_LIVE_APPS, readPublicEnv().appEnv);
+  cachedLiveApps ??= parseLiveApps(process.env.MAKOLA_LIVE_APPS, readPublicEnv().appEnv, readDeployment());
   return cachedLiveApps;
 }
 
@@ -141,9 +148,17 @@ export function readServerEnv(source: NodeJS.ProcessEnv = process.env): ServerEn
     }
   }
   let liveApps: readonly AppId[] = [];
+  let deployment: DeploymentKind = "cloud";
+  try {
+    deployment = parseDeployment(source.MAKOLA_DEPLOYMENT);
+  } catch (error) {
+    if (error instanceof EnvError) problems.push(...error.problems);
+    else throw error;
+  }
   if (publicEnv) {
     problems.push(
       ...checkSupabaseTarget({
+        deployment,
         appEnv: publicEnv.appEnv,
         rootDomain: publicEnv.rootDomain,
         supabaseUrl: source.NEXT_PUBLIC_SUPABASE_URL,
@@ -151,12 +166,17 @@ export function readServerEnv(source: NodeJS.ProcessEnv = process.env): ServerEn
       }),
     );
     try {
-      liveApps = parseLiveApps(source.MAKOLA_LIVE_APPS, publicEnv.appEnv);
+      liveApps = parseLiveApps(source.MAKOLA_LIVE_APPS, publicEnv.appEnv, deployment);
     } catch (error) {
       if (error instanceof EnvError) problems.push(...error.problems);
       else throw error;
     }
   }
   if (problems.length > 0 || !publicEnv || !server.success) throw new EnvError(problems);
-  return { ...publicEnv, trustForwardedHost: server.data.MAKOLA_TRUST_FORWARDED_HOST === "true", liveApps };
+  return {
+    ...publicEnv,
+    trustForwardedHost: server.data.MAKOLA_TRUST_FORWARDED_HOST === "true",
+    deployment,
+    liveApps,
+  };
 }

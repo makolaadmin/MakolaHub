@@ -354,7 +354,7 @@ flowchart LR
 
 ## 11. Offline-first hybrid with a Local Operations Server (ADR-044 to ADR-046; approved, built after K1)
 
-> **Approved by the owner on 2026-12-20; built after K1 (Phase L). Not built yet.** Until its pilot passes, sections 1–10 describe the architecture, and ADR-039 applies: no offline operation is claimed. Full design: [OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md).
+> **Approved by the owner on 2026-12-20; software built 2026-12-25 (ADR-133: `apps/sync`, `infra/site`, site mode, migrations 0140–0146).** The hardware checks and the pilot are still open. Until the pilot passes, sections 1–10 describe the architecture, and ADR-039 applies: no offline operation is claimed. Full design: [OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md).
 
 When Phase L is complete, the architecture changes as follows:
 

@@ -1,0 +1,17 @@
+{
+  "name": "@makola/sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Local Operations Server's sync agent (Phase L, ADR-133): uploads the site's outbox, applies the cloud's change log.",
+  "scripts": {
+    "start": "node src/main.ts run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}

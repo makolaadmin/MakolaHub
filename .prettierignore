@@ -8,6 +8,8 @@ supabase/.temp/
 e2e/reference/
 apps/web/public/
 **/.next/
+**/.next-site/
+.site-dev/
 **/next-env.d.ts
 playwright-report/
 test-results/

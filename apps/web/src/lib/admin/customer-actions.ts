@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { makolaErrorCode } from "@makola/domain";
+import { makolaErrorCode, notOwnerMessage } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { ADMIN_DIVISION_KEYS } from "./division-server";
 import { isEmail, normalizePhone } from "@/lib/checkout/contact";
@@ -20,6 +20,8 @@ const FORBIDDEN =
   "Only a manager can change customers, signed in with two-step verification. Sign out and back in if you just set it up.";
 
 function friendly(message: string): CustomerActionResult {
+  const owner = notOwnerMessage(message);
+  if (owner) return { ok: false, error: owner };
   switch (makolaErrorCode(message)) {
     case "FORBIDDEN":
     case "MFA_REQUIRED":

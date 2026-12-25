@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { makolaErrorCode } from "@makola/domain";
+import { makolaErrorCode, notOwnerMessage } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
 import type { DetailsPayload } from "./location-details";
 
@@ -31,6 +31,8 @@ export async function saveLocationDetails(
   });
   revalidatePath("/admin", "layout");
   if (!error) return { ok: true };
+  const owner = notOwnerMessage(error.message);
+  if (owner) return { ok: false, error: owner };
   switch (makolaErrorCode(error.message)) {
     case "FORBIDDEN":
     case "MFA_REQUIRED":

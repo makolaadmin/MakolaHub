@@ -328,7 +328,7 @@ Details: [SECURITY_AND_PERMISSIONS.md](SECURITY_AND_PERMISSIONS.md).
 - `private`: helpers, internal tables (idempotency keys, counters, token hashes). Not exposed by the Data API.
 - Every function sets `search_path = ''` and uses fully qualified names. `EXECUTE` is revoked from `public` by default privileges.
 - `supabase/migrations/*.sql` are the **only** way schema changes reach any environment. An applied migration is never edited.
-- After each migration, `pnpm db:snapshot` writes `supabase/snapshot/schema.sql` (`supabase db dump --local --schema public,api,private`). CI fails if the snapshot is stale. Reviewers read the snapshot to see the **current** definition of any function. This fixes the reference app's "find the latest CREATE OR REPLACE" problem.
+- After each migration, `pnpm db:snapshot` writes `supabase/snapshot/schema.sql` (`supabase db dump --local --schema public,api,private,sync`; `sync` added with ADR-133). CI fails if the snapshot is stale. Reviewers read the snapshot to see the **current** definition of any function. This fixes the reference app's "find the latest CREATE OR REPLACE" problem.
 - Each migration has a rollback script in `supabase/rollback/` until production launch. After launch, prefer forward-fix migrations, keeping rollbacks for risky changes.
 - `pnpm db:types` writes generated types to a temporary file and moves it into place only on success. The old app's `>` redirect could truncate the types file on failure.
 
@@ -2795,3 +2795,77 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 - e2e: `resetThrottling()` clears `private.guest_orders`, because every local run orders from one address.
 
 **Tests.** pgTAP `71_guest_orders_server_only` (20: grants; a direct anon order refused; the server places a guest order and notes it; bad address, non-online, non-object and signed-in callers refused; a retry is one order counted once; the per-address limit, its rollback, another address and no address; the location ceiling; a signed-in customer still orders). pgTAP 05, 08, 15, 18, 25, 26, 28, 29 and 36 now place guest orders through the server, and 25's grant lists name the change; the whole suite passes (67 files, 2,529 tests). e2e `kitchen-checkout`, `joint-checkout`, `store-site` and `admin-customers` pass (36). Live: the publishable key gets "permission denied" for both functions. Passed 2026-12-24.
+
+## ADR-131 — Notifications: the Dashboard's Needs attention behind the bell
+
+**Status: Accepted (owner, 2026-12-25: "notification should be done, it still show coming soon. i don't want a dedicated page for that, not even a full side modal").**
+
+**Context.** The top bar's bell (owner request, 2026-12-23) opened a small panel saying "Coming soon". The Dashboard (ADR-125) already works out what needs someone: new orders to accept, orders past their time, orders not marked collected, payments and refunds to see to, the card payments job, sold out and running low, devices offline, and service overdue, due soon or in repair.
+
+**Decision.**
+1. **The bell shows the same list**, read by `loadNotifications` in `dashboard-server.ts`, which shares its reads with `loadDashboard` (`attentionParts`), so the bell and the card always agree. Each part is read with the person's own session and left out when the database refuses it; Finance's figures only while Finance is unlocked (ADR-121).
+2. **A small drop-down, nothing more**: the popover under the bell, 340px wide, a line per item (tone dot, words, an optional note such as an amount, the count), each opening the page that deals with it and closing the drop-down. "All clear" when nothing is listed; "Nothing to show for your access." when no part could be read. No page, no side panel.
+3. **A number on the bell** counts the red and amber lines (9+ above nine). Blue lines (service due soon, in repair) are listed but not counted, so a long repair does not keep the number up for weeks. The button's name carries the number: "Notifications: 3".
+4. **Nothing is stored or marked read.** A line goes when its cause is dealt with. No table, no migration.
+5. **Kept current** by the server action `readNotifications` (`lib/admin/notification-actions.ts`): on each page change, when the drop-down opens, every minute while the tab is in view, and at once on a data-free signal on the outlets' private topics (ADR-038). It never redirects: a session that ended or is mid sign-in gets an empty list, and the next navigation handles it.
+
+**Alternatives.** A stored feed with read and unread: a table, triggers on every event and a per-person read mark, for a business where every item already has a page that clears it. A page or a side panel: refused by the owner.
+
+**Consequences.** Every open Admin tab reads the attention parts once a minute and on each page change; the reads are the Dashboard's, with the same limits. An event that clears itself before the next read (an order accepted within the minute) never shows, by design. Staff with no Admin page see no bell (the bell is Admin's only).
+
+**Tests.** e2e `admin-dashboard` "the bell lists what Needs attention lists…" (the same links in the same order, a drop-down no wider than 360px, a line opens its page and closes it); `store-admin` checks the bell no longer says "Coming soon".
+
+## ADR-132 — The Dashboard's order figures are counted in the database
+
+**Status: Accepted (owner, 2026-12-25: "check why orders past their time shows 142", then "yes, do both").**
+
+**Context.** The Dashboard (ADR-125) and the bell (ADR-131) counted Orders today, New orders to accept, Orders past their time and Not marked collected from `api.division_orders`, which returns at most 200 parts, open ones first and newest first. The local database had 385 open parts left by end-to-end runs, so the figures were cut: 45 new against 108 waiting, 142 late against about 300, and 19 orders today against 58. A real shop rarely has 200 open parts, but the figures would then be wrong without a sign.
+
+**Decision.**
+1. **`api.division_order_counts({since})`** (0138) counts the same parts `division_orders` would return, with the same outlet scope (`orders.view`) and the same rule for orders paid online (ADR-074), and no row limit. It returns today, online, counter, fresh, in progress, ready, unknown and late, by the rules the TypeScript `orderFigures` used, which it replaces (`toOrderFigures` reads its answer).
+2. **The list stays for what lists**: Coming up still reads `division_orders`; the bell no longer reads the list at all.
+3. **Open parts from earlier days stay counted.** An order nobody finished yesterday still needs someone; the Orders page lists it too.
+4. **The stale test orders were cancelled in the local database only** (2026-12-25): 356 parts placed before that day, through `api.transition_fulfillment` as the seeded admin, so stock came back (34 movements) and nothing was deleted; no refunds were due.
+
+**Alternatives.** Raising the list's limit: moves the cliff, and the list is sent whole to the browser. Counting in TypeScript from an unlimited list: every Admin tab would fetch every open part each minute for four numbers.
+
+**Consequences.** One more read per Dashboard load and per bell check, a single aggregate over the open parts and today's. A location manager without `orders.view` sees no order figures, as before (the list had the same rule). End-to-end specs that place orders and leave them open still add to the local figures until they are cancelled. The Orders page itself still lists at most 200 parts (open first), so past that its tabs would miss the oldest open ones; the Dashboard's figures would then be higher than what the page shows.
+
+**Tests.** pgTAP `72_division_order_counts` (22: each figure; a mixed order once; late by pickup time and by prep time; cancelled, finished and unconfirmed online orders left out; Kitchen staff see the Kitchen's parts only; someone without `orders.view` counts nothing; `since`; 213 waiting counted while `division_orders` stops at 200; grants; and `api.asset_check` now volatile (0139)). Vitest `dashboard` reads the answer, anything missing or wrong as 0.
+
+## ADR-133 — Phase L starts now, with a simpler sync: one owner per row, an outbox up and a change log down
+
+**Status: Accepted (owner, 2026-12-25: "you should begin phase L, i will leave everything to you to handle, make the best decision, not any complicated work. make your design less complex but sophisticated, don't introduce unecessary stuffs").** Amends ADR-044 (timing: Phase L starts before K1, not after) and simplifies ADR-045 and ADR-046 as below. **ADR-039 stays in force and no offline operation is claimed** until the hardware checks (L1) and the pilot at the shop (L6) pass.
+
+**Context.** ADR-044 to ADR-046 approved a Local Operations Server (LOS) at each location, with a sync agent, allocations of stock to the cloud, requests from non-owners, a warm standby and pgBackRest. The owner asked for the same result with less machinery. The ownership guards, the outbox tables and the origin-partitioned order numbers were already in place (0046, M-L2).
+
+**Decision.**
+1. **One owner per row, nothing else.** `owner_site_id` null means the cloud owns the row; otherwise that site does. `private.deployment` says which side a database is. The guard triggers of 0046 refuse a write by anyone else. There are no requests from a non-owner (ADR-045's request queue is not built): what a site cannot change, it does in the online Admin.
+2. **Up (site → cloud): the outbox.** A row trigger (`sync.capture_up`) on every site-owned table writes `sync.outbox` in the same transaction, numbered by a sequence. The agent uploads committed events in that order (a parent always commits before a child can point at it) to `api.sync_ingest`, at most 200 a call. The cloud applies each in a savepoint: *applied*, *duplicate* (applied before), *deferred* (a foreign key not there yet: the batch stops and is sent again) or *rejected* (written to `sync.failures`, never dropped; sent again with `api.site_retry_uploads`). Each payload carries its SHA-256; the agent passes the site's JSON through untouched, so the hash matches (0145 also lets a rejected event be judged again).
+3. **Down (cloud → site): one change log per site.** A row trigger (`sync.capture_down`) logs every cloud row a site needs into `sync.change_log`. Positions are given out only when the site pulls (`sync.position`, under a lock, in sequence order), so a transaction that commits late is never skipped. The site applies entries as the database owner with `session_replication_role = replica` (no triggers, nothing echoed back), then runs the few side effects it needs (`sync.after_apply`: stock levels, display signals, payment status).
+4. **First sync is a seed, not a snapshot API.** `sync.seed_site` writes every row the site needs into its change log; the agent's `init` empties a fresh database (keeping reference rows the migrations made, 0144), pulls everything, copies the staff accounts and makes the database the site (`sync.become_site`, which also counts stock from the ledger). A resync is a re-seed.
+5. **Online orders are handed over whole, at commit.** When an online order at a location whose site is `active` is placed or released, a deferred trigger moves the whole order to the site: header, parts, lines, options, events, savings, non-card payments, stock movements. Card payments stay the cloud's and are sent down read-only.
+6. **The cloud protects a site's location.** Till orders there are refused ("runs on its own server"). Online orders there are paused (`OUTLET_CLOSED`) when the site has not been in touch for 2 minutes, so a shop that lost its connection gets no orders it cannot see.
+7. **Stock without allocations.** A site counts its stock from the movement ledger, which holds its own movements and the cloud's movements at its stock rooms (read-only, 0143). The cloud's levels are counted from the same movements. Oversells that slip through (an online order in the 2 minutes before the pause) are flagged for review. ADR-046's allocations are not built.
+8. **Customers:** a site's till may create one; the cloud adopts it (owner → cloud) and sends it back down. Sign-in links (`auth_user_id`) never go down.
+9. **Staff accounts** (auth users, identities, MFA factors, profiles of staff) are copied whole whenever their hash changes, so staff sign in at the shop with the same username, password and authenticator (Q-29: MFA secrets are replicated; the database is on the site's encrypted disk).
+10. **The site server is a device** (`site_server`, ADR-027): publishable key plus its own device token, `api.sync_*` only, its own location only. It never holds the cloud's secret key. It pairs once with a code from the online Admin (Devices → **Shop server**, `api.create_site`), where the manager also sees contact, lag and problems and switches it live or stops it.
+11. **Polling, not wake-ups.** The agent runs a round every 5 seconds (upload, pull, staff), backing off from 2 seconds to 5 minutes with jitter when the cloud cannot be reached. A refusal (revoked, suspended) waits 5 minutes.
+12. **Operations kept small:** no warm standby (a spare unit and a restore, or a resync from the cloud, which holds everything the site has uploaded); an hourly encrypted `pg_dump` instead of pgBackRest; no mutual TLS (HTTPS plus the device token).
+13. **Going live is a status.** `api.set_site_status` moves a site from `provisioning` to `active` only while its server is in touch, and hands over the location's open online orders; it cannot leave `active` while the site still holds open orders.
+14. **Site mode of the web app** (`MAKOLA_DEPLOYMENT=site`): the same build serves only `admin.` and `pos.` on the site's own root domain (customer hosts get the holding page; `MAKOLA_LIVE_APPS` may not name a customer app), against the site's own Supabase (a hosted project is refused at start-up). A sync light stands in the Admin and till top bars (Synced, Catching up, Sync needs a look, No internet), and on the server Admin → Devices shows its own sync with "Send again" (`api.site_retry_uploads`). A `NOT_OWNER` refusal says where the change is made (`notOwnerMessage`).
+15. **A site works only for its own location** (0146): it holds every location as reference data, but a person's grants narrow to the site's location there, and it takes no order for another location.
+
+**Alternatives.** ADR-045 as written (requests, per-aggregate versions checked on ingest, realtime wake-ups): more parts, no gain at one or two shops. Logical replication: no business rules on the way in, and WAL kept for every outage.
+
+**Consequences and open limits.**
+- The online Admin cannot change an order a site holds (`NOT_OWNER`), and a customer cannot cancel such an order from the tracking page; staff at the shop do it.
+- "Pause online ordering" at the shop writes a cloud row and is refused there until a site → cloud request exists; it is done in the online Admin.
+- KDS screens paired in the cloud are paired again at the site.
+- Cloud and site must run the same migrations; the agent reports its version, and an update is rolled out to the cloud first.
+- Not built yet: the 72-hour credential limit (Q-29), stale-price and revoked-permission flags (ADR-045), and the site → cloud request queue.
+- `sync.guard_triggers()` must run at the end of every migration that adds a trigger to a synced table, so applying cloud rows never fires side effects twice.
+
+**Built in:** migrations 0140–0146 (0143 to 0146 are fixes the end-to-end run found: the deployment row and stock on first sync, reference rows kept, a rejected event judged again, the site's own location), `apps/sync`, `infra/site`, `scripts/site-dev.mjs` (a second local stack: `start`, `test`, `register`, `unregister`, `web`) and `scripts/site-dev-soak.mjs`.
+
+**Tests.** pgTAP `73_sync_engine` (49: guards, seed, pull, ingest, a rejected event sent again, the cloud's movements down, handover, the 2-minute pause, the site's own location, the site's half, retry); 22 and 25 updated; the whole suite passes (69 files, 2,600 tests). Vitest `apps/sync` (12, the raw upload included), `config` (site deployment), `domain` (`notOwnerMessage`). e2e `admin-devices` (3: the Shop server section shown only with `devices.manage`). Spike L1 (software): every migration and the whole pgTAP suite pass on a second Supabase stack (68 files, 2,551 tests). End to end on two local stacks (2026-12-25): catalogue, staff accounts and stock arrive; an online order is handed over and accepted at the site; till orders upload; stock matches the ledger on both sides; after 2 minutes without contact the cloud pauses online orders, and the orders taken just before reach the site when it is back. Soak G-11 (`site-dev-soak.mjs`): 300 till orders with the agent killed 8 times mid-run and 50 events sent twice; site and cloud identical, no failures. Site mode on :3100: a cashier signs in with the copied account and sells from the site's catalogue at the site's own location; the light says No internet or Catching up as it should; a manager sees the site's sync. **Open:** L1 hardware, G-12 on the mini PC, G-13, the pilot (L6).

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { APP_IDS } from "./apps";
-import { checkSupabaseTarget, DEPLOYMENTS, parseLiveApps, type Deployment } from "./deployments";
+import { checkSupabaseTarget, DEPLOYMENTS, parseDeployment, parseLiveApps, type Deployment } from "./deployments";
 import { EnvError, readServerEnv, type PublicEnv } from "./env";
 import { HOLDING_PATH, routeRequest } from "./route-request";
 
@@ -67,6 +67,41 @@ describe("live apps (M1.9 launch gate)", () => {
       kind: "rewrite",
       app: "landing",
       pathname: "/landing/holding",
+    });
+  });
+});
+
+describe("a shop server (ADR-133)", () => {
+  it("serves only the staff apps, and never a customer app", () => {
+    expect(parseDeployment(undefined)).toBe("cloud");
+    expect(parseDeployment("site")).toBe("site");
+    expect(() => parseDeployment("edge")).toThrow(EnvError);
+    expect(parseLiveApps(undefined, "production", "site")).toEqual(["admin", "pos"]);
+    expect(parseLiveApps("pos", "production", "site")).toEqual(["pos"]);
+    expect(() => parseLiveApps("admin,pos,kitchen", "production", "site")).toThrow(/only admin and pos/);
+    expect(() => parseLiveApps("all", "production", "site")).toThrow(EnvError);
+  });
+
+  it("uses its own database, never a hosted project, on its own domain", () => {
+    const site = { deployment: "site" as const, appEnv: "production" as const, rootDomain: "bellfort.makola-ops.com" };
+    expect(
+      checkSupabaseTarget({ ...site, supabaseUrl: "https://db.bellfort.makola-ops.com", projectRef: undefined }),
+    ).toEqual([]);
+    expect(
+      checkSupabaseTarget({ ...site, supabaseUrl: `https://${PROD_REF}.supabase.co`, projectRef: undefined }, known),
+    ).toHaveLength(1);
+  });
+
+  it("answers a customer host with the holding page", () => {
+    const env: PublicEnv = { appEnv: "development", rootDomain: "bellfort.localtest.me:3100", scheme: "http" };
+    const liveApps = parseLiveApps(undefined, "development", "site");
+    expect(routeRequest({ host: "bellfort.localtest.me:3100", pathname: "/", liveApps }, env)).toMatchObject({
+      kind: "rewrite",
+      pathname: HOLDING_PATH,
+    });
+    expect(routeRequest({ host: "pos.bellfort.localtest.me:3100", pathname: "/", liveApps }, env)).toMatchObject({
+      kind: "rewrite",
+      app: "pos",
     });
   });
 });

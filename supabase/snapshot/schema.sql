@@ -35,6 +35,16 @@ COMMENT ON SCHEMA "public" IS 'standard public schema';
 
 
 
+CREATE SCHEMA IF NOT EXISTS "sync";
+
+
+ALTER SCHEMA "sync" OWNER TO "postgres";
+
+
+COMMENT ON SCHEMA "sync" IS 'The synchronization engine''s tables (OFFLINE_FIRST §8). Built empty in L2; L3 writes them.';
+
+
+
 CREATE TYPE "public"."approval_method" AS ENUM (
     'password',
     'password_totp',
@@ -1146,7 +1156,7 @@ ALTER FUNCTION "api"."asset"("p_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."asset_check"("p_id" "uuid") RETURNS "jsonb"
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
 declare
@@ -2411,6 +2421,49 @@ $$;
 ALTER FUNCTION "api"."create_first_admin"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."create_site"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_location uuid;
+  v_code text;
+  v_staff uuid;
+  v_device public.devices;
+  v_site public.sites;
+begin
+  perform private.assert_keys(p, array['location_id', 'code'], 'a site');
+  v_location := private.juuid(p, 'location_id');
+  v_code := lower(private.jtext(p, 'code', 31));
+  v_staff := private.require_device_manager(v_location);
+  if private.deployment_site_id() is not null then
+    raise exception 'MAKOLA_FORBIDDEN: sites are registered in the online Admin' using errcode = 'P0001';
+  end if;
+  if v_code is null or v_code !~ '^[a-z][a-z0-9-]{1,30}$' then
+    raise exception 'MAKOLA_INVALID_INPUT: the site code is 2 to 31 lower-case letters, digits or dashes'
+      using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.sites where location_id = v_location) then
+    raise exception 'MAKOLA_IN_USE: this location already has a site' using errcode = 'P0001';
+  end if;
+  insert into public.devices (kind, location_id, name, capabilities, created_by)
+  values ('site_server', v_location, 'Site server ' || v_code, '{}', v_staff)
+  returning * into v_device;
+  insert into public.sites (location_id, code, status, device_id)
+  values (v_location, v_code, 'provisioning', v_device.id)
+  returning * into v_site;
+  perform sync.seed_site(v_site.id);
+  perform private.audit('site.created', 'site', v_site.id, null,
+                        jsonb_build_object('code', v_code, 'device_id', v_device.id), null, v_location);
+  return jsonb_build_object('site_id', v_site.id, 'device_id', v_device.id)
+         || private.issue_pairing_code(v_device.id);
+end;
+$_$;
+
+
+ALTER FUNCTION "api"."create_site"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -3251,6 +3304,54 @@ $$;
 
 
 ALTER FUNCTION "api"."device_rotate_token"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."division_order_counts"("p" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_outlets uuid[] := private.my_outlets('orders.view');
+  v_since timestamptz;
+  v_result jsonb;
+begin
+  perform private.assert_keys(coalesce(p, '{}'), array['since'], 'filters');
+  v_since := coalesce(private.jtimestamp(p, 'since'), now() - interval '24 hours');
+
+  with parts as (
+    select o.id as order_id, o.channel, o.placed_at, g.status, g.unknown_at,
+           coalesce(g.scheduled_for,
+                    coalesce(g.accepted_at, o.placed_at) + make_interval(mins => coalesce(g.prep_estimate_minutes, 0)))
+             as due_at
+    from public.fulfillment_groups g
+    join public.orders o on o.id = g.order_id
+    where g.division_location_id = any (v_outlets)
+      and (o.placed_at >= v_since or g.status not in ('completed', 'cancelled'))
+      and (not o.pay_online or o.paid_online_at is not null)
+  ), placed as (
+    select distinct order_id, channel from parts where placed_at >= v_since and status <> 'cancelled'
+  )
+  select jsonb_build_object(
+    'today', (select count(*) from placed),
+    'online', (select count(*) from placed where channel = 'online'),
+    'counter', (select count(*) from placed where channel <> 'online'),
+    'fresh', count(*) filter (where status = 'pending'),
+    'in_progress', count(*) filter (where status in ('accepted', 'preparing')),
+    'ready', count(*) filter (where status in ('ready', 'out_for_delivery')),
+    'unknown', count(*) filter (where status in ('ready', 'out_for_delivery') and unknown_at is not null),
+    'late', count(*) filter (where status in ('pending', 'accepted', 'preparing') and due_at < now())
+  ) into v_result
+  from parts;
+  return v_result;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."division_order_counts"("p" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "api"."division_order_counts"("p" "jsonb") IS 'Order figures for the Dashboard and the bell, as division_orders counts them but with no row limit (ADR-132).';
+
 
 
 CREATE OR REPLACE FUNCTION "api"."division_orders"("p" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
@@ -4536,6 +4637,28 @@ $$;
 
 
 ALTER FUNCTION "api"."list_devices"("p_location_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."list_sites"() RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', s.id, 'code', s.code, 'status', s.status, 'location_id', s.location_id, 'location_name', l.name,
+    'last_contact_at', s.last_contact_at, 'last_upload_at', s.last_upload_at, 'last_pull_at', s.last_pull_at,
+    'software_version', s.software_version,
+    'waiting', (select count(*) from sync.change_log c where c.site_id = s.id and (c.pos is null or c.pos > s.pulled_pos)),
+    'failures', (select count(*) from sync.failures f where f.site_id = s.id and f.resolved_at is null),
+    'flags', (select count(*) from public.review_flags r where r.site_id = s.id and r.resolved_at is null),
+    'device_status', d.status) order by l.name), '[]')
+  from public.sites s
+  join public.locations l on l.id = s.location_id
+  left join public.devices d on d.id = s.device_id
+  where s.location_id = any (private.my_locations('devices.manage'));
+$$;
+
+
+ALTER FUNCTION "api"."list_sites"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."live_banners"("p_division_code" "text") RETURNS "jsonb"
@@ -11048,6 +11171,55 @@ $$;
 ALTER FUNCTION "api"."set_promotion_active"("p_kind" "text", "p_id" "uuid", "p_active" boolean) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."set_site_status"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_site public.sites;
+  v_status text;
+  v_order uuid;
+begin
+  perform private.assert_keys(p, array['site_id', 'status'], 'a site status');
+  select * into v_site from public.sites where id = private.juuid(p, 'site_id') for update;
+  if v_site.id is null then
+    raise exception 'MAKOLA_NOT_FOUND: no such site' using errcode = 'P0001';
+  end if;
+  perform private.require_device_manager(v_site.location_id);
+  v_status := private.jtext(p, 'status', 20);
+  if v_status not in ('provisioning', 'active', 'suspended', 'retired') then
+    raise exception 'MAKOLA_INVALID_INPUT: unknown site status' using errcode = 'P0001';
+  end if;
+  if v_status = 'active' and (v_site.last_contact_at is null or v_site.last_contact_at < now() - interval '2 minutes') then
+    raise exception 'MAKOLA_INVALID_INPUT: the site server has not been in touch in the last 2 minutes'
+      using errcode = 'P0001';
+  end if;
+  if v_site.status = 'active' and v_status <> 'active' and exists (
+       select 1 from public.orders where owner_site_id = v_site.id and status not in ('completed', 'cancelled')) then
+    raise exception 'MAKOLA_IN_USE: the site still holds open orders; finish them there first' using errcode = 'P0001';
+  end if;
+  update public.sites set status = v_status where id = v_site.id;
+  if v_status = 'active' then
+    for v_order in
+      select o.id from public.orders o
+      where o.location_id = v_site.location_id and o.owner_site_id is null and o.channel = 'online'
+        and o.status not in ('completed', 'cancelled')
+        and not exists (select 1 from public.fulfillment_groups g where g.order_id = o.id
+                        and g.status = 'held' and g.hold_reason = 'awaiting_payment')
+    loop
+      perform sync.hand_over_order(v_order, v_site.id);
+    end loop;
+  end if;
+  perform private.audit('site.status_changed', 'site', v_site.id, jsonb_build_object('status', v_site.status),
+                        jsonb_build_object('status', v_status), null, v_site.location_id);
+  return jsonb_build_object('site_id', v_site.id, 'status', v_status);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."set_site_status"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."set_staff_status"("p_staff_member_id" "uuid", "p_status" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -11247,6 +11419,67 @@ $$;
 
 
 ALTER FUNCTION "api"."settle_refund"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."site_retry_uploads"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_site public.sites;
+  v_staff uuid;
+  v_count integer;
+begin
+  select * into v_site from public.sites where id = private.deployment_site_id();
+  if v_site.id is null then
+    raise exception 'MAKOLA_FORBIDDEN: only a site server sends uploads' using errcode = 'P0001';
+  end if;
+  v_staff := private.require_device_manager(v_site.location_id);
+  delete from sync.outbox_delivery where result = 'rejected';
+  get diagnostics v_count = row_count;
+  update sync.failures set resolved_at = now(), resolution = 'replayed', resolved_by_staff_id = v_staff
+  where direction = 'upload' and resolved_at is null;
+  return jsonb_build_object('retried', v_count);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."site_retry_uploads"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."site_sync_status"() RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with s as (
+    select
+      (select count(*) from sync.outbox o left join sync.outbox_delivery d on d.event_id = o.event_id
+       where d.acked_at is null and coalesce(d.result, '') <> 'rejected') as waiting,
+      (select min(o.occurred_at) from sync.outbox o left join sync.outbox_delivery d on d.event_id = o.event_id
+       where d.acked_at is null and coalesce(d.result, '') <> 'rejected') as oldest_waiting_at,
+      (select updated_at from sync.cursor where source = 'cloud') as last_pull_at,
+      (select max(acked_at) from sync.outbox_delivery) as last_upload_at,
+      (select count(*) from sync.failures where resolved_at is null) as failures,
+      (select value::timestamptz from sync.agent_state where key = 'last_success_at') as last_success_at,
+      (select value from sync.agent_state where key = 'last_error') as last_error,
+      (select value::timestamptz from sync.agent_state where key = 'last_error_at') as last_error_at
+  )
+  select case when private.deployment_site_id() is null then null else jsonb_build_object(
+    'site_id', private.deployment_site_id(),
+    'state', case
+      when s.last_success_at is null or s.last_success_at < now() - interval '2 minutes' then 'offline'
+      when s.oldest_waiting_at < now() - interval '2 minutes' or s.failures > 0 then 'catching_up'
+      else 'synced' end,
+    'waiting', s.waiting, 'oldest_waiting_at', s.oldest_waiting_at, 'last_pull_at', s.last_pull_at,
+    'last_upload_at', s.last_upload_at, 'failures', s.failures, 'last_success_at', s.last_success_at,
+    'last_error', case when s.last_error_at > coalesce(s.last_success_at, '-infinity') then s.last_error end,
+    'last_error_at', s.last_error_at) end
+  from s
+  where private.is_staff_jwt() or auth.uid() is null;
+$$;
+
+
+ALTER FUNCTION "api"."site_sync_status"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."staff_customer"("p_customer_id" "uuid") RETURNS "jsonb"
@@ -12091,6 +12324,184 @@ $$;
 ALTER FUNCTION "api"."suppliers"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."sync_hello"("p" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_site public.sites := private.require_site();
+begin
+  perform private.assert_keys(p, array['software_version'], 'a hello');
+  update public.sites set software_version = private.jtext(p, 'software_version', 40) where id = v_site.id;
+  return jsonb_build_object(
+    'site_id', v_site.id, 'location_id', v_site.location_id, 'code', v_site.code, 'status', v_site.status,
+    'min_version', v_site.min_version, 'server_time', now(), 'head_pos', sync.position(v_site.id),
+    'staff_auth_hash', private.staff_auth_hash());
+end;
+$$;
+
+
+ALTER FUNCTION "api"."sync_hello"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."sync_ingest"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_site public.sites := private.require_site();
+  v_events jsonb;
+  v_event jsonb;
+  v_results jsonb := '[]'::jsonb;
+  v_id uuid;
+  v_table text;
+  v_op text;
+  v_row jsonb;
+  v_result text;
+  v_error text;
+  v_started timestamptz;
+  v_stop boolean := false;
+begin
+  perform private.assert_keys(p, array['events'], 'an upload');
+  v_events := private.jarray(p, 'events', 200);
+  for v_event in select value from jsonb_array_elements(v_events) loop
+    if v_stop then
+      exit;
+    end if;
+    v_started := clock_timestamp();
+    v_error := null;
+    v_id := private.juuid(v_event, 'event_id');
+    v_table := private.jtext(v_event, 'aggregate_type', 60);
+    v_op := private.jtext(v_event, 'event_type', 10);
+    v_row := v_event -> 'payload';
+    if v_id is null then
+      raise exception 'MAKOLA_INVALID_INPUT: every event needs an event_id' using errcode = 'P0001';
+    end if;
+
+    if exists (select 1 from sync.inbox where event_id = v_id and result = 'applied') then
+      v_result := 'duplicate';
+    elsif jsonb_typeof(v_row) is distinct from 'object' or v_op not in ('insert', 'update', 'delete')
+          or not exists (select 1 from sync.ownership_rules r where r.table_name = v_table and r.rule = 'site')
+             and v_table <> 'notification_outbox' then
+      v_result := 'rejected';
+      v_error := 'not an event this server accepts';
+    elsif encode(extensions.digest(v_row::text, 'sha256'), 'hex') is distinct from v_event ->> 'payload_hash' then
+      v_result := 'rejected';
+      v_error := 'the payload does not match its hash';
+    elsif not sync.event_in_scope(v_site, v_table, v_row) then
+      v_result := 'rejected';
+      v_error := 'the row does not belong to this site';
+    else
+      begin
+        perform set_config('makola.sync_apply', 'on', true);
+        if v_table <> 'notification_outbox' then
+          perform sync.apply_row(('public.' || quote_ident(v_table))::regclass, v_op, v_row);
+        end if;
+        -- A customer made at the till is the cloud's from now on.
+        if v_table = 'customers' and v_op <> 'delete' then
+          update public.customers set owner_site_id = null where id = (v_row ->> 'id')::uuid;
+          perform sync.log_row(v_site.id, 'public.customers'::regclass, 'upsert',
+                               to_jsonb(c)) from public.customers c where c.id = (v_row ->> 'id')::uuid;
+        end if;
+        perform set_config('makola.sync_apply', '', true);
+        perform sync.after_ingest(v_site, v_table, v_op, v_row);
+        v_result := 'applied';
+      exception
+        when foreign_key_violation then
+          perform set_config('makola.sync_apply', '', true);
+          v_result := 'deferred';
+          v_error := sqlerrm;
+          v_stop := true;
+        when others then
+          perform set_config('makola.sync_apply', '', true);
+          v_result := 'rejected';
+          v_error := sqlerrm;
+      end;
+    end if;
+
+    if v_result in ('applied', 'rejected') then
+      insert into sync.inbox (event_id, site_id, seq, aggregate_type, aggregate_id, aggregate_version, event_type,
+                              applied_at, result)
+      values (v_id, v_site.id, coalesce(private.jint(v_event, 'seq'), 0), coalesce(v_table, '?'),
+              coalesce(private.juuid(v_event, 'aggregate_id'), v_id), coalesce(private.jint(v_event, 'aggregate_version'), 1),
+              coalesce(v_op, '?'), case when v_result = 'applied' then now() end, v_result)
+      on conflict (event_id) do update set result = excluded.result, applied_at = excluded.applied_at;
+    end if;
+    if v_result = 'applied' then
+      update sync.failures set resolved_at = now(), resolution = 'replayed'
+      where event_id = v_id and direction = 'upload' and resolved_at is null;
+    end if;
+    if v_result = 'rejected' then
+      insert into sync.failures (event_id, site_id, direction, reason, payload)
+      values (v_id, v_site.id, 'upload', left(coalesce(v_error, 'rejected'), 500), v_event);
+    end if;
+    insert into sync.audit (event_id, site_id, direction, result, duration_ms)
+    values (v_id, v_site.id, 'upload', v_result,
+            (extract(epoch from clock_timestamp() - v_started) * 1000)::integer);
+    v_results := v_results || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
+      'event_id', v_id, 'result', v_result, 'error', left(v_error, 300))));
+  end loop;
+  update public.sites set last_upload_at = now() where id = v_site.id;
+  return jsonb_build_object('results', v_results);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."sync_ingest"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."sync_pull"("p" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_site public.sites := private.require_site();
+  v_after bigint;
+  v_limit integer;
+  v_head bigint;
+  v_entries jsonb;
+begin
+  perform private.assert_keys(p, array['after_pos', 'limit'], 'a pull');
+  v_after := coalesce(private.jint(p, 'after_pos'), 0);
+  v_limit := least(greatest(coalesce(private.jint(p, 'limit'), 500), 1), 1000);
+  v_head := sync.position(v_site.id);
+  select coalesce(jsonb_agg(jsonb_build_object('pos', c.pos, 'entity', c.entity, 'op', c.op, 'payload', c.payload)
+                            order by c.pos), '[]')
+  into v_entries
+  from (select * from sync.change_log where site_id = v_site.id and pos > v_after order by pos limit v_limit) c;
+  update public.sites set last_pull_at = now(), pulled_pos = greatest(pulled_pos, v_after) where id = v_site.id;
+  -- What the site has applied for a week is not needed again (a resync re-seeds).
+  delete from sync.change_log
+  where site_id = v_site.id and pos <= v_after and created_at < now() - interval '7 days';
+  return jsonb_build_object('entries', v_entries, 'head_pos', v_head,
+                            'more', v_head > coalesce((select max((e ->> 'pos')::bigint) from jsonb_array_elements(v_entries) e), v_after),
+                            'staff_auth_hash', private.staff_auth_hash());
+end;
+$$;
+
+
+ALTER FUNCTION "api"."sync_pull"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."sync_staff_auth"("p" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_site public.sites := private.require_site();
+  v_rows jsonb := private.staff_auth_rows();
+begin
+  perform private.assert_keys(p, array[]::text[], 'a staff request');
+  perform private.audit('site.staff_accounts_sent', 'site', v_site.id, null,
+                        jsonb_build_object('users', jsonb_array_length(v_rows -> 'users')), null, v_site.location_id);
+  return v_rows || jsonb_build_object('hash', md5(v_rows::text));
+end;
+$$;
+
+
+ALTER FUNCTION "api"."sync_staff_auth"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."take_back_maintenance"("p" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -12791,6 +13202,7 @@ begin
   join public.kitchen_alert_recipients r on r.division_location_id = dl.id
   join public.staff_members sm on sm.id = r.staff_member_id and sm.status = 'active' and sm.contact_email is not null
   where g.status = 'pending'
+    and g.owner_site_id is not distinct from private.deployment_site_id()
     and coalesce(g.released_at, g.created_at) <= now() - make_interval(mins => dl.kds_alert_minutes)
     and coalesce(g.released_at, g.created_at) > now() - interval '12 hours'
   on conflict (dedupe_key) do nothing;
@@ -13097,8 +13509,9 @@ CREATE OR REPLACE FUNCTION "private"."assert_cloud_owner"() RETURNS "trigger"
     SET "search_path" TO ''
     AS $$
 begin
-  if private.deployment_site_id() is not null and not private.sync_applying() then
-    raise exception 'MAKOLA_NOT_OWNER: % is owned by the cloud; send a request instead', tg_table_name
+  if private.deployment_site_id() is not null and not private.sync_applying()
+     and tg_table_name <> 'notification_outbox' then
+    raise exception 'MAKOLA_NOT_OWNER: % is owned by the cloud; change it in the online Admin', tg_table_name
       using errcode = 'P0001';
   end if;
   return null;
@@ -13758,6 +14171,7 @@ begin
     join public.orders o on o.id = g.order_id
     where dl.auto_progress
       and g.status in ('pending', 'accepted', 'preparing', 'ready')
+      and g.owner_site_id is not distinct from private.deployment_site_id()
       -- A part nobody marked collected is still watched for a till payment (0095).
       and (g.unknown_at is null or g.status = 'ready')
       and (not o.pay_online or o.paid_online_at is not null)  -- ADR-074: not before the card is paid
@@ -15350,6 +15764,8 @@ CREATE TABLE IF NOT EXISTS "public"."customers" (
     "created_via" "public"."customer_created_via" NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
+    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
     CONSTRAINT "customers_blocked_reason_check" CHECK (("char_length"("blocked_reason") <= 300)),
     CONSTRAINT "customers_check" CHECK (("merged_into_id" IS DISTINCT FROM "id")),
     CONSTRAINT "customers_check1" CHECK ((("blocked_at" IS NULL) = ("blocked_reason" IS NULL))),
@@ -15363,6 +15779,14 @@ ALTER TABLE "public"."customers" OWNER TO "postgres";
 
 
 COMMENT ON COLUMN "public"."customers"."auth_user_id" IS 'Null for guest and POS-created customers. SET NULL on account deletion (after anonymisation); not an order snapshot.';
+
+
+
+COMMENT ON COLUMN "public"."customers"."owner_site_id" IS 'Who may change this row: null = the cloud, otherwise that site (ADR-045, ADR-133)';
+
+
+
+COMMENT ON COLUMN "public"."customers"."origin" IS 'Where the row was made; never changes';
 
 
 
@@ -16015,6 +16439,9 @@ CREATE OR REPLACE FUNCTION "private"."expire_reward_points"() RETURNS integer
 declare
   v_count integer;
 begin
+  if private.deployment_site_id() is not null then
+    return 0;
+  end if;
   insert into public.reward_ledger (customer_id, division_id, kind, points, reason)
   select b.customer_id, b.division_id, 'expire', -b.balance, '12 months without an order'
   from (
@@ -16047,7 +16474,8 @@ begin
   select 'pickup_reminder', o.contact_email, jsonb_build_object('order_id', o.id, 'collect_by', c.collect_by),
          'pickup_reminder:' || o.id, o.id
   from (select distinct g.order_id from public.fulfillment_groups g
-        where g.status = 'ready' and g.method = 'pickup' and g.ready_at is not null) w
+        where g.status = 'ready' and g.method = 'pickup' and g.ready_at is not null
+          and g.owner_site_id is not distinct from private.deployment_site_id()) w
   join public.orders o on o.id = w.order_id
   cross join lateral private.order_collection(o.id) c
   where o.contact_email is not null and now() >= c.starts_at + make_interval(mins => c.minutes) / 2
@@ -16056,6 +16484,7 @@ begin
   for v_order_id in
     select distinct g.order_id from public.fulfillment_groups g
     where g.status = 'ready' and g.method = 'pickup' and now() > private.collect_by(g)
+      and g.owner_site_id is not distinct from private.deployment_site_id()
       and g.division_location_id not in (select dl.id from public.division_locations dl where dl.auto_progress)
   loop
     select * into v_order from public.orders where id = v_order_id for update skip locked;
@@ -16099,7 +16528,8 @@ begin
     if not exists (select 1 from public.fulfillment_groups
                    where order_id = v_order_id and status not in ('cancelled', 'completed')) then
       update public.payments set status = 'cancelled', updated_at = now()
-      where order_id = v_order_id and status = 'pending';
+      where order_id = v_order_id and status = 'pending'
+        and owner_site_id is not distinct from private.deployment_site_id();
     end if;
     perform private.refresh_payment_status(v_order_id);
     perform private.refresh_order_status(v_order_id);
@@ -17505,12 +17935,15 @@ CREATE OR REPLACE FUNCTION "private"."my_grants"() RETURNS TABLE("permission_key
       and sm.status = 'active'
       and not sm.must_change_password
       and private.staff_session_is_fresh()
+  ), here as (
+    select s.location_id from public.sites s where s.id = private.deployment_site_id()
   )
   select distinct g.permission_key, g.division_location_id, g.division_id, g.location_id,
          g.all_divisions, g.all_locations
   from me
   cross join lateral private.staff_member_grants(me.id) g
-  where not g.requires_mfa or me.mfa_ok;
+  where (not g.requires_mfa or me.mfa_ok)
+    and (not exists (select 1 from here) or g.location_id = (select location_id from here));
 $$;
 
 
@@ -18216,6 +18649,18 @@ $_$;
 ALTER FUNCTION "private"."outlet_of_invoice"("p_name" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."owns_order"("p_order_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (select 1 from public.orders o where o.id = p_order_id
+                 and o.owner_site_id is not distinct from private.deployment_site_id());
+$$;
+
+
+ALTER FUNCTION "private"."owns_order"("p_order_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."page_of"("p" "jsonb") RETURNS integer
     LANGUAGE "plpgsql" IMMUTABLE
     SET "search_path" TO ''
@@ -18787,12 +19232,19 @@ ALTER FUNCTION "private"."public_offerings"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."purge_old_records"() RETURNS "void"
-    LANGUAGE "sql" SECURITY DEFINER
+    LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  delete from public.notification_outbox
-  where status in ('sent', 'failed', 'withdrawn') and created_at < now() - interval '90 days';
+begin
+  if private.deployment_site_id() is not null then
+    delete from public.notification_outbox where created_at < now() - interval '2 days';
+  else
+    delete from public.notification_outbox
+    where status in ('sent', 'failed', 'withdrawn') and created_at < now() - interval '90 days';
+  end if;
   delete from private.device_pairing_failures where failed_at < now() - interval '1 day';
+  delete from sync.audit where at < now() - interval '90 days';
+end;
 $$;
 
 
@@ -19184,6 +19636,9 @@ CREATE OR REPLACE FUNCTION "private"."refresh_order_status"("p_order_id" "uuid")
 declare
   v_status public.order_status;
 begin
+  if not private.owns_order(p_order_id) then
+    return (select status from public.orders where id = p_order_id);
+  end if;
   select private.derive_order_status(array_agg(g.status), array_agg(g.hold_reason)) into v_status
   from public.fulfillment_groups g where g.order_id = p_order_id;
   update public.orders set status = v_status where id = p_order_id and status is distinct from v_status;
@@ -19211,6 +19666,9 @@ begin
   select * into v_order from public.orders where id = p_order_id;
   if v_order.payment_status = 'voided' then
     return 'voided'::public.order_payment_status;
+  end if;
+  if v_order.owner_site_id is distinct from private.deployment_site_id() then
+    return v_order.payment_status;
   end if;
   select coalesce(sum(amount_cents) filter (where status = 'succeeded'), 0),
          coalesce(bool_or(status in ('pending', 'authorized')), false)
@@ -19470,6 +19928,7 @@ begin
     join public.orders o on o.id = g.order_id
     join public.division_locations dl on dl.id = g.division_location_id
     where g.status = 'held' and g.hold_reason = 'scheduled' and g.release_at <= now()
+      and g.owner_site_id is not distinct from private.deployment_site_id()
     order by g.release_at, g.id
     for update of g skip locked
   loop
@@ -19978,6 +20437,70 @@ $$;
 
 
 ALTER FUNCTION "private"."require_refund_step_up"() OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."sites" (
+    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "location_id" "uuid" NOT NULL,
+    "code" "text" NOT NULL,
+    "status" "text" DEFAULT 'provisioning'::"text" NOT NULL,
+    "min_version" "text",
+    "last_contact_at" timestamp with time zone,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "device_id" "uuid",
+    "software_version" "text",
+    "last_upload_at" timestamp with time zone,
+    "last_pull_at" timestamp with time zone,
+    "pulled_pos" bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT "sites_code_check" CHECK (("code" ~ '^[a-z][a-z0-9-]{1,30}$'::"text")),
+    CONSTRAINT "sites_min_version_check" CHECK (("char_length"("min_version") <= 40)),
+    CONSTRAINT "sites_software_version_check" CHECK (("char_length"("software_version") <= 40)),
+    CONSTRAINT "sites_status_check" CHECK (("status" = ANY (ARRAY['provisioning'::"text", 'active'::"text", 'suspended'::"text", 'retired'::"text"])))
+);
+
+
+ALTER TABLE "public"."sites" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."sites" IS 'A location''s Local Operations Server (ADR-044). Its server authenticates as a site_server device (ADR-045).';
+
+
+
+COMMENT ON COLUMN "public"."sites"."device_id" IS 'The site_server device the Local Operations Server signs in as (ADR-133)';
+
+
+
+COMMENT ON COLUMN "public"."sites"."pulled_pos" IS 'How far the site has applied its change log';
+
+
+
+CREATE OR REPLACE FUNCTION "private"."require_site"() RETURNS "public"."sites"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_device public.devices := private.require_device();
+  v_site public.sites;
+begin
+  if private.deployment_site_id() is not null then
+    raise exception 'MAKOLA_FORBIDDEN: sites talk to the cloud, not to each other' using errcode = 'P0001';
+  end if;
+  if v_device.kind <> 'site_server' then
+    raise exception 'MAKOLA_FORBIDDEN: only a site server can synchronize' using errcode = 'P0001';
+  end if;
+  select * into v_site from public.sites where device_id = v_device.id;
+  if v_site.id is null or v_site.status not in ('provisioning', 'active') then
+    raise exception 'MAKOLA_DEVICE_UNAUTHORIZED: this site is not set up or was suspended' using errcode = 'P0001';
+  end if;
+  update public.sites set last_contact_at = now() where id = v_site.id
+  returning * into v_site;
+  return v_site;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."require_site"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."require_snap_outlet"("p_division_location_id" "uuid") RETURNS "public"."division_locations"
@@ -21288,6 +21811,36 @@ $$;
 ALTER FUNCTION "private"."staff_access_json"("p_staff_member_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."staff_auth_hash"() RETURNS "text"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select md5(private.staff_auth_rows()::text);
+$$;
+
+
+ALTER FUNCTION "private"."staff_auth_hash"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."staff_auth_rows"() RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with staff as (select distinct auth_user_id as id from public.staff_members where auth_user_id is not null)
+  select jsonb_build_object(
+    'users', coalesce((select jsonb_agg(to_jsonb(u) order by u.id) from auth.users u where u.id in (select id from staff)), '[]'),
+    'identities', coalesce((select jsonb_agg(to_jsonb(i) order by i.id) from auth.identities i
+                            where i.user_id in (select id from staff)), '[]'),
+    'factors', coalesce((select jsonb_agg(to_jsonb(f) order by f.id) from auth.mfa_factors f
+                         where f.user_id in (select id from staff)), '[]'),
+    'profiles', coalesce((select jsonb_agg(to_jsonb(p) order by p.id) from public.profiles p
+                          where p.id in (select id from staff)), '[]'));
+$$;
+
+
+ALTER FUNCTION "private"."staff_auth_rows"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."staff_holds_at"("p_staff_member_id" "uuid", "p_division_id" "uuid", "p_location_id" "uuid", "p_until" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS "text"[]
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -21626,7 +22179,7 @@ CREATE OR REPLACE FUNCTION "private"."sync_applying"() RETURNS boolean
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  select coalesce(current_setting('makola.sync_apply', true), '') = 'on';
+  select coalesce(current_setting('makola.sync_apply', true), '') in ('on', 'handover');
 $$;
 
 
@@ -21969,6 +22522,752 @@ $$;
 
 
 ALTER FUNCTION "private"."workspace_instances_from"("p_staff_member_id" "uuid", "p_mfa_ok" boolean, "p_roles_only" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."active_site"("p_location_id" "uuid") RETURNS "public"."sites"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select s.* from public.sites s where s.location_id = p_location_id and s.status = 'active';
+$$;
+
+
+ALTER FUNCTION "sync"."active_site"("p_location_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."after_apply"("p_entries" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_entry jsonb;
+  v_row jsonb;
+  v_order uuid;
+begin
+  if private.deployment_site_id() is null then
+    return;
+  end if;
+  for v_entry in select value from jsonb_array_elements(p_entries) order by (value ->> 'pos')::bigint loop
+    v_row := v_entry -> 'payload';
+    if v_entry ->> 'entity' = 'inventory_movements' and v_entry ->> 'op' = 'upsert'
+       and not exists (select 1 from sync.applied_movements where movement_id = (v_row ->> 'id')::uuid) then
+      insert into sync.applied_movements (movement_id) values ((v_row ->> 'id')::uuid);
+      insert into public.inventory_levels as l (inventory_location_id, variant_id, on_hand)
+      values ((v_row ->> 'inventory_location_id')::uuid, (v_row ->> 'variant_id')::uuid, (v_row ->> 'quantity')::numeric)
+      on conflict (inventory_location_id, variant_id)
+      do update set on_hand = l.on_hand + excluded.on_hand, updated_at = now();
+    elsif v_entry ->> 'entity' = 'fulfillment_groups' then
+      perform private.signal_group((v_row ->> 'id')::uuid);
+    elsif v_entry ->> 'entity' in ('payments', 'refunds') and v_row ->> 'owner_site_id' is null then
+      v_order := (v_row ->> 'order_id')::uuid;
+      perform private.refresh_payment_status(v_order);
+      perform private.signal_order(v_order);
+    end if;
+  end loop;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."after_apply"("p_entries" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."after_ingest"("p_site" "public"."sites", "p_table" "text", "p_op" "text", "p_row" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_on_hand numeric;
+begin
+  if p_table = 'inventory_movements' and p_op = 'insert' then
+    insert into public.inventory_levels as l (inventory_location_id, variant_id, on_hand)
+    values ((p_row ->> 'inventory_location_id')::uuid, (p_row ->> 'variant_id')::uuid,
+            (p_row ->> 'quantity')::numeric)
+    on conflict (inventory_location_id, variant_id)
+    do update set on_hand = l.on_hand + excluded.on_hand, updated_at = now()
+    returning on_hand into v_on_hand;
+    if v_on_hand < 0 and (p_row ->> 'quantity')::numeric < 0 then
+      insert into public.review_flags (site_id, entity, entity_id, kind, detail)
+      values (p_site.id, 'inventory_movements', (p_row ->> 'id')::uuid, 'oversell',
+              jsonb_build_object('variant_id', p_row -> 'variant_id', 'on_hand', v_on_hand));
+    end if;
+  elsif p_table = 'fulfillment_groups' then
+    perform private.signal_group((p_row ->> 'id')::uuid);
+  elsif p_table = 'notification_outbox' then
+    if p_op = 'insert' then
+      insert into public.notification_outbox (kind, recipient, payload, dedupe_key, order_id, fulfillment_group_id,
+                                              send_after)
+      values (p_row ->> 'kind', p_row ->> 'recipient', coalesce(p_row -> 'payload', '{}'), p_row ->> 'dedupe_key',
+              (p_row ->> 'order_id')::uuid, (p_row ->> 'fulfillment_group_id')::uuid,
+              coalesce((p_row ->> 'send_after')::timestamptz, now()))
+      on conflict (dedupe_key) do nothing;
+    elsif p_row ->> 'status' = 'withdrawn' then
+      update public.notification_outbox set status = 'withdrawn'
+      where dedupe_key = p_row ->> 'dedupe_key' and status = 'queued';
+    end if;
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."after_ingest"("p_site" "public"."sites", "p_table" "text", "p_op" "text", "p_row" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."apply_entries"("p_entries" "jsonb") RETURNS bigint
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_entry jsonb;
+  v_last bigint;
+begin
+  if current_setting('session_replication_role') <> 'replica' then
+    raise exception 'MAKOLA_FORBIDDEN: apply cloud rows with session_replication_role = replica' using errcode = 'P0001';
+  end if;
+  for v_entry in select value from jsonb_array_elements(p_entries) order by (value ->> 'pos')::bigint loop
+    perform sync.apply_row(('public.' || quote_ident(v_entry ->> 'entity'))::regclass, v_entry ->> 'op',
+                           v_entry -> 'payload');
+    v_last := (v_entry ->> 'pos')::bigint;
+  end loop;
+  if v_last is not null then
+    insert into sync.cursor (source, last_seq, updated_at) values ('cloud', v_last, now())
+    on conflict (source) do update set last_seq = greatest(sync.cursor.last_seq, excluded.last_seq),
+                                       updated_at = now();
+  else
+    update sync.cursor set updated_at = now() where source = 'cloud';
+  end if;
+  return v_last;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."apply_entries"("p_entries" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."apply_row"("p_table" "regclass", "p_op" "text", "p_row" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_cols text[] := sync.columns_of(p_table);
+  v_key text[] := sync.key_of(p_table);
+  v_list text;
+  v_keys text;
+  v_set text;
+begin
+  if cardinality(v_key) = 0 then
+    raise exception 'MAKOLA_INVALID_INPUT: % has no primary key', p_table using errcode = 'P0001';
+  end if;
+  select string_agg(format('%I', c), ', ') into v_keys from unnest(v_key) c;
+  if p_op = 'delete' then
+    execute format('delete from %s t where (%s) = (select %s from jsonb_populate_record(null::%s, $1))',
+                   p_table, (select string_agg(format('t.%I', c), ', ') from unnest(v_key) c), v_keys, p_table)
+    using p_row;
+    return;
+  end if;
+  if p_op not in ('insert', 'update', 'upsert') then
+    raise exception 'MAKOLA_INVALID_INPUT: unknown operation %', p_op using errcode = 'P0001';
+  end if;
+  select string_agg(format('%I', c), ', ') into v_list from unnest(v_cols) c;
+  select string_agg(format('%1$I = excluded.%1$I', c), ', ') into v_set from unnest(v_cols) c where c <> all (v_key);
+  execute format('insert into %1$s (%2$s) overriding system value select %2$s from jsonb_populate_record(null::%1$s, $1)
+                  on conflict (%3$s) do %4$s',
+                 p_table, v_list, v_keys, case when v_set is null then 'nothing' else 'update set ' || v_set end)
+  using p_row;
+end;
+$_$;
+
+
+ALTER FUNCTION "sync"."apply_row"("p_table" "regclass", "p_op" "text", "p_row" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."apply_staff_auth"("p" "jsonb") RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_row jsonb;
+  v_users uuid[];
+begin
+  if current_setting('session_replication_role') <> 'replica' then
+    raise exception 'MAKOLA_FORBIDDEN: apply staff accounts with session_replication_role = replica' using errcode = 'P0001';
+  end if;
+  select coalesce(array_agg((u ->> 'id')::uuid), '{}') into v_users from jsonb_array_elements(p -> 'users') u;
+  delete from auth.mfa_factors where user_id <> all (v_users)
+    or id not in (select (f ->> 'id')::uuid from jsonb_array_elements(p -> 'factors') f);
+  delete from auth.identities where user_id <> all (v_users)
+    or id not in (select (i ->> 'id')::uuid from jsonb_array_elements(p -> 'identities') i);
+  delete from auth.sessions where user_id <> all (v_users);
+  delete from auth.users where id <> all (v_users);
+  for v_row in select value from jsonb_array_elements(p -> 'users') loop
+    perform sync.apply_row('auth.users'::regclass, 'upsert', v_row);
+  end loop;
+  for v_row in select value from jsonb_array_elements(p -> 'identities') loop
+    perform sync.apply_row('auth.identities'::regclass, 'upsert', v_row);
+  end loop;
+  for v_row in select value from jsonb_array_elements(p -> 'factors') loop
+    perform sync.apply_row('auth.mfa_factors'::regclass, 'upsert', v_row);
+  end loop;
+  for v_row in select value from jsonb_array_elements(p -> 'profiles') loop
+    perform sync.apply_row('public.profiles'::regclass, 'upsert', v_row);
+  end loop;
+  insert into sync.cursor (source, last_seq, updated_at) values ('staff_auth', 0, now())
+  on conflict (source) do update set updated_at = now();
+  return cardinality(v_users);
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."apply_staff_auth"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."become_site"("p_site_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  r record;
+begin
+  if not exists (select 1 from public.sites where id = p_site_id) then
+    raise exception 'MAKOLA_NOT_FOUND: pull from the cloud first; the site row is not here yet' using errcode = 'P0001';
+  end if;
+  for r in select * from sync.fresh_site_rows loop
+    execute format('insert into %s overriding system value select * from jsonb_populate_recordset(null::%s, $1)
+                    on conflict do nothing', r.table_name, r.table_name) using r.rows;
+  end loop;
+  delete from sync.fresh_site_rows;
+  insert into private.deployment (site_id) values (p_site_id)
+  on conflict (singleton) do update set site_id = excluded.site_id, updated_at = now();
+  insert into public.inventory_levels as l (inventory_location_id, variant_id, on_hand)
+  select inventory_location_id, variant_id, sum(quantity) from public.inventory_movements
+  group by inventory_location_id, variant_id
+  on conflict (inventory_location_id, variant_id) do update set on_hand = excluded.on_hand, updated_at = now();
+  insert into sync.applied_movements (movement_id)
+  select id from public.inventory_movements
+  on conflict do nothing;
+end;
+$_$;
+
+
+ALTER FUNCTION "sync"."become_site"("p_site_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."capture_down"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_row jsonb;
+  v_site uuid;
+begin
+  if private.deployment_site_id() is not null
+     or coalesce(current_setting('makola.sync_apply', true), '') = 'on'
+     or not exists (select 1 from public.sites where status in ('provisioning', 'active')) then
+    return null;
+  end if;
+  v_row := to_jsonb(case when tg_op = 'DELETE' then old else new end);
+  -- A site's own progress (contact times, cursor) is the cloud's bookkeeping, not news.
+  if tg_table_name = 'sites' and tg_op = 'UPDATE'
+     and v_row - array['last_contact_at', 'last_upload_at', 'last_pull_at', 'pulled_pos', 'software_version', 'updated_at']
+       = to_jsonb(old) - array['last_contact_at', 'last_upload_at', 'last_pull_at', 'pulled_pos', 'software_version',
+                               'updated_at'] then
+    return null;
+  end if;
+  foreach v_site in array sync.down_sites(tg_table_name, v_row) loop
+    perform sync.log_row(v_site, tg_relid::regclass, lower(tg_op), v_row);
+  end loop;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."capture_down"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."capture_up"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_site uuid := private.deployment_site_id();
+  v_row jsonb;
+  v_id uuid;
+  v_version integer;
+begin
+  if v_site is null or private.sync_applying() then
+    return null;
+  end if;
+  v_row := to_jsonb(case when tg_op = 'DELETE' then old else new end);
+  -- Customer emails queued at a site carry no owner: they are all forwarded.
+  if tg_table_name <> 'notification_outbox' and v_row ->> 'owner_site_id' is distinct from v_site::text then
+    return null;
+  end if;
+  v_id := sync.row_key(tg_relid::regclass, v_row);
+  select coalesce(max(aggregate_version), 0) + 1 into v_version
+  from sync.outbox where aggregate_type = tg_table_name and aggregate_id = v_id;
+  insert into sync.outbox (site_id, seq, aggregate_type, aggregate_id, aggregate_version, event_type, payload,
+                           payload_hash, actor)
+  values (v_site, nextval('sync.outbox_seq'), tg_table_name, v_id, v_version, lower(tg_op), v_row,
+          extensions.digest(v_row::text, 'sha256'),
+          coalesce((select to_jsonb(a) from private.event_actor() a), '{}'));
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."capture_up"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."cascade_reach"() RETURNS SETOF "regclass"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with recursive synced as (
+    select to_regclass('public.' || table_name)::oid as r from sync.ownership_rules
+    where rule in ('cloud', 'site') and to_regclass('public.' || table_name) is not null
+  ), reach as (
+    select c.conrelid::oid as r from pg_catalog.pg_constraint c
+    where c.contype = 'f' and c.confrelid in (select r from synced) and c.conrelid not in (select r from synced)
+    union
+    select c.conrelid::oid from pg_catalog.pg_constraint c join reach on c.confrelid = reach.r where c.contype = 'f'
+  )
+  select r::regclass from reach;
+$$;
+
+
+ALTER FUNCTION "sync"."cascade_reach"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."check_order_location"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_site public.sites;
+begin
+  if private.deployment_site_id() is not null then
+    if new.location_id is distinct from (select location_id from public.sites where id = private.deployment_site_id()) then
+      raise exception 'MAKOLA_FORBIDDEN: this shop server takes orders only for its own location'
+        using errcode = 'P0001';
+    end if;
+    return new;
+  end if;
+  v_site := sync.active_site(new.location_id);
+  if v_site.id is null then
+    return new;
+  end if;
+  if new.channel <> 'online' then
+    raise exception 'MAKOLA_FORBIDDEN: this location runs on its own server now; use the till there'
+      using errcode = 'P0001';
+  end if;
+  if v_site.last_contact_at is null or v_site.last_contact_at < now() - interval '2 minutes' then
+    raise exception 'MAKOLA_OUTLET_CLOSED: online ordering at this shop is paused for a few minutes'
+      using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."check_order_location"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."columns_of"("p_table" "regclass") RETURNS "text"[]
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(array_agg(a.attname::text order by a.attnum), '{}')
+  from pg_catalog.pg_attribute a
+  where a.attrelid = p_table and a.attnum > 0 and not a.attisdropped and a.attgenerated = '';
+$$;
+
+
+ALTER FUNCTION "sync"."columns_of"("p_table" "regclass") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."down_payload"("p_table" "regclass", "p_row" "jsonb") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select case p_table
+    when 'public.customers'::regclass then p_row || jsonb_build_object('auth_user_id', null)
+    else p_row
+  end;
+$$;
+
+
+ALTER FUNCTION "sync"."down_payload"("p_table" "regclass", "p_row" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."down_sites"("p_table" "text", "p_row" "jsonb") RETURNS "uuid"[]
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_rule sync.ownership_rules;
+  v_all uuid[];
+begin
+  select * into v_rule from sync.ownership_rules where table_name = p_table;
+  if v_rule.down is null or v_rule.down = 'none' then
+    return '{}';
+  end if;
+  select coalesce(array_agg(id), '{}') into v_all from public.sites where status in ('provisioning', 'active');
+  if v_rule.rule = 'cloud' then
+    return v_all;
+  end if;
+  -- A site-owned table: a row the cloud handed over goes to its site.
+  if p_row ->> 'owner_site_id' is not null then
+    return array[(p_row ->> 'owner_site_id')::uuid];
+  end if;
+  if v_rule.down = 'all' then
+    return v_all;
+  end if;
+  -- The cloud's own stock movements at a site's stock rooms: the site's ledger.
+  if p_table = 'inventory_movements' then
+    return (select coalesce(array_agg(s.id), '{}')
+            from public.inventory_locations i
+            join public.sites s on s.location_id = i.location_id and s.status in ('provisioning', 'active')
+            where i.id = (p_row ->> 'inventory_location_id')::uuid);
+  end if;
+  -- The cloud's own rows of an order a site holds (card payments, their refunds).
+  if p_row ? 'order_id' then
+    return (select coalesce(array_agg(o.owner_site_id), '{}') from public.orders o
+            where o.id = (p_row ->> 'order_id')::uuid and o.owner_site_id is not null);
+  end if;
+  return '{}';
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."down_sites"("p_table" "text", "p_row" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."event_in_scope"("p_site" "public"."sites", "p_table" "text", "p_row" "jsonb") RETURNS boolean
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if p_table <> 'notification_outbox' and p_row ->> 'owner_site_id' is distinct from p_site.id::text then
+    return false;
+  end if;
+  if p_row ? 'location_id' and p_row ->> 'location_id' is distinct from p_site.location_id::text
+     and p_row ->> 'location_id' is not null then
+    return false;
+  end if;
+  if p_row ->> 'division_location_id' is not null and not exists (
+       select 1 from public.division_locations
+       where id = (p_row ->> 'division_location_id')::uuid and location_id = p_site.location_id) then
+    return false;
+  end if;
+  if p_row ->> 'inventory_location_id' is not null and not exists (
+       select 1 from public.inventory_locations
+       where id = (p_row ->> 'inventory_location_id')::uuid and location_id = p_site.location_id) then
+    return false;
+  end if;
+  -- An order's rows: the order must be the site's (it may have arrived earlier in the batch).
+  if p_table <> 'orders' and p_row ->> 'order_id' is not null and not exists (
+       select 1 from public.orders where id = (p_row ->> 'order_id')::uuid and owner_site_id = p_site.id) then
+    return false;
+  end if;
+  if p_row ->> 'fulfillment_group_id' is not null and not exists (
+       select 1 from public.fulfillment_groups where id = (p_row ->> 'fulfillment_group_id')::uuid
+       and owner_site_id = p_site.id) then
+    return false;
+  end if;
+  return true;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."event_in_scope"("p_site" "public"."sites", "p_table" "text", "p_row" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."guard_triggers"() RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  r record;
+  v_def text;
+  v_count integer := 0;
+begin
+  for r in
+    select t.tgname, c.relname, pg_catalog.pg_get_triggerdef(t.oid) as def
+    from pg_catalog.pg_trigger t
+    join pg_catalog.pg_class c on c.oid = t.tgrelid
+    join sync.ownership_rules o on o.table_name = c.relname
+    where c.relnamespace = 'public'::regnamespace and not t.tgisinternal
+      and o.rule in ('site', 'cloud', 'cloud_only')
+      and t.tgfoid not in ('private.assert_owner'::regproc, 'private.assert_cloud_owner'::regproc,
+                           'sync.capture_up'::regproc, 'sync.capture_down'::regproc)
+      and pg_catalog.pg_get_triggerdef(t.oid) !~ 'sync_applying'
+    order by c.relname, t.tgname
+  loop
+    if r.def ~ ' WHEN \(' then
+      v_def := regexp_replace(r.def, ' WHEN \((.*)\) EXECUTE FUNCTION ',
+                              ' WHEN ((NOT private.sync_applying()) AND (\1)) EXECUTE FUNCTION ');
+    else
+      v_def := regexp_replace(r.def, ' EXECUTE FUNCTION ', ' WHEN (NOT private.sync_applying()) EXECUTE FUNCTION ');
+    end if;
+    execute format('drop trigger %I on public.%I', r.tgname, r.relname);
+    execute v_def;
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."guard_triggers"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."hand_over_order"("p_order_id" "uuid", "p_site_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_previous text := coalesce(current_setting('makola.sync_apply', true), '');
+begin
+  perform set_config('makola.sync_apply', 'handover', true);
+  update public.orders set owner_site_id = p_site_id where id = p_order_id and owner_site_id is null;
+  update public.fulfillment_groups set owner_site_id = p_site_id where order_id = p_order_id and owner_site_id is null;
+  update public.order_items i set owner_site_id = p_site_id
+  from public.fulfillment_groups g
+  where g.id = i.fulfillment_group_id and g.order_id = p_order_id and i.owner_site_id is null;
+  update public.order_item_modifiers m set owner_site_id = p_site_id
+  from public.order_items i join public.fulfillment_groups g on g.id = i.fulfillment_group_id
+  where m.order_item_id = i.id and g.order_id = p_order_id and m.owner_site_id is null;
+  update public.order_events set owner_site_id = p_site_id where order_id = p_order_id and owner_site_id is null;
+  update public.order_savings set owner_site_id = p_site_id where order_id = p_order_id and owner_site_id is null;
+  update public.payments set owner_site_id = p_site_id
+  where order_id = p_order_id and method <> 'card_online' and owner_site_id is null;
+  -- The sale came out of the site's stock: its ledger holds it (ADR-046).
+  update public.inventory_movements m set owner_site_id = p_site_id
+  from public.order_items i join public.fulfillment_groups g on g.id = i.fulfillment_group_id
+  where m.order_item_id = i.id and g.order_id = p_order_id and m.owner_site_id is null;
+  perform sync.log_row(p_site_id, 'public.payments'::regclass, 'upsert', to_jsonb(p))
+  from public.payments p where p.order_id = p_order_id and p.owner_site_id is null;
+  perform set_config('makola.sync_apply', v_previous, true);
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."hand_over_order"("p_order_id" "uuid", "p_site_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."hand_over_when_released"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_order public.orders;
+  v_site public.sites;
+begin
+  if private.deployment_site_id() is not null then
+    return null;
+  end if;
+  select * into v_order from public.orders
+  where id = (to_jsonb(new) ->> case when tg_table_name = 'orders' then 'id' else 'order_id' end)::uuid;
+  if v_order.id is null or v_order.owner_site_id is not null or v_order.channel <> 'online' then
+    return null;
+  end if;
+  v_site := sync.active_site(v_order.location_id);
+  if v_site.id is null or exists (select 1 from public.fulfillment_groups
+                                  where order_id = v_order.id and status = 'held' and hold_reason = 'awaiting_payment') then
+    return null;
+  end if;
+  perform sync.hand_over_order(v_order.id, v_site.id);
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."hand_over_when_released"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."key_of"("p_table" "regclass") RETURNS "text"[]
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(array_agg(a.attname::text order by k.ord), '{}')
+  from pg_catalog.pg_index i
+  cross join lateral unnest(i.indkey) with ordinality k(attnum, ord)
+  join pg_catalog.pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum
+  where i.indrelid = p_table and i.indisprimary;
+$$;
+
+
+ALTER FUNCTION "sync"."key_of"("p_table" "regclass") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."log_row"("p_site_id" "uuid", "p_table" "regclass", "p_op" "text", "p_row" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_payload jsonb := sync.down_payload(p_table, p_row);
+  v_seq bigint;
+begin
+  if v_payload is null then
+    return;
+  end if;
+  v_seq := nextval('sync.change_seq');
+  insert into sync.change_log (site_id, seq, entity, entity_id, version, op, payload)
+  values (p_site_id, v_seq, (select c.relname::text from pg_catalog.pg_class c where c.oid = p_table),
+          sync.row_key(p_table, p_row), v_seq, case when p_op = 'delete' then 'delete' else 'upsert' end, v_payload);
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."log_row"("p_site_id" "uuid", "p_table" "regclass", "p_op" "text", "p_row" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."pending_upload"("p_limit" integer DEFAULT 200) RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'event_id', o.event_id, 'seq', o.seq, 'aggregate_type', o.aggregate_type, 'aggregate_id', o.aggregate_id,
+    'aggregate_version', o.aggregate_version, 'event_type', o.event_type, 'occurred_at', o.occurred_at,
+    'payload', o.payload, 'payload_hash', encode(o.payload_hash, 'hex')) order by o.seq), '[]')
+  from (
+    select o.* from sync.outbox o
+    left join sync.outbox_delivery d on d.event_id = o.event_id
+    where o.site_id = private.deployment_site_id()
+      and d.acked_at is null and coalesce(d.result, '') <> 'rejected'
+    order by o.seq
+    limit least(greatest(coalesce(p_limit, 200), 1), 200)
+  ) o;
+$$;
+
+
+ALTER FUNCTION "sync"."pending_upload"("p_limit" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."position"("p_site_id" "uuid") RETURNS bigint
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_head bigint;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('makola.sync_position:' || p_site_id, 0));
+  select coalesce(max(pos), 0) into v_head from sync.change_log where site_id = p_site_id;
+  update sync.change_log c set pos = v_head + t.n
+  from (select seq, row_number() over (order by seq) as n
+        from sync.change_log where site_id = p_site_id and pos is null) t
+  where c.site_id = p_site_id and c.seq = t.seq;
+  return (select coalesce(max(pos), 0) from sync.change_log where site_id = p_site_id);
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."position"("p_site_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."prepare_fresh_site"() RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_tables text;
+  v_table regclass;
+begin
+  if private.deployment_site_id() is not null then
+    raise exception 'MAKOLA_FORBIDDEN: this server is already a site' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.orders) then
+    raise exception 'MAKOLA_FORBIDDEN: this database already holds orders; use a fresh one' using errcode = 'P0001';
+  end if;
+  delete from sync.fresh_site_rows;
+  for v_table in select * from sync.cascade_reach() loop
+    continue when v_table in ('private.deployment'::regclass, 'sync.fresh_site_rows'::regclass);
+    execute format('insert into sync.fresh_site_rows select %L, jsonb_agg(to_jsonb(t)) from %s t having count(*) > 0',
+                   v_table::text, v_table);
+  end loop;
+  select string_agg(format('public.%I', table_name), ', ') into v_tables
+  from sync.ownership_rules where rule in ('cloud', 'site') and to_regclass('public.' || table_name) is not null;
+  execute 'truncate ' || v_tables || ' cascade';
+  truncate public.inventory_levels, sync.applied_movements;
+  delete from sync.cursor;
+  insert into private.deployment default values on conflict do nothing;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."prepare_fresh_site"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."record_upload"("p_results" "jsonb") RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v jsonb;
+  v_count integer := 0;
+begin
+  for v in select value from jsonb_array_elements(p_results) loop
+    insert into sync.outbox_delivery as d (event_id, attempts, last_attempt_at, acked_at, result, error)
+    values ((v ->> 'event_id')::uuid, 1, now(),
+            case when v ->> 'result' in ('applied', 'duplicate') then now() end, v ->> 'result', v ->> 'error')
+    on conflict (event_id) do update
+      set attempts = d.attempts + 1, last_attempt_at = now(),
+          acked_at = coalesce(d.acked_at, excluded.acked_at), result = excluded.result, error = excluded.error;
+    if v ->> 'result' = 'rejected' then
+      insert into sync.failures (event_id, site_id, direction, reason)
+      values ((v ->> 'event_id')::uuid, private.deployment_site_id(), 'upload', left(coalesce(v ->> 'error', 'rejected'), 500));
+    end if;
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."record_upload"("p_results" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."row_key"("p_table" "regclass", "p_row" "jsonb") RETURNS "uuid"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $_$
+  select case
+    when cardinality(k) = 1 and (p_row ->> k[1]) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      then (p_row ->> k[1])::uuid
+    else md5((select jsonb_object_agg(c, p_row -> c) from unnest(k) c)::text)::uuid
+  end
+  from (select sync.key_of(p_table) as k) x;
+$_$;
+
+
+ALTER FUNCTION "sync"."row_key"("p_table" "regclass", "p_row" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."seed_site"("p_site_id" "uuid") RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  r record;
+  v_count integer := 0;
+  v_rows integer;
+begin
+  for r in select table_name, rule from sync.ownership_rules where down <> 'none' order by table_name loop
+    if to_regclass('public.' || r.table_name) is null then
+      continue;
+    end if;
+    execute format(
+      'select count(*)::integer from (select sync.log_row($1, %1$L::regclass, ''upsert'', to_jsonb(t))
+                                      from public.%2$I t where $1 = any (sync.down_sites(%3$L, to_jsonb(t)))) x',
+      'public.' || r.table_name, r.table_name, r.table_name)
+    into v_rows using p_site_id;
+    v_count := v_count + v_rows;
+  end loop;
+  return v_count;
+end;
+$_$;
+
+
+ALTER FUNCTION "sync"."seed_site"("p_site_id" "uuid") OWNER TO "postgres";
 
 
 CREATE SEQUENCE IF NOT EXISTS "private"."asset_tag_seq"
@@ -23683,28 +24982,6 @@ COMMENT ON VIEW "public"."sellable_items" IS 'One row per outlet × active offer
 
 
 
-CREATE TABLE IF NOT EXISTS "public"."sites" (
-    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
-    "location_id" "uuid" NOT NULL,
-    "code" "text" NOT NULL,
-    "status" "text" DEFAULT 'provisioning'::"text" NOT NULL,
-    "min_version" "text",
-    "last_contact_at" timestamp with time zone,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    CONSTRAINT "sites_code_check" CHECK (("code" ~ '^[a-z][a-z0-9-]{1,30}$'::"text")),
-    CONSTRAINT "sites_min_version_check" CHECK (("char_length"("min_version") <= 40)),
-    CONSTRAINT "sites_status_check" CHECK (("status" = ANY (ARRAY['provisioning'::"text", 'active'::"text", 'suspended'::"text", 'retired'::"text"])))
-);
-
-
-ALTER TABLE "public"."sites" OWNER TO "postgres";
-
-
-COMMENT ON TABLE "public"."sites" IS 'A location''s Local Operations Server (ADR-044). Its server authenticates as a site_server device (ADR-045).';
-
-
-
 CREATE TABLE IF NOT EXISTS "public"."staff_permission_grants" (
     "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
     "staff_member_id" "uuid" NOT NULL,
@@ -23968,6 +25245,219 @@ COMMENT ON COLUMN "public"."workspaces"."instance_scope" IS 'none: one instance 
 
 COMMENT ON COLUMN "public"."workspaces"."availability" IS 'live: the route exists and enforces its own authorization. planned: listed, not openable.';
 
+
+
+CREATE TABLE IF NOT EXISTS "sync"."agent_state" (
+    "key" "text" NOT NULL,
+    "value" "text",
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "agent_state_key_check" CHECK (("key" ~ '^[a-z_]{1,40}$'::"text")),
+    CONSTRAINT "agent_state_value_check" CHECK (("char_length"("value") <= 500))
+);
+
+
+ALTER TABLE "sync"."agent_state" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sync"."applied_movements" (
+    "movement_id" "uuid" NOT NULL,
+    "applied_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "sync"."applied_movements" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sync"."audit" (
+    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "site_id" "uuid",
+    "direction" "text" NOT NULL,
+    "result" "text" NOT NULL,
+    "flags" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "duration_ms" integer,
+    "at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "audit_direction_check" CHECK (("direction" = ANY (ARRAY['upload'::"text", 'download'::"text"])))
+);
+
+
+ALTER TABLE "sync"."audit" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sync"."change_log" (
+    "site_id" "uuid" NOT NULL,
+    "seq" bigint NOT NULL,
+    "entity" "text" NOT NULL,
+    "entity_id" "uuid" NOT NULL,
+    "version" bigint NOT NULL,
+    "op" "text" NOT NULL,
+    "payload" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "pos" bigint,
+    CONSTRAINT "change_log_op_check" CHECK (("op" = ANY (ARRAY['upsert'::"text", 'delete'::"text"])))
+);
+
+
+ALTER TABLE "sync"."change_log" OWNER TO "postgres";
+
+
+CREATE SEQUENCE IF NOT EXISTS "sync"."change_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE "sync"."change_seq" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sync"."cursor" (
+    "source" "text" DEFAULT 'cloud'::"text" NOT NULL,
+    "last_seq" bigint DEFAULT 0 NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "sync"."cursor" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sync"."failures" (
+    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "site_id" "uuid",
+    "direction" "text" NOT NULL,
+    "reason" "text" NOT NULL,
+    "payload" "jsonb",
+    "attempts" integer DEFAULT 1 NOT NULL,
+    "first_seen_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "last_seen_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "resolved_at" timestamp with time zone,
+    "resolution" "text",
+    "resolved_by_staff_id" "uuid",
+    "note" "text",
+    CONSTRAINT "failures_direction_check" CHECK (("direction" = ANY (ARRAY['upload'::"text", 'download'::"text"]))),
+    CONSTRAINT "failures_resolution_check" CHECK (("resolution" = ANY (ARRAY['replayed'::"text", 'voided'::"text"])))
+);
+
+
+ALTER TABLE "sync"."failures" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sync"."fresh_site_rows" (
+    "table_name" "text" NOT NULL,
+    "rows" "jsonb" NOT NULL
+);
+
+
+ALTER TABLE "sync"."fresh_site_rows" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sync"."inbox" (
+    "event_id" "uuid" NOT NULL,
+    "site_id" "uuid" NOT NULL,
+    "seq" bigint NOT NULL,
+    "aggregate_type" "text" NOT NULL,
+    "aggregate_id" "uuid" NOT NULL,
+    "aggregate_version" integer NOT NULL,
+    "event_type" "text" NOT NULL,
+    "received_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "applied_at" timestamp with time zone,
+    "result" "text" NOT NULL,
+    "flags" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    CONSTRAINT "inbox_result_check" CHECK (("result" = ANY (ARRAY['applied'::"text", 'duplicate'::"text", 'deferred'::"text", 'rejected'::"text"])))
+);
+
+
+ALTER TABLE "sync"."inbox" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sync"."outbox" (
+    "event_id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "site_id" "uuid" NOT NULL,
+    "seq" bigint NOT NULL,
+    "aggregate_type" "text" NOT NULL,
+    "aggregate_id" "uuid" NOT NULL,
+    "aggregate_version" integer NOT NULL,
+    "event_type" "text" NOT NULL,
+    "schema_version" integer DEFAULT 1 NOT NULL,
+    "occurred_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "actor" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "payload" "jsonb" NOT NULL,
+    "payload_hash" "bytea" NOT NULL,
+    CONSTRAINT "outbox_aggregate_version_check" CHECK (("aggregate_version" >= 1))
+);
+
+
+ALTER TABLE "sync"."outbox" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sync"."outbox_delivery" (
+    "event_id" "uuid" NOT NULL,
+    "attempts" integer DEFAULT 0 NOT NULL,
+    "last_attempt_at" timestamp with time zone,
+    "acked_at" timestamp with time zone,
+    "result" "text",
+    "error" "text",
+    CONSTRAINT "outbox_delivery_result_check" CHECK (("result" = ANY (ARRAY['applied'::"text", 'duplicate'::"text", 'deferred'::"text", 'rejected'::"text"])))
+);
+
+
+ALTER TABLE "sync"."outbox_delivery" OWNER TO "postgres";
+
+
+CREATE SEQUENCE IF NOT EXISTS "sync"."outbox_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE "sync"."outbox_seq" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sync"."ownership_rules" (
+    "table_name" "text" NOT NULL,
+    "rule" "text" NOT NULL,
+    "note" "text",
+    "down" "text" DEFAULT 'none'::"text" NOT NULL,
+    CONSTRAINT "ownership_rules_down_check" CHECK (("down" = ANY (ARRAY['all'::"text", 'handover'::"text", 'none'::"text"]))),
+    CONSTRAINT "ownership_rules_rule_check" CHECK (("rule" = ANY (ARRAY['cloud'::"text", 'site'::"text", 'cloud_only'::"text", 'local'::"text"])))
+);
+
+
+ALTER TABLE "sync"."ownership_rules" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sync"."requests" (
+    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "target_site_id" "uuid",
+    "aggregate_type" "text" NOT NULL,
+    "aggregate_id" "uuid" NOT NULL,
+    "kind" "text" NOT NULL,
+    "payload" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "requested_by" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "status" "text" DEFAULT 'pending'::"text" NOT NULL,
+    "outcome" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "decided_at" timestamp with time zone,
+    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
+    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
+    CONSTRAINT "requests_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'applied'::"text", 'refused'::"text"])))
+);
+
+
+ALTER TABLE "sync"."requests" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sync"."site_sequences" (
+    "site_id" "uuid" NOT NULL,
+    "last_seq" bigint DEFAULT 0 NOT NULL
+);
+
+
+ALTER TABLE "sync"."site_sequences" OWNER TO "postgres";
 
 
 ALTER TABLE ONLY "private"."card_payment_checks"
@@ -24681,6 +26171,11 @@ ALTER TABLE ONLY "public"."sites"
 
 
 ALTER TABLE ONLY "public"."sites"
+    ADD CONSTRAINT "sites_device_id_key" UNIQUE ("device_id");
+
+
+
+ALTER TABLE ONLY "public"."sites"
     ADD CONSTRAINT "sites_location_id_key" UNIQUE ("location_id");
 
 
@@ -24812,6 +26307,76 @@ ALTER TABLE ONLY "public"."tax_rates"
 
 ALTER TABLE ONLY "public"."workspaces"
     ADD CONSTRAINT "workspaces_pkey" PRIMARY KEY ("key");
+
+
+
+ALTER TABLE ONLY "sync"."agent_state"
+    ADD CONSTRAINT "agent_state_pkey" PRIMARY KEY ("key");
+
+
+
+ALTER TABLE ONLY "sync"."applied_movements"
+    ADD CONSTRAINT "applied_movements_pkey" PRIMARY KEY ("movement_id");
+
+
+
+ALTER TABLE ONLY "sync"."audit"
+    ADD CONSTRAINT "audit_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "sync"."change_log"
+    ADD CONSTRAINT "change_log_pkey" PRIMARY KEY ("site_id", "seq");
+
+
+
+ALTER TABLE ONLY "sync"."cursor"
+    ADD CONSTRAINT "cursor_pkey" PRIMARY KEY ("source");
+
+
+
+ALTER TABLE ONLY "sync"."failures"
+    ADD CONSTRAINT "failures_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "sync"."fresh_site_rows"
+    ADD CONSTRAINT "fresh_site_rows_pkey" PRIMARY KEY ("table_name");
+
+
+
+ALTER TABLE ONLY "sync"."inbox"
+    ADD CONSTRAINT "inbox_pkey" PRIMARY KEY ("event_id");
+
+
+
+ALTER TABLE ONLY "sync"."outbox_delivery"
+    ADD CONSTRAINT "outbox_delivery_pkey" PRIMARY KEY ("event_id");
+
+
+
+ALTER TABLE ONLY "sync"."outbox"
+    ADD CONSTRAINT "outbox_pkey" PRIMARY KEY ("event_id");
+
+
+
+ALTER TABLE ONLY "sync"."outbox"
+    ADD CONSTRAINT "outbox_site_id_seq_key" UNIQUE ("site_id", "seq");
+
+
+
+ALTER TABLE ONLY "sync"."ownership_rules"
+    ADD CONSTRAINT "ownership_rules_pkey" PRIMARY KEY ("table_name");
+
+
+
+ALTER TABLE ONLY "sync"."requests"
+    ADD CONSTRAINT "requests_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "sync"."site_sequences"
+    ADD CONSTRAINT "site_sequences_pkey" PRIMARY KEY ("site_id");
 
 
 
@@ -25144,6 +26709,10 @@ CREATE INDEX "customers_email_idx" ON "public"."customers" USING "btree" ("email
 
 
 CREATE INDEX "customers_merged_into_idx" ON "public"."customers" USING "btree" ("merged_into_id");
+
+
+
+CREATE INDEX "customers_owner_site_idx" ON "public"."customers" USING "btree" ("owner_site_id");
 
 
 
@@ -25979,6 +27548,30 @@ CREATE INDEX "tax_rates_category_idx" ON "public"."tax_rates" USING "btree" ("ta
 
 
 
+CREATE UNIQUE INDEX "change_log_pos_idx" ON "sync"."change_log" USING "btree" ("site_id", "pos");
+
+
+
+CREATE INDEX "change_log_unpositioned_idx" ON "sync"."change_log" USING "btree" ("site_id", "seq") WHERE ("pos" IS NULL);
+
+
+
+CREATE INDEX "failures_open_idx" ON "sync"."failures" USING "btree" ("first_seen_at") WHERE ("resolved_at" IS NULL);
+
+
+
+CREATE INDEX "inbox_site_seq_idx" ON "sync"."inbox" USING "btree" ("site_id", "seq");
+
+
+
+CREATE INDEX "outbox_aggregate_idx" ON "sync"."outbox" USING "btree" ("aggregate_type", "aggregate_id");
+
+
+
+CREATE INDEX "requests_target_idx" ON "sync"."requests" USING "btree" ("target_site_id", "status");
+
+
+
 CREATE OR REPLACE TRIGGER "staff_details_touch" BEFORE UPDATE ON "private"."staff_details" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
@@ -25991,7 +27584,15 @@ CREATE OR REPLACE TRIGGER "approvals_owner" BEFORE INSERT OR DELETE OR UPDATE ON
 
 
 
-CREATE OR REPLACE TRIGGER "approvals_protect" BEFORE UPDATE ON "public"."approvals" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('action_key', 'target_type', 'target_id', 'division_location_id', 'requested_by_session', 'requester_staff_id', 'approver_staff_id', 'method', 'reason', 'created_at', 'expires_at');
+CREATE OR REPLACE TRIGGER "approvals_protect" BEFORE UPDATE ON "public"."approvals" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('action_key', 'target_type', 'target_id', 'division_location_id', 'requested_by_session', 'requester_staff_id', 'approver_staff_id', 'method', 'reason', 'created_at', 'expires_at');
+
+
+
+CREATE OR REPLACE TRIGGER "approvals_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."approvals" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "approvals_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."approvals" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
 
 
 
@@ -25999,11 +27600,15 @@ CREATE OR REPLACE TRIGGER "asset_categories_cloud_owner" BEFORE INSERT OR DELETE
 
 
 
-CREATE OR REPLACE TRIGGER "asset_categories_no_delete" BEFORE DELETE ON "public"."asset_categories" FOR EACH ROW EXECUTE FUNCTION "private"."reject_unchecked_delete"('asset_category', 'id');
+CREATE OR REPLACE TRIGGER "asset_categories_no_delete" BEFORE DELETE ON "public"."asset_categories" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_unchecked_delete"('asset_category', 'id');
 
 
 
-CREATE OR REPLACE TRIGGER "asset_categories_touch" BEFORE UPDATE ON "public"."asset_categories" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "asset_categories_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_categories" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_categories_touch" BEFORE UPDATE ON "public"."asset_categories" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26011,7 +27616,15 @@ CREATE OR REPLACE TRIGGER "asset_check_codes_owner" BEFORE INSERT OR DELETE OR U
 
 
 
-CREATE OR REPLACE TRIGGER "asset_check_lines_no_delete" BEFORE DELETE ON "public"."asset_check_lines" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "asset_check_codes_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_check_codes" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_check_codes_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_check_codes" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_check_lines_no_delete" BEFORE DELETE ON "public"."asset_check_lines" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_delete"();
 
 
 
@@ -26019,7 +27632,15 @@ CREATE OR REPLACE TRIGGER "asset_check_lines_owner" BEFORE INSERT OR DELETE OR U
 
 
 
-CREATE OR REPLACE TRIGGER "asset_check_scans_append_only" BEFORE DELETE OR UPDATE ON "public"."asset_check_scans" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "asset_check_lines_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_check_lines" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_check_lines_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_check_lines" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_check_scans_append_only" BEFORE DELETE OR UPDATE ON "public"."asset_check_scans" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26027,7 +27648,15 @@ CREATE OR REPLACE TRIGGER "asset_check_scans_owner" BEFORE INSERT OR DELETE OR U
 
 
 
-CREATE OR REPLACE TRIGGER "asset_checks_no_delete" BEFORE DELETE ON "public"."asset_checks" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "asset_check_scans_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_check_scans" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_check_scans_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_check_scans" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_checks_no_delete" BEFORE DELETE ON "public"."asset_checks" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_delete"();
 
 
 
@@ -26035,7 +27664,15 @@ CREATE OR REPLACE TRIGGER "asset_checks_owner" BEFORE INSERT OR DELETE OR UPDATE
 
 
 
-CREATE OR REPLACE TRIGGER "asset_files_no_delete" BEFORE DELETE ON "public"."asset_files" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "asset_checks_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_checks" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_checks_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_checks" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_files_no_delete" BEFORE DELETE ON "public"."asset_files" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_delete"();
 
 
 
@@ -26043,11 +27680,19 @@ CREATE OR REPLACE TRIGGER "asset_files_owner" BEFORE INSERT OR DELETE OR UPDATE 
 
 
 
-CREATE OR REPLACE TRIGGER "asset_moves_append_only" BEFORE UPDATE ON "public"."asset_moves" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "asset_files_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_files" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "asset_moves_no_delete" BEFORE DELETE ON "public"."asset_moves" FOR EACH ROW EXECUTE FUNCTION "private"."reject_unchecked_delete"('asset', 'asset_id');
+CREATE OR REPLACE TRIGGER "asset_files_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_files" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_moves_append_only" BEFORE UPDATE ON "public"."asset_moves" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_moves_no_delete" BEFORE DELETE ON "public"."asset_moves" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_unchecked_delete"('asset', 'asset_id');
 
 
 
@@ -26055,7 +27700,15 @@ CREATE OR REPLACE TRIGGER "asset_moves_owner" BEFORE INSERT OR DELETE OR UPDATE 
 
 
 
-CREATE OR REPLACE TRIGGER "assets_no_delete" BEFORE DELETE ON "public"."assets" FOR EACH ROW EXECUTE FUNCTION "private"."reject_unchecked_delete"('asset', 'id');
+CREATE OR REPLACE TRIGGER "asset_moves_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_moves" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "asset_moves_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."asset_moves" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "assets_no_delete" BEFORE DELETE ON "public"."assets" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_unchecked_delete"('asset', 'id');
 
 
 
@@ -26063,15 +27716,23 @@ CREATE OR REPLACE TRIGGER "assets_owner" BEFORE INSERT OR DELETE OR UPDATE ON "p
 
 
 
-CREATE OR REPLACE TRIGGER "assets_protect" BEFORE UPDATE ON "public"."assets" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('tag', 'created_by', 'created_at', 'split_from');
+CREATE OR REPLACE TRIGGER "assets_protect" BEFORE UPDATE ON "public"."assets" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('tag', 'created_by', 'created_at', 'split_from');
 
 
 
-CREATE OR REPLACE TRIGGER "assets_touch" BEFORE UPDATE ON "public"."assets" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "assets_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."assets" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "audit_logs_append_only" BEFORE DELETE OR UPDATE ON "public"."audit_logs" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "assets_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."assets" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "assets_touch" BEFORE UPDATE ON "public"."assets" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "audit_logs_append_only" BEFORE DELETE OR UPDATE ON "public"."audit_logs" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26079,11 +27740,19 @@ CREATE OR REPLACE TRIGGER "audit_logs_owner" BEFORE INSERT OR DELETE OR UPDATE O
 
 
 
+CREATE OR REPLACE TRIGGER "audit_logs_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."audit_logs" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "audit_logs_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."audit_logs" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
 CREATE OR REPLACE TRIGGER "bank_deposits_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."bank_deposits" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
 
 
 
-CREATE OR REPLACE TRIGGER "bank_deposits_no_delete" BEFORE DELETE ON "public"."bank_deposits" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "bank_deposits_no_delete" BEFORE DELETE ON "public"."bank_deposits" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26091,15 +27760,19 @@ CREATE OR REPLACE TRIGGER "categories_cloud_owner" BEFORE INSERT OR DELETE OR UP
 
 
 
-CREATE OR REPLACE TRIGGER "categories_protect" BEFORE UPDATE ON "public"."categories" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('division_id');
+CREATE OR REPLACE TRIGGER "categories_protect" BEFORE UPDATE ON "public"."categories" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('division_id');
 
 
 
-CREATE OR REPLACE TRIGGER "categories_same_division" BEFORE INSERT OR UPDATE OF "parent_id" ON "public"."categories" FOR EACH ROW EXECUTE FUNCTION "private"."check_same_division"();
+CREATE OR REPLACE TRIGGER "categories_same_division" BEFORE INSERT OR UPDATE OF "parent_id" ON "public"."categories" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_same_division"();
 
 
 
-CREATE OR REPLACE TRIGGER "categories_touch" BEFORE UPDATE ON "public"."categories" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "categories_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."categories" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "categories_touch" BEFORE UPDATE ON "public"."categories" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26107,11 +27780,15 @@ CREATE OR REPLACE TRIGGER "category_assignments_cloud_owner" BEFORE INSERT OR DE
 
 
 
-CREATE OR REPLACE TRIGGER "category_assignments_same_division" BEFORE INSERT OR UPDATE ON "public"."category_assignments" FOR EACH ROW EXECUTE FUNCTION "private"."check_same_division"();
+CREATE OR REPLACE TRIGGER "category_assignments_same_division" BEFORE INSERT OR UPDATE ON "public"."category_assignments" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_same_division"();
 
 
 
-CREATE OR REPLACE TRIGGER "customer_addresses_clear_point" BEFORE UPDATE ON "public"."customer_addresses" FOR EACH ROW EXECUTE FUNCTION "private"."clear_address_point"();
+CREATE OR REPLACE TRIGGER "category_assignments_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."category_assignments" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "customer_addresses_clear_point" BEFORE UPDATE ON "public"."customer_addresses" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."clear_address_point"();
 
 
 
@@ -26119,11 +27796,15 @@ CREATE OR REPLACE TRIGGER "customer_addresses_cloud_owner" BEFORE INSERT OR DELE
 
 
 
-CREATE OR REPLACE TRIGGER "customer_addresses_protect" BEFORE UPDATE ON "public"."customer_addresses" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('customer_id');
+CREATE OR REPLACE TRIGGER "customer_addresses_protect" BEFORE UPDATE ON "public"."customer_addresses" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('customer_id');
 
 
 
-CREATE OR REPLACE TRIGGER "customer_addresses_touch" BEFORE UPDATE ON "public"."customer_addresses" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "customer_addresses_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."customer_addresses" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "customer_addresses_touch" BEFORE UPDATE ON "public"."customer_addresses" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26131,19 +27812,31 @@ CREATE OR REPLACE TRIGGER "customer_notes_cloud_owner" BEFORE INSERT OR DELETE O
 
 
 
-CREATE OR REPLACE TRIGGER "customers_check_auth_user" BEFORE INSERT OR UPDATE OF "auth_user_id" ON "public"."customers" FOR EACH ROW EXECUTE FUNCTION "private"."check_customer_auth_user"();
+CREATE OR REPLACE TRIGGER "customer_notes_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."customer_notes" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "customers_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."customers" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
+CREATE OR REPLACE TRIGGER "customers_check_auth_user" BEFORE INSERT OR UPDATE OF "auth_user_id" ON "public"."customers" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_customer_auth_user"();
 
 
 
-CREATE OR REPLACE TRIGGER "customers_link_guest" BEFORE INSERT ON "public"."customers" FOR EACH ROW EXECUTE FUNCTION "private"."link_new_guest_row"();
+CREATE OR REPLACE TRIGGER "customers_link_guest" BEFORE INSERT ON "public"."customers" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."link_new_guest_row"();
 
 
 
-CREATE OR REPLACE TRIGGER "customers_touch" BEFORE UPDATE ON "public"."customers" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "customers_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."customers" FOR EACH ROW EXECUTE FUNCTION "private"."assert_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "customers_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."customers" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "customers_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."customers" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "customers_touch" BEFORE UPDATE ON "public"."customers" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26151,11 +27844,23 @@ CREATE OR REPLACE TRIGGER "delivery_fee_tiers_cloud_owner" BEFORE INSERT OR DELE
 
 
 
+CREATE OR REPLACE TRIGGER "delivery_fee_tiers_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."delivery_fee_tiers" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
 CREATE OR REPLACE TRIGGER "devices_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."devices" FOR EACH ROW EXECUTE FUNCTION "private"."assert_owner"();
 
 
 
-CREATE OR REPLACE TRIGGER "devices_touch" BEFORE UPDATE ON "public"."devices" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "devices_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."devices" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "devices_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."devices" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "devices_touch" BEFORE UPDATE ON "public"."devices" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26163,7 +27868,11 @@ CREATE OR REPLACE TRIGGER "division_location_hours_cloud_owner" BEFORE INSERT OR
 
 
 
-CREATE OR REPLACE TRIGGER "division_location_hours_touch" BEFORE UPDATE ON "public"."division_location_hours" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "division_location_hours_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."division_location_hours" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "division_location_hours_touch" BEFORE UPDATE ON "public"."division_location_hours" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26171,11 +27880,15 @@ CREATE OR REPLACE TRIGGER "division_location_special_hours_cloud_owner" BEFORE I
 
 
 
-CREATE OR REPLACE TRIGGER "division_location_special_hours_touch" BEFORE UPDATE ON "public"."division_location_special_hours" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "division_location_special_hours_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."division_location_special_hours" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "division_locations_add_offerings" AFTER INSERT ON "public"."division_locations" FOR EACH ROW EXECUTE FUNCTION "private"."add_outlet_offerings"();
+CREATE OR REPLACE TRIGGER "division_location_special_hours_touch" BEFORE UPDATE ON "public"."division_location_special_hours" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "division_locations_add_offerings" AFTER INSERT ON "public"."division_locations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."add_outlet_offerings"();
 
 
 
@@ -26183,11 +27896,15 @@ CREATE OR REPLACE TRIGGER "division_locations_cloud_owner" BEFORE INSERT OR DELE
 
 
 
-CREATE OR REPLACE TRIGGER "division_locations_protect" BEFORE UPDATE ON "public"."division_locations" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('division_id', 'location_id');
+CREATE OR REPLACE TRIGGER "division_locations_protect" BEFORE UPDATE ON "public"."division_locations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('division_id', 'location_id');
 
 
 
-CREATE OR REPLACE TRIGGER "division_locations_touch" BEFORE UPDATE ON "public"."division_locations" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "division_locations_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."division_locations" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "division_locations_touch" BEFORE UPDATE ON "public"."division_locations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26195,39 +27912,43 @@ CREATE OR REPLACE TRIGGER "division_offerings_cloud_owner" BEFORE INSERT OR DELE
 
 
 
-CREATE OR REPLACE TRIGGER "division_offerings_hold_codes" AFTER INSERT OR UPDATE OF "status" ON "public"."division_offerings" FOR EACH ROW EXECUTE FUNCTION "private"."hold_product_codes"();
+CREATE OR REPLACE TRIGGER "division_offerings_hold_codes" AFTER INSERT OR UPDATE OF "status" ON "public"."division_offerings" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."hold_product_codes"();
 
 
 
-CREATE OR REPLACE TRIGGER "division_offerings_list" AFTER INSERT ON "public"."division_offerings" FOR EACH ROW EXECUTE FUNCTION "private"."list_new_offering"();
+CREATE OR REPLACE TRIGGER "division_offerings_list" AFTER INSERT ON "public"."division_offerings" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."list_new_offering"();
 
 
 
-CREATE OR REPLACE TRIGGER "division_offerings_live_tax_category" BEFORE INSERT OR UPDATE OF "tax_category_id" ON "public"."division_offerings" FOR EACH ROW EXECUTE FUNCTION "private"."refuse_archived_tax_category"();
+CREATE OR REPLACE TRIGGER "division_offerings_live_tax_category" BEFORE INSERT OR UPDATE OF "tax_category_id" ON "public"."division_offerings" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."refuse_archived_tax_category"();
 
 
 
-CREATE OR REPLACE TRIGGER "division_offerings_prepare" BEFORE INSERT OR UPDATE OF "image_id", "fulfillment_division_id" ON "public"."division_offerings" FOR EACH ROW EXECUTE FUNCTION "private"."prepare_offering"();
+CREATE OR REPLACE TRIGGER "division_offerings_prepare" BEFORE INSERT OR UPDATE OF "image_id", "fulfillment_division_id" ON "public"."division_offerings" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."prepare_offering"();
 
 
 
-CREATE OR REPLACE TRIGGER "division_offerings_protect" BEFORE UPDATE ON "public"."division_offerings" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('division_id', 'product_id');
+CREATE OR REPLACE TRIGGER "division_offerings_protect" BEFORE UPDATE ON "public"."division_offerings" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('division_id', 'product_id');
 
 
 
-CREATE CONSTRAINT TRIGGER "division_offerings_sellable" AFTER INSERT OR UPDATE ON "public"."division_offerings" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "private"."check_offering_sellable"();
+CREATE CONSTRAINT TRIGGER "division_offerings_sellable" AFTER INSERT OR UPDATE ON "public"."division_offerings" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_offering_sellable"();
 
 
 
-CREATE CONSTRAINT TRIGGER "division_offerings_stock" AFTER INSERT OR UPDATE ON "public"."division_offerings" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "private"."check_offering_stock"();
+CREATE CONSTRAINT TRIGGER "division_offerings_stock" AFTER INSERT OR UPDATE ON "public"."division_offerings" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_offering_stock"();
 
 
 
-CREATE OR REPLACE TRIGGER "division_offerings_touch" BEFORE UPDATE ON "public"."division_offerings" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "division_offerings_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."division_offerings" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "division_offerings_track_stock" AFTER INSERT OR UPDATE OF "inventory_mode" ON "public"."division_offerings" FOR EACH ROW EXECUTE FUNCTION "private"."track_offering_stock"();
+CREATE OR REPLACE TRIGGER "division_offerings_touch" BEFORE UPDATE ON "public"."division_offerings" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "division_offerings_track_stock" AFTER INSERT OR UPDATE OF "inventory_mode" ON "public"."division_offerings" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."track_offering_stock"();
 
 
 
@@ -26235,31 +27956,39 @@ CREATE OR REPLACE TRIGGER "divisions_cloud_owner" BEFORE INSERT OR DELETE OR UPD
 
 
 
-CREATE OR REPLACE TRIGGER "divisions_reward_program" AFTER INSERT ON "public"."divisions" FOR EACH ROW EXECUTE FUNCTION "private"."create_reward_program"();
+CREATE OR REPLACE TRIGGER "divisions_reward_program" AFTER INSERT ON "public"."divisions" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."create_reward_program"();
 
 
 
-CREATE OR REPLACE TRIGGER "divisions_touch" BEFORE UPDATE ON "public"."divisions" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "divisions_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."divisions" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "fulfillment_groups_auto_marks" BEFORE UPDATE OF "status" ON "public"."fulfillment_groups" FOR EACH ROW EXECUTE FUNCTION "private"."reset_auto_marks"();
+CREATE OR REPLACE TRIGGER "divisions_touch" BEFORE UPDATE ON "public"."divisions" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
-CREATE OR REPLACE TRIGGER "fulfillment_groups_check_outlet" BEFORE INSERT ON "public"."fulfillment_groups" FOR EACH ROW EXECUTE FUNCTION "private"."check_group_outlet"();
+CREATE OR REPLACE TRIGGER "fulfillment_groups_auto_marks" BEFORE UPDATE OF "status" ON "public"."fulfillment_groups" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reset_auto_marks"();
 
 
 
-CREATE OR REPLACE TRIGGER "fulfillment_groups_earn_points" AFTER UPDATE OF "status" ON "public"."fulfillment_groups" FOR EACH ROW WHEN ((("new"."status" = 'completed'::"public"."fulfillment_status") AND ("old"."status" <> 'completed'::"public"."fulfillment_status"))) EXECUTE FUNCTION "private"."earn_reward_points"();
+CREATE OR REPLACE TRIGGER "fulfillment_groups_check_outlet" BEFORE INSERT ON "public"."fulfillment_groups" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_group_outlet"();
 
 
 
-CREATE OR REPLACE TRIGGER "fulfillment_groups_mutable" BEFORE UPDATE ON "public"."fulfillment_groups" FOR EACH ROW EXECUTE FUNCTION "private"."enforce_mutable_columns"();
+CREATE OR REPLACE TRIGGER "fulfillment_groups_earn_points" AFTER UPDATE OF "status" ON "public"."fulfillment_groups" FOR EACH ROW WHEN (((NOT "private"."sync_applying"()) AND (("new"."status" = 'completed'::"public"."fulfillment_status") AND ("old"."status" <> 'completed'::"public"."fulfillment_status")))) EXECUTE FUNCTION "private"."earn_reward_points"();
 
 
 
-CREATE OR REPLACE TRIGGER "fulfillment_groups_no_delete" BEFORE DELETE ON "public"."fulfillment_groups" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE CONSTRAINT TRIGGER "fulfillment_groups_hand_over" AFTER UPDATE OF "status" ON "public"."fulfillment_groups" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "sync"."hand_over_when_released"();
+
+
+
+CREATE OR REPLACE TRIGGER "fulfillment_groups_mutable" BEFORE UPDATE ON "public"."fulfillment_groups" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."enforce_mutable_columns"();
+
+
+
+CREATE OR REPLACE TRIGGER "fulfillment_groups_no_delete" BEFORE DELETE ON "public"."fulfillment_groups" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26267,15 +27996,23 @@ CREATE OR REPLACE TRIGGER "fulfillment_groups_owner" BEFORE INSERT OR DELETE OR 
 
 
 
-CREATE OR REPLACE TRIGGER "fulfillment_groups_return_points" AFTER UPDATE OF "status" ON "public"."fulfillment_groups" FOR EACH ROW WHEN ((("new"."status" = 'cancelled'::"public"."fulfillment_status") AND ("old"."status" <> 'cancelled'::"public"."fulfillment_status"))) EXECUTE FUNCTION "private"."return_reward_points"();
+CREATE OR REPLACE TRIGGER "fulfillment_groups_return_points" AFTER UPDATE OF "status" ON "public"."fulfillment_groups" FOR EACH ROW WHEN (((NOT "private"."sync_applying"()) AND (("new"."status" = 'cancelled'::"public"."fulfillment_status") AND ("old"."status" <> 'cancelled'::"public"."fulfillment_status")))) EXECUTE FUNCTION "private"."return_reward_points"();
 
 
 
-CREATE CONSTRAINT TRIGGER "fulfillment_groups_totals" AFTER INSERT ON "public"."fulfillment_groups" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "private"."check_order_totals"();
+CREATE OR REPLACE TRIGGER "fulfillment_groups_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."fulfillment_groups" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "fulfillment_groups_touch" BEFORE UPDATE ON "public"."fulfillment_groups" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "fulfillment_groups_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."fulfillment_groups" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE CONSTRAINT TRIGGER "fulfillment_groups_totals" AFTER INSERT ON "public"."fulfillment_groups" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_order_totals"();
+
+
+
+CREATE OR REPLACE TRIGGER "fulfillment_groups_touch" BEFORE UPDATE ON "public"."fulfillment_groups" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26283,19 +28020,23 @@ CREATE OR REPLACE TRIGGER "inventory_locations_cloud_owner" BEFORE INSERT OR DEL
 
 
 
-CREATE OR REPLACE TRIGGER "inventory_locations_protect" BEFORE UPDATE ON "public"."inventory_locations" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('division_location_id', 'location_id');
+CREATE OR REPLACE TRIGGER "inventory_locations_protect" BEFORE UPDATE ON "public"."inventory_locations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('division_location_id', 'location_id');
 
 
 
-CREATE OR REPLACE TRIGGER "inventory_locations_site" BEFORE INSERT ON "public"."inventory_locations" FOR EACH ROW EXECUTE FUNCTION "private"."set_inventory_location_site"();
+CREATE OR REPLACE TRIGGER "inventory_locations_site" BEFORE INSERT ON "public"."inventory_locations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."set_inventory_location_site"();
 
 
 
-CREATE OR REPLACE TRIGGER "inventory_locations_touch" BEFORE UPDATE ON "public"."inventory_locations" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "inventory_locations_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."inventory_locations" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "inventory_movements_append_only" BEFORE DELETE OR UPDATE ON "public"."inventory_movements" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "inventory_locations_touch" BEFORE UPDATE ON "public"."inventory_locations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "inventory_movements_append_only" BEFORE DELETE OR UPDATE ON "public"."inventory_movements" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26303,7 +28044,23 @@ CREATE OR REPLACE TRIGGER "inventory_movements_owner" BEFORE INSERT OR DELETE OR
 
 
 
+CREATE OR REPLACE TRIGGER "inventory_movements_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."inventory_movements" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "inventory_movements_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."inventory_movements" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
 CREATE OR REPLACE TRIGGER "kds_hidden_groups_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."kds_hidden_groups" FOR EACH ROW EXECUTE FUNCTION "private"."assert_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "kds_hidden_groups_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."kds_hidden_groups" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "kds_hidden_groups_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."kds_hidden_groups" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
 
 
 
@@ -26311,11 +28068,27 @@ CREATE OR REPLACE TRIGGER "kds_item_picks_owner" BEFORE INSERT OR DELETE OR UPDA
 
 
 
+CREATE OR REPLACE TRIGGER "kds_item_picks_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."kds_item_picks" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "kds_item_picks_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."kds_item_picks" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
 CREATE OR REPLACE TRIGGER "kds_screens_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."kds_screens" FOR EACH ROW EXECUTE FUNCTION "private"."assert_owner"();
 
 
 
-CREATE OR REPLACE TRIGGER "kds_screens_touch" BEFORE UPDATE ON "public"."kds_screens" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "kds_screens_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."kds_screens" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "kds_screens_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."kds_screens" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "kds_screens_touch" BEFORE UPDATE ON "public"."kds_screens" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26323,7 +28096,11 @@ CREATE OR REPLACE TRIGGER "kitchen_alert_recipients_cloud_owner" BEFORE INSERT O
 
 
 
-CREATE OR REPLACE TRIGGER "kitchen_offering_settings_check" BEFORE INSERT ON "public"."kitchen_offering_settings" FOR EACH ROW EXECUTE FUNCTION "private"."check_kitchen_offering"();
+CREATE OR REPLACE TRIGGER "kitchen_alert_recipients_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."kitchen_alert_recipients" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "kitchen_offering_settings_check" BEFORE INSERT ON "public"."kitchen_offering_settings" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_kitchen_offering"();
 
 
 
@@ -26331,7 +28108,11 @@ CREATE OR REPLACE TRIGGER "kitchen_offering_settings_cloud_owner" BEFORE INSERT 
 
 
 
-CREATE OR REPLACE TRIGGER "kitchen_offering_settings_touch" BEFORE UPDATE ON "public"."kitchen_offering_settings" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "kitchen_offering_settings_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."kitchen_offering_settings" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "kitchen_offering_settings_touch" BEFORE UPDATE ON "public"."kitchen_offering_settings" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26339,19 +28120,27 @@ CREATE OR REPLACE TRIGGER "location_pay_codes_cloud_owner" BEFORE INSERT OR DELE
 
 
 
+CREATE OR REPLACE TRIGGER "location_pay_codes_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."location_pay_codes" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
 CREATE OR REPLACE TRIGGER "locations_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."locations" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
 
 
 
-CREATE OR REPLACE TRIGGER "locations_touch" BEFORE UPDATE ON "public"."locations" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "locations_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."locations" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "locations_validate_timezone" BEFORE INSERT OR UPDATE OF "timezone" ON "public"."locations" FOR EACH ROW EXECUTE FUNCTION "private"."validate_timezone"();
+CREATE OR REPLACE TRIGGER "locations_touch" BEFORE UPDATE ON "public"."locations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
-CREATE OR REPLACE TRIGGER "maintenance_plans_no_delete" BEFORE DELETE ON "public"."maintenance_plans" FOR EACH ROW EXECUTE FUNCTION "private"."reject_unchecked_delete"('plan', 'id');
+CREATE OR REPLACE TRIGGER "locations_validate_timezone" BEFORE INSERT OR UPDATE OF "timezone" ON "public"."locations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."validate_timezone"();
+
+
+
+CREATE OR REPLACE TRIGGER "maintenance_plans_no_delete" BEFORE DELETE ON "public"."maintenance_plans" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_unchecked_delete"('plan', 'id');
 
 
 
@@ -26359,11 +28148,19 @@ CREATE OR REPLACE TRIGGER "maintenance_plans_owner" BEFORE INSERT OR DELETE OR U
 
 
 
-CREATE OR REPLACE TRIGGER "maintenance_plans_touch" BEFORE UPDATE ON "public"."maintenance_plans" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "maintenance_plans_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."maintenance_plans" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "maintenance_records_no_delete" BEFORE DELETE ON "public"."maintenance_records" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "maintenance_plans_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."maintenance_plans" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "maintenance_plans_touch" BEFORE UPDATE ON "public"."maintenance_plans" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "maintenance_records_no_delete" BEFORE DELETE ON "public"."maintenance_records" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_delete"();
 
 
 
@@ -26371,15 +28168,27 @@ CREATE OR REPLACE TRIGGER "maintenance_records_owner" BEFORE INSERT OR DELETE OR
 
 
 
+CREATE OR REPLACE TRIGGER "maintenance_records_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."maintenance_records" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "maintenance_records_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."maintenance_records" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
 CREATE OR REPLACE TRIGGER "modifier_groups_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."modifier_groups" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
 
 
 
-CREATE OR REPLACE TRIGGER "modifier_groups_protect" BEFORE UPDATE ON "public"."modifier_groups" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('division_id');
+CREATE OR REPLACE TRIGGER "modifier_groups_protect" BEFORE UPDATE ON "public"."modifier_groups" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('division_id');
 
 
 
-CREATE OR REPLACE TRIGGER "modifier_groups_touch" BEFORE UPDATE ON "public"."modifier_groups" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "modifier_groups_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."modifier_groups" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "modifier_groups_touch" BEFORE UPDATE ON "public"."modifier_groups" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26387,11 +28196,15 @@ CREATE OR REPLACE TRIGGER "modifier_options_cloud_owner" BEFORE INSERT OR DELETE
 
 
 
-CREATE OR REPLACE TRIGGER "modifier_options_protect" BEFORE UPDATE ON "public"."modifier_options" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('group_id');
+CREATE OR REPLACE TRIGGER "modifier_options_protect" BEFORE UPDATE ON "public"."modifier_options" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('group_id');
 
 
 
-CREATE OR REPLACE TRIGGER "modifier_options_touch" BEFORE UPDATE ON "public"."modifier_options" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "modifier_options_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."modifier_options" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "modifier_options_touch" BEFORE UPDATE ON "public"."modifier_options" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26399,7 +28212,11 @@ CREATE OR REPLACE TRIGGER "notification_outbox_cloud_owner" BEFORE INSERT OR DEL
 
 
 
-CREATE OR REPLACE TRIGGER "notification_outbox_mutable" BEFORE UPDATE ON "public"."notification_outbox" FOR EACH ROW EXECUTE FUNCTION "private"."enforce_mutable_columns"();
+CREATE OR REPLACE TRIGGER "notification_outbox_mutable" BEFORE UPDATE ON "public"."notification_outbox" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."enforce_mutable_columns"();
+
+
+
+CREATE OR REPLACE TRIGGER "notification_outbox_sync_up" AFTER INSERT OR UPDATE ON "public"."notification_outbox" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
 
 
 
@@ -26407,7 +28224,11 @@ CREATE OR REPLACE TRIGGER "offer_targets_cloud_owner" BEFORE INSERT OR DELETE OR
 
 
 
-CREATE OR REPLACE TRIGGER "offering_locations_check_outlet" BEFORE INSERT ON "public"."offering_locations" FOR EACH ROW EXECUTE FUNCTION "private"."check_offering_outlet"();
+CREATE OR REPLACE TRIGGER "offer_targets_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."offer_targets" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "offering_locations_check_outlet" BEFORE INSERT ON "public"."offering_locations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_offering_outlet"();
 
 
 
@@ -26415,23 +28236,27 @@ CREATE OR REPLACE TRIGGER "offering_locations_cloud_owner" BEFORE INSERT OR DELE
 
 
 
-CREATE OR REPLACE TRIGGER "offering_locations_protect" BEFORE UPDATE ON "public"."offering_locations" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('offering_id', 'division_location_id');
+CREATE OR REPLACE TRIGGER "offering_locations_protect" BEFORE UPDATE ON "public"."offering_locations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('offering_id', 'division_location_id');
 
 
 
-CREATE CONSTRAINT TRIGGER "offering_locations_sellable" AFTER INSERT OR UPDATE ON "public"."offering_locations" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "private"."check_offering_sellable"();
+CREATE CONSTRAINT TRIGGER "offering_locations_sellable" AFTER INSERT OR UPDATE ON "public"."offering_locations" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_offering_sellable"();
 
 
 
-CREATE OR REPLACE TRIGGER "offering_locations_stock" BEFORE INSERT OR UPDATE OF "inventory_location_id" ON "public"."offering_locations" FOR EACH ROW EXECUTE FUNCTION "private"."prepare_offering_stock"();
+CREATE OR REPLACE TRIGGER "offering_locations_stock" BEFORE INSERT OR UPDATE OF "inventory_location_id" ON "public"."offering_locations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."prepare_offering_stock"();
 
 
 
-CREATE CONSTRAINT TRIGGER "offering_locations_stock_check" AFTER INSERT OR UPDATE ON "public"."offering_locations" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "private"."check_offering_stock"();
+CREATE CONSTRAINT TRIGGER "offering_locations_stock_check" AFTER INSERT OR UPDATE ON "public"."offering_locations" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_offering_stock"();
 
 
 
-CREATE OR REPLACE TRIGGER "offering_locations_touch" BEFORE UPDATE ON "public"."offering_locations" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "offering_locations_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."offering_locations" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "offering_locations_touch" BEFORE UPDATE ON "public"."offering_locations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26439,11 +28264,15 @@ CREATE OR REPLACE TRIGGER "offering_modifier_groups_cloud_owner" BEFORE INSERT O
 
 
 
-CREATE OR REPLACE TRIGGER "offering_modifier_groups_same_division" BEFORE INSERT OR UPDATE ON "public"."offering_modifier_groups" FOR EACH ROW EXECUTE FUNCTION "private"."check_same_division"();
+CREATE OR REPLACE TRIGGER "offering_modifier_groups_same_division" BEFORE INSERT OR UPDATE ON "public"."offering_modifier_groups" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_same_division"();
 
 
 
-CREATE OR REPLACE TRIGGER "offering_prices_check" BEFORE INSERT OR UPDATE ON "public"."offering_prices" FOR EACH ROW EXECUTE FUNCTION "private"."check_offering_price"();
+CREATE OR REPLACE TRIGGER "offering_modifier_groups_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."offering_modifier_groups" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "offering_prices_check" BEFORE INSERT OR UPDATE ON "public"."offering_prices" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_offering_price"();
 
 
 
@@ -26451,15 +28280,19 @@ CREATE OR REPLACE TRIGGER "offering_prices_cloud_owner" BEFORE INSERT OR DELETE 
 
 
 
-CREATE OR REPLACE TRIGGER "offering_prices_no_delete" BEFORE DELETE ON "public"."offering_prices" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "offering_prices_no_delete" BEFORE DELETE ON "public"."offering_prices" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
-CREATE OR REPLACE TRIGGER "offering_prices_protect" BEFORE UPDATE ON "public"."offering_prices" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('id', 'offering_id', 'variant_id', 'location_id', 'price_cents', 'compare_at_cents', 'currency', 'created_by', 'created_at');
+CREATE OR REPLACE TRIGGER "offering_prices_protect" BEFORE UPDATE ON "public"."offering_prices" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('id', 'offering_id', 'variant_id', 'location_id', 'price_cents', 'compare_at_cents', 'currency', 'created_by', 'created_at');
 
 
 
-CREATE CONSTRAINT TRIGGER "offering_prices_sellable" AFTER INSERT OR UPDATE ON "public"."offering_prices" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "private"."check_offering_sellable"();
+CREATE CONSTRAINT TRIGGER "offering_prices_sellable" AFTER INSERT OR UPDATE ON "public"."offering_prices" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_offering_sellable"();
+
+
+
+CREATE OR REPLACE TRIGGER "offering_prices_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."offering_prices" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
@@ -26467,7 +28300,11 @@ CREATE OR REPLACE TRIGGER "offers_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE
 
 
 
-CREATE OR REPLACE TRIGGER "order_events_immutable" BEFORE DELETE OR UPDATE ON "public"."order_events" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "offers_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."offers" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "order_events_immutable" BEFORE DELETE OR UPDATE ON "public"."order_events" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26475,7 +28312,15 @@ CREATE OR REPLACE TRIGGER "order_events_owner" BEFORE INSERT OR DELETE OR UPDATE
 
 
 
-CREATE OR REPLACE TRIGGER "order_item_modifiers_immutable" BEFORE DELETE OR UPDATE ON "public"."order_item_modifiers" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "order_events_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."order_events" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "order_events_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."order_events" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "order_item_modifiers_immutable" BEFORE DELETE OR UPDATE ON "public"."order_item_modifiers" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26483,7 +28328,15 @@ CREATE OR REPLACE TRIGGER "order_item_modifiers_owner" BEFORE INSERT OR DELETE O
 
 
 
-CREATE OR REPLACE TRIGGER "order_item_removals_append_only" BEFORE DELETE OR UPDATE ON "public"."order_item_removals" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "order_item_modifiers_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."order_item_modifiers" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "order_item_modifiers_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."order_item_modifiers" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "order_item_removals_append_only" BEFORE DELETE OR UPDATE ON "public"."order_item_removals" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26491,11 +28344,19 @@ CREATE OR REPLACE TRIGGER "order_item_removals_owner" BEFORE INSERT OR DELETE OR
 
 
 
-CREATE OR REPLACE TRIGGER "order_items_check_division" BEFORE INSERT ON "public"."order_items" FOR EACH ROW EXECUTE FUNCTION "private"."check_item_division"();
+CREATE OR REPLACE TRIGGER "order_item_removals_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."order_item_removals" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "order_items_immutable" BEFORE DELETE OR UPDATE ON "public"."order_items" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "order_item_removals_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."order_item_removals" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "order_items_check_division" BEFORE INSERT ON "public"."order_items" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_item_division"();
+
+
+
+CREATE OR REPLACE TRIGGER "order_items_immutable" BEFORE DELETE OR UPDATE ON "public"."order_items" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26503,7 +28364,15 @@ CREATE OR REPLACE TRIGGER "order_items_owner" BEFORE INSERT OR DELETE OR UPDATE 
 
 
 
-CREATE OR REPLACE TRIGGER "order_savings_append_only" BEFORE DELETE OR UPDATE ON "public"."order_savings" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "order_items_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."order_items" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "order_items_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."order_items" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "order_savings_append_only" BEFORE DELETE OR UPDATE ON "public"."order_savings" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26511,11 +28380,23 @@ CREATE OR REPLACE TRIGGER "order_savings_owner" BEFORE INSERT OR DELETE OR UPDAT
 
 
 
-CREATE OR REPLACE TRIGGER "orders_mutable" BEFORE UPDATE ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "private"."enforce_mutable_columns"();
+CREATE OR REPLACE TRIGGER "order_savings_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."order_savings" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "orders_no_delete" BEFORE DELETE ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "order_savings_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."order_savings" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE CONSTRAINT TRIGGER "orders_hand_over" AFTER INSERT ON "public"."orders" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "sync"."hand_over_when_released"();
+
+
+
+CREATE OR REPLACE TRIGGER "orders_mutable" BEFORE UPDATE ON "public"."orders" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."enforce_mutable_columns"();
+
+
+
+CREATE OR REPLACE TRIGGER "orders_no_delete" BEFORE DELETE ON "public"."orders" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26523,23 +28404,35 @@ CREATE OR REPLACE TRIGGER "orders_owner" BEFORE INSERT OR DELETE OR UPDATE ON "p
 
 
 
-CREATE OR REPLACE TRIGGER "orders_pos_terminal" BEFORE INSERT ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "private"."stamp_pos_terminal"();
+CREATE OR REPLACE TRIGGER "orders_pos_terminal" BEFORE INSERT ON "public"."orders" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."stamp_pos_terminal"();
 
 
 
-CREATE OR REPLACE TRIGGER "orders_rate_limit" BEFORE INSERT ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "private"."limit_order_rate"();
+CREATE OR REPLACE TRIGGER "orders_rate_limit" BEFORE INSERT ON "public"."orders" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."limit_order_rate"();
 
 
 
-CREATE OR REPLACE TRIGGER "orders_reject_blocked" BEFORE INSERT ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "private"."reject_blocked_online_order"();
+CREATE OR REPLACE TRIGGER "orders_reject_blocked" BEFORE INSERT ON "public"."orders" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_blocked_online_order"();
 
 
 
-CREATE CONSTRAINT TRIGGER "orders_totals" AFTER INSERT ON "public"."orders" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "private"."check_order_totals"();
+CREATE OR REPLACE TRIGGER "orders_site_location" BEFORE INSERT ON "public"."orders" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "sync"."check_order_location"();
 
 
 
-CREATE OR REPLACE TRIGGER "orders_touch" BEFORE UPDATE ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "orders_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "orders_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE CONSTRAINT TRIGGER "orders_totals" AFTER INSERT ON "public"."orders" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_order_totals"();
+
+
+
+CREATE OR REPLACE TRIGGER "orders_touch" BEFORE UPDATE ON "public"."orders" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26547,7 +28440,15 @@ CREATE OR REPLACE TRIGGER "outlet_availability_owner" BEFORE INSERT OR DELETE OR
 
 
 
-CREATE OR REPLACE TRIGGER "outlet_availability_touch" BEFORE UPDATE ON "public"."outlet_availability" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "outlet_availability_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."outlet_availability" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "outlet_availability_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."outlet_availability" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "outlet_availability_touch" BEFORE UPDATE ON "public"."outlet_availability" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26555,15 +28456,15 @@ CREATE OR REPLACE TRIGGER "payment_disputes_cloud_owner" BEFORE INSERT OR DELETE
 
 
 
-CREATE OR REPLACE TRIGGER "payment_disputes_mutable" BEFORE UPDATE ON "public"."payment_disputes" FOR EACH ROW EXECUTE FUNCTION "private"."enforce_mutable_columns"();
+CREATE OR REPLACE TRIGGER "payment_disputes_mutable" BEFORE UPDATE ON "public"."payment_disputes" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."enforce_mutable_columns"();
 
 
 
-CREATE OR REPLACE TRIGGER "payment_disputes_no_delete" BEFORE DELETE ON "public"."payment_disputes" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "payment_disputes_no_delete" BEFORE DELETE ON "public"."payment_disputes" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
-CREATE OR REPLACE TRIGGER "payment_disputes_touch" BEFORE UPDATE ON "public"."payment_disputes" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "payment_disputes_touch" BEFORE UPDATE ON "public"."payment_disputes" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26571,19 +28472,19 @@ CREATE OR REPLACE TRIGGER "payment_events_cloud_owner" BEFORE INSERT OR DELETE O
 
 
 
-CREATE OR REPLACE TRIGGER "payment_events_immutable" BEFORE DELETE OR UPDATE ON "public"."payment_events" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "payment_events_immutable" BEFORE DELETE OR UPDATE ON "public"."payment_events" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
-CREATE OR REPLACE TRIGGER "payments_card_closed" AFTER UPDATE OF "status" ON "public"."payments" FOR EACH ROW EXECUTE FUNCTION "private"."card_payment_closed"();
+CREATE OR REPLACE TRIGGER "payments_card_closed" AFTER UPDATE OF "status" ON "public"."payments" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."card_payment_closed"();
 
 
 
-CREATE OR REPLACE TRIGGER "payments_mutable" BEFORE UPDATE ON "public"."payments" FOR EACH ROW EXECUTE FUNCTION "private"."enforce_mutable_columns"();
+CREATE OR REPLACE TRIGGER "payments_mutable" BEFORE UPDATE ON "public"."payments" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."enforce_mutable_columns"();
 
 
 
-CREATE OR REPLACE TRIGGER "payments_no_delete" BEFORE DELETE ON "public"."payments" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "payments_no_delete" BEFORE DELETE ON "public"."payments" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26591,11 +28492,19 @@ CREATE OR REPLACE TRIGGER "payments_owner" BEFORE INSERT OR DELETE OR UPDATE ON 
 
 
 
-CREATE OR REPLACE TRIGGER "payments_pos_terminal" BEFORE INSERT ON "public"."payments" FOR EACH ROW EXECUTE FUNCTION "private"."stamp_pos_terminal"();
+CREATE OR REPLACE TRIGGER "payments_pos_terminal" BEFORE INSERT ON "public"."payments" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."stamp_pos_terminal"();
 
 
 
-CREATE OR REPLACE TRIGGER "payments_touch" BEFORE UPDATE ON "public"."payments" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "payments_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."payments" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "payments_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."payments" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "payments_touch" BEFORE UPDATE ON "public"."payments" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26603,19 +28512,27 @@ CREATE OR REPLACE TRIGGER "permissions_cloud_owner" BEFORE INSERT OR DELETE OR U
 
 
 
+CREATE OR REPLACE TRIGGER "permissions_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."permissions" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
 CREATE OR REPLACE TRIGGER "places_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."places" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
 
 
 
-CREATE OR REPLACE TRIGGER "places_no_delete" BEFORE DELETE ON "public"."places" FOR EACH ROW EXECUTE FUNCTION "private"."reject_unchecked_delete"('place', 'id');
+CREATE OR REPLACE TRIGGER "places_no_delete" BEFORE DELETE ON "public"."places" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_unchecked_delete"('place', 'id');
 
 
 
-CREATE OR REPLACE TRIGGER "places_protect" BEFORE UPDATE ON "public"."places" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('location_id');
+CREATE OR REPLACE TRIGGER "places_protect" BEFORE UPDATE ON "public"."places" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('location_id');
 
 
 
-CREATE OR REPLACE TRIGGER "places_touch" BEFORE UPDATE ON "public"."places" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "places_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."places" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "places_touch" BEFORE UPDATE ON "public"."places" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26623,7 +28540,11 @@ CREATE OR REPLACE TRIGGER "platform_settings_cloud_owner" BEFORE INSERT OR DELET
 
 
 
-CREATE OR REPLACE TRIGGER "platform_settings_touch" BEFORE UPDATE ON "public"."platform_settings" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "platform_settings_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."platform_settings" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "platform_settings_touch" BEFORE UPDATE ON "public"."platform_settings" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26631,7 +28552,11 @@ CREATE OR REPLACE TRIGGER "prep_stations_cloud_owner" BEFORE INSERT OR DELETE OR
 
 
 
-CREATE OR REPLACE TRIGGER "prep_stations_touch" BEFORE UPDATE ON "public"."prep_stations" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "prep_stations_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."prep_stations" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "prep_stations_touch" BEFORE UPDATE ON "public"."prep_stations" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26639,11 +28564,15 @@ CREATE OR REPLACE TRIGGER "product_images_cloud_owner" BEFORE INSERT OR DELETE O
 
 
 
-CREATE OR REPLACE TRIGGER "product_images_variant_check" BEFORE INSERT OR UPDATE OF "variant_id", "product_id" ON "public"."product_images" FOR EACH ROW EXECUTE FUNCTION "private"."product_image_variant_check"();
+CREATE OR REPLACE TRIGGER "product_images_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."product_images" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE CONSTRAINT TRIGGER "product_variants_check_variants" AFTER INSERT OR DELETE OR UPDATE ON "public"."product_variants" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "private"."check_product_variants"();
+CREATE OR REPLACE TRIGGER "product_images_variant_check" BEFORE INSERT OR UPDATE OF "variant_id", "product_id" ON "public"."product_images" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."product_image_variant_check"();
+
+
+
+CREATE CONSTRAINT TRIGGER "product_variants_check_variants" AFTER INSERT OR DELETE OR UPDATE ON "public"."product_variants" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_product_variants"();
 
 
 
@@ -26651,19 +28580,23 @@ CREATE OR REPLACE TRIGGER "product_variants_cloud_owner" BEFORE INSERT OR DELETE
 
 
 
-CREATE OR REPLACE TRIGGER "product_variants_protect" BEFORE UPDATE ON "public"."product_variants" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('product_id');
+CREATE OR REPLACE TRIGGER "product_variants_protect" BEFORE UPDATE ON "public"."product_variants" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('product_id');
 
 
 
-CREATE CONSTRAINT TRIGGER "product_variants_sellable" AFTER INSERT OR UPDATE ON "public"."product_variants" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "private"."check_offering_sellable"();
+CREATE CONSTRAINT TRIGGER "product_variants_sellable" AFTER INSERT OR UPDATE ON "public"."product_variants" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_offering_sellable"();
 
 
 
-CREATE OR REPLACE TRIGGER "product_variants_touch" BEFORE UPDATE ON "public"."product_variants" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "product_variants_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."product_variants" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE CONSTRAINT TRIGGER "products_check_variants" AFTER INSERT ON "public"."products" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "private"."check_product_variants"();
+CREATE OR REPLACE TRIGGER "product_variants_touch" BEFORE UPDATE ON "public"."product_variants" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
+
+
+
+CREATE CONSTRAINT TRIGGER "products_check_variants" AFTER INSERT ON "public"."products" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_product_variants"();
 
 
 
@@ -26671,7 +28604,11 @@ CREATE OR REPLACE TRIGGER "products_cloud_owner" BEFORE INSERT OR DELETE OR UPDA
 
 
 
-CREATE OR REPLACE TRIGGER "products_touch" BEFORE UPDATE ON "public"."products" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "products_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."products" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "products_touch" BEFORE UPDATE ON "public"."products" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26679,7 +28616,7 @@ CREATE OR REPLACE TRIGGER "profiles_cloud_owner" BEFORE INSERT OR DELETE OR UPDA
 
 
 
-CREATE OR REPLACE TRIGGER "profiles_touch" BEFORE UPDATE ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "profiles_touch" BEFORE UPDATE ON "public"."profiles" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26687,7 +28624,15 @@ CREATE OR REPLACE TRIGGER "promo_banners_cloud_owner" BEFORE INSERT OR DELETE OR
 
 
 
+CREATE OR REPLACE TRIGGER "promo_banners_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."promo_banners" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
 CREATE OR REPLACE TRIGGER "promo_codes_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."promo_codes" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "promo_codes_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."promo_codes" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
@@ -26695,7 +28640,15 @@ CREATE OR REPLACE TRIGGER "purchase_order_lines_owner" BEFORE INSERT OR DELETE O
 
 
 
-CREATE OR REPLACE TRIGGER "purchase_orders_no_delete" BEFORE DELETE ON "public"."purchase_orders" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "purchase_order_lines_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."purchase_order_lines" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "purchase_order_lines_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."purchase_order_lines" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "purchase_orders_no_delete" BEFORE DELETE ON "public"."purchase_orders" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_delete"();
 
 
 
@@ -26703,15 +28656,23 @@ CREATE OR REPLACE TRIGGER "purchase_orders_owner" BEFORE INSERT OR DELETE OR UPD
 
 
 
-CREATE OR REPLACE TRIGGER "purchase_orders_protect" BEFORE UPDATE ON "public"."purchase_orders" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('number', 'division_location_id', 'created_by', 'created_at');
+CREATE OR REPLACE TRIGGER "purchase_orders_protect" BEFORE UPDATE ON "public"."purchase_orders" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('number', 'division_location_id', 'created_by', 'created_at');
 
 
 
-CREATE OR REPLACE TRIGGER "refunds_mutable" BEFORE UPDATE ON "public"."refunds" FOR EACH ROW EXECUTE FUNCTION "private"."enforce_mutable_columns"();
+CREATE OR REPLACE TRIGGER "purchase_orders_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."purchase_orders" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "refunds_no_delete" BEFORE DELETE ON "public"."refunds" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "purchase_orders_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."purchase_orders" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "refunds_mutable" BEFORE UPDATE ON "public"."refunds" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."enforce_mutable_columns"();
+
+
+
+CREATE OR REPLACE TRIGGER "refunds_no_delete" BEFORE DELETE ON "public"."refunds" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26719,15 +28680,23 @@ CREATE OR REPLACE TRIGGER "refunds_owner" BEFORE INSERT OR DELETE OR UPDATE ON "
 
 
 
-CREATE OR REPLACE TRIGGER "refunds_reverse_points" AFTER INSERT OR UPDATE OF "status" ON "public"."refunds" FOR EACH ROW WHEN (("new"."status" = 'succeeded'::"public"."refund_status")) EXECUTE FUNCTION "private"."reverse_reward_points"();
+CREATE OR REPLACE TRIGGER "refunds_reverse_points" AFTER INSERT OR UPDATE OF "status" ON "public"."refunds" FOR EACH ROW WHEN (((NOT "private"."sync_applying"()) AND ("new"."status" = 'succeeded'::"public"."refund_status"))) EXECUTE FUNCTION "private"."reverse_reward_points"();
 
 
 
-CREATE CONSTRAINT TRIGGER "refunds_total" AFTER INSERT OR UPDATE ON "public"."refunds" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "private"."check_refund_total"();
+CREATE OR REPLACE TRIGGER "refunds_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."refunds" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "refunds_touch" BEFORE UPDATE ON "public"."refunds" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "refunds_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."refunds" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE CONSTRAINT TRIGGER "refunds_total" AFTER INSERT OR UPDATE ON "public"."refunds" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_refund_total"();
+
+
+
+CREATE OR REPLACE TRIGGER "refunds_touch" BEFORE UPDATE ON "public"."refunds" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26735,7 +28704,7 @@ CREATE OR REPLACE TRIGGER "review_flags_cloud_owner" BEFORE INSERT OR DELETE OR 
 
 
 
-CREATE OR REPLACE TRIGGER "reward_ledger_append_only" BEFORE DELETE OR UPDATE ON "public"."reward_ledger" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "reward_ledger_append_only" BEFORE DELETE OR UPDATE ON "public"."reward_ledger" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26743,7 +28712,19 @@ CREATE OR REPLACE TRIGGER "reward_ledger_owner" BEFORE INSERT OR DELETE OR UPDAT
 
 
 
+CREATE OR REPLACE TRIGGER "reward_ledger_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."reward_ledger" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "reward_ledger_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."reward_ledger" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
 CREATE OR REPLACE TRIGGER "reward_programs_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."reward_programs" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "reward_programs_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."reward_programs" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
@@ -26751,11 +28732,19 @@ CREATE OR REPLACE TRIGGER "role_permissions_cloud_owner" BEFORE INSERT OR DELETE
 
 
 
+CREATE OR REPLACE TRIGGER "role_permissions_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."role_permissions" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
 CREATE OR REPLACE TRIGGER "roles_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."roles" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
 
 
 
-CREATE OR REPLACE TRIGGER "roles_touch" BEFORE UPDATE ON "public"."roles" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "roles_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."roles" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "roles_touch" BEFORE UPDATE ON "public"."roles" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26763,11 +28752,15 @@ CREATE OR REPLACE TRIGGER "sites_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE 
 
 
 
-CREATE OR REPLACE TRIGGER "sites_touch" BEFORE UPDATE ON "public"."sites" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "sites_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."sites" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
-CREATE OR REPLACE TRIGGER "staff_members_check_auth_user" BEFORE INSERT ON "public"."staff_members" FOR EACH ROW EXECUTE FUNCTION "private"."check_staff_auth_user"();
+CREATE OR REPLACE TRIGGER "sites_touch" BEFORE UPDATE ON "public"."sites" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "staff_members_check_auth_user" BEFORE INSERT ON "public"."staff_members" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_staff_auth_user"();
 
 
 
@@ -26775,15 +28768,19 @@ CREATE OR REPLACE TRIGGER "staff_members_cloud_owner" BEFORE INSERT OR DELETE OR
 
 
 
-CREATE OR REPLACE TRIGGER "staff_members_end_families" AFTER UPDATE OF "status" ON "public"."staff_members" FOR EACH ROW WHEN ((("new"."status" = ANY (ARRAY['suspended'::"public"."staff_status", 'deactivated'::"public"."staff_status"])) AND ("old"."status" IS DISTINCT FROM "new"."status"))) EXECUTE FUNCTION "private"."end_families_on_status_change"();
+CREATE OR REPLACE TRIGGER "staff_members_end_families" AFTER UPDATE OF "status" ON "public"."staff_members" FOR EACH ROW WHEN (((NOT "private"."sync_applying"()) AND (("new"."status" = ANY (ARRAY['suspended'::"public"."staff_status", 'deactivated'::"public"."staff_status"])) AND ("old"."status" IS DISTINCT FROM "new"."status")))) EXECUTE FUNCTION "private"."end_families_on_status_change"();
 
 
 
-CREATE OR REPLACE TRIGGER "staff_members_protect" BEFORE UPDATE ON "public"."staff_members" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('auth_user_id');
+CREATE OR REPLACE TRIGGER "staff_members_protect" BEFORE UPDATE ON "public"."staff_members" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('auth_user_id');
 
 
 
-CREATE OR REPLACE TRIGGER "staff_members_touch" BEFORE UPDATE ON "public"."staff_members" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "staff_members_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."staff_members" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "staff_members_touch" BEFORE UPDATE ON "public"."staff_members" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26791,11 +28788,15 @@ CREATE OR REPLACE TRIGGER "staff_permission_grants_cloud_owner" BEFORE INSERT OR
 
 
 
-CREATE OR REPLACE TRIGGER "staff_permission_grants_protect" BEFORE UPDATE ON "public"."staff_permission_grants" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('staff_member_id', 'permission_key', 'division_id', 'location_id', 'granted_by', 'reason', 'expires_at', 'created_at');
+CREATE OR REPLACE TRIGGER "staff_permission_grants_protect" BEFORE UPDATE ON "public"."staff_permission_grants" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('staff_member_id', 'permission_key', 'division_id', 'location_id', 'granted_by', 'reason', 'expires_at', 'created_at');
 
 
 
-CREATE OR REPLACE TRIGGER "staff_role_assignments_check_scope" BEFORE INSERT ON "public"."staff_role_assignments" FOR EACH ROW EXECUTE FUNCTION "private"."check_assignment_scope"();
+CREATE OR REPLACE TRIGGER "staff_permission_grants_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."staff_permission_grants" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "staff_role_assignments_check_scope" BEFORE INSERT ON "public"."staff_role_assignments" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_assignment_scope"();
 
 
 
@@ -26803,7 +28804,11 @@ CREATE OR REPLACE TRIGGER "staff_role_assignments_cloud_owner" BEFORE INSERT OR 
 
 
 
-CREATE OR REPLACE TRIGGER "staff_role_assignments_protect" BEFORE UPDATE ON "public"."staff_role_assignments" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('staff_member_id', 'role_id', 'division_id', 'location_id', 'granted_by', 'created_at');
+CREATE OR REPLACE TRIGGER "staff_role_assignments_protect" BEFORE UPDATE ON "public"."staff_role_assignments" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('staff_member_id', 'role_id', 'division_id', 'location_id', 'granted_by', 'created_at');
+
+
+
+CREATE OR REPLACE TRIGGER "staff_role_assignments_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."staff_role_assignments" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
@@ -26811,7 +28816,15 @@ CREATE OR REPLACE TRIGGER "stock_allocations_owner" BEFORE INSERT OR DELETE OR U
 
 
 
-CREATE OR REPLACE TRIGGER "stock_deliveries_no_delete" BEFORE DELETE ON "public"."stock_deliveries" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "stock_allocations_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_allocations" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_allocations_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_allocations" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_deliveries_no_delete" BEFORE DELETE ON "public"."stock_deliveries" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_delete"();
 
 
 
@@ -26819,11 +28832,19 @@ CREATE OR REPLACE TRIGGER "stock_deliveries_owner" BEFORE INSERT OR DELETE OR UP
 
 
 
-CREATE OR REPLACE TRIGGER "stock_deliveries_protect" BEFORE UPDATE ON "public"."stock_deliveries" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('division_location_id', 'supplier_id', 'received_by', 'received_at', 'purchase_order_id');
+CREATE OR REPLACE TRIGGER "stock_deliveries_protect" BEFORE UPDATE ON "public"."stock_deliveries" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('division_location_id', 'supplier_id', 'received_by', 'received_at', 'purchase_order_id');
 
 
 
-CREATE OR REPLACE TRIGGER "stock_delivery_extras_fixed" BEFORE DELETE ON "public"."stock_delivery_extras" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "stock_deliveries_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_deliveries" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_deliveries_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_deliveries" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_delivery_extras_fixed" BEFORE DELETE ON "public"."stock_delivery_extras" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26831,11 +28852,19 @@ CREATE OR REPLACE TRIGGER "stock_delivery_extras_owner" BEFORE INSERT OR DELETE 
 
 
 
-CREATE OR REPLACE TRIGGER "stock_delivery_extras_protect" BEFORE UPDATE ON "public"."stock_delivery_extras" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('id', 'delivery_id', 'position', 'name', 'quantity');
+CREATE OR REPLACE TRIGGER "stock_delivery_extras_protect" BEFORE UPDATE ON "public"."stock_delivery_extras" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('id', 'delivery_id', 'position', 'name', 'quantity');
 
 
 
-CREATE OR REPLACE TRIGGER "stock_delivery_files_fixed" BEFORE DELETE OR UPDATE ON "public"."stock_delivery_files" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "stock_delivery_extras_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_delivery_extras" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_delivery_extras_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_delivery_extras" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_delivery_files_fixed" BEFORE DELETE OR UPDATE ON "public"."stock_delivery_files" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26843,7 +28872,15 @@ CREATE OR REPLACE TRIGGER "stock_delivery_files_owner" BEFORE INSERT OR DELETE O
 
 
 
-CREATE OR REPLACE TRIGGER "stock_delivery_lines_fixed" BEFORE DELETE ON "public"."stock_delivery_lines" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "stock_delivery_files_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_delivery_files" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_delivery_files_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_delivery_files" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_delivery_lines_fixed" BEFORE DELETE ON "public"."stock_delivery_lines" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26851,11 +28888,19 @@ CREATE OR REPLACE TRIGGER "stock_delivery_lines_owner" BEFORE INSERT OR DELETE O
 
 
 
-CREATE OR REPLACE TRIGGER "stock_delivery_lines_protect" BEFORE UPDATE ON "public"."stock_delivery_lines" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('movement_id', 'delivery_id', 'position');
+CREATE OR REPLACE TRIGGER "stock_delivery_lines_protect" BEFORE UPDATE ON "public"."stock_delivery_lines" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('movement_id', 'delivery_id', 'position');
 
 
 
-CREATE OR REPLACE TRIGGER "stock_delivery_payments_no_delete" BEFORE DELETE ON "public"."stock_delivery_payments" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "stock_delivery_lines_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_delivery_lines" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_delivery_lines_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_delivery_lines" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_delivery_payments_no_delete" BEFORE DELETE ON "public"."stock_delivery_payments" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_delete"();
 
 
 
@@ -26863,11 +28908,19 @@ CREATE OR REPLACE TRIGGER "stock_delivery_payments_owner" BEFORE INSERT OR DELET
 
 
 
-CREATE OR REPLACE TRIGGER "stock_delivery_payments_protect" BEFORE UPDATE ON "public"."stock_delivery_payments" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('delivery_id', 'amount_cents', 'method', 'paid_on', 'recorded_by');
+CREATE OR REPLACE TRIGGER "stock_delivery_payments_protect" BEFORE UPDATE ON "public"."stock_delivery_payments" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('delivery_id', 'amount_cents', 'method', 'paid_on', 'recorded_by');
 
 
 
-CREATE OR REPLACE TRIGGER "stock_transfer_lines_append_only" BEFORE DELETE OR UPDATE ON "public"."stock_transfer_lines" FOR EACH ROW EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "stock_delivery_payments_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_delivery_payments" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_delivery_payments_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_delivery_payments" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_transfer_lines_append_only" BEFORE DELETE OR UPDATE ON "public"."stock_transfer_lines" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
 
 
 
@@ -26875,7 +28928,15 @@ CREATE OR REPLACE TRIGGER "stock_transfer_lines_owner" BEFORE INSERT OR DELETE O
 
 
 
-CREATE OR REPLACE TRIGGER "stock_transfers_no_delete" BEFORE DELETE ON "public"."stock_transfers" FOR EACH ROW EXECUTE FUNCTION "private"."reject_delete"();
+CREATE OR REPLACE TRIGGER "stock_transfer_lines_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_transfer_lines" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_transfer_lines_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_transfer_lines" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_transfers_no_delete" BEFORE DELETE ON "public"."stock_transfers" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_delete"();
 
 
 
@@ -26883,7 +28944,15 @@ CREATE OR REPLACE TRIGGER "stock_transfers_owner" BEFORE INSERT OR DELETE OR UPD
 
 
 
-CREATE OR REPLACE TRIGGER "stock_transfers_protect" BEFORE UPDATE ON "public"."stock_transfers" FOR EACH ROW EXECUTE FUNCTION "private"."protect_columns"('from_outlet_id', 'to_outlet_id', 'note', 'created_by', 'created_at');
+CREATE OR REPLACE TRIGGER "stock_transfers_protect" BEFORE UPDATE ON "public"."stock_transfers" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('from_outlet_id', 'to_outlet_id', 'note', 'created_by', 'created_at');
+
+
+
+CREATE OR REPLACE TRIGGER "stock_transfers_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_transfers" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_transfers_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_transfers" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
 
 
 
@@ -26891,11 +28960,15 @@ CREATE OR REPLACE TRIGGER "suppliers_cloud_owner" BEFORE INSERT OR DELETE OR UPD
 
 
 
-CREATE OR REPLACE TRIGGER "suppliers_no_delete" BEFORE DELETE ON "public"."suppliers" FOR EACH ROW EXECUTE FUNCTION "private"."reject_supplier_delete"();
+CREATE OR REPLACE TRIGGER "suppliers_no_delete" BEFORE DELETE ON "public"."suppliers" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_supplier_delete"();
 
 
 
-CREATE OR REPLACE TRIGGER "suppliers_touch" BEFORE UPDATE ON "public"."suppliers" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "suppliers_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."suppliers" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "suppliers_touch" BEFORE UPDATE ON "public"."suppliers" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26903,7 +28976,11 @@ CREATE OR REPLACE TRIGGER "tax_categories_cloud_owner" BEFORE INSERT OR DELETE O
 
 
 
-CREATE OR REPLACE TRIGGER "tax_categories_touch" BEFORE UPDATE ON "public"."tax_categories" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+CREATE OR REPLACE TRIGGER "tax_categories_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."tax_categories" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "tax_categories_touch" BEFORE UPDATE ON "public"."tax_categories" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -26911,11 +28988,19 @@ CREATE OR REPLACE TRIGGER "tax_rates_cloud_owner" BEFORE INSERT OR DELETE OR UPD
 
 
 
-CREATE OR REPLACE TRIGGER "workspaces_check_permissions" BEFORE INSERT OR UPDATE ON "public"."workspaces" FOR EACH ROW EXECUTE FUNCTION "private"."check_workspace_permissions"();
+CREATE OR REPLACE TRIGGER "tax_rates_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."tax_rates" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "workspaces_check_permissions" BEFORE INSERT OR UPDATE ON "public"."workspaces" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_workspace_permissions"();
 
 
 
 CREATE OR REPLACE TRIGGER "workspaces_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."workspaces" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "workspaces_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."workspaces" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
 
@@ -27291,6 +29376,11 @@ ALTER TABLE ONLY "public"."customers"
 
 ALTER TABLE ONLY "public"."customers"
     ADD CONSTRAINT "customers_merged_into_id_fkey" FOREIGN KEY ("merged_into_id") REFERENCES "public"."customers"("id");
+
+
+
+ALTER TABLE ONLY "public"."customers"
+    ADD CONSTRAINT "customers_owner_site_id_fkey" FOREIGN KEY ("owner_site_id") REFERENCES "public"."sites"("id");
 
 
 
@@ -28060,6 +30150,11 @@ ALTER TABLE ONLY "public"."role_permissions"
 
 
 ALTER TABLE ONLY "public"."sites"
+    ADD CONSTRAINT "sites_device_id_fkey" FOREIGN KEY ("device_id") REFERENCES "public"."devices"("id");
+
+
+
+ALTER TABLE ONLY "public"."sites"
     ADD CONSTRAINT "sites_location_id_fkey" FOREIGN KEY ("location_id") REFERENCES "public"."locations"("id");
 
 
@@ -28306,6 +30401,56 @@ ALTER TABLE ONLY "public"."tax_rates"
 
 ALTER TABLE ONLY "public"."tax_rates"
     ADD CONSTRAINT "tax_rates_tax_category_id_fkey" FOREIGN KEY ("tax_category_id") REFERENCES "public"."tax_categories"("id");
+
+
+
+ALTER TABLE ONLY "sync"."audit"
+    ADD CONSTRAINT "audit_site_id_fkey" FOREIGN KEY ("site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "sync"."change_log"
+    ADD CONSTRAINT "change_log_site_id_fkey" FOREIGN KEY ("site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "sync"."failures"
+    ADD CONSTRAINT "failures_resolved_by_staff_id_fkey" FOREIGN KEY ("resolved_by_staff_id") REFERENCES "public"."staff_members"("id");
+
+
+
+ALTER TABLE ONLY "sync"."failures"
+    ADD CONSTRAINT "failures_site_id_fkey" FOREIGN KEY ("site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "sync"."inbox"
+    ADD CONSTRAINT "inbox_site_id_fkey" FOREIGN KEY ("site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "sync"."outbox_delivery"
+    ADD CONSTRAINT "outbox_delivery_event_id_fkey" FOREIGN KEY ("event_id") REFERENCES "sync"."outbox"("event_id");
+
+
+
+ALTER TABLE ONLY "sync"."outbox"
+    ADD CONSTRAINT "outbox_site_id_fkey" FOREIGN KEY ("site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "sync"."requests"
+    ADD CONSTRAINT "requests_owner_site_id_fkey" FOREIGN KEY ("owner_site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "sync"."requests"
+    ADD CONSTRAINT "requests_target_site_id_fkey" FOREIGN KEY ("target_site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "sync"."site_sequences"
+    ADD CONSTRAINT "site_sequences_site_id_fkey" FOREIGN KEY ("site_id") REFERENCES "public"."sites"("id");
 
 
 
@@ -28831,6 +30976,45 @@ CREATE POLICY "workspaces_read" ON "public"."workspaces" FOR SELECT TO "authenti
 
 
 
+ALTER TABLE "sync"."agent_state" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sync"."applied_movements" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sync"."audit" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sync"."change_log" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sync"."cursor" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sync"."failures" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sync"."fresh_site_rows" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sync"."inbox" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sync"."outbox" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sync"."outbox_delivery" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sync"."ownership_rules" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sync"."requests" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sync"."site_sequences" ENABLE ROW LEVEL SECURITY;
+
+
 GRANT USAGE ON SCHEMA "api" TO "anon";
 GRANT USAGE ON SCHEMA "api" TO "authenticated";
 GRANT USAGE ON SCHEMA "api" TO "service_role";
@@ -29057,6 +31241,11 @@ GRANT ALL ON FUNCTION "api"."create_first_admin"("p_staff_member_id" "uuid", "p_
 
 
 
+REVOKE ALL ON FUNCTION "api"."create_site"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."create_site"("p" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."create_staff_member"("p_staff_member_id" "uuid", "p_auth_user_id" "uuid", "p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb") TO "authenticated";
 
@@ -29166,6 +31355,11 @@ GRANT ALL ON FUNCTION "api"."device_pair"("p_code" "text", "p_platform_info" "js
 
 REVOKE ALL ON FUNCTION "api"."device_rotate_token"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."device_rotate_token"() TO "anon";
+
+
+
+REVOKE ALL ON FUNCTION "api"."division_order_counts"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."division_order_counts"("p" "jsonb") TO "authenticated";
 
 
 
@@ -29299,6 +31493,11 @@ GRANT ALL ON FUNCTION "api"."kitchen_settings"("p_division_location_id" "uuid") 
 
 REVOKE ALL ON FUNCTION "api"."list_devices"("p_location_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."list_devices"("p_location_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."list_sites"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."list_sites"() TO "authenticated";
 
 
 
@@ -29876,6 +32075,11 @@ GRANT ALL ON FUNCTION "api"."set_promotion_active"("p_kind" "text", "p_id" "uuid
 
 
 
+REVOKE ALL ON FUNCTION "api"."set_site_status"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."set_site_status"("p" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."set_staff_status"("p_staff_member_id" "uuid", "p_status" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."set_staff_status"("p_staff_member_id" "uuid", "p_status" "text") TO "authenticated";
 
@@ -29893,6 +32097,16 @@ GRANT ALL ON FUNCTION "api"."set_till_side"("p_device_id" "uuid", "p_opens_on" "
 
 REVOKE ALL ON FUNCTION "api"."settle_refund"("p" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."settle_refund"("p" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."site_retry_uploads"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."site_retry_uploads"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."site_sync_status"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."site_sync_status"() TO "authenticated";
 
 
 
@@ -29983,6 +32197,26 @@ GRANT ALL ON FUNCTION "api"."supplier"("p_id" "uuid") TO "authenticated";
 
 REVOKE ALL ON FUNCTION "api"."suppliers"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."suppliers"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."sync_hello"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."sync_hello"("p" "jsonb") TO "anon";
+
+
+
+REVOKE ALL ON FUNCTION "api"."sync_ingest"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."sync_ingest"("p" "jsonb") TO "anon";
+
+
+
+REVOKE ALL ON FUNCTION "api"."sync_pull"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."sync_pull"("p" "jsonb") TO "anon";
+
+
+
+REVOKE ALL ON FUNCTION "api"."sync_staff_auth"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."sync_staff_auth"("p" "jsonb") TO "anon";
 
 
 
@@ -31132,6 +33366,10 @@ GRANT ALL ON FUNCTION "private"."outlet_of_invoice"("p_name" "text") TO "authent
 
 
 
+REVOKE ALL ON FUNCTION "private"."owns_order"("p_order_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."page_of"("p" "jsonb") FROM PUBLIC;
 
 
@@ -31582,6 +33820,14 @@ REVOKE ALL ON FUNCTION "private"."require_refund_step_up"() FROM PUBLIC;
 
 
 
+GRANT ALL ON TABLE "public"."sites" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."require_site"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."require_snap_outlet"("p_division_location_id" "uuid") FROM PUBLIC;
 
 
@@ -31690,6 +33936,14 @@ REVOKE ALL ON FUNCTION "private"."staff_access_json"("p_staff_member_id" "uuid")
 
 
 
+REVOKE ALL ON FUNCTION "private"."staff_auth_hash"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."staff_auth_rows"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."staff_holds_at"("p_staff_member_id" "uuid", "p_division_id" "uuid", "p_location_id" "uuid", "p_until" timestamp with time zone) FROM PUBLIC;
 
 
@@ -31752,6 +34006,9 @@ REVOKE ALL ON FUNCTION "private"."stock_quantity"("p" "jsonb", "p_key" "text", "
 
 
 REVOKE ALL ON FUNCTION "private"."sync_applying"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."sync_applying"() TO "anon";
+GRANT ALL ON FUNCTION "private"."sync_applying"() TO "authenticated";
+GRANT ALL ON FUNCTION "private"."sync_applying"() TO "service_role";
 
 
 
@@ -31792,6 +34049,110 @@ REVOKE ALL ON FUNCTION "private"."with_needed_permissions"("p_keys" "text"[], "p
 
 
 REVOKE ALL ON FUNCTION "private"."workspace_instances_from"("p_staff_member_id" "uuid", "p_mfa_ok" boolean, "p_roles_only" boolean) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."active_site"("p_location_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."after_apply"("p_entries" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."after_ingest"("p_site" "public"."sites", "p_table" "text", "p_op" "text", "p_row" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."apply_entries"("p_entries" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."apply_row"("p_table" "regclass", "p_op" "text", "p_row" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."apply_staff_auth"("p" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."become_site"("p_site_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."capture_down"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."capture_up"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."cascade_reach"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."check_order_location"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."columns_of"("p_table" "regclass") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."down_payload"("p_table" "regclass", "p_row" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."down_sites"("p_table" "text", "p_row" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."event_in_scope"("p_site" "public"."sites", "p_table" "text", "p_row" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."guard_triggers"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."hand_over_order"("p_order_id" "uuid", "p_site_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."hand_over_when_released"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."key_of"("p_table" "regclass") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."log_row"("p_site_id" "uuid", "p_table" "regclass", "p_op" "text", "p_row" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."pending_upload"("p_limit" integer) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."position"("p_site_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."prepare_fresh_site"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."record_upload"("p_results" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."row_key"("p_table" "regclass", "p_row" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."seed_site"("p_site_id" "uuid") FROM PUBLIC;
 
 
 
@@ -32161,10 +34522,6 @@ GRANT SELECT ON TABLE "public"."role_permissions" TO "authenticated";
 GRANT ALL ON TABLE "public"."sellable_items" TO "service_role";
 GRANT SELECT ON TABLE "public"."sellable_items" TO "anon";
 GRANT SELECT ON TABLE "public"."sellable_items" TO "authenticated";
-
-
-
-GRANT ALL ON TABLE "public"."sites" TO "service_role";
 
 
 

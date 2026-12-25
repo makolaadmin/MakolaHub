@@ -930,3 +930,73 @@
     display: inline;
   }
 }
+
+/* Shop server (Phase L, ADR-133): one segmented panel under the devices. */
+.server {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.serverFacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--a-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.serverFacts > div {
+  padding: 10px 12px;
+  border-right: 1px solid var(--a-border);
+}
+
+.serverFacts > div:last-child {
+  border-right: 0;
+}
+
+.serverFacts dt {
+  font-size: 12px;
+  color: var(--a-muted);
+}
+
+.serverFacts dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--a-text);
+}
+
+.serverFacts dd[data-bad] {
+  color: var(--a-danger);
+}
+
+.serverCode {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 2px solid var(--a-border-strong);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--a-muted);
+}
+
+.serverCode strong {
+  font-size: 24px;
+  letter-spacing: 0.12em;
+  color: var(--a-text);
+}
+
+.serverError {
+  margin: 0;
+  font-size: 13px;
+  color: var(--a-danger);
+}
+
+.serverActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

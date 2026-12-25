@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import { getVerifiedClaims } from "@makola/auth/server";
+import { readDeployment } from "@makola/config";
 import { readSupabasePublicEnv } from "@makola/database";
 import { productImageUrl } from "@/lib/catalogue/catalogue";
 import { loadRegister } from "@/lib/pos/session";
@@ -53,6 +54,7 @@ export default async function PosHome(props: PageProps<"/pos">) {
       payCodes={load.payCodes}
       catalogue={{ items, categories: load.catalogue.categories ?? [] }}
       live={{ url, publishableKey, topics: info.outlets.map((o) => `outlet:${o.id}`) }}
+      site={readDeployment() === "site"}
     />
   );
 }

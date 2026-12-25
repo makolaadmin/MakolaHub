@@ -62,6 +62,35 @@ test("the admin's Dashboard: a greeting, the shops, today's figures, and the res
   await page.setViewportSize({ width: 1280, height: 720 });
 });
 
+test("the bell lists what Needs attention lists, in a drop-down, and a line opens its page (ADR-131)", async () => {
+  await page.goto(admin("/"));
+  const card = page.getByRole("region", { name: "Needs attention" });
+  await expect(card).toBeVisible();
+  const expected = await card.getByRole("link").evaluateAll((links) => links.map((l) => l.getAttribute("href")));
+  const bell = page.getByRole("banner").getByRole("button", { name: /^Notifications(: \d+)?$/ });
+  const notices = page.getByRole("region", { name: "Notifications" });
+  await bell.click();
+  await expect(notices).toBeVisible();
+  await expect(notices.getByText("Coming soon")).toHaveCount(0);
+  if (expected.length === 0) {
+    await expect(notices.getByText("All clear")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(notices).toBeHidden();
+    return;
+  }
+  const lines = notices.getByRole("link");
+  await expect(lines).toHaveCount(expected.length);
+  expect(await lines.evaluateAll((links) => links.map((l) => l.getAttribute("href")))).toEqual(expected);
+  // A small drop-down, not a page or a side panel.
+  const box = (await notices.boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(360);
+  expect(box.height).toBeLessThan(page.viewportSize()!.height);
+  if (process.env.MAKOLA_SHOTS) await page.screenshot({ path: `${process.env.MAKOLA_SHOTS}/bell.png` });
+  await lines.first().click();
+  await expect(page).toHaveURL(admin(expected[0]!));
+  await expect(notices).toBeHidden();
+});
+
 /** A money card shows what Reports shows as net sales for the same days, and opens it there. */
 for (const [label, address] of [
   ["Sales today", /\/reports\?range=today$/],
