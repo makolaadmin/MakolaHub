@@ -1,5 +1,6 @@
 "use client";
 
+import { usePresence } from "@makola/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import styles from "./orders.module.css";
@@ -43,6 +44,7 @@ export function DateFilter({
   onChange: (d: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const { shown, leaving } = usePresence(open);
   const [month, setMonth] = useState(value.slice(0, 7));
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -98,8 +100,8 @@ export function DateFilter({
           <X aria-hidden="true" />
         </button>
       ) : null}
-      {open ? (
-        <div className={styles.datePop} role="dialog" aria-labelledby={labelId}>
+      {shown ? (
+        <div {...leaving} className={styles.datePop} role="dialog" aria-labelledby={labelId}>
           <div className={styles.dateHead}>
             <span id={labelId} className={styles.dateMonth} aria-live="polite">
               {MONTH.format(utc(`${month}-01`))}

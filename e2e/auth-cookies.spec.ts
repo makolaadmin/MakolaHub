@@ -83,7 +83,7 @@ test("a staff account cannot sign in on a customer site", async ({ page }) => {
   await page.goto(`${origin("kitchen")}/sign-in`);
   await page.getByLabel("Email").fill(rows[0].email as string);
   await page.getByLabel("Password").fill(DEV_PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("The email or password is incorrect.")).toBeVisible();
   const me = await page.request.get(`${origin("kitchen")}/api/me`);
   expect(await me.json()).toEqual({ signedIn: false });

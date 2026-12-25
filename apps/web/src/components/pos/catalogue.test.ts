@@ -92,6 +92,7 @@ describe("register tile prices (ADR-079)", () => {
       tax_cents: 0,
       fee_cents: 0,
       total_cents: 0,
+      snap_eligible_cents: 0,
     };
     expect(savingLabel({ ...quote, code: { code: "SAVE5", applied: true, amount_cents: 500 } })).toBe("Code SAVE5");
     expect(savingLabel({ ...quote, reward: { points: 1000, amount_cents: 500 } })).toBe("1,000 points");

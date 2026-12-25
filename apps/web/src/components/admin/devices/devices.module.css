@@ -2,6 +2,7 @@
 
 .page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   max-width: 1040px;
 }
@@ -36,30 +37,45 @@
   color: var(--a-text);
 }
 
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/* One detail a column (owner request, 2026-12-23), in the look of the products table. Set
+   widths, so choosing a type moves no column. */
+.scroll {
+  overflow-x: auto;
 }
-
-.row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto minmax(150px, auto) auto;
+.table {
+  min-width: 900px;
+  table-layout: fixed;
+}
+.table td {
+  color: var(--a-muted);
+}
+.colType {
+  width: 140px;
+}
+.colOutlet {
+  width: 150px;
+}
+.colMode {
+  width: 120px;
+}
+.colKiosk {
+  width: 80px;
+}
+.colStatus {
+  width: 150px;
+}
+.colSeen {
+  width: 150px;
+}
+.device {
+  display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--a-border);
-}
-
-.row:last-child {
-  border-bottom: 0;
-}
-
-.row[data-selected] {
-  background: var(--a-primary-tint);
+  min-width: 0;
 }
 
 .icon {
+  flex: none;
   width: 36px;
   height: 36px;
   display: grid;
@@ -71,18 +87,20 @@
 
 /* The name opens Manage (ADR-063). */
 .name {
-  display: grid;
-  gap: 2px;
+  overflow: hidden;
   min-width: 0;
   padding: 0;
   border: 0;
   background: none;
   color: var(--a-text);
   font: inherit;
+  font-weight: 500;
   text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
 }
-.name:hover b {
+.table tr:hover .name {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -90,22 +108,6 @@
   outline: 2px solid var(--a-text);
   outline-offset: 2px;
   border-radius: 4px;
-}
-
-.name small,
-.state small {
-  font-size: 13px;
-  color: var(--a-muted);
-}
-
-.kiosk {
-  min-width: 0;
-}
-
-.state {
-  display: grid;
-  gap: 2px;
-  justify-items: start;
 }
 
 .empty {
@@ -277,13 +279,19 @@
 }
 
 .url {
-  font-weight: 700;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
-.code {
-  font-size: 40px;
-  font-weight: 800;
+.codeBox .code {
+  width: 100%;
+  margin: 8px 0;
+  padding: 16px 0;
+  border-radius: 12px;
+  background: var(--a-chip);
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 700;
   letter-spacing: 0.12em;
   font-variant-numeric: tabular-nums;
 }
@@ -298,13 +306,32 @@
 }
 
 @media (max-width: 760px) {
-  .row {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  /* Phones: the name, type and status; the rest is in Manage. */
+  .table {
+    min-width: 0;
   }
 
-  .kiosk,
-  .state small {
+  .colOutlet,
+  .colMode,
+  .colKiosk,
+  .colSeen {
     display: none;
+  }
+
+  .colType {
+    width: 84px;
+  }
+
+  .colStatus {
+    width: 128px;
+  }
+
+  .device .icon {
+    display: none;
+  }
+
+  .name {
+    white-space: normal;
   }
 
   .barNote {
@@ -358,32 +385,6 @@
   background: var(--a-faint);
 }
 
-/* The count keeps its place on the right whichever type is chosen. */
-.filter ~ .stat {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Never wider than a phone: the filter scrolls sideways inside its row. */
-.filter {
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.filter button {
-  white-space: nowrap;
-}
-
-.soon {
-  padding: 1px 6px;
-  border-radius: 999px;
-  color: var(--a-muted);
-  background: var(--a-chip);
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 16px;
-}
-
 /* Add device opens a menu, but it is the page's one red button. */
 .addMenu svg {
   margin-right: 4px;
@@ -409,21 +410,6 @@
   margin: 0 0 0 auto;
   font-size: 13px;
   color: var(--a-muted);
-}
-
-.emptyState {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  padding: 40px 16px;
-  font-size: 14px;
-  text-align: center;
-  color: var(--a-muted);
-}
-
-.emptyState b {
-  font-size: 15px;
-  color: var(--a-text);
 }
 
 .num {
@@ -606,6 +592,15 @@
   padding: 16px 24px;
   border-top: 1px solid var(--a-border);
 }
+.footError {
+  flex: 1;
+  align-self: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--a-danger);
+  font-size: 12px;
+  line-height: 16px;
+}
 @keyframes side-in {
   from {
     opacity: 0;
@@ -727,15 +722,10 @@
   --ui-label-font: 500 14px/20px var(--ui-font);
   --ui-switch-label-weight: 400;
 }
-.name b,
 .revoked b {
   font-weight: 500;
 }
 
-/* Segmented choices are controls, not headings: medium weight (owner request, 2026-12-22). */
-.workspace [role="radiogroup"] {
-  --ui-control-font: 500 14px/20px var(--ui-font);
-}
 .url {
   font-weight: 500;
 }
@@ -925,4 +915,18 @@
 .workspace legend:not(.sectionHead),
 .workspace legend:not(.sectionHead) * {
   font-weight: 500;
+}
+
+/* Phones (owner request, 2026-12-24): the settings buttons say only whose they are, so the
+   three header buttons share one row. */
+.phoneWord {
+  display: none;
+}
+@media (max-width: 640px) {
+  .fullWords {
+    display: none;
+  }
+  .phoneWord {
+    display: inline;
+  }
 }

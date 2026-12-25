@@ -20,6 +20,8 @@ export interface PosOutlet {
   readonly can_override_cutoff: boolean;
   readonly can_record_payment: boolean;
   readonly can_void: boolean;
+  /** The outlet takes EBT SNAP (Admin → Store → Ordering, ADR-109). */
+  readonly ebt_snap: boolean;
   /** ISO times for a later pickup (the next 14 days, every 15 minutes). */
   readonly slots: readonly string[];
 }
@@ -38,7 +40,12 @@ export interface PosRegisterInfo {
     readonly terminal_required: boolean;
   } | null;
   readonly terminal_state: TerminalState;
-  readonly terminal: { readonly id: string; readonly name: string } | null;
+  readonly terminal: {
+    readonly id: string;
+    readonly name: string;
+    /** The side it opens on after sign-in (Admin → Devices, ADR-097). */
+    readonly opens_on: "order" | "checkout";
+  } | null;
   readonly can_find_customers: boolean;
   readonly can_create_customers: boolean;
   readonly can_view_all: boolean;
@@ -165,6 +172,11 @@ export interface PosOrder {
     readonly method: string;
     readonly amount_cents: number;
     readonly change_cents: number | null;
+    /** A check's number, or a direct payment's reference number. */
+    readonly reference: string | null;
+    readonly sent_with: string | null;
+    readonly receipt_number: string | null;
+    readonly payer_phone: string | null;
     readonly at: string;
   }>;
   readonly groups: readonly PosOrderGroup[];
@@ -203,4 +215,6 @@ export interface PosQuote {
   readonly tax_cents: number;
   readonly fee_cents: number;
   readonly total_cents: number;
+  /** The most EBT SNAP can pay of it; 0 where it is off (ADR-109). */
+  readonly snap_eligible_cents: number;
 }

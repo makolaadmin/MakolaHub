@@ -33,9 +33,13 @@ const pad = (key: string) => page.getByRole("button", { name: key, exact: true }
 const press = async (keys: string) => {
   for (const key of keys) await pad(key === "." ? "Point" : key).click();
 };
-const pay = () => page.getByRole("region", { name: "Payment" });
+const pay = () => page.getByRole("region", { name: "Payment", exact: true });
+const tender = () => page.getByRole("button", { name: /^Tender\b/ });
+/** The tender window (ADR-109); pos-tender.spec tests it for itself. */
+const money = () => page.getByRole("region", { name: "Take payment" });
+const accept = () => money().getByRole("button", { name: /^Accept/ });
 const side = (name: "Order" | "Checkout") =>
-  page.getByRole("group", { name: "Till side" }).getByRole("button", { name });
+  page.getByRole("radiogroup", { name: "Till side" }).getByRole("radio", { name });
 const orders = async () =>
   (
     await sql(
@@ -84,16 +88,110 @@ test.afterAll(async () => {
 test("the till remembers its side, and Checkout lists no products", async () => {
   await expect(async () => {
     await side("Checkout").click({ timeout: 2_000 });
-    await expect(side("Checkout")).toHaveAttribute("aria-pressed", "true", { timeout: 2_000 });
+    await expect(side("Checkout")).toBeChecked({ timeout: 2_000 });
   }).toPass();
   await expect(page.getByText("Scan the first item")).toBeVisible();
   await page.reload();
   await expect(page.getByText("Scan the first item")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Scan or search an item" })).toBeFocused();
   await expect(pay()).toContainText("Total$0.00");
-  await expect(pad("Cash")).toBeDisabled();
+  await expect(tender()).toBeDisabled();
   await shot("checkout-empty");
   await axe();
+});
+
+test("the top bar is the same on both sides, at every size", async () => {
+  const bar = async () => ({
+    side: await page.getByRole("radiogroup", { name: "Till side" }).boundingBox(),
+    search: await page.getByRole("textbox", { name: "Scan or search an item" }).boundingBox(),
+    orders: await page.getByRole("button", { name: /^Orders(,|$)/ }).boundingBox(),
+    account: await page.getByRole("button", { name: /^Ama Unified/ }).boundingBox(),
+  });
+  for (const [width, height] of [
+    [1024, 768],
+    [1280, 640],
+    [1920, 1080],
+    [768, 1024],
+    [390, 844],
+    [1366, 768],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await side("Checkout").click();
+    const checkout = await bar();
+    await side("Order").click();
+    await expect(page.getByRole("heading", { name: "All items" })).toBeVisible();
+    expect(await bar(), `${width}px`).toEqual(checkout);
+    await shot(`order-${width}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  await axe();
+
+  // The cashier is a circle: the name shows on hover, and in the menu for a touch screen.
+  const who = page.getByRole("button", { name: /^Ama Unified/ });
+  const card = page.locator("[class*='whoCard']");
+  await expect(who).toHaveText(/^AU/);
+  await expect(card).toHaveCSS("opacity", "0");
+  await who.hover();
+  await expect(card).toHaveCSS("opacity", "1");
+  await expect(card).toHaveText(`Ama UnifiedTill ${stamp}`);
+  await shot("cashier-hover");
+  await who.click();
+  await expect(page.getByRole("menuitem", { name: `Ama Unified · Till ${stamp}` })).toBeDisabled();
+  await expect(card).toHaveCSS("opacity", "0");
+  await shot("cashier-menu");
+  await page.keyboard.press("Escape");
+  await page.mouse.move(0, 400);
+
+  // The same box finds and scans on the Order side, also right after the switch was tapped.
+  await side("Order").focus();
+  await page.keyboard.type(PLANTAIN);
+  await page.keyboard.press("Enter");
+  const cart = page.getByRole("region", { name: /Order Cart/ });
+  await expect(cart).toContainText("Goya Sweet Plantain");
+  await scan("12345670");
+  await expect(page.getByText("No item has the barcode 12345670.")).toBeVisible();
+  await cart.getByRole("button", { name: /Remove/ }).click();
+  await side("Checkout").click();
+  await expect(page.getByText("Scan the first item")).toBeVisible();
+});
+
+test("the sidebar is the Order side's own; a category opens over the sale and closes again", async () => {
+  const rail = page.getByRole("navigation", { name: "Menu categories" });
+  const look = async () => ({ box: await rail.boundingBox(), words: await rail.innerText() });
+  await side("Order").click();
+  await page.getByRole("radio", { name: "All", exact: true }).click();
+  const onOrder = await look();
+  await side("Checkout").click();
+  expect(await look()).toEqual(onOrder);
+  // The sale is on the screen, so nothing in the sidebar is chosen.
+  await expect(rail.getByRole("button", { pressed: true })).toHaveCount(0);
+
+  const drinks = rail.getByRole("button", { name: "Drinks" });
+  await drinks.click();
+  await expect(drinks).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("region", { name: "Drinks" })).toBeVisible();
+  await shot("checkout-category");
+  await axe();
+  await drinks.click();
+  await expect(page.getByText("Scan the first item")).toBeVisible();
+  await expect(rail.getByRole("button", { pressed: true })).toHaveCount(0);
+
+  // An item with choices says where it goes: a sale here, an order on the Order side.
+  const opened = async (label: RegExp) => {
+    await page.getByRole("button", { name: /Jollof Rice.*from/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Jollof Rice" });
+    await expect(dialog.getByRole("button", { name: label })).toBeEnabled();
+    await shot(`options-${label.source.slice(-4)}`);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await rail.getByRole("button", { name: "All", exact: true }).click();
+  await opened(/^Add to Sale/);
+  await rail.getByRole("button", { name: "All", exact: true }).click();
+  await side("Order").click();
+  await opened(/^Add to Order/);
+  await side("Checkout").click();
+  await expect(page.getByText("Scan the first item")).toBeVisible();
 });
 
 test("a scan adds its item wherever the cashier last tapped; an unknown code says so", async () => {
@@ -123,13 +221,15 @@ test("a scan adds its item wherever the cashier last tapped; an unknown code say
   await expect(items()).toHaveCount(2);
 });
 
-test("the keypad types a quantity and a weight; food says when it is cooked", async () => {
+test("the keypad types a quantity and a weight, and shows what the weight costs", async () => {
   await page.getByRole("button", { name: /^Type the quantity of Goya/ }).click();
   await expect(pad("Point")).toBeDisabled();
-  await expect(pad("Cash")).toBeDisabled();
+  await expect(tender()).toBeDisabled();
   await press("12");
   await pad("Done").click();
   await expect(page.getByRole("button", { name: /^Type the quantity of Goya.*, 12$/ })).toBeVisible();
+  // The last one goes with a bin in the minus's place.
+  await page.getByRole("button", { name: "One less Peace Chin Chin" }).click();
   await page.getByRole("button", { name: "Remove Peace Chin Chin" }).click();
   await expect(items()).toHaveCount(1);
 
@@ -143,6 +243,7 @@ test("the keypad types a quantity and a weight; food says when it is cooked", as
   await expect(pad("Done")).toBeDisabled();
   for (let n = 0; n < 3; n += 1) await pad("Delete the last digit").click();
   await press("1.35");
+  await expect(pay().getByRole("status")).toHaveText("Price $12.14");
   await pad("Done").click();
   await expect(items().first()).toContainText("$12.14");
   await page.getByRole("button", { name: "Weight of Goat Meat, 1.35 lb" }).click();
@@ -156,13 +257,13 @@ test("the keypad types a quantity and a weight; food says when it is cooked", as
     .getByRole("button", { name: /Bottled Water/ })
     .first()
     .click();
-  // Nothing is paid on the total of a moment ago: the buttons wait for this cart's own.
-  await expect(pad("Cash")).toBeDisabled();
-  await expect(items().first()).toContainText("Goes to the kitchen when paid");
-  await expect(pad("Cash")).toBeEnabled();
+  // Nothing is paid on the total of a moment ago: the button waits for this cart's own.
+  await expect(tender()).toBeDisabled();
+  await expect(items().first()).toContainText("Bottled Water");
+  await expect(tender()).toBeEnabled();
   const cents = (text: string | null) => Math.round(Number(/\$([\d,.]+)\s*$/.exec(text!)![1]!.replace(/,/g, "")) * 100);
   let sum = 0;
-  for (const price of await items().locator('[class*="price"]').allTextContents()) sum += cents(price);
+  for (const price of await items().locator('[class*="price"] > :first-child').allTextContents()) sum += cents(price);
   expect(cents(await pay().locator("dd").first().textContent())).toBe(sum);
   await shot("checkout-items");
   await axe();
@@ -187,23 +288,22 @@ test("one cart on both sides; another customer's sale waits", async () => {
   await expect(page.getByRole("button", { name: /^Sale 2/ })).toContainText("On hold");
 });
 
-test("cash shows the change as it is typed, and Cash saves the sale with its payment", async () => {
-  await expect(pad("Exact")).toBeEnabled();
+test("cash shows the change as it is tapped, and Accept saves the sale with its payment", async () => {
+  await expect(tender()).toBeEnabled();
   const total = Math.round(Number((await pay().locator("dd").last().textContent())!.replace(/[$,]/g, "")) * 100);
-  const size = await pad("7").boundingBox();
-  await press("1");
-  await expect(pay().getByRole("status")).toContainText("Still to pay");
-  await expect(pad("Cash")).toBeDisabled();
-  // The largest note it offers, whatever the prices of the day make the total.
-  const note = page.getByRole("group", { name: "Cash received" }).getByRole("button", { name: /^\$/ }).last();
-  const given = Number((await note.textContent())!.replace(/[$,]/g, "")) * 100;
-  expect(given).toBeGreaterThan(total);
-  await note.click();
-  await expect(pay().getByRole("status")).toContainText(`Change $${((given - total) / 100).toFixed(2)}`);
-  expect(await pad("7").boundingBox()).toEqual(size);
+  await tender().click();
+  // Enough $100 notes for it, whatever the prices of the day make the total.
+  const notes = Math.floor(total / 10000) + 1;
+  const given = notes * 10000;
+  for (let n = 0; n < notes; n += 1) {
+    await money()
+      .getByRole("button", { name: /^\$100\b/ })
+      .click();
+  }
+  await expect(money()).toContainText(`Change due$${((given - total) / 100).toFixed(2)}`);
   await shot("checkout-cash");
   expect(await orders()).toHaveLength(0);
-  await pad("Cash").click();
+  await accept().click();
 
   const change = page.getByRole("region", { name: "Change" });
   await expect(change).toContainText(`$${((given - total) / 100).toFixed(2)}`);
@@ -223,14 +323,15 @@ test("cash shows the change as it is typed, and Cash saves the sale with its pay
   await expect(items()).toHaveCount(1);
   await expect(page.getByRole("button", { name: /^Sale 2/ })).toContainText("On hold");
   await page.getByRole("button", { name: "Clear sale 1" }).click();
-  await page.getByRole("dialog", { name: "Clear this order?" }).getByRole("button", { name: "Clear order" }).click();
+  await page.getByRole("dialog", { name: "Clear this sale?" }).getByRole("button", { name: "Clear sale" }).click();
   await page.getByRole("button", { name: /^Sale 2/ }).click();
   await expect(items().first()).toContainText("Peace Chin Chin");
 });
 
 test("a lost answer never charges twice: the same sale is confirmed on the second tap", async () => {
   // The server saves the sale, but its answer never arrives.
-  await expect(pad("Exact")).toBeEnabled();
+  await tender().click();
+  await pad("Exact").click();
   let lost = false;
   await page.route("**/*", async (route) => {
     if (lost || route.request().method() !== "POST" || !(route.request().postData() ?? "").includes('"cash"')) {
@@ -240,13 +341,13 @@ test("a lost answer never charges twice: the same sale is confirmed on the secon
     await route.fetch();
     await route.abort();
   });
-  await pad("Cash").click();
-  await expect(pay().getByRole("status")).toContainText("it is never saved twice");
+  await accept().click();
+  await expect(money()).toContainText("it is never saved twice");
   await page.unrouteAll({ behavior: "wait" });
   expect(lost).toBe(true);
   expect(await orders()).toHaveLength(2);
-  await expect(items()).toHaveCount(1);
-  await pad("Cash").click();
+  // The window keeps what was typed.
+  await accept().click();
   await expect(page.getByRole("region", { name: "Change" })).toContainText("$0.00");
   const all = await orders();
   expect(all).toHaveLength(2);
@@ -276,32 +377,29 @@ test("a customer is added to the sale, and every till size keeps its buttons on 
   ] as const) {
     await page.setViewportSize({ width, height });
     await shot(`checkout-${width}`);
-    // Nothing is wider than the screen; on a till, Cash is always in view.
+    // Nothing is wider than the screen; on a till, Tender is always in view.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    if (width >= 1024) await expect(pad("Cash")).toBeInViewport({ ratio: 1 });
+    if (width >= 1024) await expect(tender()).toBeInViewport({ ratio: 1 });
   }
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.getByRole("button", { name: "Clear sale 1" }).click();
-  await page.getByRole("dialog", { name: "Clear this order?" }).getByRole("button", { name: "Clear order" }).click();
+  await page.getByRole("dialog", { name: "Clear this sale?" }).getByRole("button", { name: "Clear sale" }).click();
   await expect(page.getByRole("button", { name: "Customer", exact: true })).toBeVisible();
 });
 
-test("a card sale is recorded once the machine approved it", async () => {
+test("a card pays the whole sale in two taps", async () => {
   await scan(PLANTAIN);
-  await expect(pad("Exact")).toBeEnabled();
-  await pad("Card").click();
-  const ask = page.getByRole("dialog", { name: /^Charge \$[\d.]+ on the card machine$/ });
-  await ask.getByRole("button", { name: "Go back" }).click();
-  expect(await orders()).toHaveLength(2);
-  await pad("Card").click();
-  await ask.getByRole("button", { name: "Card approved" }).click();
-  await expect(page.getByRole("region", { name: "Paid", exact: true })).toContainText("Paid by card");
+  await tender().click();
+  await money().getByRole("button", { name: "Card", exact: true }).click();
+  await expect(money()).toContainText("Charge the card on the machine first.");
+  await accept().click();
+  await expect(page.getByRole("region", { name: "Paid", exact: true })).toContainText("Card $");
   const all = await orders();
   expect(all[2]).toMatchObject({ payment_status: "paid", payments: [`card_present:${all[2].total}:-`] });
   await page.getByRole("button", { name: "Next customer" }).click();
 });
 
-test("an earlier unpaid order is found in Orders and paid on the same keypad", async () => {
+test("an earlier unpaid order is found in Orders and paid in the same window", async () => {
   await side("Order").click();
   await page.getByRole("radio", { name: "Kitchen" }).click();
   await page
@@ -321,12 +419,11 @@ test("an earlier unpaid order is found in Orders and paid on the same keypad", a
     .getByRole("button", { name: new RegExp(`^${waiting.number}\\b`) })
     .click();
   await page.getByRole("button", { name: /^Take payment/ }).click();
-  await expect(page.getByRole("heading", { name: `Order ${waiting.number} · Efua` })).toBeVisible();
+  await expect(money()).toContainText(`Order ${waiting.number} · Efua`);
   await shot("checkout-earlier-order");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
   await axe();
-  await press("20");
-  await pad("Cash").click();
+  await money().getByRole("button", { name: "$20", exact: true }).click();
+  await accept().click();
   await expect(page.getByRole("region", { name: "Change" })).toContainText(
     `$${((2000 - waiting.total) / 100).toFixed(2)}`,
   );
@@ -334,4 +431,32 @@ test("an earlier unpaid order is found in Orders and paid on the same keypad", a
     payment_status: "paid",
     payments: [`cash:${waiting.total}:${2000 - waiting.total}`],
   });
+});
+
+test("the till opens on the side set in Admin; a switch lasts for that sign-in", async () => {
+  // Admin → Devices sets it (admin-devices.spec); here the till obeys it.
+  await side("Order").click();
+  await page.reload();
+  await expect(side("Order")).toBeChecked();
+  await sql("update public.devices set opens_on = 'checkout' where name = $1", [`Till ${stamp}`]);
+  await page.reload();
+  await expect(side("Checkout")).toBeChecked();
+
+  // The cashier's own switch is kept through a reload, and ends with the sign-in.
+  await expect(async () => {
+    await side("Order").click({ timeout: 2_000 });
+    await expect(side("Order")).toBeChecked({ timeout: 2_000 });
+  }).toPass();
+  await page.reload();
+  await expect(side("Order")).toBeChecked();
+  await expect(async () => {
+    await page.getByRole("button", { name: /^Ama Unified/ }).click({ timeout: 2_000 });
+    await page.getByRole("menuitem", { name: "Sign out" }).click({ timeout: 2_000 });
+  }).toPass();
+  await expect(page).toHaveURL(/\/sign-in/);
+  await signInStaff(page, "pos", "unified");
+  await expect(page).not.toHaveURL(/\/sign-in/);
+  await page.goto(`${origin("pos")}/`);
+  await expect(side("Checkout")).toBeChecked();
+  await expect(page.getByText("Scan the first item")).toBeVisible();
 });

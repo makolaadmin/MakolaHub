@@ -1,11 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { WorkspaceKey } from "@makola/config";
 import { makolaErrorCode } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { stripeConfig } from "@/lib/payments/stripe";
 import { ADMIN_DIVISION_KEYS } from "./division-server";
+import { ImageRejected, processPayCode } from "./image";
 import type { DeliveryPayload, OrderingInput, TimeRange } from "./outlet-settings";
+import { adminColor, type AdminColor } from "./color";
 
 /**
  * Admin → Opening hours and Ordering (M3.1, ADR-066). The database checks every
@@ -40,8 +43,12 @@ function friendly(message: string): SettingsActionResult {
   }
 }
 
-async function rpc(fn: string, args: Record<string, unknown>): Promise<SettingsActionResult> {
-  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
+async function rpc(
+  fn: string,
+  args: Record<string, unknown>,
+  key: WorkspaceKey | readonly WorkspaceKey[] = ADMIN_DIVISION_KEYS,
+): Promise<SettingsActionResult> {
+  const { context } = await requireWorkspace(key);
   const { error } = await context.client.rpc(fn as never, args as never);
   revalidatePath("/admin", "layout");
   return error ? friendly(error.message) : { ok: true };
@@ -130,16 +137,60 @@ export async function saveCardPayments(outletId: string, enabled: boolean, minut
   });
 }
 
+/** EBT SNAP at the till (ADR-109, Store only). The database refuses it while no grocery is marked. */
+export async function saveEbtSnap(outletId: string, enabled: boolean) {
+  if (!isId(outletId)) return { ok: false, error: "Check the details." };
+  return rpc("save_ebt_snap", { p_division_location_id: outletId, p_enabled: enabled === true });
+}
+
+/** Marks every tax-free grocery as one EBT SNAP may pay for; each product's own switch changes it. */
+export async function markSnapGroceries(outletId: string) {
+  if (!isId(outletId)) return { ok: false, error: "Check the details." };
+  return rpc("mark_snap_groceries", { p_division_location_id: outletId });
+}
+
 /** Auto-accept (0049): new online or till orders skip Pending and go straight to Accepted. */
 export async function saveAutoAccept(outletId: string, online: boolean, pos: boolean) {
   if (!isId(outletId)) return { ok: false, error: "Check the details." };
   return rpc("save_auto_accept", { p_division_location_id: outletId, p_online: online === true, p_pos: pos === true });
 }
 
-/** "Only registered tills can sell" (R-46): a location setting, shared with the Store. */
+/**
+ * Automatic status (ADR-103, Kitchen only): orders are accepted at once, move to Preparing
+ * 5 minutes later and to Ready 30 minutes before pickup. The database refuses it elsewhere.
+ */
+export async function saveAutoProgress(outletId: string, enabled: boolean) {
+  if (!isId(outletId)) return { ok: false, error: "Check the details." };
+  return rpc("save_auto_progress", { p_division_location_id: outletId, p_enabled: enabled === true });
+}
+
+/** "Only registered tills can sell" (R-46): a location setting, so it is in Admin → Settings (ADR-107). */
 export async function saveTillRegistration(locationId: string, required: boolean) {
   if (!isId(locationId)) return { ok: false, error: "Check the details." };
-  return rpc("save_till_registration", { p_location_id: locationId, p_required: required === true });
+  return rpc("save_till_registration", { p_location_id: locationId, p_required: required === true }, "admin.platform");
+}
+
+/** The color of Admin for all staff (ADR-118): the admin only. */
+export async function saveAdminColor(color: AdminColor) {
+  return rpc("save_admin_color", { p_color: adminColor(color) }, "admin.platform");
+}
+
+/** The Zelle code on the customer's screen (ADR-111): the admin only. No picture takes it away. */
+export async function saveZelleCode(locationId: string, form: FormData | null): Promise<SettingsActionResult> {
+  await requireWorkspace("admin.platform");
+  if (!isId(locationId)) return { ok: false, error: "Check the details." };
+  let image: string | undefined;
+  if (form) {
+    const file = form.get("code");
+    if (!(file instanceof File)) return { ok: false, error: "Choose a picture of the code." };
+    try {
+      image = (await processPayCode(file)).toString("base64");
+    } catch (error) {
+      if (error instanceof ImageRejected) return { ok: false, error: error.message };
+      throw error;
+    }
+  }
+  return rpc("save_pay_code", { p_location_id: locationId, p_app: "Zelle", p_image: image }, "admin.platform");
 }
 
 /** Delivery fees by distance (ADR-070). Saving them never turns delivery on. */

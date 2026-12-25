@@ -1,5 +1,5 @@
 import { useId, type ReactNode, type TableHTMLAttributes } from "react";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus, Trash2 } from "lucide-react";
 import { formatCents, toCents } from "@makola/domain";
 import { cx } from "../lib/cx";
 import styles from "./Display.module.css";
@@ -114,7 +114,11 @@ export interface QuantityStepperProps {
   max?: number;
   /** Names the group, e.g. "Quantity of Jollof Rice". */
   label?: string;
-  size?: "sm" | "lg";
+  size?: "sm" | "md" | "lg";
+  /** At the smallest quantity the − becomes a bin that takes the item out. */
+  onRemove?: () => void;
+  /** Names the bin, e.g. "Remove Jollof Rice". */
+  removeLabel?: string;
   className?: string;
 }
 
@@ -126,18 +130,25 @@ export function QuantityStepper({
   max = 99,
   label = "Quantity",
   size = "sm",
+  onRemove,
+  removeLabel = "Remove",
   className,
 }: QuantityStepperProps) {
+  const removes = onRemove !== undefined && value <= min;
   return (
-    <div role="group" aria-label={label} className={cx(styles.stepper, size === "lg" && styles.stepperLg, className)}>
+    <div
+      role="group"
+      aria-label={label}
+      className={cx(styles.stepper, size === "md" && styles.stepperMd, size === "lg" && styles.stepperLg, className)}
+    >
       <button
         type="button"
         className={styles.stepButton}
-        aria-label="Decrease"
-        disabled={value <= min}
-        onClick={() => onChange(Math.max(min, value - 1))}
+        aria-label={removes ? removeLabel : "Decrease"}
+        disabled={value <= min && !removes}
+        onClick={() => (removes ? onRemove() : onChange(Math.max(min, value - 1)))}
       >
-        <Minus aria-hidden="true" />
+        {removes ? <Trash2 aria-hidden="true" /> : <Minus aria-hidden="true" />}
       </button>
       <output aria-live="polite" className={styles.count}>
         {value}

@@ -1,0 +1,291 @@
+/* Finance (ADR-113): the products list's frame; only headings are bold. */
+/* The page's own column, spaced as the products page spaces its header, cards and list. */
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.quiet button,
+.quiet label,
+.quiet .badge {
+  font-weight: 500;
+}
+.badge {
+  white-space: nowrap;
+}
+
+.list div[role="search"] {
+  flex-wrap: wrap;
+}
+.body[aria-busy="true"] {
+  opacity: 0.6;
+  transition: opacity 0.15s 0.1s;
+}
+.scroll {
+  overflow-x: auto;
+}
+.rows td {
+  height: 52px;
+}
+.rows tbody tr {
+  cursor: pointer;
+}
+.rowLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--a-text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rowLink:hover {
+  color: var(--a-primary-hover);
+}
+.rowLink:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.short {
+  color: var(--a-danger);
+}
+.voided td {
+  color: var(--a-faint);
+}
+.voided .struck {
+  text-decoration: line-through;
+}
+.colDay {
+  width: 132px;
+}
+.colMethod {
+  width: 140px;
+}
+.colMoney {
+  width: 128px;
+}
+.colReference {
+  width: 160px;
+}
+.colOrder {
+  width: 96px;
+}
+.colBy {
+  width: 140px;
+}
+.colState {
+  width: 150px;
+}
+.colDivision {
+  width: 150px;
+}
+.colType {
+  width: 96px;
+}
+.num0 {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The ledger's rows are not opened: only the order links. */
+.ledger tbody tr {
+  cursor: default;
+}
+.dateFilter {
+  flex: none;
+}
+/* The Transactions bar: one row (owner request, 2026-12-24), a small search first and the
+   selects as wide as their words; it wraps only when Custom's dates need the room. */
+.list form.oneRow {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+label.search {
+  flex: 0 1 200px;
+  width: auto;
+  min-width: 160px;
+  margin-left: 0;
+}
+.oneRow .search input {
+  height: 38px;
+}
+form.oneRow select {
+  min-width: 0;
+}
+/* Phones: the search on its own line, the filters two to a row, as Assets lays them out.
+   Admin's phone rule would squeeze all five into one row. */
+@media (max-width: 767px) {
+  .list form.oneRow > span,
+  .list form.oneRow > .dateFilter,
+  .list form.oneRow > button {
+    flex: 1 1 calc(50% - 5px);
+    min-width: 0;
+  }
+  .list form.oneRow > span select {
+    width: 100%;
+  }
+}
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orderLink {
+  color: var(--a-text);
+  text-decoration: underline;
+  text-decoration-color: var(--a-border);
+  text-underline-offset: 3px;
+}
+.orderLink:hover {
+  color: var(--a-primary-hover);
+}
+@media (max-width: 900px) {
+  .wide {
+    display: none;
+  }
+}
+/* Phones keep what fits beside the amount (owner request, 2026-12-24): Transactions drops
+   Type (a refund is red, with a minus) and the reference; Refunds keeps Date, Order, Amount
+   and State; Payouts keeps the day and the money. Days lose their year. Refunds and deposits still open with everything. */
+@media (max-width: 640px) {
+  .narrow {
+    display: none;
+  }
+  .rows col {
+    width: auto;
+  }
+}
+/* The page's red button stays beside the title on phones, as on Assets. Weightier than
+   admin's `.headActions` phone rule (css-order.test.ts). */
+@media (max-width: 767px) {
+  .headActions.headActions {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+}
+
+/* Panels */
+.fields {
+  display: grid;
+  gap: 16px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.line {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--a-muted);
+  font-variant-numeric: tabular-nums;
+}
+.line[data-tone="bad"] {
+  color: var(--a-danger);
+}
+.facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 16px;
+  margin: 0;
+}
+.facts dt {
+  color: var(--a-muted);
+}
+.facts dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Overview (ADR-117): the chart beside the month by way of paying, then the latest deposits. */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 16px;
+  align-items: start;
+}
+.card {
+  padding: 16px 16px 12px;
+}
+.cardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cardTitle {
+  margin: 0 0 8px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+.mini td,
+.mini th {
+  padding-inline: 8px;
+}
+.mini td {
+  height: 44px;
+}
+@media (max-width: 1100px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Finance's own code (ADR-121): one small card in the canvas, the code, one red button. */
+.gate {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  width: 100%;
+  max-width: 400px;
+  margin: 24px auto 0;
+  padding: 28px 24px 24px;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+  text-align: center;
+}
+.gateIcon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--a-chip);
+  color: var(--a-text);
+}
+.gateIcon svg {
+  width: 20px;
+  height: 20px;
+}
+.gate h2 {
+  margin: 0;
+  font: 700 18px/24px var(--ui-font);
+}
+.gate p {
+  margin: -8px 0 0;
+  color: var(--a-muted);
+}
+.gateForm {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+}
+.gateForm input {
+  text-align: center;
+  font-size: 20px;
+}
+.gateForm input:not(:placeholder-shown) {
+  letter-spacing: 0.2em;
+}

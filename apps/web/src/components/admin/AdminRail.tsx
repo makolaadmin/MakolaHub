@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
-import { ChevronDown, ExternalLink, LogOut, Menu as MenuIcon } from "lucide-react";
-import { useHoldPageScroll } from "@makola/ui";
+import { ChevronDown, LogOut, Menu as MenuIcon } from "lucide-react";
+import { useHoldPageScroll, Reveal } from "@makola/ui";
 import { signOutStaff } from "@/lib/auth/staff-actions";
+import { AskButton } from "@/components/ask/AskButton";
 import type { DivisionCode } from "@makola/config";
 import { visibleSections, type DivisionPermissions, type ResolvedModule } from "./admin-nav";
 import { useCurrentDivision, useRememberDivision } from "./current-division";
-import { DIVISION_WORDS } from "@/lib/admin/division";
 import styles from "./admin.module.css";
 
 /**
@@ -46,7 +46,7 @@ function isCurrent(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** The most specific module the page sits under: /stock/history marks Stock history, not Stock levels too. */
+/** The most specific module the page sits under: /suppliers/new-one marks Suppliers, not the page above it too. */
 function currentHref(pathname: string, sections: readonly { modules: readonly ResolvedModule[] }[]): string | null {
   let best = { page: "", href: null as string | null };
   for (const section of sections) {
@@ -87,13 +87,11 @@ function ModuleItem({ module: m, current }: { module: ResolvedModule; current: s
 }
 
 export function AdminRail({
-  storefronts,
   allowed,
   divisions,
   remembered,
   permissions,
 }: {
-  storefronts: Record<DivisionCode, string>;
   allowed: readonly string[];
   /** The divisions the caller manages. */
   divisions: readonly DivisionCode[];
@@ -148,40 +146,27 @@ export function AdminRail({
                   <span className={styles.railLabel}>{label}</span>
                   <ChevronDown className={styles.chevron} aria-hidden="true" />
                 </button>
-                {expanded ? (
+                <Reveal open={expanded}>
                   <ul className={styles.railNested}>
                     {section.modules.map((m) => (
                       <ModuleItem key={m.label} module={m} current={current} />
                     ))}
                   </ul>
-                ) : null}
+                </Reveal>
               </li>
             );
           })}
         </ul>
         <div className={styles.railFoot}>
-          {(divisions.length ? divisions : (["kitchen"] as const)).map((d) => {
-            const label = divisions.length > 1 ? `View ${DIVISION_WORDS[d].name} site` : "View storefront";
-            return (
-              <a
-                key={d}
-                className={styles.railItem}
-                href={storefronts[d]}
-                target="_blank"
-                rel="noreferrer"
-                title={label}
-              >
-                <ExternalLink aria-hidden="true" />
-                <span className={styles.railLabel}>{label}</span>
-              </a>
-            );
-          })}
-          <form action={signOutStaff}>
-            <button type="submit" className={styles.railItem} title="Sign out">
-              <LogOut aria-hidden="true" />
-              <span className={styles.railLabel}>Sign out</span>
-            </button>
-          </form>
+          <div className={styles.railFootRow}>
+            <form action={signOutStaff}>
+              <button type="submit" className={styles.railItem} title="Sign out">
+                <LogOut aria-hidden="true" />
+                <span className={styles.railLabel}>Sign out</span>
+              </button>
+            </form>
+            <AskButton />
+          </div>
         </div>
       </nav>
     </>

@@ -8,9 +8,9 @@ Print this page. Tick each box. Do not go to the next block until every box abov
 
 - [ ] Every gate in LAUNCH_READINESS §1 is green, except the two real orders below.
 - [ ] Production menu complete: dishes, sizes, options, prices, photos, categories.
-- [ ] **Store:** grocery catalogue complete: fixed packs with prices, photos, categories and stock counts; loose weighed items are not sold online.
-- [ ] Admin → Location → Business → Sales tax (signed in as the admin): prepared food shows 8.25%, Confirmed. **Store:** every grocery rate shows Confirmed too.
-- [ ] Admin → Location → Business: opening hours, special days, contact and address are correct.
+- [ ] **Store:** grocery catalogue complete: fixed packs with prices, photos, categories and stock counts (Products → Import takes a spreadsheet, with an optional Brand column), category photos and extra product photos where they help; loose weighed items are not sold online.
+- [ ] Admin → Administration → Settings → Sales tax (signed in as the admin): prepared food shows 8.25%, Confirmed. **Store:** every grocery rate shows Confirmed too, including any category added for soft drinks and candy.
+- [ ] Admin → Administration → Settings: the phone and address are correct, and the customer sites show them. Admin → Location → Opening hours: the week and special days are correct for each division.
 - [ ] Admin → Location → Ordering: prep estimate, last-order cutoff, cancel window, guest checkout, auto-accept, Card payment **off** (unless Stripe is live).
 - [ ] Every staff member has signed in once and changed their password. Every manager and admin has an authenticator app. There are two admin accounts, so one can reset the other's two-step sign-in after a lost phone.
 - [ ] **Store:** opening hours, ordering settings and staff accounts are set for the Store as well.
@@ -26,7 +26,8 @@ Print this page. Tick each box. Do not go to the next block until every box abov
 - [ ] Sign up as a test customer on `kitchen.`; the confirmation email arrives; `store.` shows you signed in; `admin.` and `pos.` still ask for a staff sign-in.
 - [ ] Pair each Kitchen display: Admin → **Devices** → **Add device** → **Kitchen display** → enter the code at `admin.makolamarketplace.com/kds`.
 - [ ] **Store:** pair the Store display the same way; it shows no Kitchen items.
-- [ ] Pair each till: Admin → Location → **Add POS till** → enter the code at `pos.makolamarketplace.com/pair`. Turn on **Registered tills only**.
+- [ ] Pair each till: Admin → **Devices** → **Add device** → **POS till**, choose whether it opens on Order or Checkout → enter the code at `pos.makolamarketplace.com/pair`. Turn on **Registered tills only** (Administration → Settings).
+- [ ] Customer's screen: Administration → Settings → **Zelle code** → upload the shop's code, then scan it with a phone and check the name. On each till open **Customer screen** and move it to the monitor facing the customer (ADMIN_QUICKSTART §5).
 
 ## Prove it works (acceptance)
 

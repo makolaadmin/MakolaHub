@@ -1,18 +1,22 @@
 "use client";
 
-import { Children, useEffect, useId, useRef, useState } from "react";
-import { Check, Minus, Plus, X } from "lucide-react";
-import { useHoldPageScroll } from "@makola/ui";
+import { useEffect, useId, useRef, useState } from "react";
+import { Check, ChevronDown, Minus, Plus, X } from "lucide-react";
+import { flushSync } from "react-dom";
+import { Reveal, useHoldPageScroll } from "@makola/ui";
 import type { CatalogueItem, ModifierGroup } from "@/lib/catalogue/catalogue";
 import { formatCents } from "@/lib/catalogue/paths";
 import { nowCents } from "@/lib/catalogue/pricing";
 import { SHOP_WORDS, variantLabel } from "@/lib/catalogue/shop";
 import { cartRequest } from "@/components/storefront/cart-client";
+import { QuantityInput } from "@/components/storefront/QuantityInput";
 import styles from "./item-dialog.module.css";
 
 interface Props {
   item: CatalogueItem | null;
   groups: ModifierGroup[];
+  /** Goes well with (K3): other one-tap dishes, shown when this one has nothing to choose. */
+  pairs?: readonly CatalogueItem[];
   onClose: () => void;
   onAdded: (added: { quantity: number; cents: number; detail?: string }) => void;
 }
@@ -40,7 +44,7 @@ function dialogSize(item: CatalogueItem, groups: readonly ModifierGroup[]): "com
  * screens; a full-height sheet on phones. The footer (quantity and the Add button
  * with its total) never scrolls away. Keyed by dish, so each one starts fresh.
  */
-export function ItemDialog({ item, groups, onClose, onAdded }: Props) {
+export function ItemDialog({ item, groups, pairs = [], onClose, onAdded }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
   const closingFromProp = useRef(false);
@@ -108,6 +112,7 @@ export function ItemDialog({ item, groups, onClose, onAdded }: Props) {
           key={item.offeringId}
           item={item}
           groups={groups}
+          pairs={pairs}
           titleId={titleId}
           onClose={onClose}
           onAdded={onAdded}
@@ -120,12 +125,14 @@ export function ItemDialog({ item, groups, onClose, onAdded }: Props) {
 function ItemSheet({
   item,
   groups,
+  pairs,
   titleId,
   onClose,
   onAdded,
 }: {
   item: CatalogueItem;
   groups: ModifierGroup[];
+  pairs: readonly CatalogueItem[];
   titleId: string;
   onClose: () => void;
   onAdded: Props["onAdded"];
@@ -149,8 +156,12 @@ function ItemSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nudged, setNudged] = useState<string | null>(null);
+  /** The Goes well with dishes ticked, by offering. */
+  const [ticked, setTicked] = useState<readonly string[]>([]);
+  /** The dish itself is in the order, when a ticked dish could not follow it: a retry adds only those. */
+  const [mainAdded, setMainAdded] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
-  const sections = useRef<Record<string, HTMLFieldSetElement | null>>({});
+  const sections = useRef<Record<string, HTMLElement | null>>({});
 
   const variant = sellable.find((v) => v.variantId === variantId);
   // The chosen size's own photo, else the dish's (0034).
@@ -171,25 +182,63 @@ function ItemSheet({
       ? [variantLabel(item, variantId), variant?.left ? `Only ${variant.left} left` : null].filter(Boolean).join(" · ")
       : "";
   const missing = groups.find((g) => (selected[g.id] ?? []).length < g.minSelect);
+  // Only with nothing to choose (and something to sell): a dish with choices has no empty room.
+  const pairing = sellable.length === 1 && groups.length === 0 ? pairs : [];
+  const pairCents = (pair: CatalogueItem) => nowCents(pair.variants[0]!);
+  const tickedPairs = pairing.filter((p) => ticked.includes(p.offeringId));
+  const total = (mainAdded ? 0 : unitCents * amount) + tickedPairs.reduce((sum, p) => sum + pairCents(p), 0);
 
-  const register = (id: string, node: HTMLFieldSetElement | null) => {
+  // One group is open at a time (owner choice "C", 2026-12-23): the first that still needs a choice.
+  const ids = [...(sellable.length > 1 ? ["variant"] : []), ...groups.map((g) => g.id)];
+  const [open, setOpen] = useState<string | null>(() => missing?.id ?? ids[0] ?? null);
+  const folds = ids.length > 1;
+
+  const register = (id: string, node: HTMLElement | null) => {
     sections.current[id] = node;
   };
 
-  const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const following = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(following.current), []);
 
-  /** Scrolls the sheet (never the page) to a section, and can mark it briefly. */
+  /** Keeps a group in sight while it unfolds: the sheet (never the page) glides along with it. */
+  const follow = (id: string) => {
+    cancelAnimationFrame(following.current);
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let begun = 0;
+    let last = 0;
+    const step = (now: number) => {
+      const section = sections.current[id];
+      const area = scroller.current;
+      if (!section || !area) return;
+      const top = section.offsetTop;
+      const end = top + section.offsetHeight;
+      const from = area.scrollTop;
+      let to = from;
+      if (top < from) to = top;
+      else if (end > from + area.clientHeight) to = Math.min(top, end - area.clientHeight);
+      // The clock starts with the first frame.
+      if (!begun) begun = last = now;
+      // The same share of what is left in the same time, however fast the screen is.
+      const share = still ? 1 : 1 - Math.exp(-Math.max(0, now - last) / 70);
+      last = now;
+      if (to !== from) area.scrollTop = Math.abs(to - from) < 1 ? to : from + (to - from) * share;
+      if (now - begun < 700) following.current = requestAnimationFrame(step);
+    };
+    following.current = requestAnimationFrame(step);
+  };
+
   const reveal = (id: string, mark: boolean) => {
-    const section = sections.current[id];
-    const area = scroller.current;
-    if (!section || !area) return;
-    area.scrollTo({ top: Math.max(0, section.offsetTop - 16), behavior: reduceMotion() ? "auto" : "smooth" });
+    // Its choices must be there before they can be focused.
+    flushSync(() => setOpen(id));
+    follow(id);
     if (mark) {
       setNudged(id);
       window.setTimeout(() => setNudged((current) => (current === id ? null : current)), 900);
-      section.querySelector<HTMLInputElement>("input:not(:disabled)")?.focus({ preventScroll: true });
+      sections.current[id]?.querySelector<HTMLInputElement>("input:not(:disabled)")?.focus({ preventScroll: true });
     }
   };
+
+  const toggle = (id: string) => (open === id ? setOpen(null) : reveal(id, false));
 
   const choose = (group: ModifierGroup, optionId: string) => {
     const now = selected[group.id] ?? [];
@@ -214,22 +263,59 @@ function ItemSheet({
     }
     setBusy(true);
     setError(null);
-    const result = await cartRequest({
-      action: "add",
-      offeringId: item.offeringId,
-      variantId,
-      quantity: amount,
-      modifierIds: chosen,
-    });
+    if (!mainAdded) {
+      const result = await cartRequest({
+        action: "add",
+        offeringId: item.offeringId,
+        variantId,
+        quantity: amount,
+        modifierIds: chosen,
+      });
+      if (!result.ok) {
+        setBusy(false);
+        setError(result.message);
+        return;
+      }
+    }
+    // The ticked dishes follow, one each; the cart queues the requests in order.
+    const added: CatalogueItem[] = [];
+    const failed: { pair: CatalogueItem; message: string }[] = [];
+    for (const pair of tickedPairs) {
+      const result = await cartRequest({
+        action: "add",
+        offeringId: pair.offeringId,
+        variantId: pair.variants[0]!.variantId,
+        quantity: 1,
+        modifierIds: [],
+      });
+      if (result.ok) added.push(pair);
+      else failed.push({ pair, message: result.message });
+    }
     setBusy(false);
-    if (result.ok) {
-      const names = groups
-        .flatMap((g) => g.options)
-        .filter((o) => chosen.includes(o.id))
-        .map((o) => o.name);
-      const detail = [variantLabel(item, variantId), ...names].filter(Boolean).join(" · ");
-      onAdded({ quantity: amount, cents: unitCents * amount, detail: detail || undefined });
-    } else setError(result.message);
+    if (failed.length > 0) {
+      setMainAdded(true);
+      setTicked(failed.map((f) => f.pair.offeringId));
+      setError(
+        `${item.name} is in your order. ${failed.map((f) => f.pair.name).join(", ")} could not be added: ${failed[0]!.message}`,
+      );
+      return;
+    }
+    const names = groups
+      .flatMap((g) => g.options)
+      .filter((o) => chosen.includes(o.id))
+      .map((o) => o.name);
+    const detail = [
+      variantLabel(item, variantId),
+      ...names,
+      added.length > 0 ? `With ${added.map((p) => p.name).join(", ")}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    onAdded({
+      quantity: amount,
+      cents: (mainAdded ? 0 : unitCents * amount) + added.reduce((sum, p) => sum + pairCents(p), 0),
+      detail: detail || undefined,
+    });
   };
 
   return (
@@ -288,14 +374,15 @@ function ItemSheet({
               id="variant"
               register={register}
               legend={words.size}
-              status={variant ? "done" : "required"}
+              chosen={variant ? `${variant.name} ${formatCents(nowCents(variant))}` : "Sold out"}
+              open={!folds || open === "variant"}
+              onToggle={folds ? () => toggle("variant") : null}
+              required
               nudged={nudged === "variant"}
-              layout="cards"
             >
               {sellable.map((v) => (
                 <Choice
                   key={v.variantId}
-                  layout="cards"
                   type="radio"
                   name="variant"
                   label={v.name}
@@ -313,40 +400,83 @@ function ItemSheet({
             </Section>
           ) : null}
 
+          {pairing.length > 0 ? (
+            <section className={styles.pairs} aria-labelledby={`${titleId}-pairs`}>
+              <h3 id={`${titleId}-pairs`} className={styles.pairsTitle}>
+                Goes well with <span>added with this dish</span>
+              </h3>
+              <ul className={styles.pairList}>
+                {pairing.map((pair) => {
+                  const on = ticked.includes(pair.offeringId);
+                  return (
+                    <li key={pair.offeringId}>
+                      <button
+                        type="button"
+                        className={styles.pair}
+                        aria-pressed={on}
+                        onClick={() =>
+                          setTicked(on ? ticked.filter((id) => id !== pair.offeringId) : [...ticked, pair.offeringId])
+                        }
+                      >
+                        <span className={styles.pairPhoto} aria-hidden="true">
+                          {pair.imageUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={pair.imageUrl} alt="" width={92} height={92} loading="lazy" />
+                          ) : (
+                            pair.name.charAt(0)
+                          )}
+                        </span>
+                        <span className={styles.pairName}>
+                          {pair.name}
+                          <small>{formatCents(pairCents(pair))}</small>
+                        </span>
+                        <span className={styles.pairMark} aria-hidden="true">
+                          {on ? <Check /> : <Plus />}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+
           {groups.map((group) => {
-            const count = (selected[group.id] ?? []).length;
+            const picked = group.options.filter((o) => (selected[group.id] ?? []).includes(o.id));
+            const count = picked.length;
+            const extra = picked.reduce((sum, o) => sum + o.priceDeltaCents, 0);
             const required = group.minSelect > 0;
             const full = group.maxSelect > 1 && count >= group.maxSelect;
-            const hint =
-              group.maxSelect === 1
-                ? null
-                : count > 0
-                  ? `${count} of ${group.maxSelect}`
-                  : required
+            const chosenText =
+              count > 0
+                ? [picked.map((o) => o.name).join(", "), extra > 0 ? `+${formatCents(extra)}` : null]
+                    .filter(Boolean)
+                    .join(" ")
+                : group.maxSelect > 1
+                  ? required
                     ? `Choose ${group.minSelect} to ${group.maxSelect}`
-                    : `Up to ${group.maxSelect}`;
-            // A short single choice reads best as cards side by side; longer lists stay rows.
-            const layout: Layout =
-              group.maxSelect === 1 && group.options.length <= 4 && group.options.every((o) => o.name.length <= 18)
-                ? "cards"
-                : "list";
+                    : `Up to ${group.maxSelect}`
+                  : required
+                    ? "Choose one"
+                    : "None";
             return (
               <Section
                 key={group.id}
                 id={group.id}
                 register={register}
                 legend={group.name}
-                hint={hint}
-                status={required ? (count >= group.minSelect ? "done" : "required") : "optional"}
+                chosen={chosenText}
+                required={required}
+                several={group.maxSelect > 1}
+                open={!folds || open === group.id}
+                onToggle={folds ? () => toggle(group.id) : null}
                 nudged={nudged === group.id}
-                layout={layout}
               >
                 {group.options.map((o) => {
                   const checked = (selected[group.id] ?? []).includes(o.id);
                   return (
                     <Choice
                       key={o.id}
-                      layout={layout}
                       type={group.maxSelect === 1 ? "radio" : "checkbox"}
                       name={group.id}
                       label={o.name}
@@ -360,6 +490,11 @@ function ItemSheet({
                       checked={checked}
                       disabled={!o.isAvailable || (full && !checked)}
                       onChange={() => choose(group, o.id)}
+                      onClear={
+                        group.maxSelect === 1 && !required
+                          ? () => setSelected({ ...selected, [group.id]: [] })
+                          : undefined
+                      }
                     />
                   );
                 })}
@@ -380,17 +515,42 @@ function ItemSheet({
                 <button
                   type="button"
                   aria-label="Decrease quantity"
-                  disabled={amount <= 1}
-                  onClick={() => setQuantity(Math.max(1, amount - 1))}
+                  disabled={mainAdded || amount <= 1}
+                  onClick={() => {
+                    setQuantity(Math.max(1, amount - 1));
+                    setError(null);
+                  }}
                 >
                   <Minus aria-hidden="true" />
                 </button>
-                <output aria-live="polite">{amount}</output>
+                {/* Typed in up to the most (20, or what is left); more says why. */}
+                <QuantityInput
+                  value={amount}
+                  min={1}
+                  max={most}
+                  label={`Quantity of ${item.name}`}
+                  disabled={mainAdded}
+                  className={styles.count}
+                  announce={String(amount)}
+                  onCommit={(next, capped) => {
+                    setQuantity(next);
+                    setError(
+                      capped
+                        ? most < MAX_QUANTITY
+                          ? `Only ${most} left.`
+                          : `You can add up to ${MAX_QUANTITY} at a time.`
+                        : null,
+                    );
+                  }}
+                />
                 <button
                   type="button"
                   aria-label="Increase quantity"
-                  disabled={amount >= most}
-                  onClick={() => setQuantity(Math.min(most, amount + 1))}
+                  disabled={mainAdded || amount >= most}
+                  onClick={() => {
+                    setQuantity(Math.min(most, amount + 1));
+                    setError(null);
+                  }}
                 >
                   <Plus aria-hidden="true" />
                 </button>
@@ -407,7 +567,7 @@ function ItemSheet({
                 ) : (
                   <>
                     <span>{busy ? "Adding…" : words.add}</span>
-                    <span className={styles.addTotal}>{formatCents(unitCents * amount)}</span>
+                    <span className={styles.addTotal}>{formatCents(total)}</span>
                   </>
                 )}
               </button>
@@ -419,66 +579,86 @@ function ItemSheet({
   );
 }
 
-type Layout = "cards" | "list";
-
-/* A choice group (owner request, 2026-12-21: clean, simple and powerful): the name, a
-   quiet state on the right (Required until chosen, then a green tick; Optional), a
-   count only where several may be chosen, then cards or rows. */
+/* A choice group (owner choice "C", 2026-12-23): one line with its name, a red asterisk when a
+   choice is needed, and what is chosen; pressing it opens its choices and folds the others. A
+   dish with a single group has nothing to fold. */
 function Section({
   id,
   register,
   legend,
-  hint,
-  status,
+  chosen,
+  required,
+  several = false,
   nudged,
-  layout,
+  open,
+  onToggle,
   children,
 }: {
   id: string;
-  register: (id: string, node: HTMLFieldSetElement | null) => void;
+  register: (id: string, node: HTMLElement | null) => void;
   legend: string;
-  hint?: string | null;
-  status: "required" | "done" | "optional";
+  /** What is chosen, or what to do when nothing is. */
+  chosen: string;
+  required: boolean;
+  /** Several may be chosen: checkboxes, not radios. */
+  several?: boolean;
   nudged: boolean;
-  layout: Layout;
+  open: boolean;
+  /** Null when it is the only group, which stays open. */
+  onToggle: (() => void) | null;
   children: React.ReactNode;
 }) {
+  const nameId = useId();
+  const choicesId = useId();
+  const name = (
+    <span id={nameId} className={styles.legendName}>
+      {legend}
+      {required ? (
+        <>
+          <span className={styles.asterisk} aria-hidden="true">
+            *
+          </span>
+          <span className="sr-only"> (required)</span>
+        </>
+      ) : null}
+    </span>
+  );
   return (
-    <fieldset
+    <section
       className={styles.section}
       data-nudged={nudged ? "" : undefined}
       ref={(node) => {
         register(id, node);
       }}
     >
-      <legend className={styles.legend}>
-        <span className={styles.legendName}>{legend}</span>
-        <span className={styles.status} data-status={status}>
-          {hint ? <span className={styles.legendHint}>{hint}</span> : null}
-          {status === "done" ? (
-            <>
-              <Check aria-hidden="true" />
-              <span className="sr-only">Done</span>
-            </>
-          ) : status === "required" ? (
-            "Required"
-          ) : hint ? null : (
-            "Optional"
-          )}
-        </span>
-      </legend>
-      <div
-        className={layout === "cards" ? styles.cards : styles.choices}
-        data-count={layout === "cards" ? Math.min(Children.count(children), 4) : undefined}
-      >
-        {children}
-      </div>
-    </fieldset>
+      {onToggle ? (
+        <button
+          type="button"
+          className={styles.legend}
+          aria-expanded={open}
+          aria-controls={choicesId}
+          onClick={onToggle}
+        >
+          {name}
+          <span className={styles.chosen}>{chosen}</span>
+          <ChevronDown aria-hidden="true" />
+        </button>
+      ) : (
+        <div className={styles.legend}>
+          {name}
+          {several ? <span className={styles.chosen}>{chosen}</span> : null}
+        </div>
+      )}
+      <Reveal open={open}>
+        <div id={choicesId} role={several ? "group" : "radiogroup"} aria-labelledby={nameId} className={styles.choices}>
+          {children}
+        </div>
+      </Reveal>
+    </section>
   );
 }
 
 function Choice({
-  layout,
   type,
   name,
   label,
@@ -487,37 +667,33 @@ function Choice({
   checked,
   disabled,
   onChange,
+  onClear,
 }: {
-  layout: Layout;
   type: "radio" | "checkbox";
   name: string;
   label: string;
   aside: string | null;
-  /** A second quiet line on a card: "Only 3 left". */
+  /** What is left, when it runs low: "Only 3 left". */
   note?: string | null;
   checked: boolean;
   disabled?: boolean;
   onChange: () => void;
+  /** An optional single choice: pressing the chosen one again takes it off. */
+  onClear?: () => void;
 }) {
-  const input = <input type={type} name={name} checked={checked} disabled={disabled} onChange={onChange} />;
-  if (layout === "cards") {
-    return (
-      <label className={styles.card}>
-        {input}
-        <span className={styles.cardName}>{label}</span>
-        {aside ? <span className={styles.cardAside}>{aside}</span> : null}
-        {note ? <span className={styles.cardNote}>{note}</span> : null}
-      </label>
-    );
-  }
   return (
-    <label className={styles.choice} data-type={type}>
-      {input}
+    <label className={styles.choice}>
+      <input
+        type={type}
+        name={name}
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+        onClick={checked ? onClear : undefined}
+      />
       <span className={styles.choiceLabel}>{label}</span>
+      {note ? <span className={styles.choiceNote}>{note}</span> : null}
       {aside ? <span className={styles.choiceAside}>{aside}</span> : null}
-      <span className={styles.mark} aria-hidden="true">
-        <Check />
-      </span>
     </label>
   );
 }

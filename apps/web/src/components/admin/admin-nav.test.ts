@@ -60,17 +60,11 @@ describe("Admin sidebar, grouped by job, the same for both divisions (ADR-060, A
     const flat = (rows: ReturnType<typeof labels>) => rows.flatMap(([, m]) => m);
     expect(flat(kitchen)).toEqual(expect.arrayContaining(["Promotions", "Rewards"]));
     expect(flat(store)).toEqual(
-      expect.arrayContaining(["Orders", "Business", "Ordering", "Promotions", "Rewards (soon)"]),
+      expect.arrayContaining(["Orders", "Opening hours", "Ordering", "Promotions", "Rewards (soon)"]),
     );
-    // M3.7, M5.1: simple stock for both; suppliers, purchase orders and transfers come later.
+    // M3.7, M5.1: simple stock for both, and suppliers (ADR-110) and purchase orders (ADR-115) and transfers (ADR-119).
     const inventory = (rows: ReturnType<typeof labels>) => rows.find(([g]) => g === "Inventory")?.[1];
-    expect(inventory(kitchen)).toEqual([
-      "Stock levels",
-      "Stock history",
-      "Suppliers (soon)",
-      "Purchase orders (soon)",
-      "Transfers (soon)",
-    ]);
+    expect(inventory(kitchen)).toEqual(["Stock", "Suppliers", "Purchase orders", "Transfers"]);
     expect(inventory(store)).toEqual(inventory(kitchen));
   });
 
@@ -89,14 +83,14 @@ describe("Admin sidebar, grouped by job, the same for both divisions (ADR-060, A
   });
 
   it("opens a page of each division on the one last used, and marks the link on both", () => {
-    expect(moduleOf("Categories", "store")).toMatchObject({
-      href: "/store/categories",
-      pages: ["/kitchen/categories", "/store/categories"],
+    expect(moduleOf("Opening hours", "store")).toMatchObject({
+      href: "/store/hours",
+      pages: ["/kitchen/hours", "/store/hours"],
     });
-    expect(moduleOf("Categories", "kitchen")?.href).toBe("/kitchen/categories");
+    expect(moduleOf("Opening hours", "kitchen")?.href).toBe("/kitchen/hours");
     // Only the Store's settings are theirs: the link goes there wherever they were last.
     const storeSettings = { kitchen: ["catalogue.view"], store: ["settings.view"] };
-    expect(moduleOf("Business", "kitchen", storeSettings)).toMatchObject({
+    expect(moduleOf("Opening hours", "kitchen", storeSettings)).toMatchObject({
       href: "/store/hours",
       pages: ["/store/hours"],
     });
@@ -104,6 +98,7 @@ describe("Admin sidebar, grouped by job, the same for both divisions (ADR-060, A
     // One list for both, whichever was used last.
     for (const last of ["kitchen", "store"] as const) {
       expect(moduleOf("Promotions", last)).toMatchObject({ href: "/promotions", pages: ["/promotions"] });
+      expect(moduleOf("Categories", last)).toMatchObject({ href: "/categories", pages: ["/categories"] });
     }
     // The Kitchen's own pages open from anywhere.
     expect(moduleOf("Options & extras", "store")?.href).toBe("/kitchen/options");
@@ -142,13 +137,22 @@ describe("Admin sidebar, grouped by job, the same for both divisions (ADR-060, A
     expect(labels(["admin.kitchen"], "kitchen", cashier)).toEqual([
       ["-", ["Dashboard"]],
       ["Marketing", ["Customers"]],
-      ["Inventory", ["Stock levels", "Stock history"]],
+      ["Inventory", ["Stock", "Suppliers", "Purchase orders", "Transfers"]],
     ]);
-    expect(adminHome(["admin.kitchen"], "kitchen", cashier)).toBe("/customers");
+    expect(adminHome(["admin.kitchen"], "kitchen", cashier)).toBe("/");
     // Coming from the Store changes nothing (ADR-093).
     expect(labels(EITHER, "store", cashier)).toEqual(labels(["admin.kitchen"], "kitchen", cashier));
     // Permissions in a division whose workspace they do not have count for nothing.
     expect(labels(["admin.store"], "store", cashier)).toEqual([["-", ["Dashboard"]]]);
+  });
+
+  it("opens Suppliers for stock and for assets, not for who only looks at assets (ADR-110)", () => {
+    const flat = (allowed: string[], permissions: DivisionPermissions) =>
+      labels(allowed, null, permissions).flatMap(([, m]) => m);
+    // A location manager keeps the assets and has no division of their own.
+    expect(flat(["admin.assets"], { kitchen: ["assets.view", "assets.edit"] })).toContain("Suppliers");
+    expect(flat(["admin.assets"], { kitchen: ["assets.view"] })).not.toContain("Suppliers");
+    expect(flat(["admin.kitchen"], { kitchen: ["catalogue.view"] })).not.toContain("Suppliers");
   });
 
   it("lists Orders once for both divisions, for whoever sees any orders (ADR-093)", () => {
@@ -167,9 +171,15 @@ describe("Admin sidebar, grouped by job, the same for both divisions (ADR-060, A
     expect(flat(["admin.kitchen"])).not.toContain("Roles and permissions");
   });
 
-  it("the brand mark opens the first working module", () => {
-    expect(adminHome(["admin.kitchen"], "kitchen", BOTH)).toBe("/orders");
-    expect(adminHome(["admin.location"], null, { kitchen: ["displays.manage"] })).toBe("/devices");
+  it("opens Settings for the admin only (ADR-107)", () => {
+    const flat = (allowed: string[]) => labels(allowed, "kitchen").flatMap(([, m]) => m);
+    expect(flat(["admin.kitchen", "admin.platform"])).toContain("Settings");
+    expect(flat(["admin.kitchen"]).filter((m) => m?.startsWith("Settings"))).toEqual([]);
+  });
+
+  it("the brand mark opens the Dashboard, built since ADR-125", () => {
+    expect(adminHome(["admin.kitchen"], "kitchen", BOTH)).toBe("/");
+    expect(adminHome(["admin.location"], null, { kitchen: ["displays.manage"] })).toBe("/");
     expect(adminHome([], null, {})).toBe("/workspaces");
   });
 });

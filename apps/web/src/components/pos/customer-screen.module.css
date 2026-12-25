@@ -1,0 +1,296 @@
+/* The monitor that faces the customer (ADR-111). Drawn for 1366 × 768 and grown or shrunk whole,
+   so the items, the code and the total keep their places on any monitor. */
+.screen {
+  --u: min(100vw / 1366, 100vh / 768);
+
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font-size: calc(var(--u) * 20);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  user-select: none;
+}
+.screen :is(h1, p, dl, dd, ul) {
+  margin: 0;
+  padding: 0;
+}
+
+.logo {
+  position: relative;
+  width: fit-content;
+  color: var(--brand-red);
+  font: 700 calc(var(--u) * 38) / 1 var(--logo-font);
+  letter-spacing: 0.005em;
+}
+.logo svg {
+  position: absolute;
+  top: -0.22em;
+  right: -0.42em;
+  width: 0.5em;
+  height: 0.5em;
+  color: var(--good);
+  fill: var(--flash-check);
+}
+
+.fill {
+  position: absolute;
+  right: 16px;
+  /* In the middle of the head. */
+  top: calc(var(--u) * 36 - 20px);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--panel-line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+}
+.fill svg {
+  width: 20px;
+  height: 20px;
+}
+@media (display-mode: fullscreen) {
+  .fill {
+    display: none;
+  }
+}
+
+/* Waiting */
+.waiting {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--panel);
+}
+.food {
+  position: relative;
+}
+.food img {
+  object-fit: cover;
+}
+.hello {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: calc(var(--u) * 22);
+}
+.hello .logo {
+  font-size: calc(var(--u) * 112);
+}
+.hello h1 {
+  color: var(--muted);
+  font-size: calc(var(--u) * 34);
+  font-weight: 400;
+}
+
+/* The sale */
+.top {
+  display: flex;
+  align-items: center;
+  height: calc(var(--u) * 72);
+  padding: 0 calc(var(--u) * 28);
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel);
+}
+.columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(var(--u) * 400);
+  gap: calc(var(--u) * 12);
+  padding: calc(var(--u) * 16);
+}
+.card,
+.sums {
+  min-height: 0;
+  border: 1px solid var(--panel-line);
+  border-radius: calc(var(--u) * 12);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.lines {
+  --photo: calc(var(--u) * 76);
+
+  list-style: none;
+}
+.lines li {
+  display: grid;
+  grid-template-columns: var(--photo) minmax(0, 1fr) calc(var(--u) * 60) calc(var(--u) * 110);
+  align-items: center;
+  gap: calc(var(--u) * 20);
+  padding: calc(var(--u) * 14) calc(var(--u) * 28);
+  border-bottom: 1px solid var(--line-soft);
+  font-size: calc(var(--u) * 23);
+}
+/* The newest is on top. */
+.lines li:first-child {
+  background: var(--sel-soft);
+}
+/* A long sale: more of it fits, and the oldest leave at the bottom. */
+.lines[data-many] {
+  --photo: calc(var(--u) * 48);
+}
+.lines[data-many] li {
+  padding-block: calc(var(--u) * 9);
+  font-size: calc(var(--u) * 20);
+}
+.lines img,
+.noPhoto {
+  display: grid;
+  place-items: center;
+  width: var(--photo);
+  height: var(--photo);
+  border-radius: calc(var(--u) * 10);
+  background: var(--photo-bg);
+  color: var(--photo-icon);
+  object-fit: cover;
+}
+.noPhoto svg {
+  width: 40%;
+  height: 40%;
+}
+.lines div {
+  min-width: 0;
+}
+.lines div span,
+.lines small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Room for the tails of p and y, which the ellipsis would cut. */
+  line-height: 1.35;
+}
+.lines small {
+  margin-top: calc(var(--u) * 2);
+  color: var(--muted);
+  font-size: calc(var(--u) * 17);
+}
+.lines .count {
+  color: var(--muted);
+}
+.lines li > :last-child {
+  text-align: right;
+}
+
+.sums {
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--u) * 28);
+}
+.sums dl {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.sums dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(var(--u) * 16);
+  padding: calc(var(--u) * 7) 0;
+  color: var(--muted);
+}
+.total {
+  border-top: 1px solid var(--line-soft);
+}
+.screen .total {
+  padding-top: calc(var(--u) * 22);
+}
+.total span,
+.total strong {
+  display: block;
+}
+.total > span {
+  font-size: calc(var(--u) * 22);
+}
+.total strong {
+  margin-top: calc(var(--u) * 2);
+  font-size: calc(var(--u) * 76);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.total[data-change] strong {
+  color: var(--good);
+}
+
+/* The code to pay with */
+.code {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 52);
+  padding: 0 calc(var(--u) * 52);
+}
+.code img {
+  box-sizing: border-box;
+  width: calc(var(--u) * 376);
+  height: calc(var(--u) * 376);
+  padding: calc(var(--u) * 22);
+  border: 1px solid var(--panel-line);
+  border-radius: calc(var(--u) * 16);
+  object-fit: contain;
+}
+.code > div {
+  flex: 1;
+}
+.code h1 {
+  font-size: calc(var(--u) * 36);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.code p {
+  color: var(--muted);
+  font-size: calc(var(--u) * 21);
+}
+.code h1 + p {
+  margin-top: calc(var(--u) * 8);
+}
+.code hr {
+  margin: calc(var(--u) * 30) 0 calc(var(--u) * 22);
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+}
+.code strong {
+  display: block;
+  margin-top: calc(var(--u) * 8);
+  color: var(--sel-ink);
+  font-size: calc(var(--u) * 60);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+/* Thanks */
+.thanks {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: calc(var(--u) * 26);
+}
+.thanks span {
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 120);
+  height: calc(var(--u) * 120);
+  border-radius: 50%;
+  background: var(--good-soft);
+  color: var(--good);
+}
+.thanks svg {
+  width: 50%;
+  height: 50%;
+}
+.thanks h1 {
+  font-size: calc(var(--u) * 46);
+  font-weight: 600;
+}

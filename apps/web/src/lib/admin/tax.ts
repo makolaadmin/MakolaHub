@@ -1,5 +1,5 @@
 /**
- * Sales tax in Admin (migration 0060): the shape `api.tax_rates_admin` returns and pure
+ * Sales tax in Admin (migrations 0060 and 0087): the shape `api.tax_rates_admin` returns and pure
  * helpers between a percent as typed ("8.25") and basis points (825). The database
  * checks every change again and keeps the history of rates.
  */
@@ -14,6 +14,8 @@ export interface TaxCategoryRate {
   readonly since: string | null;
   readonly is_confirmed: boolean;
   readonly note: string | null;
+  /** Products (not archived) in this category, in both divisions (0087). */
+  readonly products: number;
 }
 
 export interface TaxRates {

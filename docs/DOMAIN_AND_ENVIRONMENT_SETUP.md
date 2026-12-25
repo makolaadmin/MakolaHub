@@ -220,6 +220,7 @@ Locally the same names live in `.env.local` at the repository root (§3.3). In V
 | `TURNSTILE_SECRET_KEY` | the widget's Secret key | the same value | Yes. Tick **Sensitive** | The same widget. The same value is also a GitHub secret (§4.2) |
 | `MAKOLA_LIVE_APPS` | leave unset (every app is served) | **the launch switch** (§7.9 to §7.11): unset = landing only; then `landing,admin,pos`; at launch `landing,kitchen,admin,pos` | No | Typed as shown. Comma-separated app ids, or `all`. An app that is not listed shows its holding page and its APIs answer 404, except `/api/health` |
 | `NEXT_PUBLIC_SENTRY_DSN` | optional | optional | No | Sentry → the project → Client Keys (DSN). Unset: no error reporting and no Sentry code is loaded |
+| `MAKOLA_FINANCE_CODE_MINUTES` | optional | optional, for example `15` | No | The owner's choice (ADR-121). A whole number of minutes: Finance then asks for an authenticator code entered within that time. Unset or `0`: no lock. Redeploy after changing it |
 
 Leave these **unset** at the Kitchen launch. Each one turns on something that is not part of the launch:
 
@@ -756,7 +757,7 @@ Keep one private note (a password manager entry is ideal) with the values you co
     | Till | Admin → Devices → Add device → POS till; on the till's browser open `https://pos.staging.makolamarketplace.com/pair`, type the code, sign in, sell one item | The ticket appears on the display |
     | Staff | Admin → Staff → Invite staff | A temporary password is shown; that person can sign in |
     | Lost phone | Admin → Staff → that person → Access → Reset two-step sign-in | They are signed out; at the next sign-in they set up the authenticator app again |
-    | Sales tax | Admin → Location → Business → the **Sales tax** card | Prepared food shows 8.25%, Confirmed |
+    | Sales tax | Admin → Administration → Settings → the **Sales tax** card | Prepared food shows 8.25%, Confirmed |
 
     Do not go on until every row works. Staging is where mistakes are free.
 
@@ -804,7 +805,7 @@ Keep one private note (a password manager entry is ideal) with the values you co
     select c.code, r.rate_bps, r.is_confirmed from public.tax_rates r join public.tax_categories c on c.id = r.tax_category_id order by 1;
     ```
 
-    **Worked if:** four rows, and `prepared_food` shows `825` and `true`. From now on a rate is changed in **Admin → Location → Business → Sales tax** (the admin only, with the authenticator code), never with SQL: the screen keeps the history, and past orders keep the rate they were charged.
+    **Worked if:** four rows, and `prepared_food` shows `825` and `true`. From now on a rate is changed in **Admin → Administration → Settings → Sales tax** (the admin only, with the authenticator code), never with SQL: the screen keeps the history, and past orders keep the rate they were charged.
 
 41. Open the staff hosts, and only them. Vercel → project → Settings → Environment Variables → add, environment **Production**: `MAKOLA_LIVE_APPS` = `landing,admin,pos`. Then deploy production again (step 36): a variable takes effect at the next deployment.
 
@@ -824,9 +825,10 @@ Keep one private note (a password manager entry is ideal) with the values you co
 
     | What | Where | Notes |
     |---|---|---|
-    | Address, phone, opening hours, holidays | Location → Business | Correct anything the file loaded that is not right (Q-08) |
+    | Address, phone, time zone | Administration → Settings | The customer sites show these (ADR-107) |
+    | Opening hours, holidays | Location → Opening hours | Correct anything the file loaded that is not right (Q-08) |
     | Ordering rules | Location → Ordering | Prep time, cut-off, accepting orders by hand or automatically, guest checkout. Leave **Card payment** off |
-    | Sales tax | Location → Business → the **Sales tax** card | Check 8.25% on prepared food. A change applies to orders placed after it; only the admin sees the card |
+    | Sales tax | Administration → Settings → the **Sales tax** card | Check 8.25% on prepared food. A change applies to orders placed after it; only the admin sees the card |
     | The menu | Catalogue → Categories, Options & extras, Products | Every product needs a price, a category and a tax category. Keep the original photo files: Supabase's database backups do not include photos |
     | Staff | Administration → Staff → Invite staff | Each person gets a temporary password to change at first sign-in. Managers set up the authenticator app (G-6). A lost phone: open the person → Access → **Reset two-step sign-in**; if the phone was stolen, use **Reset password** as well. Give a second trusted person the Admin role: an admin cannot reset their own authenticator, so with only one admin a lost phone means the Supabase dashboard (§10) |
     | Kitchen displays | Devices → Add device → Kitchen display; on the screen open `https://admin.makolamarketplace.com/kds/pair` | Then **Kitchen settings** there: who gets the missed-order email |
@@ -915,7 +917,7 @@ Each of these is off at the Kitchen launch and has its own short procedure.
 
 | Feature | To turn it on |
 |---|---|
-| **Card payment** (ADR-074, Q-02) | In Stripe add the endpoint `https://kitchen.makolamarketplace.com/api/webhooks/stripe` with the events `payment_intent.*`, `charge.succeeded`, `charge.updated`, `charge.refund.updated`, `refund.*` and `charge.dispute.*`. In Vercel set `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `PAYMENTS_SWEEP_SECRET` (a value made as in step 22) and, with live keys, `MAKOLA_PAYMENTS_LIVE=true`. In the Supabase SQL Editor create the Vault secrets `payments_sweep_url` (`https://kitchen.makolamarketplace.com/api/payments/sweep`) and `payments_sweep_secret` (the same value as `PAYMENTS_SWEEP_SECRET`) with `select vault.create_secret('<value>', '<name>');`. Deploy, then Admin → Location → Ordering → Card payment. Test on staging with test keys first |
+| **Card payment** (ADR-074, Q-02) | In Stripe add the endpoint `https://kitchen.makolamarketplace.com/api/webhooks/stripe` with the events `payment_intent.*`, `charge.succeeded`, `charge.updated`, `charge.refund.updated`, `refund.*` and `charge.dispute.*`. In Vercel set `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `PAYMENTS_SWEEP_SECRET` (a value made as in step 22) and, with live keys, `MAKOLA_PAYMENTS_LIVE=true`. In the Supabase SQL Editor create the Vault secrets `payments_sweep_url` (`https://kitchen.makolamarketplace.com/api/payments/sweep`) and `payments_sweep_secret` (the same value as `PAYMENTS_SWEEP_SECRET`) with `select vault.create_secret('<value>', '<name>');`. Deploy, then look at Admin → Administration → Settings → **Online payments** (as the admin): it names the Stripe account and anything still missing. Then turn on Admin → Location → Ordering → Card payment, for both divisions. Test on staging with test keys first |
 | **More bot protection** | Turnstile is already part of the launch (§7.4 step 12). If fake guest orders still appear, the fast switch is Admin → Location → Ordering → guest checkout off |
 | **A dedicated email provider** | When a normal day passes about 1,000 emails (§5.4): an account with a provider that offers SMTP on port 465, its DNS records on a subdomain such as `mail.`, then the four `SMTP_*` values in GitHub and a deployment |
 | **Continue with Google** (ADR-055) | Google OAuth credentials; in both `remotes` blocks of `supabase/config.jsonc` set `external.google.enabled` to `true` and give the `Deploy` workflow `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET`; `MAKOLA_GOOGLE_SIGN_IN=true` in Vercel. This needs a small change to the workflow: ask for it |

@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-import { CategoriesPage } from "../../_division/categories";
+import { redirect } from "next/navigation";
+import { categoriesPath } from "@/lib/admin/product-paths";
 
-export const metadata: Metadata = { title: "Categories · Makola Admin" };
-
-export default function Page() {
-  return CategoriesPage({ division: "kitchen" });
+/** Both divisions' categories are one list (ADR-093): old links still arrive, on this division's. */
+export default function MovedPage() {
+  redirect(categoriesPath("kitchen"));
 }

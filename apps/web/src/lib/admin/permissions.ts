@@ -27,7 +27,8 @@ const GROUPS: readonly { readonly label: string; readonly modules: readonly stri
   { label: "Customers and promotions", modules: ["customers", "promotions"] },
   { label: "Reports and settings", modules: ["reports", "settings"] },
   { label: "Devices and printing", modules: ["devices", "print"] },
-  { label: "Administration", modules: ["admin", "staff", "platform", "audit"] },
+  { label: "Assets and maintenance", modules: ["assets"] },
+  { label: "Administration", modules: ["admin", "staff", "platform", "audit", "finance"] },
 ];
 
 export interface PermissionGroup<T> {

@@ -6,9 +6,10 @@ import { Button, Dialog, Field, IconButton, Money, Notice, SegmentedControl, Tex
 import { SearchField } from "@makola/ui/pos";
 import { listOrders, voidOrder, voidWithApproval, type ManagerCredentials, type PosFailure } from "@/lib/pos/actions";
 import { ManagerFields, NO_MANAGER } from "./PosApproval";
+import { paymentDetails, paymentLabel } from "@/lib/payments";
 import { formatWeight, readablePhone } from "@/lib/pos/cart";
 import type { PosAddon, PosOrder, PosRegisterInfo } from "@/lib/pos/types";
-import { PosPayment } from "./PosPayment";
+import { OrderTender, type TakenPayment } from "./OrderTender";
 import { GroupChip, PaymentPill, timeOf } from "./status";
 import { useLive, type LiveSource } from "./useLive";
 import styles from "./register.module.css";
@@ -25,8 +26,10 @@ interface Props {
   readonly onFailure: (failure: PosFailure) => void;
   /** Start adding items to an open order (ADR-080). */
   readonly onAddItems: (addon: PosAddon) => void;
-  /** Checkout takes the payment on its own keypad instead of the dialog (ADR-096). */
-  readonly onCollect?: (order: PosOrder) => void;
+  readonly offline: boolean;
+  readonly onSending: (sending: boolean) => void;
+  /** Checkout shows the change of an order paid here on its own screen. */
+  readonly onPaid?: (order: PosOrder, payments: readonly TakenPayment[]) => void;
 }
 
 /** Fulfillment statuses the kitchen has not finished: an order with one takes add-ons. */
@@ -39,7 +42,19 @@ const OPEN_GROUP = new Set(["held", "pending", "accepted", "preparing"]);
  * the whole transaction with every group's live status; payment and, for
  * supervisors, voiding an unpaid order happen from its detail.
  */
-export function PosOrders({ info, live, view, focusId, onView, onClose, onFailure, onAddItems, onCollect }: Props) {
+export function PosOrders({
+  info,
+  live,
+  view,
+  focusId,
+  onView,
+  onClose,
+  onFailure,
+  onAddItems,
+  offline,
+  onSending,
+  onPaid,
+}: Props) {
   const timezone = info.location?.timezone ?? "America/Chicago";
   const [query, setQuery] = useState("");
   const [orders, setOrders] = useState<PosOrder[] | null>(null);
@@ -181,7 +196,7 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
               </div>
               <p className={styles.hint}>
                 {selected.order_ref} · {timeOf(selected.placed_at, timezone)} ·{" "}
-                {selected.channel === "phone" ? "Phone" : "Walk-in"}
+                {selected.channel === "phone" ? "Call-in" : "Walk-in"}
                 {selected.terminal ? ` · ${selected.terminal}` : ""}
                 {selected.phone ? ` · ${readablePhone(selected.phone)}` : ""}
               </p>
@@ -268,7 +283,12 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
                 ) : null}
                 {selected.payments.map((p, index) => (
                   <div key={index}>
-                    <dt>{p.method === "cash" ? "Cash" : p.method === "card_present" ? "Card" : p.method}</dt>
+                    <dt>
+                      {paymentLabel(p.method)}
+                      {paymentDetails(p, p.method).map((text) => (
+                        <small key={text}>{text}</small>
+                      ))}
+                    </dt>
                     <dd>
                       <Money cents={p.amount_cents} />
                     </dd>
@@ -277,7 +297,7 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
               </dl>
               <div className={styles.quick}>
                 {canPay(selected) ? (
-                  <Button variant="primary" onClick={() => (onCollect ? onCollect(selected) : setPaying(selected))}>
+                  <Button variant="primary" onClick={() => setPaying(selected)}>
                     Take payment · <Money cents={selected.due_cents} />
                   </Button>
                 ) : null}
@@ -296,17 +316,21 @@ export function PosOrders({ info, live, view, focusId, onView, onClose, onFailur
           ) : null}
         </div>
       </div>
-      <PosPayment
+      <OrderTender
+        takesEbt={info.outlets.some((o) => o.ebt_snap)}
         order={paying}
+        offline={offline}
+        onSending={onSending}
         onClose={() => setPaying(null)}
         onFailure={(failure) => {
           setPaying(null);
           onFailure(failure);
         }}
-        onPaid={(order) => {
+        onPaid={(order, payments) => {
           setPaying(null);
           replace(order);
           void load();
+          onPaid?.(order, payments);
         }}
       />
       <VoidDialog

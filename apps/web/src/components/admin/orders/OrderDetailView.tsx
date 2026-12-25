@@ -3,19 +3,22 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarClock, Check, Phone, Undo2, UserRound, Wallet, X } from "lucide-react";
-import { Badge, Button, Dialog, Field, Input, Money, Panel, Textarea } from "@makola/ui";
+import { Badge, Button, Dialog, Field, Input, Money, Panel, Textarea, usePresence } from "@makola/ui";
 import type { OrderDetail, OrderItem, OrderPayments } from "@/lib/admin/orders";
+import { paymentDetails, paymentLabel } from "@/lib/payments";
 import {
   changePickup,
   moveGroup,
   recordPayment,
   refundOrder,
   removeItem,
+  resolveUnknown,
   startGroupNow,
   type ActionResult,
 } from "@/lib/admin/order-actions";
-import { CHANNEL, STATUS, canCancel, canUndoReady, nextStep } from "./order-status";
+import { canCancel, canUndoReady, CHANNEL, historyLine, nextStep, STATUS, UNKNOWN } from "./order-status";
 import { PickupCalendar } from "./PickupCalendar";
+import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import { DIVISION_WORDS } from "@/lib/admin/division";
 import styles from "./orders.module.css";
@@ -48,12 +51,13 @@ export function OrderDetailView({
   const router = useRouter();
   const words = DIVISION_WORDS[order.division_code];
   const [open, setOpen] = useState<Open>(null);
-  const [result, setResult] = useState<ActionResult | null>(null);
+  const { flash, region } = useAdminFlash();
   const [pending, startTransition] = useTransition();
   const [reason, setReason] = useState("");
   const [phone, setPhone] = useState(order.contact_phone ? displayPhone(order.contact_phone) : "");
   const [editingPhone, setEditingPhone] = useState(false);
   const [pickupOpen, setPickupOpen] = useState(false);
+  const pickup = usePresence(pickupOpen);
   const [method, setMethod] = useState<"cash" | "card_present">("cash");
   const [received, setReceived] = useState("");
   const [refundReason, setRefundReason] = useState("");
@@ -62,6 +66,8 @@ export function OrderDetailView({
   const [removeCount, setRemoveCount] = useState(1);
   const [removeReason, setRemoveReason] = useState("Out of stock");
   const card = payments?.payments.findLast((p) => p.method === "card_online") ?? null;
+  // Taken at the counter; the card online has its own line.
+  const taken = payments?.payments.filter((p) => p.status === "succeeded" && p.method !== "card_online") ?? [];
   const canRefund = Boolean(payments?.can_refund && payments.refundable_cents > 0);
   // Without payments.refund for the whole order, this part alone (ADR-090).
   const partRefund = canRefund ? null : (payments?.refundable_parts.find((p) => p.group_id === order.id) ?? null);
@@ -86,8 +92,10 @@ export function OrderDetailView({
     hour: "numeric",
     minute: "2-digit",
   });
-  const step = nextStep(order.status, order.method);
-  const status = STATUS[order.status];
+  // Not marked collected an hour after pickup (ADR-103): only a manager settles it, with its own two buttons.
+  const unknown = order.status === "ready" && Boolean(order.unknown_at);
+  const step = unknown ? null : nextStep(order.status, order.method);
+  const status = unknown ? UNKNOWN : STATUS[order.status];
   const changeable = ["held", "pending", "accepted", "preparing"].includes(order.status) && order.can.fulfill;
   const unpaid = order.payment_status !== "paid";
   const handoverBlocked = order.status === "ready" && order.require_payment_before_handover && unpaid;
@@ -95,7 +103,7 @@ export function OrderDetailView({
   const run = (action: () => Promise<ActionResult>, after?: () => void) =>
     startTransition(async () => {
       const outcome = await action();
-      setResult(outcome);
+      if (!outcome.ok) flash(outcome.error ?? "That did not work. Try again.", "bad");
       if (outcome.ok) {
         setOpen(null);
         after?.();
@@ -120,11 +128,7 @@ export function OrderDetailView({
 
   return (
     <div className={styles.detail}>
-      {result && !result.ok ? (
-        <p className={`${adminStyles.flash} ${adminStyles.flashError}`} role="alert">
-          {result.error}
-        </p>
-      ) : null}
+      {region}
 
       <div className={styles.detailMain}>
         <Panel className={adminStyles.card} title="Items" headingLevel={2}>
@@ -213,18 +217,18 @@ export function OrderDetailView({
 
         <Panel className={adminStyles.card} title="History" headingLevel={2}>
           <ol className={styles.timeline}>
-            {order.events.map((event, index) => (
-              <li key={index}>
-                <time dateTime={event.at}>{time.format(new Date(event.at))}</time>
-                <span>
-                  {eventText(event, words.name)}
-                  <small>
-                    {event.actor}
-                    {event.note && !QUIET_NOTES.has(event.type) ? ` · ${event.note}` : ""}
-                  </small>
-                </span>
-              </li>
-            ))}
+            {order.events.map((event, index) => {
+              const line = historyLine(event, words.name);
+              return (
+                <li key={index}>
+                  <time dateTime={event.at}>{time.format(new Date(event.at))}</time>
+                  <span>
+                    {line.text}
+                    <small>{line.detail}</small>
+                  </span>
+                </li>
+              );
+            })}
           </ol>
         </Panel>
       </div>
@@ -238,9 +242,20 @@ export function OrderDetailView({
             </span>
           </div>
           {order.status === "cancelled" && order.cancel_reason ? (
-            <p className={styles.cancelReason}>Reason: {order.cancel_reason}</p>
+            <p className={styles.cancelReason}>
+              {order.cancel_reason.startsWith("Voided: ") ? "" : "Reason: "}
+              {order.cancel_reason}
+            </p>
           ) : null}
-          {handoverBlocked ? (
+          {unknown ? (
+            <p className={styles.blocked}>
+              Nobody marked this order collected an hour after pickup.{" "}
+              {order.can.cancel_after_accept
+                ? "Did the customer collect it?"
+                : "A manager decides whether the customer collected it."}
+            </p>
+          ) : null}
+          {handoverBlocked && !unknown ? (
             <p className={styles.blocked}>
               {order.can_take_payment
                 ? "Take the payment before handing this order over."
@@ -253,7 +268,29 @@ export function OrderDetailView({
                 {step.label}
               </Button>
             ) : null}
-            {canUndoReady(order.status, order.ready_at) && order.can.fulfill ? (
+            {unknown && order.can.cancel_after_accept ? (
+              <>
+                <Button
+                  variant="action"
+                  fullWidth
+                  icon={<Check aria-hidden="true" />}
+                  pending={pending}
+                  onClick={() => run(() => resolveUnknown(order.id, "collected", order.version))}
+                >
+                  Collected
+                </Button>
+                <Button
+                  fullWidth
+                  variant="danger"
+                  icon={<X aria-hidden="true" />}
+                  disabled={pending}
+                  onClick={() => run(() => resolveUnknown(order.id, "no_show", order.version))}
+                >
+                  Did not come
+                </Button>
+              </>
+            ) : null}
+            {!unknown && canUndoReady(order.status, order.ready_at) && order.can.fulfill ? (
               <Button
                 fullWidth
                 icon={<Undo2 aria-hidden="true" />}
@@ -263,7 +300,7 @@ export function OrderDetailView({
                 Undo ready
               </Button>
             ) : null}
-            {canCancel(order.status, order.can) ? (
+            {!unknown && canCancel(order.status, order.can) ? (
               <Button fullWidth variant="danger" disabled={pending} onClick={() => setOpen("cancel")}>
                 {mixed ? `Cancel the ${words.name} part` : "Cancel order"}
               </Button>
@@ -360,8 +397,9 @@ export function OrderDetailView({
                 >
                   Change
                 </Button>
-                {pickupOpen ? (
+                {pickup.shown ? (
                   <PickupCalendar
+                    leaving={pickup.leaving}
                     slots={pickupSlots}
                     timeZone={order.timezone}
                     current={order.scheduled_for}
@@ -383,6 +421,11 @@ export function OrderDetailView({
             <CalendarClock aria-hidden="true" />
             <span>{readyBy}</span>
           </p>
+          {order.auto_progress && order.status === "ready" && !unknown ? (
+            <p className={styles.collectBy}>
+              Paying at the till marks it collected. If nobody does, a manager decides an hour after pickup.
+            </p>
+          ) : null}
           {order.collect_by ? (
             <p className={styles.collectBy}>
               Collect by {time.format(new Date(order.collect_by))}. After that it is cancelled as not collected.
@@ -423,6 +466,19 @@ export function OrderDetailView({
             </span>
             {card?.livemode === false ? <Badge tone="info">Test</Badge> : null}
           </p>
+          {taken.length ? (
+            <ul className={styles.refunds} aria-label="Payments">
+              {taken.map((p) => (
+                <li key={p.id}>
+                  <span className={styles.refundLine}>
+                    <span>{paymentLabel(p.method)}</span>
+                    <span>{money(p.amount_cents)}</span>
+                  </span>
+                  {paymentDetails(p, p.method).length ? <small>{paymentDetails(p, p.method).join(" · ")}</small> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {payments?.refunds.length ? (
             <ul className={styles.refunds} aria-label="Refunds">
               {payments.refunds.map((r) => (
@@ -476,13 +532,14 @@ export function OrderDetailView({
       </aside>
 
       <Dialog
+        size="sm"
         open={open === "cancel"}
         onClose={() => setOpen(null)}
         title={mixed ? `Cancel the ${words.name} part of ${order.label}?` : `Cancel order ${order.label}?`}
         description={
           mixed
-            ? "The rest of the order carries on. The customer gets an email, and a card payment is refunded for this part. Tracked stock goes back."
-            : "The customer sees it as cancelled and gets an email. A card payment is refunded. Tracked stock goes back."
+            ? "The rest of the order carries on. The customer gets an email, and this part's card payment back."
+            : "The customer gets an email, and any card payment back."
         }
         dismissOnBackdrop={!reason}
         footer={
@@ -504,19 +561,20 @@ export function OrderDetailView({
           </>
         }
       >
-        <Field label="Reason" required hint="Shown in the order's history and the customer's email.">
+        <Field label="Reason" required hint="Shown to the customer">
           <Textarea value={reason} maxLength={300} rows={3} onChange={(event) => setReason(event.target.value)} />
         </Field>
       </Dialog>
 
       <Dialog
+        size="sm"
         open={open === "refund"}
         onClose={() => setOpen(null)}
         title={`Refund ${money(refundCents)}?`}
         description={
           canRefund
-            ? "Everything not yet refunded goes back to the customer's card. It cannot be undone."
-            : `What the ${words.name} part still holds goes back to the customer's card. It cannot be undone.`
+            ? "It goes back to the customer's card. This cannot be undone."
+            : `The ${words.name} part goes back to the customer's card. This cannot be undone.`
         }
         dismissOnBackdrop={!refundReason && !refundCode}
         footer={
@@ -542,7 +600,7 @@ export function OrderDetailView({
         }
       >
         <div className={styles.dialogFields}>
-          <Field label="Reason" required hint="Recorded with the refund.">
+          <Field label="Reason" required>
             <Textarea
               value={refundReason}
               maxLength={300}
@@ -550,7 +608,7 @@ export function OrderDetailView({
               onChange={(event) => setRefundReason(event.target.value)}
             />
           </Field>
-          <Field label="Authenticator code" required hint="From your authenticator app.">
+          <Field label="Authenticator code" required>
             <Input
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -563,12 +621,13 @@ export function OrderDetailView({
       </Dialog>
 
       <Dialog
+        size="sm"
         open={open === "remove" && removing !== null}
         onClose={() => setOpen(null)}
         title={removing ? `Take out ${removing.kitchen_name || removing.name}?` : "Take out"}
         description={
           payments?.pay_online && card?.status === "succeeded"
-            ? "The customer gets an email, and their card is refunded for it at once."
+            ? "The customer gets an email, and the money back on their card."
             : "The customer gets an email and pays less at pickup."
         }
         footer={
@@ -601,7 +660,7 @@ export function OrderDetailView({
                 />
               </Field>
             ) : null}
-            <Field label="Reason" required hint="Shown to the customer.">
+            <Field label="Reason" required hint="Shown to the customer">
               <Input value={removeReason} maxLength={300} onChange={(event) => setRemoveReason(event.target.value)} />
             </Field>
           </div>
@@ -609,6 +668,7 @@ export function OrderDetailView({
       </Dialog>
 
       <Dialog
+        size="sm"
         open={open === "payment"}
         onClose={() => setOpen(null)}
         title={`Take payment · ${money(order.amount_due_cents ?? 0)}`}
@@ -649,37 +709,28 @@ export function OrderDetailView({
               </button>
             ))}
           </div>
-          {method === "cash" ? (
-            <Field
-              label="Cash received"
-              hint={
-                Number(received) * 100 >= (order.amount_due_cents ?? 0)
-                  ? `Change: ${money(Math.round(Number(received) * 100) - (order.amount_due_cents ?? 0))}`
-                  : undefined
-              }
-            >
-              <Input
-                inputMode="decimal"
-                prefix="$"
-                value={received}
-                onChange={(event) => setReceived(event.target.value.replace(/[^0-9.]/g, ""))}
-              />
-            </Field>
-          ) : null}
+          {/* Always there, with its line for the change, so the window never changes size. */}
+          <Field
+            label="Cash received"
+            hint={
+              method === "cash" && Number(received) * 100 >= (order.amount_due_cents ?? 0)
+                ? `Change: ${money(Math.round(Number(received) * 100) - (order.amount_due_cents ?? 0))}`
+                : "\u00a0"
+            }
+          >
+            <Input
+              inputMode="decimal"
+              prefix="$"
+              value={method === "cash" ? received : ""}
+              disabled={method !== "cash"}
+              onChange={(event) => setReceived(event.target.value.replace(/[^0-9.]/g, ""))}
+            />
+          </Field>
         </div>
       </Dialog>
     </div>
   );
 }
-
-/** Events whose note is already in their text. */
-const QUIET_NOTES = new Set([
-  "details_changed",
-  "payment_recorded",
-  "payment_received",
-  "refund_requested",
-  "refund_recorded",
-]);
 
 const REFUND_KIND: Record<OrderPayments["refunds"][number]["kind"], string> = {
   late_payment: "paid after the order closed",
@@ -732,30 +783,4 @@ function onlineText(status: string, card: OrderPayments["payments"][number]): st
     return card.provider_state === "processing" ? `Payment processing · ${amount}` : `Waiting for payment · ${amount}`;
   }
   return "Online payment not completed";
-}
-
-function eventText(event: OrderDetail["events"][number], division: string): string {
-  if (event.type === "placed") return "Order placed";
-  if (event.type === "group_created") return event.to === "held" ? "Scheduled" : `Sent to the ${division}`;
-  if (event.type === "released") return `Released to the ${division}`;
-  if (event.type === "undone") return "Ready undone";
-  if (event.type === "item_removed") return "Item taken out";
-  if (event.type === "details_changed") return event.note ?? "Details changed";
-  if (event.type === "payment_recorded") {
-    return event.note === "card_online"
-      ? "Paid online"
-      : event.note === "cash"
-        ? "Payment recorded · cash"
-        : event.note === "card_present"
-          ? "Payment recorded · card"
-          : "Payment recorded";
-  }
-  if (event.type === "payment_received") return "Paid online · scheduled";
-  if (event.type === "refund_requested") return `Refund ${event.note ?? ""} queued`.replace("  ", " ");
-  if (event.type === "refund_recorded") return `Refund ${event.note ?? ""}`;
-  if (event.type === "dispute_opened") return "Chargeback opened";
-  if (event.type === "status_changed" && event.to) {
-    return STATUS[event.to as keyof typeof STATUS]?.label ?? event.to;
-  }
-  return event.type.replace(/_/g, " ");
 }

@@ -182,6 +182,10 @@
   font-size: 18px;
   font-weight: 600;
 }
+/* Reaches over the gap, so the line above the total is unbroken. */
+.totals dd.total {
+  margin-left: -16px;
+}
 .timeline {
   display: grid;
   gap: 14px;
@@ -384,12 +388,24 @@
   border-radius: 12px;
   background: var(--a-bg);
   box-shadow: var(--a-shadow-pop);
-  animation: date-in 140ms ease;
+  transform-origin: top right;
+  transition:
+    opacity var(--motion-open) var(--motion-ease),
+    translate var(--motion-open) var(--motion-ease),
+    scale var(--motion-open) var(--motion-ease);
 }
-@keyframes date-in {
-  from {
+.datePop[data-leaving] {
+  opacity: 0;
+  translate: 0 -8px;
+  scale: 0.98;
+  transition-duration: var(--motion-close);
+  transition-timing-function: ease-out;
+}
+@starting-style {
+  .datePop {
     opacity: 0;
-    transform: translateY(-4px);
+    translate: 0 -8px;
+    scale: 0.98;
   }
 }
 .dateHead {
@@ -488,11 +504,6 @@
   font: 600 13px/1 var(--ui-font);
   cursor: pointer;
 }
-@media (prefers-reduced-motion: reduce) {
-  .datePop {
-    animation: none;
-  }
-}
 .soundButton {
   display: grid;
   flex: none;
@@ -517,8 +528,9 @@
   outline-offset: 2px;
 }
 /* The card lets the date calendar hang below it (it was cut off when the list
-   was short); the table keeps the card's rounded bottom corners itself. */
-.ordersCard {
+   was short); the table keeps the card's rounded bottom corners itself. `section`
+   makes this outweigh the shared card's own rule, whichever stylesheet loads last. */
+section.ordersCard {
   overflow: visible;
 }
 .tableScroll {
@@ -564,6 +576,15 @@
   }
   .ordersCard .ordersToolbar > label {
     flex-basis: calc(100% - 230px);
+  }
+}
+/* With the Kitchen or Store filter the bar holds seven things: the search goes above sooner. */
+@media (min-width: 1241px) and (max-width: 1400px) {
+  .ordersCard .ordersToolbar:has(> [data-division-filter]) {
+    flex-wrap: wrap;
+  }
+  .ordersCard .ordersToolbar:has(> [data-division-filter]) > label {
+    flex: 1 1 100%;
   }
 }
 /* A phone: status and day on one line, channel, Clear and the sound on the next. */
@@ -656,15 +677,6 @@
   width: 80px;
   padding-right: 16px;
   text-align: right;
-}
-.more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 14px 16px;
-  border-top: 1px solid var(--a-border);
-  font-size: 13px;
 }
 
 /* A ticket hidden from the kitchen screens (ADR-063). */
@@ -786,7 +798,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  margin: -4px 0 -4px -4px;
+  margin: -4px;
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -888,4 +900,32 @@
 .attention a {
   color: inherit;
   font-weight: 600;
+}
+
+/* Phones (owner request, 2026-12-24): the order with its customer under it, the total and
+   the status; a tap opens the order, where its buttons are. */
+.phoneName {
+  display: none;
+}
+@media (max-width: 640px) {
+  .ordersTable {
+    min-width: 0;
+  }
+  .ordersTable .narrow {
+    display: none;
+  }
+  .ordersTable .colOrder {
+    width: auto;
+  }
+  .ordersTable .colTotal {
+    width: 80px;
+  }
+  .ordersTable .colStatus {
+    width: 112px;
+  }
+  .ordersTable .phoneName {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }

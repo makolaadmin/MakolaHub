@@ -1,13 +1,9 @@
-/* The till's Checkout side (ADR-096, design D): the sale on the left, the payment on the right.
-   What is chosen is slate here, so the one red thing on the screen is Cash. */
+/* The till's frame and top bar, for both sides (ADR-097), then its Checkout side (ADR-096): the
+   sidebar both sides share, the sale, and the payment. What is chosen is tinted red, as on the
+   Order side; the one solid red thing is what comes next (Cash, Done, Next customer). */
 
 .frame {
-  --sel: var(--slate);
-  --sel-hover: var(--slate-hover);
-  --sel-soft: var(--gray-1);
-  --sel-ink: var(--text);
-  --focus-ring: var(--slate-ring);
-
+  --rail-w: 216px;
   display: grid;
   grid-template-rows: 72px minmax(0, 1fr);
   height: 100dvh;
@@ -18,26 +14,27 @@
   font-variant-numeric: tabular-nums;
 }
 
-.frame button,
-.switch button {
+:is(.top, .main) button {
   cursor: pointer;
 }
 
-.frame button:disabled {
+:is(.top, .main) button:disabled {
   cursor: default;
 }
 
-.frame :is(button, input):focus-visible,
-.switch button:focus-visible {
+:is(.top, .main) :is(button, input):focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 
 /* ── Top ─────────────────────────────────────────────────────────────────── */
 .top {
-  display: flex;
+  display: grid;
+  /* The switch starts where the page under it does; the spare room is after the search. */
+  grid-template-columns: calc(var(--rail-w) - 16px) auto minmax(0, 760px) minmax(0, 1fr) auto auto;
+  grid-template-areas: "logo switch scan . orders who";
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   min-width: 0;
   padding: 0 16px;
   border-bottom: 1px solid var(--panel-line);
@@ -46,168 +43,319 @@
 
 /* The logo's own room is for the rail. */
 .top > :first-child {
-  flex: none;
+  grid-area: logo;
+  justify-self: start;
   padding: 4px 4px 0 0;
   zoom: 0.8;
 }
 
+/* Plain radios, as ASAP and Schedule on the customers' checkout; the whole label can be tapped. */
 .switch {
-  display: grid;
-  flex: none;
-  grid-auto-columns: 1fr;
-  grid-auto-flow: column;
-  padding: 4px;
-  border-radius: 10px;
-  background: var(--gray-1);
+  display: flex;
+  grid-area: switch;
+  gap: 24px;
+  padding-right: 8px;
 }
 
-.switch button {
-  min-height: 40px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--rail-muted);
-  font: 500 14px/20px var(--font-ui);
+.switch label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  font: 500 16px/20px var(--font-ui);
+  cursor: pointer;
 }
 
-.switch button:hover {
-  color: var(--text);
+.switch input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--action);
+  cursor: pointer;
 }
 
-.switch button[aria-pressed="true"] {
-  background: var(--slate);
-  color: var(--on-slate);
-}
-
+/* What a cashier uses most: the biggest thing in the bar, white with a dark border, red while
+   it takes the keys. The landing page's pill, made for work. */
 .scan {
-  position: relative;
+  display: flex;
+  grid-area: scan;
+  align-items: center;
+  min-width: 0;
+  height: 52px;
+  border: 2px solid var(--ink-2);
+  border-radius: 999px;
+  background: var(--panel);
+  transition: border-color 0.2s;
+}
+
+/* Only the border says it takes the keys: no shadow and no ring (owner request, 2026-12-23). */
+.scan:focus-within {
+  border-color: var(--sel);
+}
+
+/* The barcode says that a scanner works here too; it is part of the field to tap. */
+.scan label {
   display: flex;
   flex: 1;
   align-items: center;
+  height: 100%;
   min-width: 0;
+  padding-left: 18px;
+  cursor: text;
 }
 
-.scan > svg {
-  position: absolute;
-  left: 14px;
-  width: 20px;
-  height: 20px;
-  color: var(--muted);
-  pointer-events: none;
+.scan label svg {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.scan:focus-within label svg {
+  color: var(--sel);
 }
 
 .scan input {
-  width: 100%;
-  height: 48px;
-  padding: 0 52px 0 44px;
-  border: 2px solid var(--slate);
-  border-radius: 8px;
-  background: var(--panel);
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 12px;
+  border: 0;
+  background: transparent;
   color: var(--text);
-  font: 400 15px/20px var(--font-ui);
+  font: 500 17px/24px var(--font-ui);
+  caret-color: var(--sel);
+}
+
+/* The pill's border shows it, with no ring inside. */
+.top .scan input:focus-visible {
+  box-shadow: none;
 }
 
 .scan input::placeholder {
-  color: var(--muted);
+  color: var(--ink-2);
+  font-weight: 400;
   opacity: 1;
 }
 
-.scan > button {
-  position: absolute;
-  right: 4px;
-}
-
-.ordersButton {
-  display: inline-flex;
+.scan button {
+  display: grid;
   flex: none;
-  align-items: center;
-  gap: 8px;
-  height: 48px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-  font: 500 14px/20px var(--font-ui);
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
 }
 
-.ordersButton:hover,
-.ordersButton[aria-pressed="true"] {
-  background: var(--gray-2);
+.scan button[type="submit"] {
+  margin: 0 4px;
+  background: var(--sel-soft);
+  color: var(--sel-ink);
 }
 
-.ordersButton svg {
+.scan button:hover {
+  background: var(--sel-soft);
+  color: var(--sel-ink);
+}
+
+.scan button[type="submit"]:hover {
+  background: var(--sel);
+  color: var(--on-sel);
+}
+
+.scan svg {
+  width: 22px;
+  height: 22px;
+}
+
+.scan button[type="button"] svg {
   width: 18px;
   height: 18px;
 }
 
-/* Its room is kept, so the button does not move when an order is paid. */
-.ordersButton b {
-  min-width: 22px;
-  padding: 0 6px;
-  border-radius: 5px;
+/* The twin of the cashier's circle beside it: an icon with the count on its corner, its word below. */
+.ordersButton {
+  display: grid;
+  grid-area: orders;
+  justify-items: center;
+  gap: 1px;
+  width: 54px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: 500 12px/16px var(--font-ui);
+}
+
+.ordersIcon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
   background: var(--gray-1);
-  font: 500 12px/20px var(--font-ui);
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.ordersIcon svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.8;
+}
+
+.ordersButton:hover .ordersIcon,
+.ordersButton[aria-pressed="true"] .ordersIcon {
+  background: var(--sel-soft);
+  color: var(--sel-ink);
+}
+
+.ordersButton[aria-pressed="true"] {
+  color: var(--sel-ink);
+}
+
+/* Lies over the corner, so nothing moves when it comes and goes. */
+.ordersIcon b {
+  position: absolute;
+  top: -5px;
+  left: 20px;
+  min-width: 20px;
+  padding: 0 4px;
+  border: 2px solid var(--panel);
+  border-radius: 999px;
+  background: var(--action);
+  color: var(--on-action);
+  font: 600 11px/16px var(--font-ui);
   text-align: center;
 }
 
-.ordersButton b[data-none] {
-  visibility: hidden;
-}
-
+/* The cashier: a small circle, the connection under it, the name on hover. */
 .who {
-  flex: none;
-}
-
-.who > button {
-  height: 48px;
-  padding: 0 4px;
-  text-align: right;
-}
-
-.who > button > span,
-.who > button > span > span {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.who > button > span > span {
+  position: relative;
   display: grid;
-  gap: 0;
-  max-width: 130px;
+  grid-area: who;
+  justify-items: center;
+  /* As wide as "Offline", so losing the connection moves nothing. */
+  width: 54px;
 }
 
-.who strong {
+.who button:has(.circle) {
+  align-items: flex-start;
+  width: 54px;
+  min-width: 0;
+  height: 52px;
+  /* The status lies on the button, so the whole of it can be tapped and the menu opens under both. */
+  margin-bottom: -17px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.circle {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--slate);
+  color: var(--on-slate);
+  font: 600 13px/1 var(--font-ui);
+  text-transform: uppercase;
+}
+
+/* Read out, not shown. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
-  font: 500 13px/18px var(--font-ui);
-  text-overflow: ellipsis;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
-.who small {
-  color: var(--good);
-  font: 500 12px/18px var(--font-ui);
+.who button:hover .circle {
+  background: var(--slate-hover);
 }
 
-.who small[data-offline] {
+.online {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--good);
+  font: 500 12px/16px var(--font-ui);
+  pointer-events: none;
+}
+
+.online::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentcolor;
+  content: "";
+}
+
+.online[data-offline] {
   color: var(--bad);
 }
 
-.who svg {
-  width: 16px;
-  height: 16px;
-  color: var(--muted);
+.whoCard {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: 260px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--menu-shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
 }
 
-/* ── The two cards ───────────────────────────────────────────────────────── */
+.who:is(:hover, :has(button:focus-visible)):not(:has([aria-expanded="true"])) .whoCard {
+  opacity: 1;
+}
+
+.whoCard strong {
+  font: 500 14px/20px var(--font-ui);
+  overflow-wrap: anywhere;
+}
+
+.whoCard small {
+  color: var(--muted);
+  font: 400 13px/18px var(--font-ui);
+}
+
+/* ── The sidebar and the two cards ───────────────────────────────────────── */
+.counter {
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.rail {
+  min-height: 0;
+}
+
 .main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 440px;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 27vw, 420px);
+  gap: 8px;
+  min-width: 0;
   min-height: 0;
-  padding: 14px 16px;
+  padding: 14px 14px 14px 16px;
 }
 
 .sale,
@@ -220,7 +368,7 @@
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--panel-line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--panel);
 }
 
@@ -232,10 +380,34 @@
 .pay {
   grid-column: 2;
   gap: 12px;
-  padding: 16px;
+  padding: 14px 16px 16px;
 }
 
-/* Orders or the menu lie over the sale, which keeps its place and its total. */
+/* The page of the side, and a payment over it, share one place under the top bar. */
+.frame > :not(.top) {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+/* A payment stands over the page, beside the sidebar; the page under it keeps all it had (ADR-109).
+   Only its cards are hidden: its windows (Customer, Extras) still open. */
+/* Positioned, so it lies over the Order side too, which is positioned itself. */
+.payPlace {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  margin-left: var(--rail-w);
+}
+
+.payPlace:empty {
+  display: none;
+}
+
+.frame[data-paying] .main > :is(.sale, .pay, .over) {
+  visibility: hidden;
+}
+
+/* Orders or a category lie over the sale, which keeps its place and its total. */
 .main[data-over] > .sale {
   visibility: hidden;
 }
@@ -255,40 +427,54 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  height: 61px;
-  padding: 0 12px;
+  gap: 4px;
+  height: 52px;
+  padding: 0 8px 0 16px;
   border-bottom: 1px solid var(--line-soft);
 }
 
 .head h2 {
   flex: 1;
-  margin: 0 0 0 6px;
+  margin: 0;
   overflow: hidden;
-  font: 600 17px/24px var(--font-ui);
+  font: 600 15px/1.3 var(--font-ui);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* The sales, as All / Kitchen / Store over the menu: words on the line, a red bar under the open one. */
 .tabs {
   display: flex;
   flex: 1;
+  align-self: stretch;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
 .tab {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
-  border-radius: 8px;
+  align-self: stretch;
 }
 
-.tab[data-active] {
-  background: var(--gray-1);
+.tab:not(:first-child) {
+  margin-left: 12px;
+}
+
+.tab[data-active]::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--sel);
+  content: "";
 }
 
 .tab > button:first-child {
@@ -296,9 +482,9 @@
   align-items: center;
   gap: 8px;
   height: 40px;
-  padding: 0 14px;
+  padding: 0 2px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--rail-muted);
   font: 500 14px/20px var(--font-ui);
@@ -310,7 +496,7 @@
 }
 
 .tab[data-active] > button:first-child {
-  color: var(--text);
+  color: var(--sel-ink);
   font-weight: 600;
 }
 
@@ -318,23 +504,23 @@
   max-width: 110px;
   overflow: hidden;
   color: var(--muted);
-  font: 500 13px/20px var(--font-ui);
+  font: 400 13px/20px var(--font-ui);
   text-overflow: ellipsis;
 }
 
 .tabs > button,
 .tab > button:nth-child(2) {
   flex: none;
-  width: 40px;
+  width: 36px;
   min-width: 0;
-  height: 40px;
+  height: 36px;
   min-height: 0;
   border-color: transparent;
+  color: var(--muted);
 }
 
 .tab > button:nth-child(2) {
-  width: 36px;
-  color: var(--muted);
+  width: 32px;
 }
 
 .tabs > button:disabled {
@@ -348,17 +534,16 @@
   align-items: center;
   gap: 8px;
   height: 40px;
-  padding: 0 14px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
-  color: var(--rail-muted);
+  color: var(--text);
   font: 500 14px/20px var(--font-ui);
 }
 
 .headButton:hover:not(:disabled) {
   background: var(--gray-1);
-  color: var(--text);
 }
 
 .headButton[aria-pressed="true"],
@@ -369,6 +554,7 @@
 .headButton svg {
   width: 18px;
   height: 18px;
+  stroke-width: 1.8;
 }
 
 .headButton span {
@@ -384,7 +570,7 @@
   align-items: center;
   justify-content: space-between;
   height: 44px;
-  padding: 0 8px 0 18px;
+  padding: 0 8px 0 16px;
   border-bottom: 1px solid var(--line-soft);
   background: var(--good-soft);
 }
@@ -399,8 +585,7 @@
 }
 
 /* ── The items ───────────────────────────────────────────────────────────── */
-.lines,
-.bill {
+.lines {
   flex: 1;
   min-height: 0;
   margin: 0;
@@ -408,41 +593,40 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
+  scrollbar-gutter: stable;
 }
 
+/* Every line has the same size, so the one that moves to the top pushes nothing out of shape. */
 .lines > li {
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr) 130px 86px 40px;
+  grid-template-columns: 48px minmax(0, 1fr) auto 80px;
   align-items: center;
   gap: 14px;
-  height: 64px;
-  padding: 0 8px 0 16px;
+  height: 72px;
+  padding: 0 14px 0 16px;
   border-bottom: 1px solid var(--line-soft);
 }
 
-/* What was scanned last. */
-.lines > li[data-large] {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  grid-template-columns: 84px minmax(0, 1fr) auto 100px 40px;
-  gap: 18px;
-  height: 112px;
-  border-bottom-color: var(--panel-line);
-  background: var(--gray-2);
+/* What was scanned last. The tint keeps off both edges: the right one is the scrollbar's room. */
+.lines > li[data-last] {
+  position: relative;
+  isolation: isolate;
+}
+
+.lines > li[data-last]::before {
+  position: absolute;
+  z-index: -1;
+  inset: 5px 0 5px 6px;
+  border-radius: 8px;
+  background: var(--gray-1);
+  content: "";
 }
 
 .lines img,
 .lines .noPhoto {
-  width: 42px;
-  height: 42px;
+  width: 48px;
+  height: 48px;
   border-radius: 8px;
-}
-
-.lines > li[data-large] > :is(img, .noPhoto) {
-  width: 84px;
-  height: 84px;
-  border-radius: 10px;
 }
 
 .frame img {
@@ -458,6 +642,12 @@
   color: var(--photo-icon);
 }
 
+.lines .noPhoto svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.6;
+}
+
 .words {
   display: block;
   min-width: 0;
@@ -469,69 +659,63 @@
   text-align: left;
 }
 
-.words strong,
+.words strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font: 500 15px/19px var(--font-ui);
+  text-wrap: balance;
+}
+
 .words small {
   display: block;
   overflow: hidden;
+  color: var(--muted);
+  font: 400 13px/18px var(--font-ui);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.words strong {
-  font: 600 16px/22px var(--font-ui);
-}
-
-.words small {
-  color: var(--muted);
-  font: 500 13px/20px var(--font-ui);
 }
 
 .words small[data-bad] {
   color: var(--bad);
 }
 
-[data-large] > .words strong {
-  font-size: 22px;
-  line-height: 28px;
-}
-
-[data-large] > .words small {
-  margin-top: 2px;
-  font-size: 15px;
-}
-
 .stepper {
-  display: flex;
-  justify-self: center;
+  width: 116px;
+  height: 40px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
 }
 
-.stepper button,
-.weight {
+.stepper {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 38px;
+}
+
+/* A bin, then the weight. */
+.stepper[data-weight] {
+  grid-template-columns: 38px minmax(0, 1fr);
+}
+
+.stepper button {
   display: grid;
   place-items: center;
-  height: 42px;
+  min-width: 0;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--rail-muted);
 }
 
-.stepper button {
-  width: 42px;
-  padding: 0;
-}
-
 .stepper .count {
-  width: 40px;
   color: var(--text);
-  font: 600 16px/20px var(--font-ui);
+  font: 600 15px/20px var(--font-ui);
 }
 
-.stepper button:hover:not(:disabled),
-.weight:hover {
+.stepper button:hover:not(:disabled) {
   background: var(--gray-1);
 }
 
@@ -539,8 +723,8 @@
   color: var(--line-strong);
 }
 
-.frame .stepper button:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--slate);
+.main .stepper button:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--sel);
 }
 
 .stepper svg {
@@ -548,66 +732,30 @@
   height: 16px;
 }
 
-.weight {
-  justify-self: center;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-  font: 600 16px/20px var(--font-ui);
+/* The one the keypad is typing. */
+.main .stepper .count[aria-pressed="true"] {
+  background: var(--sel-soft);
+  color: var(--sel-ink);
 }
 
-.stepper .count[aria-pressed="true"],
-.weight[aria-pressed="true"] {
-  background: var(--slate);
-  color: var(--on-slate);
-}
-
-[data-large] > .stepper {
-  border-radius: 10px;
-}
-
-[data-large] > .stepper button {
-  width: 56px;
-  height: 56px;
-}
-
-[data-large] > .stepper .count {
-  width: 52px;
-  font-size: 24px;
-}
-
-[data-large] > .stepper svg {
-  width: 22px;
-  height: 22px;
-}
-
-[data-large] > .weight {
-  height: 58px;
-  padding: 0 20px;
-  border-radius: 10px;
-  font-size: 22px;
+.stepper:has(.count[aria-pressed="true"]) {
+  border-color: var(--sel);
 }
 
 .price {
-  font: 600 17px/24px var(--font-ui);
+  position: relative;
+  font: 600 16px/22px var(--font-ui);
   text-align: right;
 }
 
-[data-large] > .price {
-  font-size: 24px;
-  line-height: 30px;
-}
-
-.lines .remove {
-  width: 40px;
-  height: 40px;
-  color: var(--dim);
-}
-
-.lines .remove:hover {
-  color: var(--bad);
+/* Under the price without moving it: it comes and goes with the quantity. */
+.price small {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  color: var(--muted);
+  font: 400 12px/16px var(--font-ui);
+  white-space: nowrap;
 }
 
 .start {
@@ -615,114 +763,27 @@
   flex: 1;
   align-content: center;
   justify-items: center;
-  gap: 12px;
+  gap: 10px;
   min-height: 0;
   color: var(--muted);
 }
 
 .start svg {
-  width: 56px;
-  height: 56px;
-  stroke-width: 1.25;
+  width: 40px;
+  height: 40px;
+  stroke-width: 1.4;
 }
 
 .start p {
   margin: 0;
-  font: 500 17px/24px var(--font-ui);
-}
-
-.bill > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 100px;
-  align-items: center;
-  gap: 18px;
-  min-height: 60px;
-  padding: 8px 18px;
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.bill strong,
-.bill small {
-  display: block;
-}
-
-.bill strong {
-  font: 600 16px/22px var(--font-ui);
-}
-
-.bill small {
-  color: var(--muted);
-  font-size: 13px;
-}
-
-/* ── Quick items ─────────────────────────────────────────────────────────── */
-.quick {
-  display: grid;
-  flex: none;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 10px;
-  height: 122px;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--panel-line);
-  background: var(--gray-2);
-}
-
-.quick button {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--tile-line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-}
-
-.quick button:hover {
-  border-color: var(--line-strong);
-}
-
-.quick img,
-.quick .noPhoto {
-  flex: 1;
-  width: 100%;
-  min-height: 0;
-}
-
-.quick button > span:last-child {
-  flex: none;
-  width: 100%;
-  padding: 6px 8px;
-  overflow: hidden;
-  font: 500 13px/17px var(--font-ui);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.quick .all {
-  grid-column: -2;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-
-.quick .all > span:last-child {
-  text-align: center;
-}
-
-.quick .all svg {
-  width: 20px;
-  height: 20px;
+  font: 400 15px/22px var(--font-ui);
 }
 
 /* ── Payment ─────────────────────────────────────────────────────────────── */
 .sums {
   display: grid;
   flex: none;
-  gap: 4px;
+  gap: 2px;
   margin: 0;
 }
 
@@ -731,6 +792,8 @@
   align-items: baseline;
   justify-content: space-between;
   color: var(--muted);
+  font-size: 14px;
+  line-height: 22px;
 }
 
 .sums > div[data-kind="savings"] {
@@ -742,39 +805,53 @@
 }
 
 .sums > .total {
+  margin-top: 2px;
   color: var(--text);
 }
 
 .total dt {
-  font: 600 18px/24px var(--font-ui);
+  font: 600 15px/24px var(--font-ui);
 }
 
 .total dd {
-  font: 700 44px/50px var(--font-ui);
+  font: 700 28px/34px var(--font-ui);
+  letter-spacing: -0.02em;
 }
 
 .total dd[data-wait] {
   color: var(--dim);
 }
 
+/* One box: what is typed, and what it comes to. */
 .display {
-  display: flex;
   flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 54px;
-  padding: 0 16px;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
-  color: var(--muted);
 }
 
 .display[data-entry] {
-  border-color: var(--slate);
+  border-color: var(--sel);
 }
 
-.display span {
+.display > * {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 46px;
+  margin: 0;
+  padding: 0 14px;
+  color: var(--muted);
+  font: 500 14px/18px var(--font-ui);
+}
+
+.display > p {
+  border-top: 1px solid var(--line-soft);
+  background: var(--gray-2);
+}
+
+.display > div > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -783,27 +860,63 @@
 .display strong {
   flex: none;
   color: var(--text);
-  font: 600 24px/30px var(--font-ui);
+  font: 600 22px/28px var(--font-ui);
 }
 
 .display strong[data-empty] {
-  color: var(--dim);
+  color: var(--muted);
+}
+
+.display > p[data-tone="bad"] {
+  background: var(--bad-hover);
+  color: var(--bad);
+}
+
+/* The keypad's place; empty until a quantity or a weight is typed. */
+.room {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: inherit;
+  min-height: 0;
+}
+
+.message {
+  flex: none;
+  min-height: 40px;
+  margin: 0;
+  font: 500 14px/20px var(--font-ui);
+}
+
+.message[data-tone="bad"] {
+  color: var(--bad);
+}
+
+.message[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.keys {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.amounts {
+  display: grid;
+  flex: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
 }
 
 .pad {
   display: grid;
   flex: 1;
   grid-template-rows: repeat(4, minmax(0, 1fr));
-  grid-template-columns: repeat(3, minmax(0, 1fr)) 112px;
-  gap: 8px;
-  min-height: 0;
-}
-
-.side {
-  display: grid;
-  grid-row: 1 / -1;
-  grid-column: 4;
-  grid-auto-rows: minmax(0, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   min-height: 0;
 }
@@ -814,39 +927,54 @@
   place-items: center;
   min-height: 0;
   padding: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-soft);
   border-radius: 8px;
-  background: var(--panel);
+  background: var(--gray-2);
   color: var(--text);
-  font: 600 22px/28px var(--font-ui);
+  font: 500 22px/28px var(--font-ui);
   touch-action: manipulation;
   user-select: none;
 }
 
-.key:hover:not(:disabled),
-.amount:hover:not(:disabled) {
-  border-color: var(--line-strong);
-}
-
-.key:active:not(:disabled) {
+.key:hover:not(:disabled) {
   background: var(--gray-1);
 }
 
+.key:active:not(:disabled) {
+  background: var(--line-soft);
+}
+
 .key svg {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.8;
 }
 
 .amount {
+  height: 44px;
+  border-color: var(--line);
+  background: var(--panel);
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.amount:hover:not(:disabled) {
   background: var(--gray-2);
-  font-size: 17px;
 }
 
 .amount[aria-pressed="true"],
+.amount[aria-pressed="true"]:hover:not(:disabled) {
+  border-color: var(--sel);
+  background: var(--sel-soft);
+  color: var(--sel-ink);
+  font-weight: 600;
+}
+
 .amount[data-main]:not(:disabled) {
-  border-color: var(--slate);
-  background: var(--slate);
-  color: var(--on-slate);
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
+  font-weight: 600;
 }
 
 .key:disabled,
@@ -854,56 +982,6 @@
   color: var(--off-text);
 }
 
-.line {
-  display: flex;
-  flex: none;
-  align-items: center;
-  height: 56px;
-  margin: 0;
-  padding: 0 16px;
-  overflow: hidden;
-  border-radius: 8px;
-  font: 500 14px/19px var(--font-ui);
-}
-
-.line[data-sum] {
-  justify-content: space-between;
-  font-weight: 600;
-  font-size: 16px;
-}
-
-.line[data-sum] > :last-child {
-  font-weight: 700;
-  font-size: 28px;
-}
-
-.line[data-tone="good"] {
-  background: var(--good-soft);
-  color: var(--good);
-}
-
-.line[data-tone="warn"] {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-
-.line[data-tone="bad"] {
-  background: var(--bad-hover);
-  color: var(--bad);
-}
-
-.line[data-tone="info"] {
-  background: var(--gray-1);
-}
-
-.payRow {
-  display: grid;
-  flex: none;
-  grid-template-columns: 140px minmax(0, 1fr);
-  gap: 8px;
-}
-
-.card,
 .cash,
 .approve,
 .next {
@@ -911,66 +989,42 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  height: 66px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  flex: none;
+  height: 56px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
   background: var(--panel);
   color: var(--text);
-  font: 600 18px/24px var(--font-ui);
-}
-
-.card svg,
-.cash svg {
-  width: 22px;
-  height: 22px;
-}
-
-.card:hover:not(:disabled) {
-  border-color: var(--line-strong);
+  font: 600 17px/24px var(--font-ui);
 }
 
 .cash,
+.approve,
 .next {
   border-color: var(--action);
   background: var(--action);
   color: var(--on-action);
-  font-size: 20px;
 }
 
 .cash:hover:not(:disabled),
+.approve:hover:not(:disabled),
 .next:hover {
   border-color: var(--action-hover);
   background: var(--action-hover);
 }
 
-.approve {
-  border-color: var(--slate);
-  background: var(--slate);
-  color: var(--on-slate);
-}
-
-.card:disabled,
 .cash:disabled,
 .approve:disabled {
-  border-color: var(--line);
+  border-color: var(--line-soft);
   background: var(--off-bg);
   color: var(--off-text);
 }
 
-/* The moment a new total takes: the buttons wait without changing their look at every scan. */
-.pay[data-settling] .card:disabled {
-  background: var(--panel);
-  color: var(--text);
-}
-
+/* The moment a new total takes: the button waits without changing its look at every scan. */
 .pay[data-settling] .cash:disabled {
   border-color: var(--action);
   background: var(--action);
   color: var(--on-action);
-}
-
-.pay[data-settling] .amount:disabled {
-  color: var(--text);
 }
 
 /* ── After the payment ───────────────────────────────────────────────────── */
@@ -987,18 +1041,18 @@
 }
 
 .change > span {
-  font: 600 24px/32px var(--font-ui);
+  font: 500 16px/24px var(--font-ui);
 }
 
 .change > strong {
-  font: 700 clamp(64px, 17cqw, 136px) / 1.06 var(--font-ui);
+  font: 700 clamp(44px, 8cqw, 60px) / 1.1 var(--font-ui);
   letter-spacing: -0.03em;
 }
 
 .change > p {
-  margin: 10px 0 0;
+  margin: 6px 0 0;
   color: var(--text);
-  font: 500 17px/24px var(--font-ui);
+  font: 400 15px/22px var(--font-ui);
 }
 
 .paidHead {
@@ -1009,7 +1063,7 @@
 
 .paidHead h2 {
   margin: 0;
-  font: 700 22px/28px var(--font-ui);
+  font: 600 18px/24px var(--font-ui);
 }
 
 .paidHead p {
@@ -1068,13 +1122,13 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 58px;
-  padding: 0 18px;
+  height: 48px;
+  padding: 0 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
   color: var(--text);
-  font: 500 16px/22px var(--font-ui);
+  font: 500 15px/20px var(--font-ui);
 }
 
 .view:hover {
@@ -1091,51 +1145,7 @@
   margin-top: auto;
 }
 
-/* ── The full menu ───────────────────────────────────────────────────────── */
-.browse {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  height: 61px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.categories {
-  display: flex;
-  flex: 1;
-  gap: 4px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.categories p {
-  margin: 0 6px;
-  font-size: 15px;
-}
-
-.categories button {
-  flex: none;
-  height: 40px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--rail-muted);
-  font: 500 14px/20px var(--font-ui);
-}
-
-.categories button:hover {
-  color: var(--text);
-}
-
-.categories button[aria-pressed="true"] {
-  background: var(--slate);
-  color: var(--on-slate);
-}
-
+/* ── A category over the sale ────────────────────────────────────────────── */
 .grid {
   flex: 1;
   min-height: 0;
@@ -1157,186 +1167,142 @@
   margin: 0;
 }
 
-/* Name and phone fill the window; there are no till buttons beside them here. */
-.customer > section > div {
-  grid-template-columns: 1fr 1fr 2fr;
-}
-
-.customer > section > ul {
+.customer > section ul {
   width: 100%;
   max-height: 164px;
 }
 
 /* ── Smaller tills ───────────────────────────────────────────────────────── */
 @media (max-width: 1240px) {
-  .main {
-    grid-template-columns: minmax(0, 1fr) 380px;
-  }
-
-  .pad {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) 96px;
-  }
-
-  .payRow {
-    grid-template-columns: 116px minmax(0, 1fr);
-  }
-
-  .headButton {
-    padding: 0 10px;
-  }
-
-  .headButton span,
-  .ordersButton > span {
-    display: none;
-  }
-
-  /* Without its word, the button is a square with the number on its corner. */
-  .ordersButton {
-    position: relative;
-    justify-content: center;
-    width: 48px;
-    padding: 0;
-  }
-
-  .ordersButton b {
-    position: absolute;
-    top: -6px;
-    right: -6px;
-    background: var(--slate);
-    color: var(--on-slate);
-  }
-
-  .quick {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-
-  .quick button:nth-child(n + 5):not(.all) {
+  .headButton span {
     display: none;
   }
 
   .lines > li {
-    grid-template-columns: 42px minmax(0, 1fr) 126px 76px 40px;
+    grid-template-columns: 40px minmax(0, 1fr) auto 66px;
     gap: 10px;
+    padding-left: 12px;
   }
 
-  .lines > li[data-large] {
-    grid-template-columns: 72px minmax(0, 1fr) auto 86px 40px;
-    gap: 12px;
+  .lines img,
+  .lines .noPhoto {
+    width: 40px;
+    height: 40px;
   }
 
-  .lines > li[data-large] > :is(img, .noPhoto) {
-    width: 72px;
-    height: 72px;
+  .stepper {
+    grid-template-columns: 36px minmax(0, 1fr) 36px;
+    width: 108px;
   }
 
-  [data-large] > .stepper button {
-    width: 46px;
+  .stepper[data-weight] {
+    grid-template-columns: 36px minmax(0, 1fr);
   }
 
-  [data-large] > .stepper .count {
-    width: 42px;
+  .price {
+    font-size: 15px;
   }
 }
 
-/* A short screen: the keypad and the items come first. */
+@media (max-width: 1100px) {
+  .frame {
+    --rail-w: 184px;
+  }
+}
+
 /* A large screen: everything grows a little, instead of the keys alone. */
 @media (min-height: 960px) and (min-width: 901px) {
-  .total dd {
-    font: 700 60px/68px var(--font-ui);
+  .pay {
+    gap: 16px;
+    padding: 20px;
   }
 
-  .display,
-  .line {
-    height: 72px;
+  .total dd {
+    font: 700 34px/42px var(--font-ui);
+  }
+
+  .display > * {
+    height: 60px;
   }
 
   .display strong {
-    font: 600 30px/38px var(--font-ui);
+    font-size: 28px;
+    line-height: 36px;
   }
 
-  .pad {
-    grid-template-rows: repeat(4, minmax(0, 128px));
-  }
-
-  .side {
-    grid-auto-rows: minmax(0, 128px);
+  .amount {
+    height: 56px;
+    font-size: 17px;
   }
 
   .key {
     font-size: 26px;
   }
 
-  .payRow > button,
-  .approve,
-  .next {
-    height: 84px;
-  }
-}
-
-@media (max-height: 700px) {
-  .quick {
-    height: 58px;
-    padding: 6px 12px 8px;
-  }
-
-  .quick :is(img, .noPhoto) {
-    display: none;
-  }
-
-  .quick button {
-    justify-content: center;
-  }
-
-  .quick .all {
-    flex-direction: row;
-  }
-
-  .quick .all > span:last-child {
-    width: auto;
-  }
-
-  .pay {
-    gap: 8px;
-    padding: 12px 16px;
-  }
-
-  .line {
-    height: 48px;
-  }
-
-  .card,
   .cash,
   .approve,
   .next {
-    height: 58px;
+    height: 60px;
+  }
+}
+
+/* A short screen: the keypad and the items come first. */
+@media (max-height: 700px) {
+  .pay {
+    gap: 8px;
+    padding: 10px 14px 14px;
+  }
+
+  .total dd {
+    font: 700 24px/30px var(--font-ui);
+  }
+
+  .display > * {
+    height: 38px;
+  }
+
+  .amount {
+    height: 40px;
+  }
+
+  .cash,
+  .approve,
+  .next {
+    height: 50px;
+  }
+
+  .lines > li {
+    height: 64px;
   }
 }
 
 /* A phone or a tablet held upright: the sale over the payment. */
 @media (max-width: 900px) {
   .frame {
+    --rail-w: 104px;
     grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .frame[data-side="checkout"] {
     height: auto;
     min-height: 100dvh;
     overflow: visible;
   }
 
   .top {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "logo switch orders who" "scan scan scan scan";
+    gap: 10px 12px;
     padding: 10px 12px;
   }
 
-  .scan {
-    order: 5;
-    flex-basis: 100%;
-  }
-
-  .ordersButton {
-    margin-left: auto;
+  .payPlace {
+    overflow-y: auto;
   }
 
   .main {
     grid-template-columns: minmax(0, 1fr);
+    align-content: start;
     padding: 12px;
   }
 
@@ -1352,31 +1318,67 @@
 
   .pad {
     flex: none;
-    height: 260px;
+    height: 232px;
+  }
+
+  .room:empty {
+    display: none;
   }
 }
 
-@media (max-width: 560px) {
-  .lines > li,
-  .lines > li[data-large] {
-    grid-template-columns: 42px minmax(0, 1fr) auto 40px;
-    gap: 8px;
+/* A phone: the sidebar's categories lie in one row over the sale. */
+@media (max-width: 640px) {
+  .counter {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .lines > li[data-large] > :is(img, .noPhoto) {
-    width: 42px;
-    height: 42px;
+  /* No sidebar here: the payment has the width. */
+  .payPlace {
+    margin-left: 0;
+    background: var(--bg);
   }
 
-  .lines .price {
+  .frame[data-paying] .counter > .rail {
+    visibility: hidden;
+  }
+
+  .top {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "logo orders who" "switch switch switch" "scan scan scan";
+  }
+
+  .switch {
+    padding: 0;
+  }
+
+  .counter > .rail {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .rail > ul {
+    display: flex;
+    margin: 0;
+    padding: 6px 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .rail li {
+    flex: none;
+  }
+
+  .rail li[aria-hidden="true"] {
     display: none;
   }
 
-  .quick {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .lines > li {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    gap: 8px;
   }
 
-  .quick button:nth-child(n + 3):not(.all) {
+  .lines .price {
     display: none;
   }
 }

@@ -220,6 +220,10 @@ export interface CartPanelProps {
   className?: string;
   /** Defaults to "Order Cart (count)"; checkout shows "Your Order". */
   title?: ReactNode;
+  /** Quietly after the title: how the order leaves, e.g. "Pickup". */
+  about?: string;
+  /** Clear without its red outline, so Submit is the only red in the panel. */
+  quietClear?: boolean;
   /** What to do when it is empty. */
   empty?: string;
 }
@@ -231,6 +235,8 @@ export function CartPanel({
   footer,
   className,
   title,
+  about,
+  quietClear = false,
   empty = "Tap a dish to start the order.",
 }: CartPanelProps) {
   const titleId = useId();
@@ -240,8 +246,9 @@ export function CartPanel({
         <h2 id={titleId} className={styles.cartTitle}>
           {title ?? `Order Cart (${count})`}
         </h2>
+        {about && count > 0 ? <span className={styles.cartAbout}>{about}</span> : null}
         {onClear && count > 0 ? (
-          <Button size="sm" variant="danger" onClick={onClear}>
+          <Button size="sm" variant={quietClear ? "ghost" : "danger"} onClick={onClear} className={styles.cartClear}>
             Clear
           </Button>
         ) : null}
@@ -334,6 +341,91 @@ export function CartLine({
   );
 }
 
+export interface PhotoCartLineProps {
+  name: string;
+  /** A photo element, or nothing for the category icon. */
+  photo?: ReactNode;
+  placeholderIcon?: ReactNode;
+  options?: string;
+  note?: string;
+  priceCents: number;
+  /** Under the price: what one costs, e.g. "$10.99 each" or "$8.99 / lb". */
+  each?: string;
+  quantity: number;
+  onQuantityChange: (quantity: number) => void;
+  onRemove: () => void;
+  onEdit?: () => void;
+  /** Sold by weight: "1.35 lb" where the stepper goes; tapping it edits the weight. */
+  measure?: string;
+  /** Struck through with the reason, e.g. "Sold out". */
+  unavailableReason?: string;
+}
+
+/**
+ * A till cart line with the item's photo (UI_UX §3.4). The name has the whole width beside the
+ * photo, so a long one rarely wraps, and never pushes the price or the quantity out of line.
+ */
+export function PhotoCartLine({
+  name,
+  photo,
+  placeholderIcon,
+  options,
+  note,
+  priceCents,
+  each,
+  quantity,
+  onQuantityChange,
+  onRemove,
+  onEdit,
+  measure,
+  unavailableReason,
+}: PhotoCartLineProps) {
+  return (
+    <li className={cx(styles.photoLine, unavailableReason && styles.unavailable)}>
+      <span className={styles.linePhoto} aria-hidden="true">
+        {photo ?? placeholderIcon}
+      </span>
+      <div className={styles.lineMain}>
+        {onEdit ? (
+          <button type="button" className={styles.lineName} onClick={onEdit}>
+            {name}
+          </button>
+        ) : (
+          <span className={styles.lineName}>{name}</span>
+        )}
+        {options ? <span className={styles.lineMeta}>{options}</span> : null}
+        {note ? <span className={styles.lineNote}>“{note}”</span> : null}
+        {unavailableReason ? <span className={styles.lineReason}>{unavailableReason}</span> : null}
+        <div className={styles.lineFoot}>
+          <span className={styles.lineSum}>
+            <Money cents={priceCents} className={styles.linePrice} />
+            {each ? <span className={styles.lineEach}>{each}</span> : null}
+          </span>
+          {measure ? (
+            <div className={styles.lineWeigh}>
+              <button type="button" aria-label={`Remove ${name}`} onClick={onRemove}>
+                <Trash2 aria-hidden="true" />
+              </button>
+              <button type="button" aria-label={`Weight of ${name}, ${measure}`} onClick={onEdit}>
+                {measure}
+              </button>
+            </div>
+          ) : (
+            <QuantityStepper
+              size="md"
+              value={quantity}
+              onChange={onQuantityChange}
+              onRemove={onRemove}
+              removeLabel={`Remove ${name}`}
+              label={`Quantity of ${name}`}
+            />
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
 export interface TotalsRow {
   label: string;
   cents: number;
@@ -341,9 +433,10 @@ export interface TotalsRow {
   kind?: "savings" | "total";
 }
 
-export function TotalsBox({ rows }: { rows: ReadonlyArray<TotalsRow> }) {
+/** `plain` leaves out the grey box, for a foot that has to stay small. */
+export function TotalsBox({ rows, plain = false }: { rows: ReadonlyArray<TotalsRow>; plain?: boolean }) {
   return (
-    <dl className={styles.totals}>
+    <dl className={cx(styles.totals, plain && styles.totalsPlain)}>
       {rows.map((row) => (
         <div key={row.label} className={cx(styles.totalsRow, row.kind === "total" && styles.totalsTotal)}>
           <dt>{row.label}</dt>
@@ -369,6 +462,8 @@ export interface ActionButtonProps {
   pendingLabel?: string;
   disabled?: boolean;
   onClick?: () => void;
+  /** The label on the left and the total on the right, not both in the middle. */
+  spread?: boolean;
   /** "submit" with `form` submits a form elsewhere on the page (checkout). */
   type?: "button" | "submit";
   form?: string;
@@ -382,22 +477,24 @@ export function ActionButton({
   pendingLabel,
   disabled,
   onClick,
+  spread = false,
   type = "button",
   form,
 }: ActionButtonProps) {
+  const total = totalCents !== undefined && !pending;
   return (
     <Button
       type={type}
       form={form}
       variant="action"
       fullWidth
-      className={styles.actionButton}
+      className={cx(styles.actionButton, spread && total && styles.actionSpread)}
       pending={pending}
       disabled={disabled}
       onClick={onClick}
     >
       <span>{pending && pendingLabel ? pendingLabel : label}</span>
-      {totalCents !== undefined && !pending ? <Money cents={totalCents} className={styles.actionTotal} /> : null}
+      {total ? <Money cents={totalCents} className={styles.actionTotal} /> : null}
     </Button>
   );
 }

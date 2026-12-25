@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import type { usePresence } from "@makola/ui";
 import styles from "./orders.module.css";
 
 /**
@@ -36,6 +37,7 @@ export function PickupCalendar({
   timeZone,
   current,
   pending,
+  leaving,
   onSave,
   onClose,
 }: {
@@ -45,6 +47,8 @@ export function PickupCalendar({
   /** The order's pickup time, or null for as soon as possible. */
   current: string | null;
   pending: boolean;
+  /** Set while it fades away. */
+  leaving: ReturnType<typeof usePresence>["leaving"];
   onSave: (iso: string) => void;
   onClose: () => void;
 }) {
@@ -119,6 +123,7 @@ export function PickupCalendar({
 
   return (
     <div
+      {...leaving}
       ref={ref}
       className={`${styles.datePop} ${styles.pickupPop}`}
       style={place ? { position: "fixed", top: place.top, right: place.right } : { visibility: "hidden" }}

@@ -215,7 +215,7 @@ test("the admin keeps an employee's details; the log names them without the valu
   await panel.getByLabel("Last name").fill("Tested");
   await panel.getByLabel("Job title").fill("Baker");
   await panel.getByLabel("Employment").selectOption({ label: "Part-time" });
-  await panel.getByLabel("Start date").fill("2026-01-05");
+  await panel.getByLabel("Start date").fill("1/5/2026");
   await panel.getByLabel("Contact name").fill("Efua Test");
   await panel.getByLabel("Private notes").fill("Nut allergy");
   await expectAccessible(admin);
@@ -255,7 +255,8 @@ test("an extra permission brings its screen, and takes it away again (ADR-082)",
   test.setTimeout(60_000);
   await admin.goto(`${origin("admin")}/staff/${staffId}`);
   const access = admin.getByRole("region", { name: "What they can do" });
-  await expect(access.getByRole("listitem").filter({ hasText: "Take orders" }).first()).toContainText("Cashier");
+  // One role gives everything, so no line names it.
+  await expect(access.getByRole("listitem").filter({ hasText: "Take orders" }).first()).not.toContainText("Cashier");
   await expect(access).not.toContainText("Refund payments");
   await access.getByRole("button", { name: /^Show all \d+$/ }).click();
   await expect(access).toContainText("Refund payments");
@@ -272,15 +273,17 @@ test("an extra permission brings its screen, and takes it away again (ADR-082)",
   await expect(dialog).toHaveCount(0);
   const extras = admin.getByRole("region", { name: "Extra permissions" });
   await expect(extras).toContainText("With Open Admin, See stock");
+  // Two sources now, so each line names its own.
+  await expect(access.getByRole("listitem").filter({ hasText: "Take orders" }).first()).toContainText("Cashier");
 
   // The cashier opens Admin and sees the stock pages, not the rest.
   await cashier.clearCookies();
   const page = await cashier.newPage();
   await signInWith(page, "admin", USERNAME, OWN_PASSWORD);
   await page.goto(`${origin("admin")}/stock`);
-  await expect(page.getByRole("heading", { name: "Stock levels", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Stock", exact: true, level: 1 })).toBeVisible();
   const menu = page.getByRole("navigation", { name: "Admin" });
-  await expect(menu.getByRole("link", { name: "Stock history" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Receive items" })).toBeVisible();
   await expect(menu.getByText("Catalogue")).toHaveCount(0);
   await expect(menu.getByText("Administration")).toHaveCount(0);
   const refused = page.getByRole("heading", { name: "You do not have access to this workspace" });
@@ -389,7 +392,8 @@ test("suspend, reactivate and deactivate", async () => {
 
   await confirm("Deactivate");
   await expect(admin.getByText("Deactivated", { exact: true }).first()).toBeVisible();
-  await expect(admin.getByText("No roles: deactivating ended them.")).toBeVisible();
+  await expect(admin.getByText("No roles.", { exact: true })).toBeVisible();
+  await expect(admin.getByText("They left. Their history is kept.")).toBeVisible();
   await expect(admin.getByRole("button", { name: "Reset password" })).toHaveCount(0);
   await (await cashierSignIn(OWN_PASSWORD, "refused")).close();
 });
@@ -397,7 +401,7 @@ test("suspend, reactivate and deactivate", async () => {
 test("the admin cannot change their own access", async () => {
   const me = await sql("select id from public.staff_members where username = 'admin'");
   await admin.goto(`${origin("admin")}/staff/${me.rows[0].id}`);
-  await expect(admin.getByText("This is you. Another admin changes your access.")).toBeVisible();
+  await expect(admin.getByText("Another admin changes your access.")).toBeVisible();
   await expect(admin.getByRole("button", { name: "Suspend" })).toHaveCount(0);
 });
 
@@ -410,7 +414,7 @@ test("a Kitchen manager sees the staff list read-only", async ({ browser }) => {
   await expect(table).toContainText("Kwame Kitchen");
   await expect(table).not.toContainText("Yaw Store");
   await table.getByRole("link", { name: "Kwame Kitchen" }).click();
-  await expect(manager.getByText("View only. The admin manages staff.")).toBeVisible();
+  await expect(manager.getByRole("region", { name: "Access" })).toContainText("View only.");
   await expect(manager.getByRole("button", { name: "Add role" })).toHaveCount(0);
   // Contact and work details of their own staff, never the personal ones (ADR-086).
   await manager.goto(`${origin("admin")}/staff`);

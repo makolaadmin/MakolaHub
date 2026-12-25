@@ -139,14 +139,28 @@ const POS_ONLY: Pair[] = [
   ["--ui-text-muted", "--ui-surface-raised", TEXT, "totals rows"],
 ];
 
+const ADMIN_ONLY: Pair[] = [
+  ["--ui-seg-on-fg", "--ui-seg-on-bg", TEXT, "chosen tile, and the open page in the sidebar"],
+  ["--a-primary-text", "--ui-surface", TEXT, "link on a panel"],
+  ["--a-on-primary", "--a-brand", TEXT, "logo"],
+  ["--a-sheet", "--ui-surface", UI, "Export icon"],
+];
+
 const themes: ReadonlyArray<{ name: string; vars: Vars; pairs: Pair[] }> = (() => {
-  const admin = block(read("admin.css"), ".theme-admin");
+  const adminCss = read("admin.css");
+  const admin = block(adminCss, ".theme-admin");
+  // The colors the admin can choose (ADR-118).
+  const colors = [...adminCss.matchAll(/:where\(\[data-admin-color="(\w+)"\]\)/g)].map((m) => m[1]!);
   const storefront = block(read("storefront.css"), ".theme-storefront");
   const posCss = read("pos.css");
   const pos = block(posCss, ".theme-pos");
   const posDark = new Map([...pos, ...block(posCss, '.theme-pos[data-theme="dark"]')]);
   return [
-    { name: "admin", vars: admin, pairs: COMMON },
+    ...colors.map((color) => ({
+      name: `admin, ${color}`,
+      vars: new Map([...admin, ...block(adminCss, `[data-admin-color="${color}"]`)]),
+      pairs: [...COMMON, ...ADMIN_ONLY],
+    })),
     { name: "storefront", vars: storefront, pairs: COMMON },
     { name: "POS light", vars: pos, pairs: [...COMMON, ...POS_ONLY] },
     { name: "POS dark", vars: posDark, pairs: [...COMMON, ...POS_ONLY] },

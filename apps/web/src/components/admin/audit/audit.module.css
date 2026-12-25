@@ -1,27 +1,19 @@
 /* Audit log (M3.7, ADR-080): filters in one row, a quiet table, details in the side panel. */
 
+/* Between a phone and a wide screen the filters take two lines. Doubled to outweigh the shared
+   bar, which keeps to one. */
+@media (641px <= width <= 1240px) {
+  .filters.filters {
+    flex-wrap: wrap;
+  }
+}
+
 .dateField {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   color: var(--a-muted);
   font-weight: 600;
-}
-
-.dateField input {
-  height: 38px;
-  padding: 0 10px;
-  border: 1px solid var(--a-border-strong);
-  border-radius: 10px;
-  background: var(--a-bg);
-  color: var(--a-text);
-  font: 500 14px/20px var(--ui-font);
-}
-
-.dateField input:focus-visible {
-  border-color: var(--a-text);
-  outline: 0;
-  box-shadow: inset 0 0 0 1px var(--a-text);
 }
 
 .scroll {
@@ -67,13 +59,6 @@
   border-radius: 4px;
   outline: 2px solid var(--a-text);
   outline-offset: 2px;
-}
-
-.more {
-  display: flex;
-  justify-content: center;
-  padding: 16px;
-  border-top: 1px solid var(--a-border);
 }
 
 /* Panel */
@@ -141,7 +126,7 @@
 }
 
 @media (width <= 640px) {
-  .filters {
+  div.filters {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
@@ -164,9 +149,8 @@
     gap: 4px;
   }
 
-  .dateField input {
+  .dateField > :last-child {
     width: 100%;
-    min-width: 0;
   }
 
   .wide {

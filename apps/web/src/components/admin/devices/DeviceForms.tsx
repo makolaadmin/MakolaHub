@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Search, ShieldOff, X } from "lucide-react";
 import { Button, ConfirmDialog, Field, Input, Notice, SegmentedControl, Select, Switch } from "@makola/ui";
 import {
@@ -11,28 +11,20 @@ import {
   rotateDeviceToken,
   saveScreen,
   setKiosk,
+  setTillSide,
   type DeviceActionResult,
   type DisplaySetup,
 } from "@/lib/admin/device-actions";
-import { isTill, type DeviceRow } from "./types";
+import { isTill, type DeviceRow, type TillSide } from "./types";
 import styles from "./devices.module.css";
 
 /** The forms of the panel on Devices (ADR-063, ADR-091): add a display, add a till, manage one device. */
 
 type Mode = "interactive" | "display";
-type Layout = "board" | "list";
 type Orientation = "auto" | "landscape" | "portrait";
 
 export const ADD_FORM_ID = "add-device";
 export const MANAGE_FORM_ID = "manage-device";
-
-function Problem({ children }: { children: ReactNode }) {
-  return children ? (
-    <Notice tone="bad" live>
-      {children}
-    </Notice>
-  ) : null;
-}
 
 function Choice<T extends string>(props: {
   label: string;
@@ -57,10 +49,6 @@ function Choice<T extends string>(props: {
   );
 }
 
-const LAYOUT_OPTIONS: { value: Layout; label: string }[] = [
-  { value: "board", label: "Board" },
-  { value: "list", label: "List" },
-];
 const ORIENTATION_OPTIONS: { value: Orientation; label: string }[] = [
   { value: "auto", label: "Auto" },
   { value: "landscape", label: "Landscape" },
@@ -71,6 +59,26 @@ const MODE_OPTIONS: { value: Mode; label: string }[] = [
   { value: "interactive", label: "Interactive" },
   { value: "display", label: "Display only" },
 ];
+
+const SIDE_OPTIONS: { value: TillSide; label: string }[] = [
+  { value: "order", label: "Order" },
+  { value: "checkout", label: "Checkout" },
+];
+
+/** The side a till opens on at every sign-in; cashiers can still switch (ADR-097). */
+function OpensOn(props: { value: TillSide; onChange: (side: TillSide) => void; disabled?: boolean }) {
+  return (
+    <div className={styles.toggleWide}>
+      <Choice
+        label="Opens on"
+        value={props.value}
+        onChange={props.onChange}
+        options={SIDE_OPTIONS}
+        disabled={props.disabled}
+      />
+    </div>
+  );
+}
 
 /** What the display can do: a side-by-side toggle (owner request, 2026-12-21). */
 function ModeCards(props: { value: Mode; onChange: (m: Mode) => void; disabled?: boolean }) {
@@ -124,19 +132,17 @@ function OrientationPreview({ orientation }: { orientation: Orientation }) {
 }
 
 /* Add a display (owner request, 2026-12-21; ADR-063): the name, what it can do and
-   the orientation. Layout, full screen and kiosk start on their defaults under
-   More options. The pairing note sits above the footer's buttons. */
+   the orientation. Full screen and kiosk start on their defaults under More
+   options. There is no layout choice: every display shows the board with day tabs (ADR-103). The pairing note sits above the footer's buttons. */
 export function AddDisplayForm(props: {
   pairUrl: string;
   outlets: readonly { readonly id: string; readonly name: string }[];
   pending: boolean;
-  error: string | null;
   onAdd: (outletId: string, name: string, setup: DisplaySetup) => void;
 }) {
   const [name, setName] = useState("");
   const [outlet, setOutlet] = useState(props.outlets[0]?.id ?? "");
   const [mode, setMode] = useState<Mode>("interactive");
-  const [layout, setLayout] = useState<Layout>("board");
   const [orientation, setOrientation] = useState<Orientation>("auto");
   const [startFullscreen, setStartFullscreen] = useState(false);
   const [kiosk, setKioskOn] = useState(false);
@@ -147,10 +153,9 @@ export function AddDisplayForm(props: {
       onSubmit={(event) => {
         event.preventDefault();
         if (props.pending) return;
-        props.onAdd(outlet, name.trim(), { mode, layout, orientation, startFullscreen, kiosk });
+        props.onAdd(outlet, name.trim(), { mode, layout: "board", orientation, startFullscreen, kiosk });
       }}
     >
-      <Problem>{props.error}</Problem>
       <Field label="Display name" required>
         <Input
           value={name}
@@ -176,7 +181,6 @@ export function AddDisplayForm(props: {
       <details className={styles.more}>
         <summary>More options</summary>
         <div className={styles.moreBody}>
-          <Choice label="Layout" value={layout} onChange={setLayout} options={LAYOUT_OPTIONS} />
           <Switch
             label="Start in full screen"
             checked={startFullscreen}
@@ -192,24 +196,23 @@ export function AddDisplayForm(props: {
   );
 }
 
-/** Add a POS till (M2.7): only a name. A till belongs to the location, not to the Kitchen or the Store. */
+/** Add a POS till (M2.7): a name, and the side it opens on. A till belongs to the location, not to the Kitchen or the Store. */
 export function AddTillForm(props: {
   pairUrl: string;
   pending: boolean;
-  error: string | null;
-  onAdd: (name: string) => void;
+  onAdd: (name: string, opensOn: TillSide) => void;
 }) {
   const [name, setName] = useState("");
+  const [opensOn, setOpensOn] = useState<TillSide>("order");
   return (
     <form
       id={ADD_FORM_ID}
       className={styles.form}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!props.pending) props.onAdd(name.trim());
+        if (!props.pending) props.onAdd(name.trim(), opensOn);
       }}
     >
-      <Problem>{props.error}</Problem>
       <Field label="Till name" required>
         <Input
           value={name}
@@ -219,6 +222,7 @@ export function AddTillForm(props: {
           onChange={(e) => setName(e.target.value)}
         />
       </Field>
+      <OpensOn value={opensOn} onChange={setOpensOn} />
       <p className={styles.hint}>
         You get a one-time code for <strong className={styles.hintStrong}>{props.pairUrl}</strong>.
       </p>
@@ -234,7 +238,6 @@ export function ManageForm(props: {
   status: { label: string; tone: "good" | "warn" | "bad" | "neutral"; detail: string };
   canEdit: boolean;
   pending: boolean;
-  error: string | null;
   clock: (iso: string | null, withDate?: boolean) => string;
   onGuide: () => void;
   run: (work: () => Promise<DeviceActionResult>, done?: (r: DeviceActionResult) => void) => void;
@@ -242,12 +245,14 @@ export function ManageForm(props: {
   onClosed: (message: string) => void;
 }) {
   const { device: d, canEdit, run } = props;
-  // Only a Kitchen display has screen settings; a till has a name and its pairing.
+  // Only a Kitchen display has screen settings; a till has a name, the side it opens on and its pairing.
   const screen = d.screen;
   const noun = isTill(d) ? "till" : "display";
   const [name, setName] = useState(d.name);
+  const [opensOn, setOpensOn] = useState<TillSide>(d.opens_on ?? "order");
   const [mode, setMode] = useState<Mode>(screen?.mode ?? "interactive");
-  const [layout, setLayout] = useState<Layout>(screen?.layout ?? "board");
+  // Kept as saved: the List view is gone (ADR-103), so the display ignores it.
+  const layout = screen?.layout ?? "board";
   const [orientation, setOrientation] = useState<Orientation>(screen?.orientation ?? "auto");
   const [startFullscreen, setStartFullscreen] = useState(screen?.start_fullscreen ?? false);
   const [allowComplete, setAllowComplete] = useState(screen?.allow_complete ?? false);
@@ -262,12 +267,12 @@ export function ManageForm(props: {
     const screenChanged =
       screen !== null &&
       (mode !== screen.mode ||
-        layout !== screen.layout ||
         orientation !== screen.orientation ||
         startFullscreen !== screen.start_fullscreen ||
         allowComplete !== screen.allow_complete);
     const kioskChanged = screen !== null && kiosk !== screen.kiosk;
-    if (!renamed && !screenChanged && !kioskChanged) {
+    const sideChanged = isTill(d) && opensOn !== d.opens_on;
+    if (!renamed && !screenChanged && !kioskChanged && !sideChanged) {
       props.onClosed("No changes to save.");
       return;
     }
@@ -281,6 +286,7 @@ export function ManageForm(props: {
           const r = await saveScreen(d.id, { mode, layout, orientation, startFullscreen, allowComplete });
           if (!r.ok) return r;
         }
+        if (sideChanged) return setTillSide(d.id, opensOn);
         return kioskChanged ? setKiosk(d.id, kiosk) : { ok: true };
       },
       () => props.onClosed(`${name.trim() || d.name} saved.`),
@@ -296,7 +302,6 @@ export function ManageForm(props: {
         if (!props.pending && canEdit) save();
       }}
     >
-      <Problem>{props.error}</Problem>
       {d.status === "revoked" ? <Notice tone="info">This {noun} is revoked. It stays on record.</Notice> : null}
 
       {/* One status row (owner request, 2026-12-22): the state and its detail on the left,
@@ -356,7 +361,6 @@ export function ManageForm(props: {
 
           <fieldset className={styles.section} disabled={!canEdit}>
             <legend className={styles.sectionHead}>Screen</legend>
-            <Choice label="Layout" value={layout} onChange={setLayout} options={LAYOUT_OPTIONS} disabled={!canEdit} />
             <OrientationField value={orientation} onChange={setOrientation} disabled={!canEdit} />
             <Switch
               label="Start in full screen"
@@ -370,9 +374,12 @@ export function ManageForm(props: {
           </button>
         </>
       ) : (
-        <Field label="Till name" required>
-          <Input value={name} maxLength={60} required disabled={!canEdit} onChange={(e) => setName(e.target.value)} />
-        </Field>
+        <>
+          <Field label="Till name" required>
+            <Input value={name} maxLength={60} required disabled={!canEdit} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <OpensOn value={opensOn} onChange={setOpensOn} disabled={!canEdit} />
+        </>
       )}
 
       <details className={styles.more}>

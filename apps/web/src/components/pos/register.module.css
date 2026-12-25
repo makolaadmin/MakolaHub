@@ -1,8 +1,8 @@
-/* The POS register (UI_UX §3.3–3.7): rail · top bar · menu panel · cart. */
+/* The till's Order side (UI_UX §3.3–3.7), under the top bar: rail · order details · menu · cart. */
 
 .register {
-  /* The Kitchen site's own sizes (UI_UX §5.4): staff and customers see one layout. */
-  --rail-w: 216px;
+  /* The Kitchen site's own sizes (UI_UX §5.4): staff and customers see one layout. --rail-w is the
+     frame's (checkout.module.css): Checkout has the same sidebar. */
   --cart-w: clamp(280px, 22.5vw, 360px);
   display: grid;
   grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--cart-w);
@@ -11,12 +11,8 @@
     "rail details cart"
     "rail banner cart"
     "rail menu cart";
-  height: 100dvh;
+  min-height: 0;
   overflow: hidden;
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-ui);
-  font-variant-numeric: tabular-nums;
   position: relative;
 }
 
@@ -25,157 +21,9 @@
   min-height: 0;
 }
 
-/* The signed-in cashier at the foot of the rail (owner request, 2026-12-22): one card that opens
-   Lock register and Sign out. */
-span.account {
-  display: flex;
-  width: 100%;
-}
-
-.account > button {
-  width: 100%;
-  min-width: 0;
-  height: 60px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: linear-gradient(var(--panel), var(--gray-2));
-  box-shadow: var(--btn-shadow);
-  color: var(--text);
-  text-align: left;
-  transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease;
-}
-
-.account > button:hover,
-.account > button[aria-expanded="true"] {
-  border-color: var(--line-strong);
-  box-shadow: var(--tile-hover-shadow);
-}
-
-/* The menu button wraps what it shows. */
-.account > button > span {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-width: 0;
-}
-
-/* Lock register and Sign out open as wide as the card. */
-.account [role="menu"] {
-  min-width: max(170px, calc(var(--rail-w) - 25px));
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-
-.avatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: linear-gradient(145deg, var(--action), var(--action-hover));
-  box-shadow:
-    0 0 0 2px var(--panel),
-    0 0 0 3px var(--line);
-  color: var(--on-action);
-  font: 600 14px/1 var(--font-ui);
-  letter-spacing: 0.3px;
-}
-
-.who {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-}
-
-.whoName,
-.whoTill {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.whoName {
-  font: 600 14px/19px var(--font-ui);
-}
-
-.whoTill {
-  color: var(--muted);
-  font: 400 12px/16px var(--font-ui);
-}
-
-.account .whoMore {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--muted);
-}
-
-/* The 184px rail: the name takes the arrows' place. */
-@container (max-width: 190px) {
-  .account > button > span {
-    gap: 10px;
-  }
-
-  .account .whoMore {
-    display: none;
-  }
-}
-
-/* The narrow rail: the avatar alone; the name stays for screen readers. */
-@container (max-width: 110px) {
-  .account > button {
-    padding: 0;
-  }
-
-  .account > button > span {
-    justify-content: center;
-  }
-
-  .who {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
-
-/* The Orders panel's own search. */
-.status {
-  min-width: 64px; /* "Offline" */
-  display: inline-flex;
-  align-items: center;
-  justify-self: end;
-  gap: 6px;
-  padding-right: 2px;
-  font-weight: 500;
-  font-size: 13px;
-}
-
-.status::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--good);
-}
-
-.status[data-state="offline"] {
-  color: var(--bad);
-}
-
-.status[data-state="offline"]::before {
-  background: var(--bad);
-}
-
-.shortcuts {
-  display: flex;
-  gap: 8px;
+/* A payment stands over the page (ADR-109). */
+[data-paying] > .register > :not(.rail) {
+  visibility: hidden;
 }
 
 .shortcut {
@@ -247,6 +95,58 @@ span.account {
   overflow: hidden;
 }
 
+/* What the menu shows: its name, and All, Kitchen or Store on the right (owner request,
+   2026-12-23): words on the line itself, no box, with a red bar that slides to the choice. */
+.menuHead {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 16px;
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.menuHead > h2 {
+  align-self: center;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: 600 15px/1.3 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.register .menuHead .divisions {
+  flex: none;
+  margin-bottom: -1px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.register .menuHead .divisions::before {
+  inset: auto auto 0 0;
+  width: calc(100% / var(--n));
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--sel);
+  box-shadow: none;
+}
+
+.register .menuHead .divisions > button {
+  min-width: 76px;
+  padding: 0 12px;
+  border-radius: 0;
+  font-weight: 600;
+}
+
+.register .menuHead .divisions > button:focus-visible {
+  outline-offset: -4px;
+}
+
 /* Only the items scroll. The scrollbar's room is always kept, so a short list does not
    shift the tiles or the division switch (owner request, 2026-12-22). */
 .menuScroll {
@@ -289,28 +189,31 @@ span.account {
   min-width: 0;
 }
 
-/* The top of the till (owner request, 2026-12-22, after OrderDesk): name and phone share the first
-   line equally, with the buttons; date, time and order type line up under them, with the
-   connection. Every control is 40px tall. */
+/* The top of the till (owner request, 2026-12-23): one line of 44px controls. The switch and the
+   pickup keep their width whatever they say; the two fields share the rest. */
 .orderDetails {
-  --ui-field-h: 40px;
+  --ui-field-h: 44px;
 
   grid-area: details;
   position: relative;
+  z-index: 2;
   min-width: 0;
-  margin: 14px 4px 6px 16px;
+  margin: 14px 4px 4px 16px;
   container-type: inline-size;
 }
 
 .detailsRow {
-  display: grid;
-  grid-template-columns: minmax(max-content, 6fr) minmax(max-content, 5fr) minmax(0, 11fr) auto;
+  display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.line {
-  display: contents;
+.who {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  gap: 8px;
+  min-width: 0;
 }
 
 /* As the search bar: these fields search the saved customers. */
@@ -322,22 +225,30 @@ span.account {
     var(--menu-shadow);
 }
 
-.nameField {
+.nameField,
+.phoneField {
   position: relative;
-  grid-column: span 2;
+  flex: 1 1 0;
   min-width: 0;
 }
 
-/* All, Kitchen and Store are bold, chosen or not (owner request, 2026-12-22). */
-.divisions > button {
-  font-weight: 600;
-}
-
-/* Walk-in and Phone fill the width of the phone field above them, inside a 4px track. */
-.typeField {
+/* White like the fields beside it, with the choice tinted as in the sidebar. */
+.orderDetails .detailsRow .typeField {
   --ui-control-h-sm: calc(var(--ui-field-h) - 8px);
 
-  min-width: 0;
+  flex: none;
+  width: 176px;
+  background: var(--ui-field-bg);
+  box-shadow: inset 0 0 0 1px var(--ui-field-border);
+}
+
+.orderDetails .detailsRow .typeField::before {
+  background: var(--sel-soft);
+  box-shadow: none;
+}
+
+.typeField [role="radio"] {
+  padding: 0 8px;
 }
 
 /* The saved customer's tick sits inside the field, so linking one moves nothing. */
@@ -361,10 +272,11 @@ span.account {
 }
 
 .pickupButton {
-  display: inline-flex;
+  display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  width: 206px;
   height: var(--ui-field-h);
   padding: 0 12px;
   border: 1px solid var(--ui-field-border);
@@ -374,6 +286,11 @@ span.account {
   font: var(--ui-field-font);
   white-space: nowrap;
   cursor: pointer;
+}
+
+.pickupButton span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pickupButton svg {
@@ -401,36 +318,31 @@ span.account {
   outline: 2px solid var(--ui-focus-color);
 }
 
-/* A small tablet: the lines no longer share columns. */
-@container (max-width: 640px) {
+/* A small tablet: the switch and the pickup share the first line, the customer has the second. */
+@container (max-width: 700px) {
   .detailsRow {
-    grid-template-columns: minmax(0, 1fr);
+    flex-wrap: wrap;
   }
 
-  .line {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .nameField,
-  .phoneField,
-  .typeField {
-    flex: 1 1 0;
+  .orderDetails .detailsRow .typeField,
+  .pickupButton {
+    flex: 1 1 calc(50% - 4px);
+    width: auto;
     min-width: 0;
   }
 
-  .shortcuts {
-    flex: none;
+  .who {
+    flex-basis: 100%;
+    order: 1;
   }
 }
 
 .found {
   position: absolute;
-  top: calc(var(--ui-field-h) + 6px);
+  top: calc(100% + 6px);
   left: 0;
   z-index: 30;
-  width: min(420px, 100%);
+  width: 100%;
   max-height: 320px;
   margin: 0;
   padding: 6px;
@@ -440,6 +352,29 @@ span.account {
   background: var(--panel);
   box-shadow: var(--menu-shadow);
   list-style: none;
+  transform-origin: top;
+  transition:
+    opacity var(--motion-open) var(--motion-ease),
+    translate var(--motion-open) var(--motion-ease),
+    scale var(--motion-open) var(--motion-ease),
+    display var(--motion-close) allow-discrete;
+}
+
+.found[hidden] {
+  display: none;
+  opacity: 0;
+  translate: 0 -8px;
+  scale: 0.98;
+  transition-duration: var(--motion-close);
+  transition-timing-function: ease-out;
+}
+
+@starting-style {
+  .found {
+    opacity: 0;
+    translate: 0 -8px;
+    scale: 0.98;
+  }
 }
 
 .found li {
@@ -572,20 +507,7 @@ span.account {
   min-width: 0;
 }
 
-/* As the Kitchen's cart: the name has the full width; price, quantity and remove sit under it. */
-.cartPanel li {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  row-gap: 4px;
-}
-
-.cartPanel li > :first-child {
-  grid-column: 1 / -1;
-}
-
-.cartPanel li > :nth-child(2) {
-  justify-self: start;
-}
-
+/* Kitchen or Store, with what its items come to. It stays in sight while its items scroll. */
 .subhead {
   position: sticky;
   top: 0;
@@ -593,44 +515,103 @@ span.account {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 16px;
+  padding: 7px 6px 7px 14px;
   border-bottom: 1px solid var(--line-soft);
   background: var(--panel);
-  color: var(--ink-2);
-  font: 600 12.5px/1.3 var(--font-ui);
+  color: var(--muted);
+  font: 500 13px/18px var(--font-ui);
   list-style: none;
 }
 
 .subhead span:last-child {
-  color: var(--muted);
-  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .cartNotice {
   margin-bottom: 10px;
 }
 
-/* Order note and Extras, above the totals. */
+/* Order note and Extras, above the totals: quiet, so Submit is what stands out. */
 .extras {
-  --ui-field-h: 40px;
-
   display: flex;
-  gap: 8px;
+  gap: 4px;
+  margin: -4px -4px -6px;
 }
 
-.extras > :first-child {
+.noteField,
+.extrasButton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--ui-control-radius);
+  background: none;
+  color: var(--muted);
+  font: 500 13.5px/1 var(--font-ui);
+}
+
+.noteField {
   flex: 1;
   min-width: 0;
+  cursor: text;
 }
 
-.extras .shortcut {
+.noteField input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.noteField input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.noteField svg,
+.extrasButton svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.noteField:hover,
+.extrasButton:hover {
+  background: var(--gray-1);
+}
+
+.noteField:focus-within {
+  border-color: var(--sel);
+  background: var(--panel);
+}
+
+.extrasButton {
   position: relative;
   flex: none;
-  padding: 0 12px;
+  cursor: pointer;
+}
+
+.extrasButton:focus-visible {
+  outline: 2px solid var(--sel);
+  outline-offset: -2px;
+}
+
+/* A code or points are used. */
+.extrasButton[aria-pressed="true"] {
+  background: var(--sel-soft);
+  color: var(--sel-ink);
 }
 
 /* The customer has enough points to use. */
-.extras .shortcut[data-points]::after {
+.extrasButton[data-points]::after {
   position: absolute;
   top: -4px;
   right: -4px;
@@ -675,7 +656,7 @@ span.account {
 /* As tall as the totals that replace it. */
 .quoting {
   display: grid;
-  min-height: 112px;
+  min-height: 48px;
   margin: 0;
   place-items: center;
   color: var(--muted);
@@ -795,6 +776,10 @@ span.account {
 
 .details dt {
   color: var(--muted);
+}
+.details dt small {
+  display: block;
+  font-size: 13px;
 }
 
 .details dd {
@@ -928,11 +913,6 @@ span.account {
   gap: 8px;
 }
 
-.tender {
-  display: grid;
-  gap: 12px;
-}
-
 .quick {
   display: flex;
   gap: 8px;
@@ -943,9 +923,14 @@ span.account {
 .lockOverlay {
   position: fixed;
   inset: 0;
-  z-index: 50;
   display: grid;
   place-items: center;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  border: 0;
   padding: 16px;
   background: var(--bg);
 }
@@ -962,26 +947,6 @@ span.account {
 @media (max-width: 1280px) {
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  }
-
-  .shortcutLabel {
-    display: none;
-  }
-}
-
-@media (max-width: 1100px) {
-  .register {
-    --rail-w: 184px;
-  }
-}
-
-@media (max-width: 900px) {
-  .railLogo {
-    zoom: 0.54;
-  }
-
-  .register {
-    --rail-w: 104px;
   }
 }
 

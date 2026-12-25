@@ -1,5 +1,6 @@
-import { LEGAL, parseLegalBody, type LegalKey } from "@/content/legal";
+import { LEGAL, legalBody, parseLegalBody, type LegalKey } from "@/content/legal";
 import { LEGAL_GROUPS, legalSections } from "@/content/reader";
+import { getShop } from "@/lib/shop/shop-server";
 import { Reader } from "./Reader";
 import { ReaderFrame } from "./ReaderFrame";
 
@@ -8,7 +9,7 @@ import { ReaderFrame } from "./ReaderFrame";
  * time (Reader). Until the owner approves the text, it is shown as a draft: a notice
  * says so and no date is given (content/legal.ts).
  */
-export function LegalPage({ document: key }: { document: LegalKey }) {
+export async function LegalPage({ document: key }: { document: LegalKey }) {
   const doc = LEGAL[key];
   return (
     <ReaderFrame current={key}>
@@ -21,7 +22,7 @@ export function LegalPage({ document: key }: { document: LegalKey }) {
             : null
         }
         searchLabel={key === "terms" ? "Search the terms" : "Search the notice"}
-        sections={legalSections(parseLegalBody(doc.body), LEGAL_GROUPS[key])}
+        sections={legalSections(parseLegalBody(legalBody(key, await getShop())), LEGAL_GROUPS[key])}
       />
     </ReaderFrame>
   );

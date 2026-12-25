@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXED_TIME, origin } from "./env";
+import { expectInCart } from "./cart-helpers";
 
 /** Landing page behaviour checklist (UI_UX §2.3, FR-L-*, ADR-049). */
 
@@ -102,13 +103,13 @@ test("product cards and category tiles open the division's site; the landing pag
   expect((await storeCard(page).getAttribute("href"))!.startsWith(`${origin("store")}/products/`)).toBe(true);
   await expect(page.locator("#categories").getByRole("link", { name: /Meat & fish/ })).toHaveAttribute(
     "href",
-    `${origin("store")}/#meat-fish`,
+    `${origin("store")}/category/meat-fish`,
   );
   await expect(page.locator("#products").getByRole("button", { name: /add|basket/i })).toHaveCount(0);
 
   await kitchenCard(page).click();
   await expect(page).toHaveURL(dish);
-  // The Kitchen opens on its menu register with the dish's options dialog open.
+  // The Kitchen opens on its menu with the dish's window open.
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
@@ -119,7 +120,7 @@ test("one cart across the sites: an item added on the Kitchen shows on the landi
     .getByRole("button", { name: /^Add to Order/ })
     .click();
   await expect(page.getByRole("status").filter({ hasText: "Added to your order" })).toContainText("Jollof Rice");
-  await expect(page.getByText("Order Cart (1)")).toBeVisible();
+  await expectInCart(page, 1);
 
   await page.goto(`${origin(null)}/`);
   const cart = page.getByRole("banner").getByTestId("cart-button");
@@ -166,6 +167,14 @@ test("on a phone the links and search tuck away on the way down and return on th
     await scrollTo(page, 1400);
     await expect(navRow(page)).toBeHidden({ timeout: 1_000 });
   }).toPass();
+  // The browser's address bar hides, so the window grows: the header stays short and the page still.
+  const room = () => page.evaluate(() => document.documentElement.scrollHeight);
+  const before = await room();
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.waitForTimeout(500);
+  await expect(navRow(page)).toBeHidden();
+  expect(await room()).toBe(before);
+  await page.setViewportSize({ width: 390, height: 844 });
   await scrollTo(page, 1200);
   await expect(navRow(page)).toBeVisible();
 });

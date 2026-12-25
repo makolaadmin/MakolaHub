@@ -1,416 +1,152 @@
-/* The Kitchen customer menu (ADR-049): the POS register layout (UI_UX §3.3) with
-   the storefront sidebar (UI_UX §5.4). The sidebar uses storefront tokens; the
-   register area sets .theme-pos for the shared POS components. Tokens only. */
+/* The Kitchen's menu inside the marketplace's header and footer (ADR-105): the dish
+   categories beside the till's own dish cards (UI_UX §5.7). The Store's widths and
+   spacing (store.module.css), so nothing jumps between the two. Tokens only. */
 
-.page {
-  display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
-  height: 100dvh;
-  overflow: hidden;
+.site {
+  overflow: visible clip;
   background: var(--sf-bg);
-  /* Captured here, under .theme-storefront, so the POS area below uses it too. */
-  --kitchen-font: var(--ui-font);
 }
-
-/* Sidebar (UI_UX §5.4): fixed, never scrolls at laptop heights. */
-.sidebar {
+.page {
+  /* Captured here, under .theme-storefront, so the POS cards below use it too. */
+  --kitchen-font: var(--ui-font);
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 20px 28px;
+  width: min(1320px, calc(100% - 64px));
+  /* As tall as the screen, so a short category keeps the scrollbar and nothing shifts. */
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding: 24px 0 72px;
+  /* The header's second row comes back on the way up, over the page's start. */
+  scroll-margin-top: 48px;
+}
+.head {
   display: flex;
-  flex-direction: column;
-  min-height: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+.head h1 {
   overflow: hidden;
-  padding: 0 12px 16px;
-  border-right: 1px solid var(--sf-border);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 36px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chips {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--sf-border-strong);
+  border-radius: var(--ui-control-radius);
   background: var(--sf-bg);
   color: var(--sf-text);
+  font: 500 14px/1 var(--ui-font);
+  cursor: pointer;
 }
-/* The logo, centred with room above it. */
-.brand {
-  display: flex;
-  justify-content: center;
-  padding: 26px 0 6px;
-  background: transparent;
-  text-decoration: none;
+.chip svg {
+  width: 17px;
+  height: 17px;
 }
-/* A long list of categories scrolls here, so Account stays in reach. */
-.sideNav {
-  min-height: 0;
+.chip:hover {
+  background: var(--sf-bg-subtle);
+}
+.chip[aria-pressed="true"] {
+  border-color: var(--sf-brand);
+  background: var(--sf-primary-tint);
+  color: var(--sf-primary-text);
+}
+
+/* The categories: a card like the Store's, which stays beside the dishes. */
+.sidebar {
+  grid-area: 1 / 1 / -1 / 2;
+  position: sticky;
+  /* Just under the header at every height it has (StickyHeader), until the page ends, where the
+     footer slides over it (.site clips it): the margin lets it reach past the dishes instead of
+     being dragged up with them. */
+  top: calc(var(--header-edge) + 16px);
+  align-self: start;
+  max-height: calc(100dvh - var(--header-edge) - 32px);
+  margin-bottom: -300dvh;
+  padding: 8px;
   overflow-y: auto;
-  border-top: 1px solid var(--sf-border);
-  padding-top: 12px;
+  border: 1px solid var(--sf-border);
+  border-radius: 14px;
+  scrollbar-width: none;
 }
-/* As tiny as the menu's (tokens/pos.css). */
-.sideNav::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-.sideNav::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: var(--sf-border);
-}
-@supports not selector(::-webkit-scrollbar) {
-  .sideNav {
-    scrollbar-width: thin;
-  }
-}
-.sideNav ul {
-  list-style: none;
+.sidebar ul {
+  display: grid;
+  gap: 2px;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 0;
-}
-.sideHeading {
-  margin: 0 0 8px;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-  color: var(--sf-text-subdued);
+  list-style: none;
 }
 .sideItem {
   display: flex;
   align-items: center;
   gap: 14px;
   width: 100%;
-  /* 15 rows share the height left under the logo: 42px on tall screens, down
-     to 32px, so the whole menu fits a laptop screen without scrolling. */
-  min-height: clamp(32px, calc((100dvh - 190px) / 15), 42px);
-  padding: 0 10px;
+  min-height: 42px;
+  padding: 0 12px;
   border: 0;
-  border-radius: var(--ui-control-radius);
-  background: transparent;
+  border-radius: 10px;
+  background: none;
   color: var(--sf-text);
   font: 500 15px/20px var(--ui-font);
   text-align: left;
-  text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
 }
 .sideItem svg {
-  width: 22px;
-  height: 22px;
   flex: none;
+  width: 21px;
+  height: 21px;
   stroke-width: 1.8;
 }
 .sideItem:hover {
   background: var(--sf-bg-subtle);
 }
-.sideItem[aria-pressed="true"],
-.sideItem[aria-current="page"] {
+.sideItem[aria-pressed="true"] {
   background: var(--sf-primary-tint);
   color: var(--sf-primary-text);
-  font-weight: 700;
 }
 .sideItem:focus-visible {
   outline: 2px solid var(--sf-text);
   outline-offset: -2px;
 }
-.sideRule {
-  margin: 8px 0;
-  border: 0;
-  border-top: 1px solid var(--sf-border);
-}
-.status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 0 auto;
-  padding: 0 4px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.status span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--sf-positive);
-}
-.status[data-state="closed"] span {
-  background: var(--sf-danger);
-}
-.status[data-state="soon"] span {
-  background: var(--sf-warning);
-}
 
-/* Very short windows only: let the sidebar scroll rather than cut rows off. */
-@media (max-height: 640px) {
-  .sidebar {
-    overflow-y: auto;
+/* A short window: the whole list still fits, so it never scrolls by itself. */
+@media (max-height: 700px) and (min-width: 761px) {
+  .sideItem {
+    min-height: 36px;
   }
 }
 
-/* The other Kitchen pages (sign-in, account) sit in the centre panel of the
-   register frame, where the dishes are on the menu. */
-.contentPanel {
-  flex: 1;
-  min-height: 0;
-  margin: 6px 4px 14px 16px;
-  overflow-y: auto;
-  border: 1px solid var(--panel-line);
-  border-radius: 10px;
-  background: var(--sf-bg-subtle);
-}
-.contentPanel > main {
-  min-height: 100%;
-  background: transparent;
-}
-/* Off the menu the search field is a way into the menu's search. */
-.searchLink {
-  display: flex;
-  flex: 1;
-  max-width: 760px;
-}
-
-/* Register area (UI_UX §3.3) */
-.register {
+.dishes {
   --ui-font: var(--kitchen-font);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(280px, 22.5vw, 360px);
-  /* The top bar is its own row across both columns; the page and the cart share the row under it. */
-  grid-template-rows: auto minmax(0, 1fr);
-  min-height: 0;
-  background: var(--bg);
-}
-.main {
-  display: flex;
-  flex-direction: column;
   min-width: 0;
-  min-height: 0;
-}
-/* The top bar in the storefront style (UI_UX §3.3): a white search pill and two
-   white shortcut pills, like the checkout's Sign in. The search field is the
-   shared POS one, re-skinned through its variables. */
-.topBar {
-  --btn-line: var(--sf-border-strong);
-  --field: var(--sf-bg);
-  /* Focus and hover are brand red, like the dish tiles. */
-  --sel: var(--sf-brand);
-  --muted: var(--sf-text-subdued);
-  --dim: var(--sf-text-muted);
-  --text: var(--sf-text);
-  grid-column: 1 / -1;
-  flex-wrap: wrap;
-  gap: 12px;
-  /* The right edge lines up with the cart's. */
-  padding-right: 14px;
   background: none;
-  color: var(--sf-text);
-  font-family: var(--kitchen-font);
-}
-.topBar [role="search"]:not(:focus-within) {
-  box-shadow: var(--sf-shadow-card);
-}
-.topBar [role="search"] input {
-  font: 500 15px/20px var(--kitchen-font);
-}
-.shortcuts {
-  display: flex;
-  gap: 8px;
-}
-.shortcut {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 48px;
-  padding: 0 18px;
-  border-radius: var(--ui-control-radius);
-  background: var(--sf-bg);
-  box-shadow:
-    inset 0 0 0 1px var(--sf-border-strong),
-    var(--sf-shadow-card);
-  color: var(--sf-text);
-  font: 700 14px/1 var(--kitchen-font);
-  text-decoration: none;
-  white-space: nowrap;
-  transition: box-shadow 150ms ease;
-}
-.shortcut svg {
-  width: 18px;
-  height: 18px;
-}
-.shortcut:hover {
-  box-shadow:
-    inset 0 0 0 1.5px var(--sf-brand),
-    var(--sf-shadow-card);
-}
-.shortcut:focus-visible {
-  outline: 2px solid var(--sf-brand);
-  outline-offset: 2px;
-}
-/* Clear cart: quiet, above the subtotal, red only on hover or focus. */
-.clearCart {
-  display: inline-flex;
-  align-items: center;
-  justify-self: end;
-  align-self: flex-end;
-  gap: 6px;
-  min-height: 32px;
-  margin: 0 0 4px auto;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--ui-control-radius);
-  background: none;
-  color: var(--muted);
-  font: 600 13px/1 var(--kitchen-font);
-  cursor: pointer;
-}
-.clearCart svg {
-  width: 15px;
-  height: 15px;
-}
-.clearCart:hover {
-  color: var(--bad);
-  box-shadow: inset 0 0 0 1.5px var(--bad);
-}
-.clearCart:focus-visible {
-  outline: 2px solid var(--bad);
-  outline-offset: 2px;
-}
-
-/* The search and the shortcuts as one group; Account at the bar's right end. */
-.barGroup {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-/* Account at the foot of the sidebar (owner request, 2026-12-22): the person icon in a
-   circle and the word, under a rule. Phones use the tab bar's Account instead. */
-.sideAccount {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 12px;
-  margin-top: auto;
-  padding: 12px 10px 0;
-  border-top: 1px solid var(--sf-border);
-  border-radius: 0;
-  color: var(--sf-text);
-  font: 500 15px/20px var(--ui-font);
-  text-decoration: none;
-}
-.sideAccountIcon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px var(--sf-border-strong);
-  transition: box-shadow 150ms ease;
-}
-.sideAccountIcon svg {
-  width: 18px;
-  height: 18px;
-}
-.sideAccount:hover .sideAccountIcon {
-  box-shadow: inset 0 0 0 1.5px var(--sf-brand);
-}
-.sideAccount:focus-visible {
-  outline: 2px solid var(--sf-brand);
-  outline-offset: 2px;
-}
-.sideAccount[aria-current="page"] {
-  color: var(--sf-primary-text);
-}
-.sideAccount[aria-current="page"] .sideAccountIcon {
-  background: var(--sf-primary-tint);
-  box-shadow: inset 0 0 0 1.5px var(--sf-brand);
-}
-/* Wide screens: the top bar covers the page column only, and the cart runs from the
-   top of the search and buttons to the bottom (owner request, 2026-12-22). */
-@media (min-width: 1101px) {
-  .register:not(.registerSolo) > .topBar {
-    grid-column: 1;
-    padding-right: 4px;
-  }
-  .register:not(.registerSolo) > .cartColumn {
-    grid-column: 2;
-    grid-row: 1 / -1;
-  }
-  .register:not(.registerSolo) > .cartColumn .cart {
-    margin-top: 14px;
-  }
-}
-/* Other pages: the group centred on the bar's own width (the sidebar is not part of it). */
-@media (min-width: 761px) {
-  .topBarPage {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 860px) minmax(0, 1fr);
-    padding-right: 16px;
-    padding-left: 16px;
-  }
-  .topBarPage > .barGroup {
-    grid-column: 2;
-    justify-content: center;
-  }
-  .topBarPage .searchLink {
-    flex: 0 1 560px;
-    min-width: 0;
-  }
-}
-.menuPanel {
-  flex: 1;
-  min-height: 0;
-  margin: 6px 4px 14px 16px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--panel-line);
-  border-radius: 10px;
-  background: var(--panel);
-}
-/* The dishes scroll under the chips. The scrollbar's room is always kept, so a short
-   category does not shift the tiles (owner request, 2026-12-22). */
-.menuScroll {
-  flex: 1;
-  min-height: 0;
-  padding: 16px;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-}
-@media (min-width: 1101px) and (pointer: fine) {
-  .menuScroll {
-    padding-right: 10px;
-  }
-}
-.chipBar {
-  align-items: center;
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  flex: none;
-  gap: 8px;
-  border-radius: 9px 9px 0 0;
-  padding: 14px 16px 12px;
-  border-bottom: 1px solid var(--line-soft);
-  background: var(--panel);
 }
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 16px;
 }
-/* A big shop's home: one shelf for each category, its name and See all on one line. */
-.shelf {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px 12px;
-}
-.shelf + .shelf {
-  margin-top: 28px;
-}
-.shelf h2 {
-  margin: 0;
-  font: 600 17px/24px var(--kitchen-font);
-}
-.shelf > button,
 .showMore {
-  height: 36px;
-  padding: 0 14px;
+  display: block;
+  height: 44px;
+  margin: 24px auto 0;
+  padding: 0 24px;
   border: 0;
   border-radius: var(--ui-control-radius);
   background: var(--sf-bg-subtle);
@@ -418,30 +154,17 @@
   font: 500 14px/1 var(--kitchen-font);
   cursor: pointer;
 }
-.shelf > button:hover,
 .showMore:hover {
   background: var(--sf-chip);
 }
-.shelf > button:focus-visible,
 .showMore:focus-visible {
   outline: 2px solid var(--sf-brand);
   outline-offset: 2px;
 }
-.shelf > .tiles {
-  grid-column: 1 / -1;
-}
-.showMore {
-  display: block;
-  height: 44px;
-  margin: 20px auto 4px;
-  padding: 0 24px;
-}
-/* Grocery names are long ("African Blends Roasted Peanuts"): two lines before the cut. */
-.tileWrap[data-division="store"] > button:first-child > span:last-child > span:first-child {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
+.empty {
+  margin: 0;
+  padding: 24px 0;
+  color: var(--sf-text-subdued);
 }
 /* The tile (a button) opens the dish; the heart and + sit over its photo. */
 .tileWrap {
@@ -569,335 +292,75 @@
   inset: -5px;
 }
 
-/* Added-to-order card: one at a time, the old one fades out in place. */
-.flashRegion {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  z-index: 70;
-  transform: translateX(-50%);
+/* Sign-in and the account under the header, as on the Store. */
+.account {
   display: grid;
-  width: min(380px, calc(100vw - 32px));
-  pointer-events: none;
+  justify-items: center;
+  width: min(560px, calc(100% - 32px));
+  margin-inline: auto;
+  padding: 48px 0 80px;
 }
-.flash {
-  grid-area: 1 / 1;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 12px 12px 12px;
-  border: 1px solid var(--sf-border);
-  border-radius: 14px;
-  background: var(--sf-bg);
-  color: var(--sf-text);
-  font-family: var(--kitchen-font);
-  box-shadow: var(--sf-shadow-float);
-  pointer-events: auto;
-  animation: flash-in 220ms ease-out both;
-}
-.flash[data-leaving] {
-  animation: flash-out 180ms ease-in both;
-  pointer-events: none;
-}
-@keyframes flash-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-@keyframes flash-out {
-  to {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-.flashThumb {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 48px;
-  height: 48px;
-  overflow: hidden;
-  border-radius: 10px;
-  background: var(--sf-bg-subtle);
-  color: var(--sf-positive);
-}
-.flashThumb img {
+.account > main {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.flashText {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-  gap: 1px;
-}
-.flashTitle {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--sf-positive);
-}
-.flashTitle svg {
-  width: 14px;
-  height: 14px;
-}
-.flashName {
-  overflow: hidden;
-  font-size: 15px;
-  font-weight: 700;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.flashDetail {
-  overflow: hidden;
-  font-size: 13px;
-  color: var(--sf-text-subdued);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.flashPrice {
-  font-size: 15px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.flashAlert {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  color: var(--sf-danger);
-}
-.flashClose {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
+  min-height: 0;
   padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--sf-text-subdued);
-  cursor: pointer;
-}
-.flashClose:hover {
-  background: var(--sf-bg-subtle);
-  color: var(--sf-text);
-}
-.flashClose svg {
-  width: 16px;
-  height: 16px;
+  background: none;
 }
 
-/* Above the floating View cart button on narrower screens. */
-@media (max-width: 1100px) {
-  .flashRegion {
-    bottom: 84px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .flash,
-  .flash[data-leaving] {
-    animation-duration: 1ms;
-  }
-}
-
-.empty {
-  margin: 0;
-  padding: 32px 0;
-  color: var(--muted);
-}
-.cartColumn {
-  display: flex;
-  min-height: 0;
-}
-.cart {
-  flex: 1;
-  min-height: 0;
-  /* Level with the centre panel, under the top bar. */
-  margin: 6px 14px 14px 4px;
-}
-/* The side cart is narrow: the dish name gets the full width, then price,
-   quantity and remove share the row under it. */
-@media (min-width: 1101px) {
-  .cart li {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    row-gap: 4px;
-  }
-  .cart li > :first-child {
-    grid-column: 1 / -1;
-  }
-  .cart li > :nth-child(2) {
-    justify-self: start;
-  }
-}
-.checkoutNote {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.viewCart {
-  display: none;
-}
-/* Phones only: the app-style tab bar. */
-.tabBar {
-  display: none;
-}
-
-/* Below 1100px the cart moves under the menu and the page scrolls. */
-@media (max-width: 1100px) {
+@media (max-width: 1000px) {
   .page {
-    height: auto;
-    min-height: 100dvh;
-    overflow: visible;
+    grid-template-columns: 188px minmax(0, 1fr);
+    column-gap: 20px;
+    width: calc(100% - 48px);
   }
-  .sidebar {
-    position: sticky;
-    top: 0;
-    height: 100dvh;
-  }
-  .register {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: none;
-  }
-  .menuPanel,
-  .contentPanel {
-    overflow: visible;
-    margin-right: 16px;
-  }
-  .menuScroll {
-    overflow: visible;
-  }
-  .cart {
-    margin: 0 16px 80px;
-  }
-  .viewCart {
-    position: fixed;
-    left: 50%;
-    bottom: 16px;
-    z-index: 30;
-    display: block;
-    transform: translateX(-50%);
-    height: 52px;
-    padding: 0 24px;
-    border: 0;
-    border-radius: var(--ui-control-radius);
-    background: var(--sf-brand);
-    color: var(--sf-on-brand);
-    font: 800 16px/1 var(--ui-font);
-    box-shadow: var(--sf-shadow-float);
-    cursor: pointer;
+  .tiles {
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
   }
 }
 
-/* Phones: the sidebar becomes a row of category buttons above the menu. */
+/* A phone: the title and the filters in one row, the categories in the next, then two dishes a row. */
 @media (max-width: 760px) {
   .page {
     grid-template-columns: minmax(0, 1fr);
-    /* The header row keeps its height; the page below takes the rest. */
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    gap: 14px;
+    width: calc(100% - 32px);
+    padding: 16px 0 48px;
   }
+  .head h1 {
+    font-size: 20px;
+    line-height: 28px;
+  }
+  .chip {
+    padding: 0 12px;
+  }
+  /* To the edges of the screen, so a cut row shows there is more. */
   .sidebar {
+    grid-area: auto;
     position: static;
-    height: auto;
-    padding: 12px 16px 0;
-    border-right: 0;
-    border-bottom: 1px solid var(--sf-border);
+    max-height: none;
+    margin: 0 -16px;
+    padding: 0 16px;
+    overflow: auto hidden;
+    border: 0;
+    border-radius: 0;
   }
-  .sideNav {
-    border-top: 0;
-    padding-top: 0;
-  }
-  .sideNav ul {
+  .sidebar ul {
     display: flex;
-    gap: 6px;
-    overflow-x: auto;
-    padding-bottom: 10px;
-    scrollbar-width: none;
-  }
-  .sideHeading,
-  .sideRule {
-    display: none;
+    gap: 8px;
   }
   .sideItem {
-    width: auto;
+    gap: 8px;
     min-height: 40px;
-    white-space: nowrap;
-    background: var(--sf-chip);
+    padding: 0 14px;
     border-radius: var(--ui-control-radius);
+    background: var(--sf-chip);
     font-size: 14px;
   }
   .sideItem svg {
     width: 18px;
     height: 18px;
   }
-  .menuPanel {
-    margin: 6px 12px 14px;
-  }
-  .cart {
-    margin: 0 12px 16px;
-  }
-
-  /* Room for the tab bar under everything. */
-  .page {
-    padding-bottom: calc(64px + env(safe-area-inset-bottom));
-  }
-  .brand {
-    padding: 6px 0 4px;
-  }
-  .sideExtra {
-    display: none !important;
-  }
-
-  /* Search on its own row; the two shortcuts share the next one. */
-  .topBar {
-    gap: 8px;
-    padding: 12px 12px 4px;
-  }
-  .barGroup {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .barGroup > [role="search"],
-  .searchLink,
-  .shortcuts {
-    flex: 1 1 100%;
-  }
-  /* Phones reach Account from the tab bar. */
-  .sideAccount {
-    display: none;
-  }
-  .shortcut {
-    flex: 1;
-    justify-content: center;
-    height: 42px;
-  }
-
-  .menuScroll {
-    padding: 12px;
-  }
-  /* Status on its own line, the chips under it. */
-  .chipBar {
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 10px 12px;
-  }
-  .status {
-    order: -1;
-    flex-basis: 100%;
-    margin: 0;
-    padding: 0 2px;
-    font-size: 13px;
-  }
-  .wideOnly {
-    display: none;
-  }
-
-  /* Two dishes a row. */
   .tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
@@ -910,100 +373,5 @@
     bottom: 10px;
     width: 32px;
     height: 32px;
-  }
-
-  .viewCart {
-    display: none;
-  }
-  .flashRegion {
-    bottom: calc(76px + env(safe-area-inset-bottom));
-  }
-
-  /* On phones the page comes first; the cart is one tap away in the tab bar. */
-  .frameCart {
-    display: none;
-  }
-  .contentPanel {
-    overflow: visible;
-    margin: 6px 12px 14px;
-  }
-  .contentPanel > main {
-    min-height: 0;
-    align-items: start;
-    padding: 20px 12px 28px;
-  }
-
-  .tabBar {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 40;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    padding-bottom: env(safe-area-inset-bottom);
-    border-top: 1px solid var(--sf-border);
-    background: var(--sf-bg);
-    font-family: var(--kitchen-font);
-  }
-  .tab {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    height: 60px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--sf-text-subdued);
-    font: 600 11.5px/1 var(--kitchen-font);
-    text-decoration: none;
-    cursor: pointer;
-  }
-  .tab svg {
-    width: 23px;
-    height: 23px;
-    stroke-width: 1.8;
-  }
-  .tab[aria-current="page"] {
-    color: var(--sf-brand);
-  }
-  .tab:focus-visible {
-    outline: 2px solid var(--sf-brand);
-    outline-offset: -4px;
-  }
-  .tabIcon {
-    position: relative;
-    display: grid;
-  }
-  .tabBadge {
-    position: absolute;
-    top: -6px;
-    right: -10px;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    border-radius: 9999px;
-    background: var(--sf-brand);
-    color: var(--sf-on-brand);
-    font: 700 11px/18px var(--kitchen-font);
-    text-align: center;
-  }
-}
-
-/* Checkout and the order pages: the centre panel keeps the register's own theme
-   and font, so the steps read like the menu beside them. */
-.registerPanel {
-  --ui-font: var(--kitchen-font);
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--ui-font);
-}
-/* No cart column (checkout): the centre panel takes the width. */
-.registerSolo {
-  grid-template-columns: minmax(0, 1fr);
-}
-@media (min-width: 1101px) {
-  .registerSolo .contentPanel {
-    margin-right: 14px;
   }
 }

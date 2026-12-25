@@ -26,6 +26,8 @@ function friendly(message: string): ActionResult {
     case "STALE":
       return { ok: false, stale: true, error: "Already updated. The order has been refreshed." };
     case "FORBIDDEN":
+      if (message.includes("nobody marked collected"))
+        return { ok: false, error: "Only a manager can settle an order nobody marked collected." };
       return message.includes("MFA") || message.includes("after_accept")
         ? { ok: false, error: "Cancelling an accepted order needs a manager." }
         : { ok: false, error: "You don't have permission to do that." };
@@ -71,6 +73,18 @@ export async function moveGroup(groupId: string, to: GroupStatus, version: numbe
   // A cancelled part of a card-paid order is refunded automatically (ADR-090).
   if (result.ok && to === "cancelled") await sendRefundsNow();
   return result;
+}
+
+/**
+ * Settles an order nobody marked collected an hour after pickup (ADR-103): the customer
+ * collected it, or did not come (cancelled as Not collected, the charge kept). Managers only;
+ * the database checks orders.cancel.after_accept at the outlet.
+ */
+export async function resolveUnknown(groupId: string, outcome: "collected" | "no_show", version: number) {
+  if ((outcome !== "collected" && outcome !== "no_show") || !Number.isInteger(version)) {
+    return { ok: false, error: "That step is not possible." };
+  }
+  return call("resolve_unknown_order", { p_group_id: groupId, p_outcome: outcome, p_expected_version: version });
 }
 
 /**

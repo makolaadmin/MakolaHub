@@ -20,6 +20,9 @@ export interface StockItem {
   readonly onHand: number;
   readonly lowStockAt: number | null;
   readonly updatedAt: string | null;
+  /** What a scanner reads (ADR-112). */
+  readonly barcode: string | null;
+  readonly sku: string | null;
 }
 
 export interface StockLevels {
@@ -78,12 +81,12 @@ export type MovementReason =
 export const REASON_LABEL: Record<MovementReason, string> = {
   receipt: "Received",
   sale: "Sold",
-  return: "Returned (cancelled order)",
+  return: "Returned",
   adjustment: "Correction",
   waste: "Waste",
   count: "Count",
-  transfer_in: "Transfer in",
-  transfer_out: "Transfer out",
+  transfer_in: "Moved in",
+  transfer_out: "Moved out",
 };
 
 export interface StockMovement {
@@ -97,44 +100,49 @@ export interface StockMovement {
   readonly reason: MovementReason;
   readonly note: string | null;
   readonly unitCostCents: number | null;
+  /** Who a delivery came from (ADR-110). */
+  readonly supplier: string | null;
   readonly who: string;
   readonly orderNumber: string | null;
 }
 
-export type ActivityKind = "receipt" | "adjustment" | "count" | "sale";
+export type ActivityKind = "receipt" | "adjustment" | "count" | "sale" | "transfer";
 
 export interface HistoryTab {
   /** Null: every kind of change. */
   readonly kind: ActivityKind | null;
-  /** `?kind=` on Stock history; the address of the kind's own page before ADR-092. */
+  /** `?history=` on Stock; the address of the kind's own page before ADR-092. */
   readonly slug: string;
   readonly label: string;
   readonly empty: string;
 }
 
-/** The tabs of Stock history (ADR-092). */
+/** The kinds of change the history can show (ADR-092). */
 export const HISTORY_TABS: readonly [HistoryTab, ...HistoryTab[]] = [
-  { kind: null, slug: "all", label: "All", empty: "No stock changes yet." },
-  { kind: "receipt", slug: "received", label: "Received", empty: "No stock received yet." },
-  { kind: "adjustment", slug: "adjustments", label: "Adjustments", empty: "No waste or corrections yet." },
-  { kind: "count", slug: "counts", label: "Counts", empty: "No counts yet." },
-  { kind: "sale", slug: "sold", label: "Sales", empty: "Nothing tracked has been sold yet." },
+  { kind: null, slug: "all", label: "All changes", empty: "No stock changes yet" },
+  { kind: "receipt", slug: "received", label: "Received", empty: "No stock received yet" },
+  { kind: "adjustment", slug: "adjustments", label: "Adjustments", empty: "No waste or corrections yet" },
+  { kind: "count", slug: "counts", label: "Counts", empty: "No counts yet" },
+  { kind: "sale", slug: "sold", label: "Sales", empty: "No sales yet" },
+  { kind: "transfer", slug: "transfers", label: "Transfers", empty: "No transfers yet" },
 ];
 
-/** The tab a `?kind=` value names; All for none or an unknown one. */
+/** The kind a `?history=` value names; All for none or an unknown one. */
 export function historyTab(slug: unknown): HistoryTab {
   return HISTORY_TABS.find((t) => t.slug === slug) ?? HISTORY_TABS[0];
 }
 
-/** Stock levels for a choice of division; both is the plain address (ADR-093). */
+/** Stock for a choice of division; both is the plain address (ADR-093). */
 export const stockPath = (show: Show): string => (show === "all" ? "/stock" : `/stock?show=${show}`);
 
-/** Stock history for a choice of division and a tab; both divisions and All are left out. */
+/** Changes a page, as api.stock_activity returns them. */
+export const CHANGES_PER_PAGE = 50;
+
+/** Stock with its history open, on a kind of change (ADR-112). */
 export function stockHistoryPath(show: Show, slug: string): string {
-  const query = new URLSearchParams();
-  if (show !== "all") query.set("show", show);
-  if (historyTab(slug).kind) query.set("kind", slug);
-  return query.size ? `/stock/history?${query}` : "/stock/history";
+  const query = new URLSearchParams(show === "all" ? {} : { show });
+  query.set("history", historyTab(slug).slug);
+  return `/stock?${query}`;
 }
 
 /** One division's outlet whose stock a page lists. */
@@ -145,32 +153,10 @@ export interface StockOutlet {
 
 export type OutletMovement = StockMovement & { readonly division: DivisionCode };
 
-/**
- * The outlets' pages of changes as one list, newest first. Every page starts before the same
- * moment, so the list stops where the first cut-off page does: past it that outlet may have
- * changes not read yet. A cut-off page also gives up its last moment, which may continue on
- * its next page (one order can move several items at once). "Show more" then goes on from
- * the last row listed, and nothing is skipped or listed twice.
- */
-export function mergeMovements(
-  pages: ReadonlyArray<{ division: DivisionCode; rows: readonly StockMovement[]; more: boolean }>,
-): { rows: OutletMovement[]; more: boolean } {
-  let until = "";
-  const read = pages.map((page) => {
-    if (!page.more) return page;
-    const last = page.rows.at(-1)?.at;
-    const whole = page.rows.filter((m) => m.at !== last);
-    // A page that is all one moment is listed as it is.
-    const rows = whole.length ? whole : page.rows;
-    const end = rows.at(-1)?.at ?? "";
-    if (end > until) until = end;
-    return { ...page, rows };
-  });
-  const all = read
-    .flatMap((page) => page.rows.map((m) => ({ ...m, division: page.division })))
-    // The database's timestamps share one format and time zone, so they compare as text, to the microsecond.
-    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-  return { rows: all.filter((m) => m.at >= until), more: pages.some((page) => page.more) };
+/** A page of changes at one or more outlets, and how many there are in all. */
+export interface MovementPage {
+  readonly rows: readonly OutletMovement[];
+  readonly total: number;
 }
 
 type Json = Record<string, unknown>;
@@ -190,6 +176,8 @@ export function toStockLevels(raw: Json): StockLevels {
       onHand: Number(i.on_hand ?? 0),
       lowStockAt: i.low_stock_at === null || i.low_stock_at === undefined ? null : Number(i.low_stock_at),
       updatedAt: (i.updated_at as string | null) ?? null,
+      barcode: (i.barcode as string | null) ?? null,
+      sku: (i.sku as string | null) ?? null,
     })),
   };
 }
@@ -208,6 +196,7 @@ export function toMovements(raw: Json): { rows: StockMovement[]; more: boolean }
       reason: m.reason as MovementReason,
       note: (m.note as string | null) ?? null,
       unitCostCents: m.unit_cost_cents === null || m.unit_cost_cents === undefined ? null : Number(m.unit_cost_cents),
+      supplier: (m.supplier as string | null) ?? null,
       who: String(m.who ?? ""),
       orderNumber: (m.order_number as string | null) ?? null,
     })),

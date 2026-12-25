@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canCancel, canUndoReady, itemSummary, nextStep } from "./order-status";
+import { canCancel, canUndoReady, historyLine, itemSummary, nextStep } from "./order-status";
 
 describe("order steps", () => {
   it("walks a pickup order forward", () => {
@@ -35,5 +35,53 @@ describe("order steps", () => {
         { name: "Chilled Sobolo", quantity: 1, variant_name: "Regular", modifiers: [] },
       ]),
     ).toBe("2× Jollof Rice (Large, Beef), 1× Chilled Sobolo");
+  });
+});
+
+describe("order history", () => {
+  const line = (type: string, more: { to?: string; note?: string; actor?: string } = {}, division = "Kitchen") =>
+    historyLine({ type, to: more.to ?? null, note: more.note ?? null, actor: more.actor ?? "Ama" }, division);
+
+  it("says what happened in plain words, never the database's", () => {
+    expect(line("group_created", { to: "held", note: "held: scheduled" })).toEqual({
+      text: "Scheduled",
+      detail: "Ama",
+    });
+    expect(line("group_created", { to: "held", note: "held: awaiting_payment" }).text).toBe("Waiting for payment");
+    expect(line("group_created", { to: "accepted" }, "Store").text).toBe("Sent to the Store");
+    expect(line("group_created", { to: "completed" }, "Store").text).toBe("Handed over at the counter");
+    expect(line("cutoff_overridden", { note: "Approved by Abena" })).toEqual({
+      text: "Taken after the last-order time",
+      detail: "Ama · Approved by Abena",
+    });
+    expect(line("payment_recorded", { note: "card_present" })).toEqual({
+      text: "Payment recorded · card",
+      detail: "Ama",
+    });
+    expect(line("payment_recorded", { note: "ebt_snap" }).text).toBe("Payment recorded · EBT SNAP");
+    expect(line("something_new").text).toBe("Something new");
+    // Where orders move by themselves (ADR-103).
+    expect(
+      line("collection_unknown", { to: "ready", note: "Not marked collected an hour after pickup", actor: "System" }),
+    ).toEqual({
+      text: "Not marked collected",
+      detail: "System · Not marked collected an hour after pickup",
+    });
+  });
+
+  it("gives a voided order's reason once", () => {
+    expect(line("status_changed", { to: "cancelled", note: "Voided: Rang up twice" })).toEqual({
+      text: "Cancelled",
+      detail: "Ama",
+    });
+    expect(line("voided", { note: "Rang up twice" })).toEqual({ text: "Voided", detail: "Ama · Rang up twice" });
+    expect(line("status_changed", { to: "cancelled", note: "Not collected" }).detail).toBe("Ama · Not collected");
+  });
+
+  it("names the screen of the part's own division", () => {
+    expect(line("status_changed", { to: "ready", actor: "Kitchen display" }, "Store")).toEqual({
+      text: "Ready",
+      detail: "Store display",
+    });
   });
 });

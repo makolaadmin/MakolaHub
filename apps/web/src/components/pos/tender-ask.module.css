@@ -1,0 +1,161 @@
+/* What a payment asks (TenderAsk): a title, one or two answers, nothing else. Bold is only the
+   title, what is chosen, and Done. */
+
+dialog.dialog {
+  width: min(380px, calc(100vw - 32px));
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.dialog header {
+  align-items: center;
+  padding: 12px 12px 4px 20px;
+  border-bottom: 0;
+}
+
+.dialog header h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.dialog header button {
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.dialog header + div {
+  padding: 8px 20px 20px;
+}
+
+.dialog button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.dialog button:disabled {
+  cursor: default;
+}
+
+.dialog button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.form {
+  display: grid;
+}
+
+/* ── Choices: the app, or how many ways ──────────────────────────────────── */
+.apps,
+.ways {
+  display: grid;
+  gap: 8px;
+  outline: none;
+}
+
+.apps {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.ways {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+:is(.apps, .ways, .buttons) button {
+  height: 46px;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: 400 15px/20px var(--font-ui);
+}
+
+.apps button {
+  height: 44px;
+  font-size: 14px;
+}
+
+.ways button {
+  height: 52px;
+  font-size: 18px;
+}
+
+:is(.apps, .ways, .buttons) button:hover:not(:disabled) {
+  background: var(--gray-2);
+}
+
+:is(.apps, .ways) button[aria-pressed="true"],
+:is(.apps, .ways) button[aria-pressed="true"]:hover {
+  border-color: var(--sel);
+  background: var(--sel-soft);
+  color: var(--sel-ink);
+  font-weight: 600;
+}
+
+/* ── Fields: the room under each holds its error, so nothing moves ───────── */
+.line {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding-bottom: 20px;
+}
+
+.line label {
+  color: var(--muted);
+  font: 400 13px/18px var(--font-ui);
+}
+
+.line input {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: 400 17px/24px var(--font-ui);
+}
+
+/* The one being typed in has a red line, and no glow (owner, 2026-12-24). */
+.line input:focus,
+.line input[aria-invalid] {
+  border-color: var(--sel);
+  outline: none;
+  box-shadow: none;
+}
+
+.line small {
+  position: absolute;
+  bottom: 1px;
+  left: 0;
+  color: var(--sel-ink);
+  font: 400 13px/18px var(--font-ui);
+}
+
+.buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.buttons button[data-main] {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
+  font-weight: 600;
+}
+
+.buttons button[data-main]:hover:not(:disabled) {
+  border-color: var(--action-hover);
+  background: var(--action-hover);
+}
+
+.buttons button[data-main]:disabled {
+  border-color: var(--line-soft);
+  background: var(--off-bg);
+  color: var(--off-text);
+}

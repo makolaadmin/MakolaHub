@@ -11,6 +11,7 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      add_asset_file: { Args: { p: Json }; Returns: Json };
       add_customer_note: { Args: { p_body: string; p_customer_id: string }; Returns: string };
       add_product_image: {
         Args: {
@@ -23,6 +24,10 @@ export type Database = {
         };
         Returns: string;
       };
+      add_product_photo: {
+        Args: { p_alt_text?: string; p_height: number; p_product_id: string; p_storage_path: string; p_width: number };
+        Returns: string;
+      };
       adjust_reward_points: {
         Args: { p_customer_id: string; p_division_id: string; p_points: number; p_reason: string };
         Returns: number;
@@ -33,6 +38,10 @@ export type Database = {
       archive_modifier_group: { Args: { p_group_id: string }; Returns: undefined };
       archive_promotion: { Args: { p_id: string; p_kind: string }; Returns: undefined };
       archive_role: { Args: { p_role_id: string }; Returns: undefined };
+      asset: { Args: { p_id: string }; Returns: Json };
+      asset_history: { Args: { p_id: string }; Returns: Json };
+      asset_list: { Args: { p: Json }; Returns: Json };
+      asset_setup: { Args: { p_location_id: string }; Returns: Json };
       assign_staff_role: {
         Args: { p_division_id?: string; p_location_id?: string; p_role_key: string; p_staff_member_id: string };
         Returns: string;
@@ -51,10 +60,13 @@ export type Database = {
       begin_staff_mfa_reset: { Args: { p_staff_member_id: string }; Returns: string };
       begin_staff_password_reset: { Args: { p_staff_member_id: string }; Returns: string };
       block_customer: { Args: { p_customer_id: string; p_reason: string }; Returns: undefined };
+      bring_back_asset: { Args: { p: Json }; Returns: Json };
+      cancel_delivery: { Args: { p: Json }; Returns: undefined };
       cancel_my_order: { Args: { p_order_ref: string }; Returns: Json };
       cancel_order_by_token: { Args: { p_token: string }; Returns: Json };
       card_payment: { Args: { p_payment_id: string }; Returns: Json };
       card_payments_offered: { Args: { p_division_code: string }; Returns: Json };
+      check_delivery: { Args: { p: Json }; Returns: undefined };
       check_new_staff: {
         Args: { p_details?: Json; p_display_name: string; p_roles: Json; p_username: string };
         Returns: undefined;
@@ -62,7 +74,9 @@ export type Database = {
       claim_notifications: { Args: { p_limit?: number }; Returns: Json };
       claim_payment_work: { Args: { p_limit?: number }; Returns: Json };
       complete_notification: { Args: { p_error?: string; p_id: string }; Returns: undefined };
+      correct_maintenance: { Args: { p: Json }; Returns: Json };
       count_stock: { Args: { p: Json }; Returns: Json };
+      counter_refund_order: { Args: { p: Json }; Returns: Json };
       create_approval: {
         Args: {
           p_action_key: string;
@@ -99,6 +113,10 @@ export type Database = {
         };
         Returns: string;
       };
+      create_tax_category: {
+        Args: { p_confirmed: boolean; p_description: string; p_name: string; p_note: string; p_rate_bps: number };
+        Returns: string;
+      };
       create_workspace_handoff: {
         Args: { p_division_id?: string; p_location_id?: string; p_workspace_key: string };
         Returns: Json;
@@ -109,6 +127,10 @@ export type Database = {
       delete_customer_note: { Args: { p_note_id: string }; Returns: undefined };
       delete_device: { Args: { p_device_id: string }; Returns: undefined };
       delete_special_day: { Args: { p_date: string; p_division_location_id: string }; Returns: undefined };
+      delete_tax_category: { Args: { p_move_to: string; p_tax_category_id: string }; Returns: number };
+      deliveries: { Args: { p: Json }; Returns: Json };
+      delivery: { Args: { p_id: string }; Returns: Json };
+      deposit_preview: { Args: { p: Json }; Returns: Json };
       device_pair: {
         Args: { p_code: string; p_expected_kind?: Database["public"]["Enums"]["device_kind"]; p_platform_info?: Json };
         Returns: Json;
@@ -116,6 +138,8 @@ export type Database = {
       device_rotate_token: { Args: Record<PropertyKey, never>; Returns: Json };
       division_orders: { Args: { p?: Json }; Returns: Json };
       end_my_session_family: { Args: Record<PropertyKey, never>; Returns: undefined };
+      end_purchase_order: { Args: { p: Json }; Returns: undefined };
+      expected_orders: { Args: { p_outlet_id: string }; Returns: Json };
       expire_card_payment: { Args: { p_payment_id: string }; Returns: Json };
       extra_permission_needs: {
         Args: {
@@ -127,6 +151,11 @@ export type Database = {
         };
         Returns: string[];
       };
+      finance_overview: { Args: { p: Json }; Returns: Json };
+      finance_payouts: { Args: { p: Json }; Returns: Json };
+      finance_refunds: { Args: { p: Json }; Returns: Json };
+      finance_transactions: { Args: { p: Json }; Returns: Json };
+      find_asset: { Args: { p_code: string }; Returns: Json };
       first_admin_needed: { Args: Record<PropertyKey, never>; Returns: boolean };
       get_order_by_token: { Args: { p_token: string }; Returns: Json };
       grant_staff_permission: {
@@ -142,6 +171,7 @@ export type Database = {
       };
       health: { Args: Record<PropertyKey, never>; Returns: Json };
       hide_kds_group: { Args: { p_group_id: string }; Returns: undefined };
+      import_products: { Args: { p: Json }; Returns: Json };
       kds_board: { Args: { p_known?: string }; Returns: Json };
       kds_board_staff: { Args: { p_division_location_id: string; p_known?: string }; Returns: Json };
       kds_pick: { Args: { p_item_id: string; p_picked: boolean }; Returns: Json };
@@ -159,6 +189,10 @@ export type Database = {
       list_devices: { Args: { p_location_id: string }; Returns: Json };
       live_banners: { Args: { p_division_code: string }; Returns: Json };
       location_details: { Args: { p_division_location_id: string }; Returns: Json };
+      log_maintenance: { Args: { p: Json }; Returns: Json };
+      maintenance_list: { Args: { p: Json }; Returns: Json };
+      mark_snap_groceries: { Args: { p_division_location_id: string }; Returns: Json };
+      move_asset: { Args: { p: Json }; Returns: Json };
       move_banner: { Args: { p_direction: number; p_id: string }; Returns: undefined };
       my_access: { Args: Record<PropertyKey, never>; Returns: Json };
       my_order: { Args: { p_order_ref: string }; Returns: Json };
@@ -171,7 +205,10 @@ export type Database = {
       outlet_order: { Args: { p_group_id: string }; Returns: Json };
       outlet_settings: { Args: { p_division_location_id: string }; Returns: Json };
       pause_online_ordering: { Args: { p_division_location_id: string; p_minutes: number }; Returns: Json };
+      pay_codes: { Args: { p_location_id: string }; Returns: Json };
+      pay_delivery: { Args: { p: Json }; Returns: Json };
       payments_attention: { Args: { p_division_location_id: string }; Returns: Json };
+      payments_status: { Args: Record<PropertyKey, never>; Returns: Json };
       pickup_times: { Args: { p_days?: number; p_division: string }; Returns: Json };
       place_order: { Args: { p: Json }; Returns: Json };
       pos_catalogue: { Args: { p_location_id: string }; Returns: Json };
@@ -184,7 +221,10 @@ export type Database = {
       pos_unlock: { Args: { p_session_id: string }; Returns: undefined };
       pos_void_unpaid: { Args: { p_approval_id?: string; p_order_id: string; p_reason: string }; Returns: Json };
       promotions: { Args: { p_division_id: string }; Returns: Json };
+      purchase_order: { Args: { p_id: string }; Returns: Json };
+      purchase_orders: { Args: { p: Json }; Returns: Json };
       quote_cart: { Args: { p: Json }; Returns: Json };
+      receive_delivery: { Args: { p: Json }; Returns: Json };
       receive_stock: { Args: { p: Json }; Returns: Json };
       record_counter_payment: {
         Args: {
@@ -195,30 +235,51 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_counter_refund: { Args: { p: Json }; Returns: Json };
+      record_counter_tenders: { Args: { p_order_id: string; p_tenders: Json }; Returns: Json };
+      record_deposit: { Args: { p: Json }; Returns: Json };
       record_refund_attempt: { Args: { p: Json; p_refund_id: string }; Returns: Json };
       record_session_mfa: { Args: Record<PropertyKey, never>; Returns: undefined };
       redeem_workspace_handoff: { Args: { p_secret: string; p_target_app: string }; Returns: Json };
       reissue_pairing_code: { Args: { p_device_id: string }; Returns: Json };
       release_group_now: { Args: { p_expected_version: number; p_group_id: string }; Returns: Json };
+      remove_asset_file: { Args: { p: Json }; Returns: undefined };
+      remove_delivery_payment: { Args: { p: Json }; Returns: undefined };
       remove_order_item: {
         Args: { p_expected_version: number; p_item_id: string; p_quantity: number; p_reason: string };
         Returns: Json;
       };
+      remove_product_photo: { Args: { p_image_id: string }; Returns: string };
       rename_device: { Args: { p_device_id: string; p_name: string }; Returns: undefined };
+      rename_tax_category: {
+        Args: { p_description: string; p_name: string; p_tax_category_id: string };
+        Returns: undefined;
+      };
       reorder_categories: { Args: { p_division_id: string; p_ids: string[] }; Returns: undefined };
       request_device_rotation: { Args: { p_device_id: string }; Returns: undefined };
       request_refund: { Args: { p_group_id?: string; p_order_id: string; p_reason: string }; Returns: Json };
+      resolve_unknown_order: {
+        Args: { p_expected_version: number; p_group_id: string; p_outcome: string };
+        Returns: Json;
+      };
       restore_kds_group: { Args: { p_group_id: string }; Returns: undefined };
       resume_online_ordering: { Args: { p_division_location_id: string }; Returns: undefined };
+      retire_asset: { Args: { p: Json }; Returns: Json };
+      retry_refund: { Args: { p: Json }; Returns: Json };
       revoke_device: { Args: { p_device_id: string; p_reason: string }; Returns: undefined };
       revoke_staff_permission: { Args: { p_grant_id: string }; Returns: undefined };
       revoke_staff_role: { Args: { p_assignment_id: string }; Returns: undefined };
+      sales_hours_together: { Args: { p_day: string; p_outlet_ids: string[] }; Returns: Json };
       sales_report: { Args: { p_division_location_id: string; p_from: string; p_to: string }; Returns: Json };
       sales_report_together: { Args: { p_from: string; p_outlet_ids: string[]; p_to: string }; Returns: Json };
+      save_admin_color: { Args: { p_color: string }; Returns: undefined };
+      save_asset: { Args: { p: Json }; Returns: Json };
+      save_asset_category: { Args: { p: Json }; Returns: Json };
       save_auto_accept: {
         Args: { p_division_location_id: string; p_online: boolean; p_pos: boolean };
         Returns: undefined;
       };
+      save_auto_progress: { Args: { p_division_location_id: string; p_enabled: boolean }; Returns: undefined };
       save_banner: { Args: { p: Json }; Returns: string };
       save_card_payments: {
         Args: { p_division_location_id: string; p_enabled: boolean; p_minutes: number };
@@ -226,6 +287,7 @@ export type Database = {
       };
       save_category: { Args: { p: Json }; Returns: string };
       save_delivery_settings: { Args: { p: Json; p_division_location_id: string }; Returns: undefined };
+      save_ebt_snap: { Args: { p_division_location_id: string; p_enabled: boolean }; Returns: Json };
       save_kds_screen: {
         Args: {
           p_allow_complete: boolean;
@@ -258,13 +320,18 @@ export type Database = {
         Returns: undefined;
       };
       save_location_details: { Args: { p_details: Json; p_division_location_id: string }; Returns: undefined };
+      save_maintenance_plan: { Args: { p: Json }; Returns: Json };
       save_modifier_group: { Args: { p: Json }; Returns: string };
       save_offer: { Args: { p: Json }; Returns: string };
       save_offering: { Args: { p: Json }; Returns: Json };
       save_outlet_hours: { Args: { p_division_location_id: string; p_hours: Json }; Returns: undefined };
       save_outlet_ordering: { Args: { p: Json; p_division_location_id: string }; Returns: undefined };
+      save_pay_code: { Args: { p_app: string; p_image?: string; p_location_id: string }; Returns: undefined };
+      save_place: { Args: { p: Json }; Returns: Json };
       save_product: { Args: { p: Json }; Returns: Json };
+      save_product_and_offering: { Args: { p_offering: Json; p_other_prices?: Json; p_product: Json }; Returns: Json };
       save_promo_code: { Args: { p: Json }; Returns: string };
+      save_purchase_order: { Args: { p: Json }; Returns: Json };
       save_reward_program: { Args: { p: Json; p_division_id: string }; Returns: undefined };
       save_role: {
         Args: { p_description: string; p_name: string; p_permission_keys: string[]; p_role_id: string };
@@ -275,11 +342,11 @@ export type Database = {
         Returns: undefined;
       };
       save_staff_details: { Args: { p_details: Json; p_staff_member_id: string }; Returns: undefined };
+      save_supplier: { Args: { p: Json }; Returns: Json };
       save_till_registration: { Args: { p_location_id: string; p_required: boolean }; Returns: undefined };
-      sell_at_counter: {
-        Args: { p_method: Database["public"]["Enums"]["payment_method"]; p_order: Json; p_received_cents?: number };
-        Returns: Json;
-      };
+      sell_at_counter: { Args: { p_order: Json; p_tenders: Json }; Returns: Json };
+      set_asset_photo: { Args: { p_id: string; p_path: string }; Returns: Json };
+      set_category_image: { Args: { p_category_id: string; p_storage_path: string }; Returns: string };
       set_default_workspace: {
         Args: { p_division_id?: string; p_location_id?: string; p_staff_member_id: string; p_workspace_key: string };
         Returns: undefined;
@@ -308,6 +375,8 @@ export type Database = {
         Args: { p_confirmed: boolean; p_note: string; p_rate_bps: number; p_tax_category_id: string };
         Returns: undefined;
       };
+      set_till_side: { Args: { p_device_id: string; p_opens_on: string }; Returns: undefined };
+      settle_refund: { Args: { p: Json }; Returns: Json };
       staff_customer: { Args: { p_customer_id: string }; Returns: Json };
       staff_customers: {
         Args: { p_blocked_only?: boolean; p_kind?: string; p_offset?: number; p_query?: string };
@@ -324,7 +393,13 @@ export type Database = {
       staff_sign_in_finish: { Args: { p_attempt_id: number; p_succeeded: boolean }; Returns: undefined };
       stock_activity: { Args: { p: Json }; Returns: Json };
       stock_levels: { Args: { p_outlet_id: string }; Returns: Json };
+      stock_transfer: { Args: { p_id: string }; Returns: Json };
+      stock_transfers: { Args: { p: Json }; Returns: Json };
+      supplier: { Args: { p_id: string }; Returns: Json };
+      suppliers: { Args: Record<PropertyKey, never>; Returns: Json };
+      take_back_maintenance: { Args: { p: Json }; Returns: Json };
       tax_rates_admin: { Args: Record<PropertyKey, never>; Returns: Json };
+      transfer_stock: { Args: { p: Json }; Returns: Json };
       transition_fulfillment: {
         Args: {
           p_expected_version: number;
@@ -335,6 +410,7 @@ export type Database = {
         Returns: Json;
       };
       unblock_customer: { Args: { p_customer_id: string }; Returns: undefined };
+      undo_transfer: { Args: { p: Json }; Returns: undefined };
       update_customer_contact: {
         Args: { p_customer_id: string; p_email: string; p_full_name: string; p_phone: string };
         Returns: undefined;
@@ -343,6 +419,7 @@ export type Database = {
         Args: { p_expected_version: number; p_group_id: string; p_phone?: string; p_scheduled_for?: string };
         Returns: Json;
       };
+      void_deposit: { Args: { p: Json }; Returns: Json };
     };
     Enums: {
       [_ in never]: never;
@@ -491,6 +568,698 @@ export type Database = {
           },
         ];
       };
+      asset_categories: {
+        Row: {
+          created_at: string;
+          id: string;
+          is_active: boolean;
+          name: string;
+          residual_percent: number;
+          updated_at: string;
+          useful_life_months: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          is_active?: boolean;
+          name: string;
+          residual_percent?: number;
+          updated_at?: string;
+          useful_life_months?: number | null;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+          residual_percent?: number;
+          updated_at?: string;
+          useful_life_months?: number | null;
+        };
+        Relationships: [];
+      };
+      asset_check_codes: {
+        Row: {
+          check_id: string;
+          code: string;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          seen_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          check_id: string;
+          code: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          seen_at?: string;
+        };
+        Update: {
+          check_id?: string;
+          code?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          seen_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "asset_check_codes_check_id_fkey";
+            columns: ["check_id"];
+            isOneToOne: false;
+            referencedRelation: "asset_checks";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_check_codes_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      asset_check_lines: {
+        Row: {
+          asset_id: string;
+          by_hand: boolean;
+          check_id: string;
+          expected: number;
+          found: number;
+          found_at: string | null;
+          found_by: string | null;
+          listed_place_id: string | null;
+          moved_here: boolean;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          asset_id: string;
+          by_hand?: boolean;
+          check_id: string;
+          expected?: number;
+          found?: number;
+          found_at?: string | null;
+          found_by?: string | null;
+          listed_place_id?: string | null;
+          moved_here?: boolean;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+        };
+        Update: {
+          asset_id?: string;
+          by_hand?: boolean;
+          check_id?: string;
+          expected?: number;
+          found?: number;
+          found_at?: string | null;
+          found_by?: string | null;
+          listed_place_id?: string | null;
+          moved_here?: boolean;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "asset_check_lines_asset_id_fkey";
+            columns: ["asset_id"];
+            isOneToOne: false;
+            referencedRelation: "assets";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_check_lines_check_id_fkey";
+            columns: ["check_id"];
+            isOneToOne: false;
+            referencedRelation: "asset_checks";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_check_lines_found_by_fkey";
+            columns: ["found_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_check_lines_listed_place_id_fkey";
+            columns: ["listed_place_id"];
+            isOneToOne: false;
+            referencedRelation: "places";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_check_lines_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      asset_check_scans: {
+        Row: {
+          check_id: string;
+          created_at: string;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          result: NonNullable<Json>;
+          scan_key: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          check_id: string;
+          created_at?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          result: NonNullable<Json>;
+          scan_key: string;
+        };
+        Update: {
+          check_id?: string;
+          created_at?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          result?: NonNullable<Json>;
+          scan_key?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "asset_check_scans_check_id_fkey";
+            columns: ["check_id"];
+            isOneToOne: false;
+            referencedRelation: "asset_checks";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_check_scans_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      asset_checks: {
+        Row: {
+          finished_at: string | null;
+          finished_by: string | null;
+          id: string;
+          location_id: string;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          place_id: string;
+          started_at: string;
+          started_by: string | null;
+          state: Database["public"]["Enums"]["asset_check_state"];
+        };
+        ComputedFields: never;
+        Insert: {
+          finished_at?: string | null;
+          finished_by?: string | null;
+          id?: string;
+          location_id: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          place_id: string;
+          started_at?: string;
+          started_by?: string | null;
+          state?: Database["public"]["Enums"]["asset_check_state"];
+        };
+        Update: {
+          finished_at?: string | null;
+          finished_by?: string | null;
+          id?: string;
+          location_id?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          place_id?: string;
+          started_at?: string;
+          started_by?: string | null;
+          state?: Database["public"]["Enums"]["asset_check_state"];
+        };
+        Relationships: [
+          {
+            foreignKeyName: "asset_checks_finished_by_fkey";
+            columns: ["finished_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_checks_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_checks_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_checks_place_id_location_id_fkey";
+            columns: ["place_id", "location_id"];
+            isOneToOne: false;
+            referencedRelation: "places";
+            referencedColumns: ["id", "location_id"];
+          },
+          {
+            foreignKeyName: "asset_checks_started_by_fkey";
+            columns: ["started_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      asset_files: {
+        Row: {
+          added_at: string;
+          added_by: string | null;
+          asset_id: string;
+          bytes: number;
+          content_type: string;
+          id: string;
+          kind: Database["public"]["Enums"]["asset_file_kind"];
+          maintenance_id: string | null;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          removed_at: string | null;
+          removed_by: string | null;
+          removed_reason: string | null;
+          shows_cost: boolean;
+          storage_path: string;
+          title: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          added_at?: string;
+          added_by?: string | null;
+          asset_id: string;
+          bytes: number;
+          content_type: string;
+          id?: string;
+          kind: Database["public"]["Enums"]["asset_file_kind"];
+          maintenance_id?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          removed_at?: string | null;
+          removed_by?: string | null;
+          removed_reason?: string | null;
+          shows_cost: boolean;
+          storage_path: string;
+          title: string;
+        };
+        Update: {
+          added_at?: string;
+          added_by?: string | null;
+          asset_id?: string;
+          bytes?: number;
+          content_type?: string;
+          id?: string;
+          kind?: Database["public"]["Enums"]["asset_file_kind"];
+          maintenance_id?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          removed_at?: string | null;
+          removed_by?: string | null;
+          removed_reason?: string | null;
+          shows_cost?: boolean;
+          storage_path?: string;
+          title?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "asset_files_added_by_fkey";
+            columns: ["added_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_files_asset_id_fkey";
+            columns: ["asset_id"];
+            isOneToOne: false;
+            referencedRelation: "assets";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_files_maintenance_id_asset_id_fkey";
+            columns: ["maintenance_id", "asset_id"];
+            isOneToOne: false;
+            referencedRelation: "maintenance_records";
+            referencedColumns: ["id", "asset_id"];
+          },
+          {
+            foreignKeyName: "asset_files_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_files_removed_by_fkey";
+            columns: ["removed_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      asset_moves: {
+        Row: {
+          asset_id: string;
+          check_id: string | null;
+          from_division_id: string | null;
+          from_location_id: string | null;
+          from_place_id: string | null;
+          from_staff_id: string | null;
+          id: string;
+          moved_at: string;
+          moved_by: string | null;
+          note: string | null;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          quantity: number;
+          split_to: string | null;
+          to_division_id: string | null;
+          to_location_id: string;
+          to_place_id: string | null;
+          to_staff_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          asset_id: string;
+          check_id?: string | null;
+          from_division_id?: string | null;
+          from_location_id?: string | null;
+          from_place_id?: string | null;
+          from_staff_id?: string | null;
+          id?: string;
+          moved_at?: string;
+          moved_by?: string | null;
+          note?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          quantity: number;
+          split_to?: string | null;
+          to_division_id?: string | null;
+          to_location_id: string;
+          to_place_id?: string | null;
+          to_staff_id?: string | null;
+        };
+        Update: {
+          asset_id?: string;
+          check_id?: string | null;
+          from_division_id?: string | null;
+          from_location_id?: string | null;
+          from_place_id?: string | null;
+          from_staff_id?: string | null;
+          id?: string;
+          moved_at?: string;
+          moved_by?: string | null;
+          note?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          quantity?: number;
+          split_to?: string | null;
+          to_division_id?: string | null;
+          to_location_id?: string;
+          to_place_id?: string | null;
+          to_staff_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "asset_moves_asset_id_fkey";
+            columns: ["asset_id"];
+            isOneToOne: false;
+            referencedRelation: "assets";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_moves_check_id_fkey";
+            columns: ["check_id"];
+            isOneToOne: false;
+            referencedRelation: "asset_checks";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_moves_from_division_id_fkey";
+            columns: ["from_division_id"];
+            isOneToOne: false;
+            referencedRelation: "divisions";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_moves_from_location_id_fkey";
+            columns: ["from_location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_moves_from_place_id_fkey";
+            columns: ["from_place_id"];
+            isOneToOne: false;
+            referencedRelation: "places";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_moves_from_staff_id_fkey";
+            columns: ["from_staff_id"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_moves_moved_by_fkey";
+            columns: ["moved_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_moves_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_moves_split_to_fkey";
+            columns: ["split_to"];
+            isOneToOne: false;
+            referencedRelation: "assets";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_moves_to_division_id_fkey";
+            columns: ["to_division_id"];
+            isOneToOne: false;
+            referencedRelation: "divisions";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_moves_to_location_id_fkey";
+            columns: ["to_location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_moves_to_place_id_fkey";
+            columns: ["to_place_id"];
+            isOneToOne: false;
+            referencedRelation: "places";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_moves_to_staff_id_fkey";
+            columns: ["to_staff_id"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      assets: {
+        Row: {
+          assigned_staff_id: string | null;
+          bought_on: string | null;
+          category_id: string;
+          condition: Database["public"]["Enums"]["asset_condition"] | null;
+          created_at: string;
+          created_by: string | null;
+          division_id: string | null;
+          id: string;
+          location_id: string;
+          make: string | null;
+          model: string | null;
+          name: string;
+          notes: string | null;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          photo_path: string | null;
+          place_id: string | null;
+          power: string | null;
+          price_cents: number | null;
+          quantity: number;
+          received_cents: number | null;
+          retired_how: Database["public"]["Enums"]["asset_retirement"] | null;
+          retired_on: string | null;
+          retired_reason: string | null;
+          serial_number: string | null;
+          split_from: string | null;
+          status: Database["public"]["Enums"]["asset_status"];
+          supplier_id: string | null;
+          tag: string;
+          updated_at: string;
+          useful_life_months: number | null;
+          version: number;
+          warranty_until: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          assigned_staff_id?: string | null;
+          bought_on?: string | null;
+          category_id: string;
+          condition?: Database["public"]["Enums"]["asset_condition"] | null;
+          created_at?: string;
+          created_by?: string | null;
+          division_id?: string | null;
+          id?: string;
+          location_id: string;
+          make?: string | null;
+          model?: string | null;
+          name: string;
+          notes?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          photo_path?: string | null;
+          place_id?: string | null;
+          power?: string | null;
+          price_cents?: number | null;
+          quantity?: number;
+          received_cents?: number | null;
+          retired_how?: Database["public"]["Enums"]["asset_retirement"] | null;
+          retired_on?: string | null;
+          retired_reason?: string | null;
+          serial_number?: string | null;
+          split_from?: string | null;
+          status?: Database["public"]["Enums"]["asset_status"];
+          supplier_id?: string | null;
+          tag: string;
+          updated_at?: string;
+          useful_life_months?: number | null;
+          version?: number;
+          warranty_until?: string | null;
+        };
+        Update: {
+          assigned_staff_id?: string | null;
+          bought_on?: string | null;
+          category_id?: string;
+          condition?: Database["public"]["Enums"]["asset_condition"] | null;
+          created_at?: string;
+          created_by?: string | null;
+          division_id?: string | null;
+          id?: string;
+          location_id?: string;
+          make?: string | null;
+          model?: string | null;
+          name?: string;
+          notes?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          photo_path?: string | null;
+          place_id?: string | null;
+          power?: string | null;
+          price_cents?: number | null;
+          quantity?: number;
+          received_cents?: number | null;
+          retired_how?: Database["public"]["Enums"]["asset_retirement"] | null;
+          retired_on?: string | null;
+          retired_reason?: string | null;
+          serial_number?: string | null;
+          split_from?: string | null;
+          status?: Database["public"]["Enums"]["asset_status"];
+          supplier_id?: string | null;
+          tag?: string;
+          updated_at?: string;
+          useful_life_months?: number | null;
+          version?: number;
+          warranty_until?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "assets_assigned_staff_id_fkey";
+            columns: ["assigned_staff_id"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "assets_category_id_fkey";
+            columns: ["category_id"];
+            isOneToOne: false;
+            referencedRelation: "asset_categories";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "assets_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "assets_division_id_fkey";
+            columns: ["division_id"];
+            isOneToOne: false;
+            referencedRelation: "divisions";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "assets_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "assets_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "assets_place_id_location_id_fkey";
+            columns: ["place_id", "location_id"];
+            isOneToOne: false;
+            referencedRelation: "places";
+            referencedColumns: ["id", "location_id"];
+          },
+          {
+            foreignKeyName: "assets_split_from_fkey";
+            columns: ["split_from"];
+            isOneToOne: false;
+            referencedRelation: "assets";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "assets_supplier_id_fkey";
+            columns: ["supplier_id"];
+            isOneToOne: false;
+            referencedRelation: "suppliers";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       audit_logs: {
         Row: {
           action: string;
@@ -557,6 +1326,80 @@ export type Database = {
           },
         ];
       };
+      bank_deposits: {
+        Row: {
+          amount_cents: number;
+          covers_from: string;
+          covers_to: string;
+          created_at: string;
+          deposited_on: string;
+          id: string;
+          location_id: string;
+          method: Database["public"]["Enums"]["payment_method"];
+          note: string | null;
+          recorded_by: string;
+          reference: string | null;
+          void_reason: string | null;
+          voided_at: string | null;
+          voided_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_cents: number;
+          covers_from: string;
+          covers_to: string;
+          created_at?: string;
+          deposited_on: string;
+          id?: string;
+          location_id: string;
+          method: Database["public"]["Enums"]["payment_method"];
+          note?: string | null;
+          recorded_by: string;
+          reference?: string | null;
+          void_reason?: string | null;
+          voided_at?: string | null;
+          voided_by?: string | null;
+        };
+        Update: {
+          amount_cents?: number;
+          covers_from?: string;
+          covers_to?: string;
+          created_at?: string;
+          deposited_on?: string;
+          id?: string;
+          location_id?: string;
+          method?: Database["public"]["Enums"]["payment_method"];
+          note?: string | null;
+          recorded_by?: string;
+          reference?: string | null;
+          void_reason?: string | null;
+          voided_at?: string | null;
+          voided_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "bank_deposits_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "bank_deposits_recorded_by_fkey";
+            columns: ["recorded_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "bank_deposits_voided_by_fkey";
+            columns: ["voided_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       categories: {
         Row: {
           archived_at: string | null;
@@ -564,6 +1407,7 @@ export type Database = {
           division_id: string;
           icon: string | null;
           id: string;
+          image_path: string | null;
           is_visible: boolean;
           name: string;
           parent_id: string | null;
@@ -578,6 +1422,7 @@ export type Database = {
           division_id: string;
           icon?: string | null;
           id?: string;
+          image_path?: string | null;
           is_visible?: boolean;
           name: string;
           parent_id?: string | null;
@@ -591,6 +1436,7 @@ export type Database = {
           division_id?: string;
           icon?: string | null;
           id?: string;
+          image_path?: string | null;
           is_visible?: boolean;
           name?: string;
           parent_id?: string | null;
@@ -874,6 +1720,7 @@ export type Database = {
           last_seen_at: string | null;
           location_id: string;
           name: string;
+          opens_on: string;
           origin: Database["public"]["Enums"]["record_origin"];
           owner_site_id: string | null;
           paired_at: string | null;
@@ -902,6 +1749,7 @@ export type Database = {
           last_seen_at?: string | null;
           location_id: string;
           name: string;
+          opens_on?: string;
           origin?: Database["public"]["Enums"]["record_origin"];
           owner_site_id?: string | null;
           paired_at?: string | null;
@@ -929,6 +1777,7 @@ export type Database = {
           last_seen_at?: string | null;
           location_id?: string;
           name?: string;
+          opens_on?: string;
           origin?: Database["public"]["Enums"]["record_origin"];
           owner_site_id?: string | null;
           paired_at?: string | null;
@@ -1094,6 +1943,7 @@ export type Database = {
           allowed_pos_methods: Database["public"]["Enums"]["fulfillment_method"][];
           auto_accept_online: boolean;
           auto_accept_pos: boolean;
+          auto_progress: boolean;
           card_payment_minutes: number;
           card_payments_enabled: boolean;
           collection_deadline_minutes: number;
@@ -1107,6 +1957,7 @@ export type Database = {
           delivery_origin_latitude: number | null;
           delivery_origin_longitude: number | null;
           division_id: string;
+          ebt_snap_enabled: boolean;
           free_delivery_threshold_cents: number | null;
           id: string;
           is_active: boolean;
@@ -1134,6 +1985,7 @@ export type Database = {
           allowed_pos_methods?: Database["public"]["Enums"]["fulfillment_method"][];
           auto_accept_online?: boolean;
           auto_accept_pos?: boolean;
+          auto_progress?: boolean;
           card_payment_minutes?: number;
           card_payments_enabled?: boolean;
           collection_deadline_minutes?: number;
@@ -1147,6 +1999,7 @@ export type Database = {
           delivery_origin_latitude?: number | null;
           delivery_origin_longitude?: number | null;
           division_id: string;
+          ebt_snap_enabled?: boolean;
           free_delivery_threshold_cents?: number | null;
           id?: string;
           is_active?: boolean;
@@ -1173,6 +2026,7 @@ export type Database = {
           allowed_pos_methods?: Database["public"]["Enums"]["fulfillment_method"][];
           auto_accept_online?: boolean;
           auto_accept_pos?: boolean;
+          auto_progress?: boolean;
           card_payment_minutes?: number;
           card_payments_enabled?: boolean;
           collection_deadline_minutes?: number;
@@ -1186,6 +2040,7 @@ export type Database = {
           delivery_origin_latitude?: number | null;
           delivery_origin_longitude?: number | null;
           division_id?: string;
+          ebt_snap_enabled?: boolean;
           free_delivery_threshold_cents?: number | null;
           id?: string;
           is_active?: boolean;
@@ -1239,6 +2094,7 @@ export type Database = {
           is_featured: boolean;
           product_id: string;
           short_description: string | null;
+          snap_eligible: boolean;
           sort_order: number;
           status: Database["public"]["Enums"]["offering_status"];
           tax_category_id: string;
@@ -1259,6 +2115,7 @@ export type Database = {
           is_featured?: boolean;
           product_id: string;
           short_description?: string | null;
+          snap_eligible?: boolean;
           sort_order?: number;
           status?: Database["public"]["Enums"]["offering_status"];
           tax_category_id: string;
@@ -1278,6 +2135,7 @@ export type Database = {
           is_featured?: boolean;
           product_id?: string;
           short_description?: string | null;
+          snap_eligible?: boolean;
           sort_order?: number;
           status?: Database["public"]["Enums"]["offering_status"];
           tax_category_id?: string;
@@ -1362,6 +2220,7 @@ export type Database = {
       fulfillment_groups: {
         Row: {
           accepted_at: string | null;
+          announce_at: string | null;
           cancel_reason: string | null;
           cancelled_at: string | null;
           charge_kept: boolean;
@@ -1390,12 +2249,14 @@ export type Database = {
           tax_cents: number;
           tip_cents: number;
           total_cents: number;
+          unknown_at: string | null;
           updated_at: string;
           version: number;
         };
         ComputedFields: never;
         Insert: {
           accepted_at?: string | null;
+          announce_at?: string | null;
           cancel_reason?: string | null;
           cancelled_at?: string | null;
           charge_kept?: boolean;
@@ -1424,11 +2285,13 @@ export type Database = {
           tax_cents?: number;
           tip_cents?: number;
           total_cents: number;
+          unknown_at?: string | null;
           updated_at?: string;
           version?: number;
         };
         Update: {
           accepted_at?: string | null;
+          announce_at?: string | null;
           cancel_reason?: string | null;
           cancelled_at?: string | null;
           charge_kept?: boolean;
@@ -1457,6 +2320,7 @@ export type Database = {
           tax_cents?: number;
           tip_cents?: number;
           total_cents?: number;
+          unknown_at?: string | null;
           updated_at?: string;
           version?: number;
         };
@@ -1680,6 +2544,13 @@ export type Database = {
             columns: ["owner_site_id"];
             isOneToOne: false;
             referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "inventory_movements_supplier_fkey";
+            columns: ["supplier_id"];
+            isOneToOne: false;
+            referencedRelation: "suppliers";
             referencedColumns: ["id"];
           },
           {
@@ -2003,6 +2874,46 @@ export type Database = {
           },
         ];
       };
+      location_pay_codes: {
+        Row: {
+          app: string;
+          image: string;
+          location_id: string;
+          updated_at: string;
+          updated_by_staff_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          app: string;
+          image: string;
+          location_id: string;
+          updated_at?: string;
+          updated_by_staff_id: string;
+        };
+        Update: {
+          app?: string;
+          image?: string;
+          location_id?: string;
+          updated_at?: string;
+          updated_by_staff_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "location_pay_codes_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "location_pay_codes_updated_by_staff_id_fkey";
+            columns: ["updated_by_staff_id"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       locations: {
         Row: {
           address_line1: string;
@@ -2063,6 +2974,187 @@ export type Database = {
           updated_at?: string;
         };
         Relationships: [];
+      };
+      maintenance_plans: {
+        Row: {
+          asset_id: string;
+          created_at: string;
+          every_count: number;
+          every_unit: Database["public"]["Enums"]["service_interval"];
+          id: string;
+          is_active: boolean;
+          name: string;
+          next_due: string;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          supplier_id: string | null;
+          updated_at: string;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          asset_id: string;
+          created_at?: string;
+          every_count: number;
+          every_unit: Database["public"]["Enums"]["service_interval"];
+          id?: string;
+          is_active?: boolean;
+          name: string;
+          next_due: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          supplier_id?: string | null;
+          updated_at?: string;
+          version?: number;
+        };
+        Update: {
+          asset_id?: string;
+          created_at?: string;
+          every_count?: number;
+          every_unit?: Database["public"]["Enums"]["service_interval"];
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+          next_due?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          supplier_id?: string | null;
+          updated_at?: string;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "maintenance_plans_asset_id_fkey";
+            columns: ["asset_id"];
+            isOneToOne: false;
+            referencedRelation: "assets";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "maintenance_plans_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "maintenance_plans_supplier_id_fkey";
+            columns: ["supplier_id"];
+            isOneToOne: false;
+            referencedRelation: "suppliers";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      maintenance_records: {
+        Row: {
+          asset_id: string;
+          cost_cents: number | null;
+          created_at: string;
+          created_by: string | null;
+          done_by: string | null;
+          done_on: string;
+          id: string;
+          kind: Database["public"]["Enums"]["maintenance_kind"];
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          plan_due_after: string | null;
+          plan_due_before: string | null;
+          plan_id: string | null;
+          removed_at: string | null;
+          removed_by: string | null;
+          removed_reason: string | null;
+          supplier_id: string | null;
+          version: number;
+          work: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          asset_id: string;
+          cost_cents?: number | null;
+          created_at?: string;
+          created_by?: string | null;
+          done_by?: string | null;
+          done_on: string;
+          id?: string;
+          kind: Database["public"]["Enums"]["maintenance_kind"];
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          plan_due_after?: string | null;
+          plan_due_before?: string | null;
+          plan_id?: string | null;
+          removed_at?: string | null;
+          removed_by?: string | null;
+          removed_reason?: string | null;
+          supplier_id?: string | null;
+          version?: number;
+          work: string;
+        };
+        Update: {
+          asset_id?: string;
+          cost_cents?: number | null;
+          created_at?: string;
+          created_by?: string | null;
+          done_by?: string | null;
+          done_on?: string;
+          id?: string;
+          kind?: Database["public"]["Enums"]["maintenance_kind"];
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          plan_due_after?: string | null;
+          plan_due_before?: string | null;
+          plan_id?: string | null;
+          removed_at?: string | null;
+          removed_by?: string | null;
+          removed_reason?: string | null;
+          supplier_id?: string | null;
+          version?: number;
+          work?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "maintenance_records_asset_id_fkey";
+            columns: ["asset_id"];
+            isOneToOne: false;
+            referencedRelation: "assets";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "maintenance_records_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "maintenance_records_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "maintenance_records_plan_id_asset_id_fkey";
+            columns: ["plan_id", "asset_id"];
+            isOneToOne: false;
+            referencedRelation: "maintenance_plans";
+            referencedColumns: ["id", "asset_id"];
+          },
+          {
+            foreignKeyName: "maintenance_records_removed_by_fkey";
+            columns: ["removed_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "maintenance_records_supplier_id_fkey";
+            columns: ["supplier_id"];
+            isOneToOne: false;
+            referencedRelation: "suppliers";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       modifier_groups: {
         Row: {
@@ -2791,6 +3883,7 @@ export type Database = {
           product_name: string;
           quantity: number;
           requires_preparation: boolean;
+          snap_cents: number;
           sold_by: Database["public"]["Enums"]["sold_by"];
           tax_category_code: string;
           tax_cents: number;
@@ -2825,6 +3918,7 @@ export type Database = {
           product_name: string;
           quantity: number;
           requires_preparation: boolean;
+          snap_cents?: number;
           sold_by: Database["public"]["Enums"]["sold_by"];
           tax_category_code: string;
           tax_cents: number;
@@ -2858,6 +3952,7 @@ export type Database = {
           product_name?: string;
           quantity?: number;
           requires_preparation?: boolean;
+          snap_cents?: number;
           sold_by?: Database["public"]["Enums"]["sold_by"];
           tax_category_code?: string;
           tax_cents?: number;
@@ -3424,11 +4519,15 @@ export type Database = {
           order_id: string;
           origin: Database["public"]["Enums"]["record_origin"];
           owner_site_id: string | null;
+          payer_phone_e164: string | null;
           provider: string | null;
           provider_reference: string | null;
           provider_state: string | null;
           provider_state_at: string | null;
+          receipt_number: string | null;
           received_cents: number | null;
+          reference: string | null;
+          sent_with: string | null;
           status: Database["public"]["Enums"]["payment_status"];
           succeeded_at: string | null;
           updated_at: string;
@@ -3452,11 +4551,15 @@ export type Database = {
           order_id: string;
           origin?: Database["public"]["Enums"]["record_origin"];
           owner_site_id?: string | null;
+          payer_phone_e164?: string | null;
           provider?: string | null;
           provider_reference?: string | null;
           provider_state?: string | null;
           provider_state_at?: string | null;
+          receipt_number?: string | null;
           received_cents?: number | null;
+          reference?: string | null;
+          sent_with?: string | null;
           status: Database["public"]["Enums"]["payment_status"];
           succeeded_at?: string | null;
           updated_at?: string;
@@ -3479,11 +4582,15 @@ export type Database = {
           order_id?: string;
           origin?: Database["public"]["Enums"]["record_origin"];
           owner_site_id?: string | null;
+          payer_phone_e164?: string | null;
           provider?: string | null;
           provider_reference?: string | null;
           provider_state?: string | null;
           provider_state_at?: string | null;
+          receipt_number?: string | null;
           received_cents?: number | null;
+          reference?: string | null;
+          sent_with?: string | null;
           status?: Database["public"]["Enums"]["payment_status"];
           succeeded_at?: string | null;
           updated_at?: string;
@@ -3569,8 +4676,45 @@ export type Database = {
         };
         Relationships: [];
       };
+      places: {
+        Row: {
+          created_at: string;
+          id: string;
+          is_active: boolean;
+          location_id: string;
+          name: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          is_active?: boolean;
+          location_id: string;
+          name: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          is_active?: boolean;
+          location_id?: string;
+          name?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "places_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       platform_settings: {
         Row: {
+          admin_color: string;
           brand_name: string;
           created_at: string;
           id: boolean;
@@ -3579,6 +4723,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          admin_color?: string;
           brand_name: string;
           created_at?: string;
           id?: boolean;
@@ -3586,6 +4731,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          admin_color?: string;
           brand_name?: string;
           created_at?: string;
           id?: boolean;
@@ -3652,6 +4798,7 @@ export type Database = {
           created_at: string;
           height: number;
           id: string;
+          in_gallery: boolean;
           product_id: string;
           sort_order: number;
           storage_path: string;
@@ -3664,6 +4811,7 @@ export type Database = {
           created_at?: string;
           height: number;
           id?: string;
+          in_gallery?: boolean;
           product_id: string;
           sort_order?: number;
           storage_path: string;
@@ -3675,6 +4823,7 @@ export type Database = {
           created_at?: string;
           height?: number;
           id?: string;
+          in_gallery?: boolean;
           product_id?: string;
           sort_order?: number;
           storage_path?: string;
@@ -3716,6 +4865,7 @@ export type Database = {
         Row: {
           archived_at: string | null;
           barcode: string | null;
+          codes_held: boolean;
           created_at: string;
           id: string;
           is_default: boolean;
@@ -3732,6 +4882,7 @@ export type Database = {
         Insert: {
           archived_at?: string | null;
           barcode?: string | null;
+          codes_held?: boolean;
           created_at?: string;
           id?: string;
           is_default?: boolean;
@@ -3747,6 +4898,7 @@ export type Database = {
         Update: {
           archived_at?: string | null;
           barcode?: string | null;
+          codes_held?: boolean;
           created_at?: string;
           id?: string;
           is_default?: boolean;
@@ -4016,6 +5168,173 @@ export type Database = {
           },
         ];
       };
+      purchase_order_lines: {
+        Row: {
+          id: string;
+          name: string | null;
+          order_id: string;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          position: number;
+          quantity: number;
+          unit_cost_cents: number | null;
+          variant_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: string;
+          name?: string | null;
+          order_id: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          position: number;
+          quantity: number;
+          unit_cost_cents?: number | null;
+          variant_id?: string | null;
+        };
+        Update: {
+          id?: string;
+          name?: string | null;
+          order_id?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          position?: number;
+          quantity?: number;
+          unit_cost_cents?: number | null;
+          variant_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "purchase_order_lines_order_id_fkey";
+            columns: ["order_id"];
+            isOneToOne: false;
+            referencedRelation: "purchase_orders";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "purchase_order_lines_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "purchase_order_lines_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "purchase_order_lines_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "sellable_items";
+            referencedColumns: ["variant_id"];
+          },
+        ];
+      };
+      purchase_orders: {
+        Row: {
+          cancelled_at: string | null;
+          cancelled_reason: string | null;
+          closed_at: string | null;
+          created_at: string;
+          created_by: string | null;
+          division_location_id: string;
+          expected_on: string | null;
+          id: string;
+          note: string | null;
+          number: string;
+          ordered_at: string | null;
+          ordered_by: string | null;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          supplier_id: string;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          cancelled_at?: string | null;
+          cancelled_reason?: string | null;
+          closed_at?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          division_location_id: string;
+          expected_on?: string | null;
+          id: string;
+          note?: string | null;
+          number?: string;
+          ordered_at?: string | null;
+          ordered_by?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          supplier_id: string;
+          version?: number;
+        };
+        Update: {
+          cancelled_at?: string | null;
+          cancelled_reason?: string | null;
+          closed_at?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          division_location_id?: string;
+          expected_on?: string | null;
+          id?: string;
+          note?: string | null;
+          number?: string;
+          ordered_at?: string | null;
+          ordered_by?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          supplier_id?: string;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "purchase_orders_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "purchase_orders_division_location_id_fkey";
+            columns: ["division_location_id"];
+            isOneToOne: false;
+            referencedRelation: "division_locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "purchase_orders_division_location_id_fkey";
+            columns: ["division_location_id"];
+            isOneToOne: false;
+            referencedRelation: "sellable_items";
+            referencedColumns: ["division_location_id"];
+          },
+          {
+            foreignKeyName: "purchase_orders_ordered_by_fkey";
+            columns: ["ordered_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "purchase_orders_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "purchase_orders_supplier_id_fkey";
+            columns: ["supplier_id"];
+            isOneToOne: false;
+            referencedRelation: "suppliers";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       refunds: {
         Row: {
           amount_cents: number;
@@ -4026,6 +5345,7 @@ export type Database = {
           id: string;
           idempotency_key: string;
           kind: Database["public"]["Enums"]["refund_kind"];
+          method: Database["public"]["Enums"]["payment_method"] | null;
           order_id: string;
           order_item_removal_id: string | null;
           origin: Database["public"]["Enums"]["record_origin"];
@@ -4034,6 +5354,7 @@ export type Database = {
           provider: string;
           provider_reference: string | null;
           reason: string | null;
+          replaces_refund_id: string | null;
           requested_by_staff_id: string | null;
           sent_at: string | null;
           settled_at: string | null;
@@ -4050,6 +5371,7 @@ export type Database = {
           id?: string;
           idempotency_key?: string;
           kind: Database["public"]["Enums"]["refund_kind"];
+          method?: Database["public"]["Enums"]["payment_method"] | null;
           order_id: string;
           order_item_removal_id?: string | null;
           origin?: Database["public"]["Enums"]["record_origin"];
@@ -4058,6 +5380,7 @@ export type Database = {
           provider?: string;
           provider_reference?: string | null;
           reason?: string | null;
+          replaces_refund_id?: string | null;
           requested_by_staff_id?: string | null;
           sent_at?: string | null;
           settled_at?: string | null;
@@ -4073,6 +5396,7 @@ export type Database = {
           id?: string;
           idempotency_key?: string;
           kind?: Database["public"]["Enums"]["refund_kind"];
+          method?: Database["public"]["Enums"]["payment_method"] | null;
           order_id?: string;
           order_item_removal_id?: string | null;
           origin?: Database["public"]["Enums"]["record_origin"];
@@ -4081,6 +5405,7 @@ export type Database = {
           provider?: string;
           provider_reference?: string | null;
           reason?: string | null;
+          replaces_refund_id?: string | null;
           requested_by_staff_id?: string | null;
           sent_at?: string | null;
           settled_at?: string | null;
@@ -4105,7 +5430,7 @@ export type Database = {
           {
             foreignKeyName: "refunds_order_item_removal_id_fkey";
             columns: ["order_item_removal_id"];
-            isOneToOne: true;
+            isOneToOne: false;
             referencedRelation: "order_item_removals";
             referencedColumns: ["id"];
           },
@@ -4121,6 +5446,13 @@ export type Database = {
             columns: ["payment_id"];
             isOneToOne: false;
             referencedRelation: "payments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "refunds_replaces_refund_id_fkey";
+            columns: ["replaces_refund_id"];
+            isOneToOne: false;
+            referencedRelation: "refunds";
             referencedColumns: ["id"];
           },
           {
@@ -4775,8 +6107,524 @@ export type Database = {
           },
         ];
       };
+      stock_deliveries: {
+        Row: {
+          cancelled_at: string | null;
+          cancelled_by: string | null;
+          cancelled_reason: string | null;
+          division_location_id: string;
+          id: string;
+          invoice_number: string | null;
+          note: string | null;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          purchase_order_id: string | null;
+          received_at: string;
+          received_by: string | null;
+          supplier_id: string;
+          total_cents: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          cancelled_at?: string | null;
+          cancelled_by?: string | null;
+          cancelled_reason?: string | null;
+          division_location_id: string;
+          id: string;
+          invoice_number?: string | null;
+          note?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          purchase_order_id?: string | null;
+          received_at?: string;
+          received_by?: string | null;
+          supplier_id: string;
+          total_cents?: number | null;
+        };
+        Update: {
+          cancelled_at?: string | null;
+          cancelled_by?: string | null;
+          cancelled_reason?: string | null;
+          division_location_id?: string;
+          id?: string;
+          invoice_number?: string | null;
+          note?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          purchase_order_id?: string | null;
+          received_at?: string;
+          received_by?: string | null;
+          supplier_id?: string;
+          total_cents?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_deliveries_cancelled_by_fkey";
+            columns: ["cancelled_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_deliveries_division_location_id_fkey";
+            columns: ["division_location_id"];
+            isOneToOne: false;
+            referencedRelation: "division_locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_deliveries_division_location_id_fkey";
+            columns: ["division_location_id"];
+            isOneToOne: false;
+            referencedRelation: "sellable_items";
+            referencedColumns: ["division_location_id"];
+          },
+          {
+            foreignKeyName: "stock_deliveries_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_deliveries_purchase_order_id_fkey";
+            columns: ["purchase_order_id"];
+            isOneToOne: false;
+            referencedRelation: "purchase_orders";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_deliveries_received_by_fkey";
+            columns: ["received_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_deliveries_supplier_id_fkey";
+            columns: ["supplier_id"];
+            isOneToOne: false;
+            referencedRelation: "suppliers";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_delivery_extras: {
+        Row: {
+          delivery_id: string;
+          id: string;
+          name: string;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          position: number;
+          quantity: number;
+          unit_cost_cents: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          delivery_id: string;
+          id?: string;
+          name: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          position: number;
+          quantity: number;
+          unit_cost_cents?: number | null;
+        };
+        Update: {
+          delivery_id?: string;
+          id?: string;
+          name?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          position?: number;
+          quantity?: number;
+          unit_cost_cents?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_delivery_extras_delivery_id_fkey";
+            columns: ["delivery_id"];
+            isOneToOne: false;
+            referencedRelation: "stock_deliveries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_delivery_extras_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_delivery_files: {
+        Row: {
+          content_type: string;
+          created_at: string;
+          delivery_id: string;
+          id: string;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          position: number;
+          storage_path: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          content_type: string;
+          created_at?: string;
+          delivery_id: string;
+          id?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          position: number;
+          storage_path: string;
+        };
+        Update: {
+          content_type?: string;
+          created_at?: string;
+          delivery_id?: string;
+          id?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          position?: number;
+          storage_path?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_delivery_files_delivery_id_fkey";
+            columns: ["delivery_id"];
+            isOneToOne: false;
+            referencedRelation: "stock_deliveries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_delivery_files_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_delivery_lines: {
+        Row: {
+          delivery_id: string;
+          movement_id: string;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          position: number;
+          unit_cost_cents: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          delivery_id: string;
+          movement_id: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          position: number;
+          unit_cost_cents?: number | null;
+        };
+        Update: {
+          delivery_id?: string;
+          movement_id?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          position?: number;
+          unit_cost_cents?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_delivery_lines_delivery_id_fkey";
+            columns: ["delivery_id"];
+            isOneToOne: false;
+            referencedRelation: "stock_deliveries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_delivery_lines_movement_id_fkey";
+            columns: ["movement_id"];
+            isOneToOne: true;
+            referencedRelation: "inventory_movements";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_delivery_lines_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_delivery_payments: {
+        Row: {
+          amount_cents: number;
+          created_at: string;
+          delivery_id: string;
+          id: string;
+          method: string;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          paid_on: string;
+          recorded_by: string | null;
+          reference: string | null;
+          removed_at: string | null;
+          removed_by: string | null;
+          removed_reason: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_cents: number;
+          created_at?: string;
+          delivery_id: string;
+          id: string;
+          method: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          paid_on: string;
+          recorded_by?: string | null;
+          reference?: string | null;
+          removed_at?: string | null;
+          removed_by?: string | null;
+          removed_reason?: string | null;
+        };
+        Update: {
+          amount_cents?: number;
+          created_at?: string;
+          delivery_id?: string;
+          id?: string;
+          method?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          paid_on?: string;
+          recorded_by?: string | null;
+          reference?: string | null;
+          removed_at?: string | null;
+          removed_by?: string | null;
+          removed_reason?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_delivery_payments_delivery_id_fkey";
+            columns: ["delivery_id"];
+            isOneToOne: false;
+            referencedRelation: "stock_deliveries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_delivery_payments_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_delivery_payments_recorded_by_fkey";
+            columns: ["recorded_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_delivery_payments_removed_by_fkey";
+            columns: ["removed_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_transfer_lines: {
+        Row: {
+          in_movement_id: string | null;
+          origin: Database["public"]["Enums"]["record_origin"];
+          out_movement_id: string;
+          owner_site_id: string | null;
+          position: number;
+          transfer_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          in_movement_id?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          out_movement_id: string;
+          owner_site_id?: string | null;
+          position: number;
+          transfer_id: string;
+        };
+        Update: {
+          in_movement_id?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          out_movement_id?: string;
+          owner_site_id?: string | null;
+          position?: number;
+          transfer_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_transfer_lines_in_movement_id_fkey";
+            columns: ["in_movement_id"];
+            isOneToOne: true;
+            referencedRelation: "inventory_movements";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_transfer_lines_out_movement_id_fkey";
+            columns: ["out_movement_id"];
+            isOneToOne: true;
+            referencedRelation: "inventory_movements";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_transfer_lines_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_transfer_lines_transfer_id_fkey";
+            columns: ["transfer_id"];
+            isOneToOne: false;
+            referencedRelation: "stock_transfers";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_transfers: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          from_outlet_id: string;
+          id: string;
+          note: string | null;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          to_outlet_id: string;
+          undone_at: string | null;
+          undone_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          from_outlet_id: string;
+          id: string;
+          note?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          to_outlet_id: string;
+          undone_at?: string | null;
+          undone_by?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          from_outlet_id?: string;
+          id?: string;
+          note?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          to_outlet_id?: string;
+          undone_at?: string | null;
+          undone_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_transfers_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_transfers_from_outlet_id_fkey";
+            columns: ["from_outlet_id"];
+            isOneToOne: false;
+            referencedRelation: "division_locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_transfers_from_outlet_id_fkey";
+            columns: ["from_outlet_id"];
+            isOneToOne: false;
+            referencedRelation: "sellable_items";
+            referencedColumns: ["division_location_id"];
+          },
+          {
+            foreignKeyName: "stock_transfers_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_transfers_to_outlet_id_fkey";
+            columns: ["to_outlet_id"];
+            isOneToOne: false;
+            referencedRelation: "division_locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_transfers_to_outlet_id_fkey";
+            columns: ["to_outlet_id"];
+            isOneToOne: false;
+            referencedRelation: "sellable_items";
+            referencedColumns: ["division_location_id"];
+          },
+          {
+            foreignKeyName: "stock_transfers_undone_by_fkey";
+            columns: ["undone_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      suppliers: {
+        Row: {
+          account_number: string | null;
+          contact_name: string | null;
+          created_at: string;
+          email: string | null;
+          id: string;
+          is_active: boolean;
+          name: string;
+          notes: string | null;
+          phone: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_number?: string | null;
+          contact_name?: string | null;
+          created_at?: string;
+          email?: string | null;
+          id?: string;
+          is_active?: boolean;
+          name: string;
+          notes?: string | null;
+          phone?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          account_number?: string | null;
+          contact_name?: string | null;
+          created_at?: string;
+          email?: string | null;
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+          notes?: string | null;
+          phone?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       tax_categories: {
         Row: {
+          archived_at: string | null;
           code: string;
           created_at: string;
           description: string | null;
@@ -4786,6 +6634,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          archived_at?: string | null;
           code: string;
           created_at?: string;
           description?: string | null;
@@ -4794,6 +6643,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          archived_at?: string | null;
           code?: string;
           created_at?: string;
           description?: string | null;
@@ -4962,6 +6812,11 @@ export type Database = {
     };
     Enums: {
       approval_method: "password" | "password_totp" | "pin";
+      asset_check_state: "open" | "finished" | "given_up";
+      asset_condition: "new" | "good" | "fair" | "poor";
+      asset_file_kind: "receipt" | "invoice" | "warranty" | "manual" | "photo" | "other";
+      asset_retirement: "sold" | "donated" | "scrapped" | "lost" | "stolen";
+      asset_status: "in_use" | "in_storage" | "in_repair" | "out_of_service" | "retired";
       audit_actor_kind: "staff" | "customer" | "device" | "system";
       customer_created_via: "online_signup" | "guest_checkout" | "pos" | "integration";
       device_capability:
@@ -4981,6 +6836,7 @@ export type Database = {
       hold_reason: "awaiting_payment" | "scheduled";
       inventory_mode: "untracked" | "tracked" | "tracked_allow_negative";
       kds_layout: "lanes" | "tiles" | "list";
+      maintenance_kind: "repair" | "service";
       modifier_selection: "single" | "multiple";
       movement_reason:
         "receipt" | "sale" | "return" | "adjustment" | "transfer_in" | "transfer_out" | "waste" | "count";
@@ -4991,7 +6847,8 @@ export type Database = {
         "unpaid" | "pending" | "partially_paid" | "paid" | "partially_refunded" | "refunded" | "voided";
       order_status: "placed" | "scheduled" | "awaiting_payment" | "in_progress" | "ready" | "completed" | "cancelled";
       origin_app: "kitchen" | "store" | "pos" | "integration" | "landing";
-      payment_method: "pay_at_pickup" | "cash" | "card_present" | "card_online" | "other";
+      payment_method:
+        "pay_at_pickup" | "cash" | "card_present" | "card_online" | "other" | "check" | "direct_pay" | "ebt_snap";
       payment_status:
         "pending" | "authorized" | "succeeded" | "failed" | "cancelled" | "refunded" | "partially_refunded";
       permission_scope: "outlet" | "location" | "platform";
@@ -5000,6 +6857,7 @@ export type Database = {
       refund_kind: "late_payment" | "staff" | "provider" | "order_change";
       refund_status: "requested" | "sent" | "succeeded" | "failed" | "canceled";
       role_scope: "platform" | "division" | "any";
+      service_interval: "day" | "week" | "month" | "year";
       sold_by: "unit" | "weight" | "volume";
       staff_status: "invited" | "active" | "suspended" | "deactivated";
       uom: "each" | "lb" | "kg" | "oz" | "g" | "l" | "ml";
@@ -5114,6 +6972,11 @@ export const Constants = {
   public: {
     Enums: {
       approval_method: ["password", "password_totp", "pin"],
+      asset_check_state: ["open", "finished", "given_up"],
+      asset_condition: ["new", "good", "fair", "poor"],
+      asset_file_kind: ["receipt", "invoice", "warranty", "manual", "photo", "other"],
+      asset_retirement: ["sold", "donated", "scrapped", "lost", "stolen"],
+      asset_status: ["in_use", "in_storage", "in_repair", "out_of_service", "retired"],
       audit_actor_kind: ["staff", "customer", "device", "system"],
       customer_created_via: ["online_signup", "guest_checkout", "pos", "integration"],
       device_capability: [
@@ -5142,6 +7005,7 @@ export const Constants = {
       hold_reason: ["awaiting_payment", "scheduled"],
       inventory_mode: ["untracked", "tracked", "tracked_allow_negative"],
       kds_layout: ["lanes", "tiles", "list"],
+      maintenance_kind: ["repair", "service"],
       modifier_selection: ["single", "multiple"],
       movement_reason: ["receipt", "sale", "return", "adjustment", "transfer_in", "transfer_out", "waste", "count"],
       notification_status: ["queued", "sending", "sent", "failed", "withdrawn"],
@@ -5150,7 +7014,16 @@ export const Constants = {
       order_payment_status: ["unpaid", "pending", "partially_paid", "paid", "partially_refunded", "refunded", "voided"],
       order_status: ["placed", "scheduled", "awaiting_payment", "in_progress", "ready", "completed", "cancelled"],
       origin_app: ["kitchen", "store", "pos", "integration", "landing"],
-      payment_method: ["pay_at_pickup", "cash", "card_present", "card_online", "other"],
+      payment_method: [
+        "pay_at_pickup",
+        "cash",
+        "card_present",
+        "card_online",
+        "other",
+        "check",
+        "direct_pay",
+        "ebt_snap",
+      ],
       payment_status: ["pending", "authorized", "succeeded", "failed", "cancelled", "refunded", "partially_refunded"],
       permission_scope: ["outlet", "location", "platform"],
       product_kind: ["prepared_food", "packaged_good", "fresh_produce", "beverage", "household", "other"],
@@ -5158,6 +7031,7 @@ export const Constants = {
       refund_kind: ["late_payment", "staff", "provider", "order_change"],
       refund_status: ["requested", "sent", "succeeded", "failed", "canceled"],
       role_scope: ["platform", "division", "any"],
+      service_interval: ["day", "week", "month", "year"],
       sold_by: ["unit", "weight", "volume"],
       staff_status: ["invited", "active", "suspended", "deactivated"],
       uom: ["each", "lb", "kg", "oz", "g", "l", "ml"],

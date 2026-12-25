@@ -3,14 +3,17 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ListPlus, MoreVertical, Plus, X } from "lucide-react";
-import { Button, ConfirmDialog, Field, Input, Menu, Notice, SegmentedControl, Switch } from "@makola/ui";
+import { Button, ConfirmDialog, Field, Input, Menu, SegmentedControl, Switch } from "@makola/ui";
 import type { AdminAccess } from "@/lib/admin/catalogue";
 import { ruleLabel } from "@/lib/admin/option-rules";
 import type { AdminOptionGroup } from "@/lib/admin/options";
 import { archiveOptionGroup, saveOptionGroup, setOptionAvailable } from "@/lib/admin/option-actions";
+import { EmptyList } from "./EmptyList";
 import { useAdminFlash } from "./AdminFlash";
 import { PanelSection, SidePanel } from "./SidePanel";
 import styles from "./admin.module.css";
+import { Pager } from "./Pager";
+import { usePages } from "./usePages";
 
 /**
  * Options & extras (ADR-067, owner request 2026-12-21): the products page's card and
@@ -26,6 +29,7 @@ type Editing = { group: AdminOptionGroup | null } | null;
 export function OptionsManager({ groups, access }: { groups: AdminOptionGroup[]; access: AdminAccess }) {
   const router = useRouter();
   const { flash, region } = useAdminFlash();
+  const { rows: onPage, pager } = usePages(groups);
   const [editing, setEditing] = useState<Editing>(null);
   const [archiving, setArchiving] = useState<AdminOptionGroup | null>(null);
   const [pending, start] = useTransition();
@@ -48,15 +52,10 @@ export function OptionsManager({ groups, access }: { groups: AdminOptionGroup[];
 
       <section className={styles.productsCard} aria-label="Option groups">
         {groups.length === 0 ? (
-          <div className={styles.empty}>
-            <span className={styles.emptyIcon} aria-hidden="true">
-              <ListPlus />
-            </span>
-            <h2 className={styles.emptyTitle}>No option groups yet</h2>
-          </div>
+          <EmptyList icon={<ListPlus />}>No option groups yet</EmptyList>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table className={styles.table} aria-label="Option groups">
+            <table className={`${styles.table} ${styles.optionTable}`} aria-label="Option groups">
               <thead>
                 <tr>
                   <th scope="col">Group</th>
@@ -69,7 +68,7 @@ export function OptionsManager({ groups, access }: { groups: AdminOptionGroup[];
                 </tr>
               </thead>
               <tbody>
-                {groups.map((g) => (
+                {onPage.map((g) => (
                   <tr key={g.id} onClick={() => setEditing({ group: g })}>
                     <td>
                       <span className={styles.optionGroupName}>{g.name}</span>
@@ -109,6 +108,7 @@ export function OptionsManager({ groups, access }: { groups: AdminOptionGroup[];
             </table>
           </div>
         )}
+        <Pager {...pager} quiet />
       </section>
 
       {editing ? (
@@ -232,6 +232,7 @@ function GroupDialog({
           : "A choice customers make on a dish."
       }
       onClose={onClose}
+      error={error}
       dismissOnBackdrop={false}
       footer={
         canEdit ? (
@@ -246,11 +247,6 @@ function GroupDialog({
         )
       }
     >
-      {error ? (
-        <Notice tone="bad" live>
-          {error}
-        </Notice>
-      ) : null}
       {canEdit ? (
         <>
           <PanelSection title="Group">

@@ -14,7 +14,7 @@ export function ModulePage({
 }: {
   title: string;
   instances: WorkspaceInstance[];
-  arrives: string;
+  arrives?: string;
 }) {
   return (
     <Panel title={title} description={instances.map(instanceDetail).join(", ")}>

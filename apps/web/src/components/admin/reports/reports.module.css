@@ -7,7 +7,16 @@
   transition: opacity 150ms ease;
 }
 /* While a new range loads, the old figures stay in place, dimmed: no jump, no flash. */
-.report[data-pending] {
+.report[data-pending="all"] {
+  opacity: 0.6;
+}
+/* While a bar opens the chart itself stays bright: it is what turns into the new period. */
+.report > *,
+.split > * {
+  transition: opacity 150ms ease;
+}
+.report[data-pending="opening"] > :not(.split),
+.report[data-pending="opening"] > .split > :not(:first-child) {
   opacity: 0.6;
 }
 
@@ -23,56 +32,16 @@
   align-items: center;
   gap: 8px;
   color: var(--a-muted);
-  font-weight: 600;
-}
-.dateField input {
-  height: 38px;
-  padding: 0 10px;
-  border: 1px solid var(--a-border-strong);
-  border-radius: 10px;
-  background: var(--a-bg);
-  color: var(--a-text);
-  font: 500 14px/20px var(--ui-font);
-}
-.dateField input:focus-visible {
-  border-color: var(--a-text);
-  outline: 0;
-  box-shadow: inset 0 0 0 1px var(--a-text);
+  font-weight: 500;
 }
 .rangeText {
   color: var(--a-muted);
-  font-weight: 600;
+  font-weight: 500;
 }
 
-/* ── Key figures ───────────────────────────────────────────────────────── */
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.tile {
-  padding: 16px 18px;
-  border: 1px solid var(--a-border);
-  border-radius: 12px;
-  background: var(--a-bg);
-  box-shadow: var(--a-shadow-card);
-}
-.tileLabel {
-  margin: 0;
-  color: var(--a-muted);
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
-}
-.tileValue {
-  margin: 6px 0 0;
-  overflow: hidden;
-  font-size: 26px;
-  line-height: 32px;
-  font-weight: 700;
-  letter-spacing: -0.4px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+/* ── Key figures: Admin's shared cards (overview.module.css), in the page's own gap. ── */
+.report > [aria-label="Key figures"] {
+  margin-bottom: 0;
 }
 
 /* ── Chart and money ───────────────────────────────────────────────────── */
@@ -91,6 +60,48 @@
   line-height: 22px;
   font-weight: 700;
 }
+/* The title, and across from it the period that is open, which is the way back out. The button
+   is taller than the line but takes no more room, so the card never changes size. */
+.chartHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.back {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  margin: -5px -4px -5px 0;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--a-subtle);
+  color: var(--a-text);
+  font: 500 14px/20px var(--ui-font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* A finger's worth of room around it. */
+.back::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+.back:hover {
+  background: var(--a-border);
+}
+.back:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+.back svg {
+  width: 18px;
+  height: 18px;
+}
 .chart {
   position: relative;
   min-width: 0;
@@ -103,6 +114,11 @@
 .chartSvg {
   display: block;
   overflow: visible;
+  /* A finger slides across the bars; up and down still scrolls the page. */
+  touch-action: pan-y;
+}
+.chartSvg[data-opens][data-hovering] {
+  cursor: pointer;
 }
 .grid {
   stroke: var(--a-border);
@@ -117,22 +133,62 @@
 .peak {
   fill: var(--a-text);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
+  transition: opacity 160ms ease;
 }
 /* Series slot 1 (validated on white, dataviz palette); brand red stays for actions. */
 .column {
   fill: var(--a-series-1);
-  transition: fill 120ms ease;
+  transition:
+    fill 180ms ease,
+    opacity 240ms ease;
+}
+/* A column is moved and stretched from its foot. The last chart's columns are only ever seen
+   while one chart turns into the other. */
+.column,
+.ghost {
+  transform-box: fill-box;
+  transform-origin: 0 100%;
+}
+.ghost {
+  fill: var(--a-series-1);
+  opacity: 0;
+  pointer-events: none;
 }
 .column[data-active] {
   fill: var(--a-series-1-hover);
 }
+/* While a day is shown the others step back, so the eye stays on it. */
+.chartSvg[data-hovering] .column:not([data-active]) {
+  opacity: 0.45;
+}
+.chartSvg[data-hovering] .peak,
+.peak[data-hidden] {
+  opacity: 0;
+}
+/* The soft band behind the day shown, and the tip, glide on one easing. */
+.band {
+  fill: var(--a-subtle);
+  opacity: 0;
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+}
+.band[data-on] {
+  opacity: 1;
+}
 .tip {
   position: absolute;
   top: 0;
+  left: 0;
+  opacity: 0;
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+  will-change: transform;
   display: grid;
   gap: 2px;
-  width: 160px;
+  width: 184px;
   padding: 8px 10px;
   border: 1px solid var(--a-border);
   border-radius: 8px;
@@ -142,12 +198,36 @@
   line-height: 16px;
   pointer-events: none;
 }
+.tip[data-on] {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .column,
+  .band,
+  .tip,
+  .peak {
+    transition: opacity 120ms ease;
+  }
+}
+/* A bar that opens: a small arrow at the tip's edge. */
+.tip[data-opens] {
+  padding-right: 26px;
+}
+.tip > svg {
+  position: absolute;
+  top: calc(50% - 8px);
+  right: 7px;
+  width: 16px;
+  height: 16px;
+  color: var(--a-muted);
+}
 .tip strong {
   font-size: 15px;
   line-height: 20px;
 }
-.tip span {
+.tip > span {
   color: var(--a-muted);
+  white-space: nowrap;
 }
 
 .money {
@@ -167,9 +247,10 @@
 .moneyRow dd {
   margin: 0;
 }
+/* A subtotal: a rule above it and the text colour; figures stay 500 (only headings are bold). */
 .moneyRow[data-strong] {
   border-top: 1px solid var(--a-border);
-  font-weight: 700;
+  font-weight: 500;
 }
 .moneyRow[data-strong] dt {
   color: var(--a-text);
@@ -195,7 +276,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 16px 0 8px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--a-border);
 }
 .tabs {
@@ -213,7 +294,7 @@
   border: 0;
   background: none;
   color: var(--a-muted);
-  font: 600 14px/20px var(--ui-font);
+  font: 500 14px/20px var(--ui-font);
   cursor: pointer;
 }
 .tab:hover {
@@ -221,7 +302,7 @@
 }
 .tab[aria-selected="true"] {
   color: var(--a-text);
-  font-weight: 700;
+  font-weight: 600;
 }
 .tab[aria-selected="true"]::after {
   content: "";
@@ -237,16 +318,6 @@
   outline: 2px solid var(--a-text);
   outline-offset: -4px;
   border-radius: 8px;
-}
-.export {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-}
-.export svg {
-  width: 16px;
-  height: 16px;
 }
 .panel {
   min-height: 120px;
@@ -308,13 +379,6 @@
   text-align: right;
   white-space: nowrap;
 }
-.empty {
-  margin: 0;
-  padding: 40px 16px;
-  color: var(--a-muted);
-  text-align: center;
-}
-
 @media (max-width: 1100px) {
   .split {
     grid-template-columns: minmax(0, 1fr);
@@ -324,21 +388,11 @@
   .rangeText {
     flex-basis: 100%;
   }
-  .tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .tileValue {
-    font-size: 22px;
-    line-height: 28px;
-  }
   .tabBar {
     flex-wrap: wrap;
     padding: 0 8px 10px;
   }
   .tabs {
     flex-basis: 100%;
-  }
-  .export {
-    margin-left: 8px;
   }
 }

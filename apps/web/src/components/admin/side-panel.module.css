@@ -15,7 +15,7 @@
   position: absolute;
   inset: 0;
   background: var(--a-overlay);
-  animation: scrim-in 200ms ease;
+  animation: scrim-in var(--motion-open) ease-out;
 }
 .panel {
   position: absolute;
@@ -30,7 +30,7 @@
   background: var(--a-bg);
   box-shadow: var(--a-shadow-pop);
   color: var(--a-text);
-  animation: panel-in 200ms ease;
+  animation: panel-in var(--motion-fold) var(--motion-ease);
 
   /* White fields, medium labels, regular switch text, a neutral focus ring: no red. */
   --ui-field-bg: var(--a-bg);
@@ -40,6 +40,9 @@
   --ui-label-font: 500 14px/20px var(--ui-font);
   --ui-switch-label-weight: 400;
 }
+.widePanel {
+  width: min(680px, calc(100vw - 48px));
+}
 @keyframes scrim-in {
   from {
     opacity: 0;
@@ -48,7 +51,7 @@
 @keyframes panel-in {
   from {
     opacity: 0;
-    transform: translateX(12px);
+    transform: translateX(32px);
   }
 }
 .panel:focus {
@@ -118,10 +121,20 @@
 }
 .foot {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 10px;
   padding: 16px 24px;
   border-top: 1px solid var(--a-border);
+}
+.error {
+  flex: 1;
+  align-self: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--a-danger);
+  font-size: 12px;
+  line-height: 16px;
 }
 .section {
   position: relative;
@@ -150,7 +163,8 @@
   text-transform: uppercase;
 }
 @media (max-width: 640px) {
-  .panel {
+  .panel,
+  .widePanel {
     top: 0;
     right: 0;
     bottom: 0;

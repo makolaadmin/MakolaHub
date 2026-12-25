@@ -2,6 +2,12 @@
   display: inline-flex;
 }
 
+/* An icon and words in the trigger stand apart; a menu's own spacing wins. */
+:where(.trigger) {
+  align-items: center;
+  gap: 8px;
+}
+
 .menu {
   position: fixed;
   z-index: 40;
@@ -13,6 +19,31 @@
   background: var(--ui-surface);
   color: var(--ui-text);
   box-shadow: var(--ui-shadow-pop);
+  transform-origin: top right;
+  transition:
+    opacity var(--motion-open) var(--motion-ease),
+    translate var(--motion-open) var(--motion-ease),
+    scale var(--motion-open) var(--motion-ease);
+}
+
+.menu[data-align="start"] {
+  transform-origin: top left;
+}
+
+.menu[data-leaving] {
+  opacity: 0;
+  translate: 0 -8px;
+  scale: 0.98;
+  transition-duration: var(--motion-close);
+  transition-timing-function: ease-out;
+}
+
+@starting-style {
+  .menu {
+    opacity: 0;
+    translate: 0 -8px;
+    scale: 0.98;
+  }
 }
 
 .item {
@@ -30,6 +61,7 @@
   letter-spacing: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
 .item:hover,

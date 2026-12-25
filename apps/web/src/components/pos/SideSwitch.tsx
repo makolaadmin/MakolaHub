@@ -8,21 +8,21 @@ const SIDES: ReadonlyArray<{ side: Side; label: string }> = [
   { side: "checkout", label: "Checkout" },
 ];
 
-/** Order | Checkout (ADR-096): one till, one cart, two ways to work with it. */
+/** Order or Checkout (ADR-096): two plain radios, as ASAP and Schedule on the customers' checkout (ADR-097). */
 export function SideSwitch({ side, onChange }: { side: Side; onChange: (side: Side) => void }) {
   return (
-    <div className={styles.switch} role="group" aria-label="Till side">
+    <div className={styles.switch} role="radiogroup" aria-label="Till side">
       {SIDES.map((option) => (
-        <button
-          key={option.side}
-          type="button"
-          aria-pressed={option.side === side}
-          onClick={() => {
-            if (option.side !== side) onChange(option.side);
-          }}
-        >
+        <label key={option.side}>
+          <input
+            type="radio"
+            name="till-side"
+            value={option.side}
+            checked={option.side === side}
+            onChange={() => onChange(option.side)}
+          />
           {option.label}
-        </button>
+        </label>
       ))}
     </div>
   );

@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { openAllDay, resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
+import { checkoutFromCart, expectInCart } from "./cart-helpers";
 
 /**
  * Promotions (M3.5, FR-M-10, FR-C-23, ADR-079). The Kitchen manager, with the
@@ -131,6 +132,35 @@ test("switching tabs moves nothing, and a problem shows under its field without 
   }).toPass();
   const height = () => panel.locator("[data-panel-body]").evaluate((el) => el.scrollHeight);
   const before = await height();
+
+  // The dates are Makola's own fields: a calendar and a list of times, or typed.
+  const starts = panel.getByLabel(/^Starts/);
+  const startTime = panel.getByRole("combobox", { name: "Start time" });
+  const ends = panel.getByLabel(/^Ends/);
+  const calendar = manager.getByRole("dialog", { name: /^[A-Z][a-z]+ \d{4}$/ });
+  await expect(startTime).toBeDisabled();
+  await starts.fill("1/5/2027");
+  await expect(startTime).toHaveValue("12:00 AM");
+  await startTime.click();
+  await manager.getByRole("option", { name: "9:15 AM" }).click();
+  await expect(startTime).toHaveValue("9:15 AM");
+  await ends.click();
+  await expect(calendar).toContainText("January 2027");
+  // Not before the start; Escape closes the calendar, not the panel.
+  await expect(calendar.getByRole("button", { name: /January 4, 2027/ })).toBeDisabled();
+  await manager.keyboard.press("Escape");
+  await expect(calendar).toBeHidden();
+  await expect(panel).toBeVisible();
+  await ends.press("ArrowDown");
+  await manager.keyboard.press("ArrowRight");
+  await manager.keyboard.press("Enter");
+  await expect(ends).toHaveValue("Jan 6, 2027");
+  await expect(panel.getByRole("combobox", { name: "End time" })).toHaveValue("11:59 PM");
+  // What cannot be read goes back to the last date.
+  await ends.fill("someday");
+  await ends.blur();
+  await expect(ends).toHaveValue("Jan 6, 2027");
+  expect(await height()).toBe(before);
   await panel.getByRole("button", { name: "Create offer" }).click();
   await expect(panel.getByText("Enter a name")).toBeVisible();
   await expect(panel.getByLabel("Name")).toBeFocused();
@@ -175,8 +205,8 @@ test("the menu shows the banner and the offer, and checkout takes the code", asy
   }).toPass();
   await expect(drinks).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
-  await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: /^Checkout/ }).click();
+  await expectInCart(page, 1);
+  await checkoutFromCart(page);
   await expect(page.getByRole("heading", { name: "Checkout", level: 1 })).toBeVisible();
   await expect(page.getByRole("region", { name: /^Your order/ })).toContainText(OFFER);
 

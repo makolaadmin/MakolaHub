@@ -24,7 +24,7 @@ The gates are defined in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#l
 
 | Gate | What it needs | Status | Who |
 |---|---|---|---|
-| **G-1** Tax | The Houston sales tax rate, what is taxable (prepared food, drinks, the delivery fee) and the rounding (Q-04). The order core applies the stored rate to every order | **Met for the Kitchen (2026-12-22):** the owner confirmed 8.25% on prepared food, and the production seed loads it marked confirmed. **Open for the Store:** the grocery categories are unconfirmed, and must be confirmed before the joint launch. A rate is checked, changed or confirmed in Admin → Location → Business → Sales tax (admin only, with the authenticator code); history is kept | Owner; check the screen after the first sign-in (DOMAIN §7.10 step 43) |
+| **G-1** Tax | The Houston sales tax rate, what is taxable (prepared food, drinks, the delivery fee) and the rounding (Q-04). The order core applies the stored rate to every order | **Met for the Kitchen (2026-12-22):** the owner confirmed 8.25% on prepared food, and the production seed loads it marked confirmed. **Open for the Store:** the grocery categories are unconfirmed, and must be confirmed before the joint launch. Since 2026-12-23 (ADR-098) the admin can add a category (for example soft drinks and candy, which Texas taxes) and delete one. A rate is checked, changed or confirmed in Admin → Administration → Settings → Sales tax (admin only, with the authenticator code); history is kept | Owner; check the screen after the first sign-in (DOMAIN §7.10 step 43) |
 | **G-2** Tests green | Every pgTAP, unit and end-to-end suite green on `main` | Green locally (2026-12-21); needs the repository on GitHub so CI runs (R-32) | Owner pushes; CI runs |
 | **G-3** Restore drill | The drill in §3, on staging, within 14 days of launch | **Open**: needs the staging project (DOMAIN §7.3) | Owner, or the engineer with the owner's access |
 | **G-4** Email | Custom SMTP set up; a confirmation and a "ready" email arrive in real inboxes (Q-39) | **Open.** Provider chosen (owner, 2026-12-22): the business's Google Workspace, port 465, with an app password, sending as `orders@makolamarketplace.com`. Still to do: the alias and the app password, Google added to the domain's SPF record, and DKIM turned on (DOMAIN §7.4 steps 10 and 11, §7.7 step 27). Without SPF and DKIM many emails would land in spam (R-73) | Owner |
@@ -144,7 +144,7 @@ Have a lawyer review both before launch. These are the facts the privacy notice 
 | `mk-cust-code-verifier`, `mk-oauth-next` | Used only during Google sign-in | Minutes |
 | `makola:kitchen-favorites` (local storage) | Dishes the customer saved | Until cleared |
 | Turnstile | Cloudflare's check that the visitor is not a bot, on sign-in, sign-up, password reset and guest checkout (on for launch, ADR-081) | Per Cloudflare's policy |
-| Google Maps | The map window on the main site. It loads from www.google.com only when the visitor opens it; Google then sees their IP address and may set its own cookies | Per Google's policy |
+| Google Maps | The map window on the main site, the Kitchen and the Store. It loads from www.google.com only when the visitor opens it; Google then sees their IP address and may set its own cookies | Per Google's policy |
 
 Staff screens and paired devices use their own cookies (`mk-staff`, `mk-staffx`, `mk-device`, `mk-admin-division`) and one local setting (`makola.orders.sound`); none concern customers.
 

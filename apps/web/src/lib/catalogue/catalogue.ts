@@ -39,6 +39,10 @@ export interface CatalogueItem {
   readonly description: string | null;
   readonly imageUrl: string | null;
   readonly imageAlt: string;
+  /** Every photo of the product, its main photo first (size photos are on the sizes). */
+  readonly gallery: readonly CataloguePhoto[];
+  /** The maker's name on the pack (groceries), when it was given. */
+  readonly brand: string | null;
   readonly isFeatured: boolean;
   readonly sortOrder: number;
   readonly categoryIds: readonly string[];
@@ -50,6 +54,11 @@ export interface CatalogueItem {
   readonly fromWasCents: number | null;
   /** The offer on the cheapest size, for the menu badge. */
   readonly offerLabel: string | null;
+}
+
+export interface CataloguePhoto {
+  readonly url: string;
+  readonly alt: string;
 }
 
 export interface ModifierOption {
@@ -76,6 +85,8 @@ export interface CatalogueCategory {
   readonly name: string;
   /** Lucide icon name (kebab case), e.g. "cooking-pot". */
   readonly icon: string | null;
+  /** The category's photo (0091), for the Store's category tiles. */
+  readonly imageUrl: string | null;
   readonly sortOrder: number;
 }
 
@@ -164,17 +175,32 @@ async function loadItems(offeringIds?: readonly string[]): Promise<CatalogueItem
   const list = await sellableRows(offeringIds);
   if (list.length === 0) return [];
 
-  const productById = new Map<string, { id: string; slug: string; description: string | null }>();
+  const productById = new Map<string, { id: string; slug: string; description: string | null; brand: string | null }>();
   const altByPath = new Map<string, string | null>();
+  /** The product's extra photos (0091), in their order. */
+  const photosByProduct = new Map<string, { path: string; alt: string | null }[]>();
   await Promise.all(
     chunks([...new Set(list.map((r) => r.product_id))], IDS).map(async (ids) => {
       const [{ data: products, error }, { data: images }] = await Promise.all([
-        client().from("products").select("id, slug, description").in("id", ids),
-        client().from("product_images").select("storage_path, alt_text").in("product_id", ids),
+        client().from("products").select("id, slug, description, brand").in("id", ids),
+        client()
+          .from("product_images")
+          .select("product_id, variant_id, storage_path, alt_text, in_gallery, sort_order, created_at")
+          .in("product_id", ids)
+          .order("sort_order")
+          .order("created_at"),
       ]);
       if (error) throw new Error(`catalogue: ${error.message}`);
       for (const p of products ?? []) productById.set(p.id, p);
-      for (const i of images ?? []) altByPath.set(i.storage_path, i.alt_text);
+      for (const i of images ?? []) {
+        altByPath.set(i.storage_path, i.alt_text);
+        // A replaced main photo stays in the table: only the extra photos join the main one.
+        if (!i.in_gallery) continue;
+        photosByProduct.set(i.product_id, [
+          ...(photosByProduct.get(i.product_id) ?? []),
+          { path: i.storage_path, alt: i.alt_text },
+        ]);
+      }
     }),
   );
 
@@ -211,6 +237,13 @@ async function loadItems(offeringIds?: readonly string[]): Promise<CatalogueItem
     const packs = all.filter((v) => v.soldBy === "unit");
     const variantList = packs.length > 0 ? packs : all;
     const cheapest = variantList.reduce((a, b) => (nowCents(b) < nowCents(a) ? b : a));
+    // The main photo first, then the extra photos. No main photo means none is shown, as on the menu.
+    const gallery = first.image_path
+      ? [
+          { path: first.image_path, alt: altByPath.get(first.image_path) ?? null },
+          ...(photosByProduct.get(first.product_id) ?? []).filter((p) => p.path !== first.image_path),
+        ].map((p) => ({ url: productImageUrl(p.path)!, alt: p.alt || first.name }))
+      : [];
     items.push({
       offeringId,
       productId: first.product_id,
@@ -220,6 +253,8 @@ async function loadItems(offeringIds?: readonly string[]): Promise<CatalogueItem
       description: product.description,
       imageUrl: productImageUrl(first.image_path),
       imageAlt: (first.image_path && altByPath.get(first.image_path)) || first.name,
+      gallery,
+      brand: product.brand?.trim() || null,
       isFeatured: first.is_featured,
       sortOrder: first.sort_order,
       categoryIds: first.category_ids ?? [],
@@ -257,7 +292,7 @@ export const getProduct = cache(async (division: DivisionCode, slug: string) => 
 export const listCategories = cache(async (division: DivisionCode): Promise<CatalogueCategory[]> => {
   const { data, error } = await client()
     .from("categories")
-    .select("id, slug, name, icon, sort_order, divisions!inner(code)")
+    .select("id, slug, name, icon, image_path, sort_order, divisions!inner(code)")
     .eq("divisions.code", division)
     .eq("is_visible", true)
     .is("archived_at", null)
@@ -269,6 +304,7 @@ export const listCategories = cache(async (division: DivisionCode): Promise<Cata
     slug: c.slug,
     name: c.name,
     icon: c.icon,
+    imageUrl: productImageUrl(c.image_path),
     sortOrder: c.sort_order,
   }));
 });

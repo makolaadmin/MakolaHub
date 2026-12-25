@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Calendar, Check, Clock } from "lucide-react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { Check, Clock, Phone, User } from "lucide-react";
 import { Input, SegmentedControl } from "@makola/ui";
 import { readablePhone, toE164, type OrderDetails, type OrderType } from "@/lib/pos/cart";
 import { findCustomers, type PosFailure } from "@/lib/pos/actions";
 import type { PosAddon, PosCustomer } from "@/lib/pos/types";
 import { PosPickup } from "./PosPickup";
 import styles from "./register.module.css";
+
+const DAY = { weekday: "short", month: "short", day: "numeric" } as const;
+const dayLabel = (date: Date, timeZone: string) => new Intl.DateTimeFormat("en-US", { timeZone, ...DAY }).format(date);
 
 export type DetailField = "name" | "phone" | "pickup";
 
@@ -24,22 +27,17 @@ interface Props {
   /** Fields that stop the order, marked red once the cashier has tried to submit. */
   readonly wrong: readonly DetailField[];
   readonly addon: PosAddon | null;
-  /** The till's own buttons, at the end of the first line. */
-  readonly tools: ReactNode;
   /** In Checkout the sale is always a walk-in: no order type to choose. */
   readonly walkIn?: boolean;
-  /** Online or offline, at the end of the second line. */
-  readonly status: ReactNode;
   /** Enter in the last field goes on to the item search. */
   readonly onDone: () => void;
   readonly onFailure: (failure: PosFailure) => void;
 }
 
 /**
- * The top of the till (owner request, 2026-12-22, after the owner's OrderDesk), two lines: customer
- * name and phone, equally wide, then pickup date, pickup time and order type under them. The
- * till's buttons and its connection stand at the right. A saved customer is found from the phone
- * number or the name, so a returning customer is never entered twice.
+ * The top of the till (owner request, 2026-12-23), one line: how the customer orders, because it
+ * decides what else is needed, then their name and number, then when they collect. A saved customer
+ * is found from the number or the name, so a returning customer is never entered twice.
  */
 export function PosOrderDetails({
   details,
@@ -51,9 +49,7 @@ export function PosOrderDetails({
   openNow,
   wrong,
   addon,
-  tools,
   walkIn = false,
-  status,
   onDone,
   onFailure,
 }: Props) {
@@ -65,6 +61,8 @@ export function PosOrderDetails({
   const [found, setFound] = useState<{ query: string; list: readonly PosCustomer[] } | null>(null);
   const [active, setActive] = useState(-1);
   const [picking, setPicking] = useState(false);
+  // Read again with each choice: a till can stay open past midnight.
+  const [today, setToday] = useState(() => dayLabel(new Date(), timezone));
 
   // ── A saved customer, from the field being typed in ───────────────────────
   const digits = details.phone.replace(/\D/g, "");
@@ -156,17 +154,33 @@ export function PosOrderDetails({
     details.slot
       ? new Intl.DateTimeFormat("en-US", { timeZone: timezone, ...options }).format(new Date(details.slot))
       : null;
-  const now = slots === null || openNow;
-  const dateText = format({ weekday: "short", month: "short", day: "numeric" }) ?? (now ? "Today" : null);
-  const timeText =
-    format({ hour: "numeric", minute: "2-digit" }) ??
-    (slots === null ? "Now" : openNow && details.asap ? "ASAP" : null);
+  const day = format(DAY);
+  const pickupText = day
+    ? `${day === today ? "Today" : day}, ${format({ hour: "numeric", minute: "2-digit" })}`
+    : slots === null
+      ? "Now"
+      : openNow && details.asap
+        ? "ASAP"
+        : null;
   return (
     <section className={styles.orderDetails} aria-label="Order details">
       <div className={styles.detailsRow}>
-        <div className={styles.line}>
+        {addon || (walkIn && details.orderType === "pos") ? null : (
+          <SegmentedControl<OrderType>
+            label="Order type"
+            className={styles.typeField}
+            value={details.orderType}
+            onChange={(orderType) => onChange({ orderType })}
+            options={[
+              { value: "pos", label: "Walk-in" },
+              { value: "phone", label: "Call-in" },
+            ]}
+          />
+        )}
+        <div className={styles.who}>
           <div className={styles.nameField}>
             <Input
+              leadingIcon={<User />}
               {...combobox("name")}
               aria-label="Customer name"
               aria-invalid={wrong.includes("name") || undefined}
@@ -193,10 +207,11 @@ export function PosOrderDetails({
           <Input
             {...combobox("phone")}
             ref={phoneRef}
+            leadingIcon={<Phone />}
             className={styles.phoneField}
-            aria-label="Phone"
+            aria-label="Phone number"
             aria-invalid={wrong.includes("phone") || undefined}
-            placeholder="Phone"
+            placeholder="Phone number"
             inputMode="tel"
             autoComplete="off"
             maxLength={20}
@@ -213,70 +228,41 @@ export function PosOrderDetails({
             }}
             onKeyDown={(e) => onKeyDown(e, onDone)}
           />
-          {tools}
+          <ul id={listId} role="listbox" aria-label="Saved customers" className={styles.found} hidden={!open}>
+            {matches.map((c, index) => (
+              <li
+                key={c.id}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={index === active}
+                aria-disabled={c.blocked || undefined}
+                // Before the field loses focus, which closes the list.
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  pick(c);
+                }}
+              >
+                <span>{c.name ?? "No name"}</span>
+                <span>{c.blocked ? "Cannot place orders" : c.phone ? readablePhone(c.phone) : (c.email ?? "")}</span>
+              </li>
+            ))}
+          </ul>
         </div>
         {walkIn && slots === null ? null : (
-          <div className={styles.line}>
-            <button
-              type="button"
-              className={styles.pickupButton}
-              aria-label={`Pickup date: ${dateText ?? "not chosen"}`}
-              data-empty={dateText ? undefined : ""}
-              data-wrong={wrong.includes("pickup") ? "" : undefined}
-              disabled={!canPick}
-              onClick={() => setPicking(true)}
-            >
-              <Calendar aria-hidden="true" />
-              {dateText ?? "Pickup date"}
-            </button>
-            <button
-              type="button"
-              className={styles.pickupButton}
-              aria-label={`Pickup time: ${timeText ?? "not chosen"}`}
-              data-empty={timeText ? undefined : ""}
-              data-wrong={wrong.includes("pickup") ? "" : undefined}
-              disabled={!canPick}
-              onClick={() => setPicking(true)}
-            >
-              <Clock aria-hidden="true" />
-              {timeText ?? "Time"}
-            </button>
-            {addon || (walkIn && details.orderType === "pos") ? null : (
-              <SegmentedControl<OrderType>
-                label="Order type"
-                className={styles.typeField}
-                value={details.orderType}
-                onChange={(orderType) => onChange({ orderType })}
-                options={[
-                  { value: "pos", label: "Walk-in" },
-                  { value: "phone", label: "Phone" },
-                ]}
-              />
-            )}
-            {status}
-          </div>
+          <button
+            type="button"
+            className={styles.pickupButton}
+            aria-label={`Pickup time: ${pickupText ?? "not chosen"}`}
+            data-empty={pickupText ? undefined : ""}
+            data-wrong={wrong.includes("pickup") ? "" : undefined}
+            disabled={!canPick}
+            onClick={() => setPicking(true)}
+          >
+            <Clock aria-hidden="true" />
+            <span>{pickupText ?? "Pickup time"}</span>
+          </button>
         )}
       </div>
-
-      <ul id={listId} role="listbox" aria-label="Saved customers" className={styles.found} hidden={!open}>
-        {matches.map((c, index) => (
-          <li
-            key={c.id}
-            id={`${listId}-${index}`}
-            role="option"
-            aria-selected={index === active}
-            aria-disabled={c.blocked || undefined}
-            // Before the field loses focus, which closes the list.
-            onPointerDown={(event) => {
-              event.preventDefault();
-              pick(c);
-            }}
-          >
-            <span>{c.name ?? "No name"}</span>
-            <span>{c.blocked ? "Cannot place orders" : c.phone ? readablePhone(c.phone) : (c.email ?? "")}</span>
-          </li>
-        ))}
-      </ul>
 
       {picking && slots ? (
         <PosPickup
@@ -285,6 +271,7 @@ export function PosOrderDetails({
           slot={details.slot}
           openNow={openNow}
           onUse={(slot) => {
+            setToday(dayLabel(new Date(), timezone));
             onChange({ slot, asap: slot === null });
             setPicking(false);
           }}

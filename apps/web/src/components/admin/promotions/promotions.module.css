@@ -259,12 +259,6 @@ body:has(.tabBar) {
   object-fit: cover;
 }
 
-.emptyBody {
-  max-width: 52ch;
-  margin: 0;
-  color: var(--a-muted);
-}
-
 /* Panels */
 /* Room under each field for its one-line problem. */
 .fields {
@@ -307,16 +301,17 @@ body:has(.tabBar) {
   line-height: 16px;
 }
 
+/* Starts, then Ends, each a day and its time. */
 .dateRow {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px 12px;
+  gap: 24px;
 }
 
-@media (width <= 520px) {
-  .dateRow {
-    grid-template-columns: 1fr;
-  }
+.dayTime {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px;
+  width: 100%;
+  gap: 12px;
 }
 
 .codeInput {

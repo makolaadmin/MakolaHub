@@ -1,3 +1,5 @@
+import type { Shop } from "../lib/shop/shop";
+
 /**
  * The privacy notice and the terms of service (M3.8, ADR-077), served on the main site
  * at /privacy and /terms and linked from the footer, sign-up and checkout.
@@ -14,6 +16,8 @@
  * error reports, the rewards program) are worded with "if we offer", so they stay true
  * when the switch changes. Review the text when delivery is turned on: it will add the
  * delivery address and a map lookup service (ADR-070).
+ *
+ * {address} and {phone} are filled in from Admin → Settings (ADR-107); the wording never is.
  *
  * Body format: paragraphs separated by a blank line; a line starting with "## " is a
  * heading; lines starting with "- " form a list. Plain text only (no HTML).
@@ -129,8 +133,8 @@ We may update this notice from time to time. When we do, we post the new version
 
 If you have a question about this notice, or a request about your personal information, contact us at the restaurant:
 
-- Makola Marketplace, 9051 West Bellfort Ave, Houston, TX 77031
-- Phone: (713) 995-4343`,
+- Makola Marketplace, {address}
+- Phone: {phone}`,
   },
   terms: {
     title: "Terms of service",
@@ -140,7 +144,7 @@ If you have a question about this notice, or a request about your personal infor
 
 ## Who we are
 
-Makola Marketplace is at 9051 West Bellfort Ave, Houston, TX 77031, USA. In these terms, "Makola", "we" and "us" mean Makola Marketplace.
+Makola Marketplace is at {address}, USA. In these terms, "Makola", "we" and "us" mean Makola Marketplace.
 
 Online ordering is for Makola Kitchen: prepared food that you collect at the restaurant. Online ordering from the Makola Store is not open yet.
 
@@ -231,12 +235,18 @@ We may update these terms from time to time. When we do, we post the new version
 
 If you have a question about these terms or about an order, contact us at the restaurant:
 
-- Makola Marketplace, 9051 West Bellfort Ave, Houston, TX 77031
-- Phone: (713) 995-4343`,
+- Makola Marketplace, {address}
+- Phone: {phone}`,
   },
 } as const satisfies Record<"privacy" | "terms", LegalDocument>;
 
 export type LegalKey = keyof typeof LEGAL;
+
+/** The text with the shop's address and phone; without a phone number its line is left out. */
+export function legalBody(key: LegalKey, shop: Pick<Shop, "addressLines" | "phone">): string {
+  const body = LEGAL[key].body.replaceAll("{address}", shop.addressLines.join(", "));
+  return shop.phone ? body.replaceAll("{phone}", shop.phone.display) : body.replace(/\n.*\{phone\}.*/g, "");
+}
 
 export type LegalBlock =
   | { readonly kind: "heading"; readonly text: string }

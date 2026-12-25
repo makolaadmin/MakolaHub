@@ -27,6 +27,7 @@ export function TemporaryPassword({
       dismissOnBackdrop={false}
       title={`Give ${name} this password`}
       size="sm"
+      className={styles.quiet}
       footer={
         <Button size="sm" variant="primary" onClick={onClose}>
           Done
@@ -53,9 +54,7 @@ export function TemporaryPassword({
             {copied ? "Copied" : "Copy"}
           </Button>
         </div>
-        <p className={styles.hint}>
-          It is shown only now. They sign in at the staff sign-in page and choose their own password straight away.
-        </p>
+        <p className={styles.hint}>Shown only now. They choose their own at sign-in.</p>
       </div>
     </Dialog>
   );

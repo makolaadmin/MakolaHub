@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe, type Appearance } from "@stripe/stripe-js";
@@ -84,6 +84,10 @@ function PayForm({ orderRef, displayNumber, expiresAt, timeZone, totals, lines }
   const [ready, setReady] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const problem = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) problem.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
   const [expired, setExpired] = useState(() => Date.parse(expiresAt) <= Date.now());
   const orderUrl = `/orders/${encodeURIComponent(orderRef)}`;
   const payBy = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(
@@ -120,18 +124,6 @@ function PayForm({ orderRef, displayNumber, expiresAt, timeZone, totals, lines }
     <main className={styles.page}>
       <div className={styles.primary}>
         <h1 className="sr-only">Pay for order {displayNumber}</h1>
-        {error ? (
-          <Notice tone="bad" live>
-            {error}
-          </Notice>
-        ) : null}
-        {expired ? (
-          <Notice tone="bad" live>
-            The time to pay is over, so this order will be cancelled. Nothing was charged.{" "}
-            <a href={orderUrl}>See your order</a>
-          </Notice>
-        ) : null}
-
         <form id="pay-form" onSubmit={submit} className={styles.steps}>
           <section className={styles.step} aria-labelledby="pay-card">
             <header className={styles.stepHead}>
@@ -217,6 +209,19 @@ function PayForm({ orderRef, displayNumber, expiresAt, timeZone, totals, lines }
             <dd>{money(totals.totalCents)}</dd>
           </div>
         </dl>
+        {/* Beside the button that was pressed: on a phone the top of the page is out of sight. */}
+        <div ref={problem}>
+          {expired ? (
+            <Notice tone="bad" live>
+              The time to pay is over, so this order will be cancelled. Nothing was charged.{" "}
+              <a href={orderUrl}>See your order</a>
+            </Notice>
+          ) : error ? (
+            <Notice tone="bad" live>
+              {error}
+            </Notice>
+          ) : null}
+        </div>
         <button
           type="submit"
           form="pay-form"

@@ -39,7 +39,7 @@ export async function divisionScopes(
   });
 }
 
-/** The divisions whose page of one kind the person may open: its Kitchen and Store tabs. Any one permission opens it. */
+/** The divisions whose page of one kind the person may open: the choices of its Kitchen or Store dropdown. Any one permission opens it. */
 export async function divisionsForPage(...permissions: string[]): Promise<DivisionCode[]> {
   const [mine, workspaces] = await Promise.all([getMyPermissions(), getMyWorkspaces()]);
   return (Object.keys(DIVISION_WORDS) as DivisionCode[]).filter(
@@ -73,8 +73,12 @@ export function refreshDivisions(): void {
     "/admin/kitchen",
     "/admin/store",
     "/admin/products",
+    "/admin/categories",
     "/admin/promotions",
     "/admin/stock",
+    "/admin/suppliers",
+    "/admin/purchase-orders",
+    "/admin/transfers",
   ]) {
     revalidatePath(path, "layout");
   }

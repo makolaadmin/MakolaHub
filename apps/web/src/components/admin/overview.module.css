@@ -1,0 +1,143 @@
+/* The overview cards over Admin's lists (UI_UX §4 "Stat tiles"): each is a link that filters the list. */
+.overview {
+  display: grid;
+  margin-top: 0;
+  grid-template-columns: repeat(var(--cards, 4), minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.stat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  text-decoration: none;
+  transition:
+    transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow 0.2s,
+    border-color 0.2s;
+}
+/* A small lift on hover: the card rises 2px with a soft shadow, and its icon grows a little. */
+.stat:hover {
+  border-color: var(--a-border-strong);
+  box-shadow: var(--a-shadow-pop);
+  transform: translateY(-2px);
+}
+/* The chosen card: a near-black outline. */
+.stat[aria-current] {
+  border-color: var(--a-text);
+  box-shadow: inset 0 0 0 1px var(--a-text);
+}
+.stat[aria-current]:hover {
+  box-shadow:
+    inset 0 0 0 1px var(--a-text),
+    var(--a-shadow-pop);
+}
+/* A figure that opens nothing (Reports) stays still. */
+.stat[data-static]:hover {
+  border-color: var(--a-border);
+  box-shadow: none;
+  transform: none;
+}
+.stat[data-static]:hover .statIcon {
+  transform: none;
+}
+.stat:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+.stat:hover .statIcon {
+  transform: scale(1.1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .stat,
+  .statIcon {
+    transition: none;
+  }
+  .stat:hover,
+  .stat:hover .statIcon {
+    transform: none;
+  }
+}
+.statLabel {
+  overflow: hidden;
+  color: var(--a-muted);
+  font: 500 13px/18px var(--ui-font);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* A quiet icon: coloured only when there is something to see. */
+.statIcon {
+  display: grid;
+  color: var(--a-faint);
+  transition: transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.statIcon svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.75;
+}
+.statIcon[data-tone="neutral"] {
+  color: var(--a-muted);
+}
+.statIcon[data-tone="warn"] {
+  color: var(--a-warning);
+}
+.statIcon[data-tone="danger"] {
+  color: var(--a-primary);
+}
+.statIcon[data-tone="info"] {
+  color: var(--a-info);
+}
+.statIcon[data-tone="positive"] {
+  color: var(--a-positive);
+}
+.statValue {
+  display: flex;
+  margin: 0;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  gap: 8px;
+  font: 600 28px/32px var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.statNote {
+  color: var(--a-muted);
+  font: 400 13px/18px var(--ui-font);
+  letter-spacing: 0;
+}
+@media (max-width: 1100px) {
+  .overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .overview {
+    gap: 10px;
+  }
+  .stat {
+    padding: 14px;
+  }
+  .statValue {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    font-size: 24px;
+    line-height: 28px;
+  }
+  /* On a phone the note goes under the figure, and a long label wraps rather than clips. */
+  .stat {
+    align-content: start;
+  }
+  .statNote {
+    flex-basis: 100%;
+  }
+  .statLabel {
+    white-space: normal;
+  }
+}

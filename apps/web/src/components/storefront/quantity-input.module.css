@@ -1,0 +1,41 @@
+/* The number between − and + (UI_UX §3.6, owner request 2026-12-24): it looks like the number it
+   was, a thin ring on hover says it can be typed in, and while typing it is a white box. */
+.input {
+  box-sizing: content-box;
+  width: 3ch;
+  min-width: 0;
+  height: 1.6em;
+  margin: 0;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: text;
+  font-variant-numeric: tabular-nums;
+  appearance: none;
+}
+.input:hover:not(:disabled, :focus) {
+  border-color: currentcolor;
+}
+.input:focus {
+  border-color: var(--sf-text);
+  outline: none;
+  background: var(--sf-bg);
+  box-shadow: 0 0 0 1px var(--sf-text);
+  color: var(--sf-text);
+}
+.input:disabled {
+  cursor: default;
+}
+/* Out of sight, still read out. */
+.live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

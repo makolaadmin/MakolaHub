@@ -1061,7 +1061,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 4. **Workspaces stay underneath.** The registry (`@makola/config`), the `workspaces` table, `api.my_workspaces()`, `requireWorkspace`, default workspaces and the handoff are unchanged: they authorize each module and carry the switch between hosts. Only their presentation changes. No migration.
 5. **App switcher.** A compact icon button ("Switch app") in the header of Admin and the POS lists only the applications the employee may open, current one ticked; with one application it is not shown. Another host opens through the existing handoff, without a second sign-in. The selector page (`/workspaces`) becomes **Choose an app**, reached only when nothing is open yet or a switch fails.
 6. **Landing.** A safe `next`, then the default workspace, then the first application the employee may open, **Admin before POS**, on its entry module (the dashboard if authorized, otherwise the first module in registry order). Administrators land on the Admin dashboard; cashiers on the register; nobody lands on a selection screen when something is available (`chooseLanding`, `appEntries`).
-7. **No second sign-in inside Admin.** Unlike the reference, Finance (and every other module) opens with the staff session: the module's permissions, plus the TOTP already verified for the session family when the employee's roles require MFA (SECURITY §8, §12.4). The only extra check is per action, not per module: a refund needs a TOTP code from the last 5 minutes (SECURITY §6).
+7. **No second sign-in inside Admin.** Unlike the reference, Finance (and every other module) opens with the staff session: the module's permissions, plus the TOTP already verified for the session family when the employee's roles require MFA (SECURITY §8, §12.4). The only extra check is per action, not per module: a refund needs a TOTP code from the last 5 minutes (SECURITY §6). *(Amended by ADR-121: when `MAKOLA_FINANCE_CODE_MINUTES` is set, the Finance pages also ask for a code of their own.)*
 8. **Authorization is unchanged.** Hidden links, the switcher and the landing are navigation only. Every module page calls `requireWorkspace` (403 otherwise) and the database checks every row.
 
 **Alternatives.**
@@ -1292,7 +1292,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Context.** The ADR-050 sidebar mixed two ways of grouping: by division (Business › Kitchen opened only Products) and by job (Orders, Resources). Devices were split across Orders (Kitchen displays), Resources (Devices) and Point of sale (POS devices). Orders sat under `/kitchen`, although one order may hold several divisions (ADR-007, ADR-057). The owner also asked how a cashier given one extra permission, such as receiving stock, would work: under ADR-050 any Admin access sent them to Admin at sign-in, and receipts were part of `inventory.adjust`, which needs MFA.
 
 **Decision.**
-1. **Groups by job.** Dashboard and Orders at the top; Catalogue (Products, Categories, Modifiers); Customers; Inventory; Finance; Devices (Kitchen displays, Printers and devices; the "POS terminals · Soon" item was removed on 2026-12-22, since tills are added on Printers and devices; *one Devices link since ADR-091*); Location (Opening hours, Pickup settings); Facilities (Assets, Maintenance); Administration (Settings, Notifications, Staff, Roles and permissions, Approvals, Audit log). The Business, Point of sale and Resources groups are gone. A group of one is a top-level link (`components/admin/admin-nav.ts`).
+1. **Groups by job.** Dashboard and Orders at the top; Catalogue (Products, Categories, Modifiers); Customers; Inventory; Finance; Devices (Kitchen displays, Printers and devices; the "POS terminals · Soon" item was removed on 2026-12-22, since tills are added on Printers and devices; *one Devices link since ADR-091*); Location (Opening hours, Pickup settings); Facilities (Assets, Maintenance); Administration (Settings, Notifications, Staff, Roles and permissions, Approvals, Audit log; the "Approvals · Soon" item was removed on 2026-12-23 at the owner's request: no such page is planned, and a manager still approves at the till, ADR-062). The Business, Point of sale and Resources groups are gone. A group of one is a top-level link (`components/admin/admin-nav.ts`).
 2. **Division switch.** A Kitchen / Store segmented control in the Admin top bar decides which division Orders and Catalogue show. *(Removed 2026-12-23: each page makes the choice itself, ADR-093.)* It appears only for staff who manage more than one division (`admin.kitchen`, `admin.store`). The division comes from the path, else the division last used, by the switch or by opening one of its pages (kept in the page, and in a plain preference cookie for the next load: `mk-admin-division`; not a session, holds only `kitchen` or `store`), else the first. A division without the page yet shows the module as "Soon". The switch is navigation only: each division's pages keep `requireWorkspace` and the database checks every row.
 3. **Landing by role.** Sign-in lands on the first application the caller's **roles** open (Admin before POS). Access that comes only from an individual grant (`staff_permission_grants`) shows in the app switcher but never decides the landing, so a cashier with a receiving grant still lands on the register. `api.my_workspaces()` returns `via_role` per instance (migration 0027); the default workspace still wins when set.
 4. **Continue, not Choose an app.** "Continue" on the sign-in page (already signed in) and on the two-step page (already verified) runs the same landing (`continueToLanding`). Choose an app stays a fallback, linked only from the 403 page.
@@ -1477,7 +1477,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 **Decision.**
 - **One frame for the whole console:** `AdminFrame` (top bar and sidebar) is drawn once by `app/admin/(console)/layout.tsx`, the route group holding the dashboard, `/kitchen/*`, `/location`, `/platform` and `/store` (URLs unchanged). Sign-in, MFA, "Choose an app" and the paired kitchen screen (`/kds`) stay outside it, without the frame. Moving between pages of a section changes only the content: the sidebar keeps its open groups and scroll, and the account menu its place. The layout only needs a signed-in staff member; every page still calls `requireWorkspace` and the database checks every row.
-- **`AdminShell` is now the page's content wrapper:** `canvas` gives it the grey page behind white cards (the frame's main area takes the grey when the page asks for it). The top bar's product search shows on the dashboard only.
+- **`AdminShell` is now the page's content wrapper:** `canvas` gives it the grey page behind white cards (the frame's main area takes the grey when the page asks for it). The top bar's product search shows on the dashboard only (removed altogether on 2026-12-24, ADR-125).
 - **App links** (Next.js `Link`, preloaded) in the sidebar, the brand, the Kitchen / Store switch, the product names and the order numbers. Loading screens (`loading.tsx`) appear inside the frame, never in place of it.
 
 **Consequences.** Moving between any Admin pages, sections included, keeps the same frame (first built per section, then moved into one route group the same day once no other work was editing those folders). New console pages go under `app/admin/(console)/`.
@@ -1500,6 +1500,8 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 
 **Addendum (2026-12-21).** Migration 0047 adds a Type filter: `api.staff_customers` takes `p_kind` (`account`, `guest`, `till`, `partner`, the types Admin shows: an account first, otherwise how the record began). The old three-argument function is dropped so there is one signature. pgTAP `23_customer_type_filter` (7).
+
+**Addendum (2026-12-24).** Migration 0108: `api.staff_customers` also returns `total`, the number of customers that match, for the page numbers under the list (UI_UX §4.6a). `more` stays until the new app is deployed. pgTAP `23` now has 9.
 ## ADR-073 — Staff and roles: only the admin manages staff; temporary passwords shown once; suspend and deactivate
 
 **Status: Accepted (2026-12-21, owner answers for M3.3).** The owner chose: a **generated temporary password, shown once** to the admin; **role management is solely for the admin**, and Kitchen managers see their staff **view only**; **custom roles later**; leavers are **suspended (reversible) or deactivated (final)**. Amends SECURITY §4 (division managers no longer hold `staff.manage`) and FR-M-11 (managers do not invite).
@@ -1545,9 +1547,11 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 **Consequences.** Migration 0044. `stripe`, `@stripe/stripe-js` and `@stripe/react-stripe-js` in `apps/web`. Server environment: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `PAYMENTS_SWEEP_SECRET`, `MAKOLA_PAYMENTS_LIVE`. Local development: `pnpm payments:dev` sets the Vault secrets and the local-only values, and `pnpm stripe:forward` delivers Stripe's test events, signed like Stripe's (no Stripe CLI). Error codes `STEP_UP_REQUIRED` and `NOT_CONFIGURED`. A `payment_dispute` email template in `notify-outbox`. Tests: pgTAP `20_online_payments` (78), unit tests for event translation and keys, and `e2e/checkout-payments.spec.ts` (Stripe test mode; skipped without test keys). Delivery (ADR-070) can now be switched on with card payment once a map service is chosen.
 
+**Addendum (2026-12-24, migration 0130; owner: "how is payment setup? don't you think it should be part of admin?", then "Yes, add it").** The keys stay in the server's environment: whoever has the secret key can refund, and neither the database nor a manager's sign-in should be able to give it away. What is an everyday choice stays in Admin (Ordering → Card payment). New: Administration → Settings → **Online payments**, for the admin only, shows how it stands: the Stripe account (asked with the secret key, read only, at most five seconds), test or live, when Stripe's last webhook arrived, On or Off per division, and what is missing. `api.payments_status()` (`platform.manage`) gives the database's part and nothing secret. **A false alarm is fixed:** the payments job calls the server only when work is due, so "has not run for five minutes" was true on every quiet day. `job_stalled` now means that due work has waited more than five minutes (`private.payment_work_late()`). Tests: pgTAP `63_payments_status` (12) and `20_online_payments` (81), Vitest `payments/status`, e2e `admin-settings`. Not tried against a real Stripe account yet.
+
 ## ADR-075 — Business details: the location's contact, address and time zone beside the opening hours
 
-**Status: Accepted (owner request, 2026-12-21).**
+**Status: Accepted (owner request, 2026-12-21).** The contact, address and time zone moved to Settings (ADR-107).
 
 **Context.** The owner wants the opening hours page to also hold the business settings: phone, email, address, time zone and currency, with as little text as possible. Phone, address and time zone were already on `locations` (seeded, never editable in Admin); there was no email. One location serves every division there (Kitchen and Store), while opening hours belong to one outlet.
 
@@ -1746,11 +1750,11 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
   - **Stock levels** (Admin → Inventory) lists the tracked items with on hand, a state and the low-stock line, with All, Low and None left tabs. The states are In stock, Low, Sold out (an item that stops at zero), None left (an item that keeps selling, at zero) and Below zero.
   - An item's panel does one thing at a time:
     - **Receive:** a quantity, an optional cost each and an optional note (`inventory.receive`).
-    - **Adjust:** waste, add or take away, with a reason that is required (`inventory.adjust`, with the authenticator code). An item that sells out at zero cannot be taken below 0.
+    - **Adjust:** waste, add or take away, with a reason that is required (`inventory.adjust`, with the authenticator code). An item that sells out at zero cannot be taken below 0. *(Since 2026-12-23 the panel offers **Waste** only: the owner found it complicated, and a count puts a wrong number right. `api.adjust_stock` still takes a correction, and older corrections stay in the history.)*
     - **Count:** the number on the shelf. The difference becomes one `count` movement (`inventory.adjust`).
     - **Low-stock line:** stored on `inventory_levels.low_stock_at` (`inventory.adjust`).
   - **Receiving, Adjustments and Stock counts** (Admin → Inventory) are one list of movements by kind, newest first, 50 a page, with Sales as a fourth tab. *(One Stock history page since ADR-092.)*
-  - Suppliers, purchase orders and transfers stay "Soon".
+  - Suppliers, purchase orders and transfers stay "Soon" *(all built since: ADR-110, ADR-115, ADR-119)*.
 - **The database decides.**
   - `api.receive_stock`, `api.adjust_stock`, `api.count_stock` and `api.set_low_stock` check the permission at the outlet. They lock the level row, write the movement through `private.apply_movement` and audit (`inventory.received`, `inventory.adjusted`, `inventory.counted`, `inventory.low_stock_set`).
   - Quantities are positive, at most 100,000, with up to 3 decimals.
@@ -1789,6 +1793,8 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
   - Vitest `stock.test.ts`, `audit.test.ts` and `admin-nav.test.ts`.
   - e2e `stock` (4): track a drink, sold out on the menu, receive, waste, count, Adjustments, the audit log; and `pos` (7), which now adds items to an open order and finds the add-on ticket on the KDS.
 ---
+
+**Addendum (2026-12-24).** Migration 0109, for the page numbers under Admin's lists (UI_UX §4.6a): `api.audit_log` and `api.stock_activity` take `page` (from 1, 50 a page) and then return `total`. `api.stock_activity` also takes `outlet_ids`, each checked for `inventory.view`, and every row says its outlet. `before…` and `more` stay until the new app is deployed. pgTAP `29` now has 70.
 
 ## ADR-081 — Deployment pipeline and gate, the first admin, CAPTCHA at Supabase Auth, staff lockout by known address, and the pre-launch admin additions
 
@@ -1875,7 +1881,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 ## ADR-084 — The Store's site shares the Kitchen's frame, and low stock is public
 
-**Status: Accepted (2026-12-22). Built (M5.2).** Applies ADR-083. Settles FR-ST-01's open design question with its default.
+**Status: Accepted (2026-12-22). Built (M5.2).** **§1 and §2 amended for the Store by ADR-101 (2026-12-23):** the Store now has its own frame and pages. Applies ADR-083. Settles FR-ST-01's open design question with its default.
 
 **Context.** `store.` showed "Coming soon". The Store needs a home, categories, search and product pages, and will hold many more products than the Kitchen has dishes. The checkout for both moves to the main site next (M5.3).
 
@@ -2017,6 +2023,8 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 ## ADR-092 — One Stock history page in Admin
 
+*(Since ADR-112 the history is a panel on Stock, not a page.)*
+
 **Status: Accepted (owner, 2026-12-22: "Yes, merge them"). Built.** Amends ADR-080 (the stock pages).
 
 **Context.** Receiving, Adjustments and Stock counts were three menu links and also tabs of the same list, and Sales was only a tab. Choosing Sales opened a page with no link of its own, so the menu lit up Stock levels and the owner thought they had been sent there. Receiving also did not receive anything: stock is received on Stock levels.
@@ -2025,7 +2033,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 1. **Two working links in Inventory:** Stock levels (see, receive, adjust and count) and **Stock history** (`/kitchen/stock/history`, `/store/stock/history`; `/stock/history` for both since ADR-093), with the tabs All, Received, Adjustments, Counts and Sales. The tab is `?show=` in the address, so the menu stays on Stock history whichever is chosen.
 2. **All is new and comes first.** The database could already return every kind.
 3. The old addresses (`/stock/received`, `adjustments`, `counts`, `sold`) redirect to their tab.
-4. Suppliers, Purchase orders and Transfers stay "Soon".
+4. Suppliers, Purchase orders and Transfers stay "Soon" *(all built since: ADR-110, ADR-115, ADR-119)*.
 
 **Consequences.** No migration. Weighed items now show their unit in the list ("+12.35 lb"), which ADR-089 promised and the list left out. Known limit, as before: "Show more" continues from the time of the last row, so when more than one change was recorded at the same moment (one order with several tracked items) and the 50th row falls between them, the rest of that moment is not listed. *(Fixed by ADR-093.)*
 
@@ -2038,7 +2046,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Context.** Someone who runs both divisions saw one at a time: an order with dishes and groceries was split over two lists, and a new Store order gave no alert while the Kitchen was open. The owner asked whether the switch is needed at all. Customers, Staff and Devices already work without it.
 
 **Decision.**
-1. **The choice moves from the top bar to the page.** Lists that can be read together get a filter All, Kitchen, Store (Orders, Stock levels, Stock history, Products); pages whose settings differ get Kitchen and Store tabs (Business, Ordering, Categories); Reports adds both up or shows one. Each page changed on its own, and the switch went with the last one.
+1. **The choice moves from the top bar to the page.** Lists that can be read together get a filter All, Kitchen, Store, a dropdown like the filters beside it (owner, 2026-12-23: as three buttons it still looked like a switch) whose first choice names the list, "All orders", "All staff" (Orders, Stock levels, Stock history, Products, and Categories since the owner missed All there, 2026-12-23); pages whose settings differ get the same dropdown with Kitchen and Store only, in the title row (Business, Ordering; tabs until 2026-12-23, when the owner found they still looked like the old switch); Reports adds both up or shows one. Each page changed on its own, and the switch went with the last one.
 2. **Orders is `/orders`,** one list of both divisions, with the filter and a "Sold by" column. An order with two parts keeps a row for each, next to each other, because each has its own status. The choice is `?show=` in the address, so a refresh, Back and the day picker keep it.
 3. **The new-order alert covers both** whatever the filter says; Show brings the order into view.
 4. **One division, no filter:** a Kitchen or Store manager sees the list as before. The database still decides: `api.division_orders` and `api.outlet_order` return only outlets where the person holds `orders.view`.
@@ -2052,14 +2060,17 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
    - **Prep times are taken over every part,** because a median cannot be worked out from two medians.
    - **A payment for both parts is whole again** under All, and so is a refund. A refund that falls on a completed and on a cancelled part takes two rows, because only the first lowers the sales.
    - By item, Refunds and Cancellations have a "Sold by" column. The file is named for the choice (`makola-all-by-item-…`). Outlets that differ in currency or time zone are refused, not added.
-10. **The switch is gone** from the top bar (2026-12-23), and the sidebar is the same whichever side was used last. **Business, Ordering and Categories** keep an address for each side (`/kitchen/hours`, `/store/hours`) joined by **Kitchen** and **Store** tabs under the title, shown only to someone who may open both. Their sidebar link opens the side last used (the `mk-admin-division` cookie, a preference). Ordering asks **Leave without saving?** when a tab would lose changes. The foot of the sidebar names both sites, "View Kitchen site" and "View Store site".
-11. The old addresses (`/kitchen/orders`, `/store/orders`, an order's page under them, `/kitchen/stock…`, `/store/stock…`, `/kitchen/products…`, `/store/products…`, `/kitchen/reports`, `/store/reports` with their range, and `/kitchen/promotions`, `/store/promotions` with their tab) redirect. Another division's order is now "not found" (404), not "no access" (403).
+10. **The switch is gone** from the top bar (2026-12-23), and the sidebar is the same whichever side was used last. **Business and Ordering** keep an address for each side (`/kitchen/hours`, `/store/hours`) joined by a **Kitchen / Store** dropdown in the title row, beside the page's main button, shown only to someone who may open both. Their sidebar link opens the side last used (the `mk-admin-division` cookie, a preference). Business and Ordering ask **Leave without saving?** when the choice would lose changes. The foot of the sidebar names both sites, "View Kitchen site" and "View Store site".
+11. The old addresses (`/kitchen/orders`, `/store/orders`, an order's page under them, `/kitchen/stock…`, `/store/stock…`, `/kitchen/products…`, `/store/products…`, `/kitchen/reports`, `/store/reports` with their range, and `/kitchen/promotions`, `/store/promotions` with their tab, and `/kitchen/categories`, `/store/categories`) redirect. Another division's order is now "not found" (404), not "no access" (403).
 12. **Promotions is `/promotions`,** one list with a "Where" column and **no filter** (owner). Whose a new offer, code or banner is, is chosen first in its panel, Kitchen or Store, and cannot change afterwards; what it applies to follows the choice, and the message says where it went. Only the divisions where the person holds `promotions.manage` are offered. The limit of three banners and the order of banners stay each division's own. If one division's list cannot be read the page says so, rather than showing half.
-13. **Staff stays one list of people** (owner: "it is just staff"), with All, Kitchen, Store beside the search for whoever sees both. A role for every division (the admin, a location's manager) counts in each; someone without a role shows under All only. **Rewards** is one page without a choice: only the Kitchen has a programme.
+13. **Staff stays one list of people** (owner: "it is just staff"), with the same dropdown (**All staff**, Kitchen, Store) after the search for whoever sees both. A role for every division (the admin, a location's manager) counts in each; someone without a role shows under All staff only. **Rewards** is one page without a choice: only the Kitchen has a programme.
+14. **Categories is `/categories`** (2026-12-23), one list with **All categories**, Kitchen and Store and a "Where" column. The Kitchen's come first, then the Store's; each side keeps its own order, so the arrows never move a category into the other. New category asks whose it is while both are listed.
 
 **Consequences.** One migration, for Reports (0082); the other pages needed none. A refund or chargeback on a two-part order, which both outlets report, is listed once. The table's columns have set widths, so choosing a filter moves nothing, and a wide table now scrolls inside its card instead of widening the page on small screens. Someone with `inventory.view` in one division finds both stock links whichever division they were last in.
 
 **Tests.** pgTAP `27_sales_reports`; Vitest `orders-view.test.ts`, `stock.test.ts`, `product-paths.test.ts`, `reports.test.ts` and `admin-nav.test.ts`; `staff.test.ts`; e2e `store-admin`, `reports`, `promotions`, `settings`, `auth`, `order-parts`, `admin`, `kds`, `payments`, `stock`, `staff`, `a11y` and `security`.
+
+**Addendum (2026-12-24).** Point 6 is replaced: the database now lists the changes of both outlets as one list with one count (migration 0109), so Stock history has page numbers and the app no longer joins two lists.
 
 ## ADR-094 — Phone orders can include Store items, for pickup
 
@@ -2092,9 +2103,9 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 **Not changed.** A display still never creates, edits or cancels an order (ADR-028): a missing item is taken out in Admin → Orders (ADR-090), and the Store ticket says what was taken out. The customer is still told "ready" once, when every part is ready (ADR-090).
 
-**Consequences.** Two device functions are open to the anonymous role, `api.kds_pick` and `api.kds_start`; like `kds_transition`, each needs a paired device token and acts only at that device's outlet. A tick is per line, not per unit. "Ready about" is an estimate from the prep time, not a promise.
+**Consequences.** Two device functions are open to the anonymous role, `api.kds_pick` and `api.kds_start`; like `kds_transition`, each needs a paired device token and acts only at that device's outlet. A tick is per line, not per unit. "Ready about" is an estimate from the prep time, not a promise. The board also changes when the order is paid, refunded or voided (migration 0085, found by the M5.6 till check): a payment taken at the till moves no part, so a packed ticket would otherwise go on saying Unpaid. A tick is held on the screen until it is saved, so a board fetched just before it cannot untick it.
 
-**Tests.** pgTAP `40_store_display` (28) and `25_launch_readiness` (the access matrix); Vitest `packing.test.ts` and `scope.test.ts`; e2e `store-display` (smanager adds and pairs a Store display; a mixed order's groceries appear only there and its dish only on a Kitchen screen; ticks are saved; the Kitchen part's progress shows; Packed asks when a line is not ticked).
+**Tests.** pgTAP `40_store_display` (30) and `25_launch_readiness` (the access matrix); Vitest `packing.test.ts` and `scope.test.ts`; e2e `store-display` (smanager adds and pairs a Store display; a mixed order's groceries appear only there and its dish only on a Kitchen screen; ticks are saved; the Kitchen part's progress shows; Packed asks when a line is not ticked) and `till-mixed` (a phone order taken at the till with a dish and a grocery: each screen shows its own part, one cash payment pays both, and both tickets then say Paid).
 
 ## ADR-096 — Checkout on the till: Order and Checkout, one cart
 
@@ -2104,7 +2115,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 **Decision.**
 1. **One till, two sides, one cart.** A switch, **Order | Checkout**, on the same page. What is in the cart, the customer, the code and the note stay when the side changes. Each till remembers its side (a cookie, `mk-till-side`). The switch shows only to someone who may record a payment.
-2. **Checkout lists no products.** The left holds the sale, newest item first; the right holds the total, a keypad and two buttons, **Card** and **Cash**. There is no Pay step. Six quick items without a barcode sit at the foot (Featured ones first, then Admin's order), and **All** opens the menu.
+2. **Checkout lists no products.** The left holds the sale, newest item first; the right holds the total, a keypad and two buttons, **Card** and **Cash**. There is no Pay step. ~~Six quick items without a barcode sit at the foot (Featured ones first, then Admin's order), and **All** opens the menu.~~ **Since 2026-12-23 (owner request) Checkout keeps the Order side's sidebar**: a category or **All** opens its items over the sale, and a second tap, X or adding an item goes back. The quick items are gone, and so is "Goes to the kitchen when paid" on each line (the paid screen says what the kitchen is making).
 3. **A sale and its payment are saved together** (migration 0084, `api.sell_at_counter`): it calls `api.place_order`, then `api.record_counter_payment`, in one transaction. If the payment is refused, no order is left behind. Prices, permissions and the total are still the server's. The till's retry key is per sale, so a lost answer never makes a second sale or a second payment.
 4. **Walk-in groceries are always paid in Checkout.** On the Order side, a walk-in cart with Store items has a **Checkout** button in place of Submit. Kitchen-only orders and phone orders keep Submit and can be paid later. Kitchen food sold in Checkout goes to the kitchen when it is paid.
 5. **Scanners are keyboards.** Digits typed anywhere on the page go to the scan box, and Enter after them looks up the barcode (8 to 14 digits, leading zeros ignored, so a 12-digit UPC matches its 13-digit form). No bridge and no driver. An unknown code says so and changes nothing.
@@ -2112,8 +2123,557 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 7. **Earlier unpaid orders** are paid on the same keypad, from Orders (it opens on Unpaid).
 8. **Cards** are charged on the separate card machine; the cashier confirms "Card approved" and the till records it.
 
-**Not included.** Receipts by print or email, a card machine that talks to the till, a customer-facing screen, split payments, the cash drawer, and counting the cash at the end of a shift. EBT/SNAP is not supported.
+**Since 2026-12-24 (ADR-109)** points 2, 7 and 8 are changed: the right holds the total and one button, **Tender**, which opens the payment in place of the sale, in one part or several.
+
+**Not included.** Receipts by print or email, a card machine that talks to the till, a customer-facing screen, the cash drawer, and counting the cash at the end of a shift. ~~Split payments and EBT/SNAP~~: built in ADR-109.
 
 **Consequences.** `api.pos_catalogue` now carries each size's barcode. A waiting sale is lost when the page is reloaded or the cashier signs out (R-82). A scanner must send Enter after the code (the usual factory setting). Migration 0084 must be applied before this version of the app is deployed.
 
 **Tests.** pgTAP `41_sell_at_counter` (24); Vitest `checkout.test.ts`, `sales.test.ts`; e2e `pos-checkout` (scanning, weights, a waiting sale, change, a lost answer, card, an earlier order, five screen sizes, axe) and `pos` (groceries on the Order side go through Checkout).
+
+## ADR-097 — One top bar for both sides of the till, and the side it opens on is set in Admin
+
+**Status: Accepted (owner, 2026-12-23: "let default be configured by admin. also, the switch should have one position").** Amends ADR-096 point 1 (each till remembered its last side for a year) and the till layout of 2026-12-22 (logo, switch and account in the rail; search in the menu's head; Orders beside the customer's name).
+
+**Context.** The switch Order | Checkout stood under the logo on one side and in a top bar on the other, so it jumped when it was pressed. The search, Orders and the account jumped with it. And a till opened on whatever side the last cashier had left it.
+
+**Decision.**
+1. **One top bar on both sides:** logo, switch (it starts beside the sidebar, no longer over it: owner request, 2026-12-23; the foot of the sidebar was tried the same day and undone), one box ("Scan or search an item"), Orders with the unpaid count, and the cashier (since 2026-12-23, owner request, a small circle with the initials and Online or Offline under it; the name and the till show on hover and at the top of its menu). It is the same element on both sides, so nothing in it moves; only what is under it changes. Without the right to record a payment there is no switch.
+2. **Scanning works on both sides,** and with a mouse the box has the cursor whenever no other field does (owner request, 2026-12-23). On Order, typing filters the menu, Enter adds the first match, and a barcode adds its item.
+3. ~~**All / Kitchen / Store stands at the top of the rail**, over the categories it filters.~~ **Since 2026-12-23 (owner request) it stands at the right of the menu's own header line**, opposite the name of what is shown: words with a red bar under the choice, no box.
+4. **Each till has its own starting side** (Admin → Devices → the till → **Opens on**; `devices.opens_on`, default Order), because a till at the shop's door and one at the kitchen's counter do different work. It needs `devices.manage` for the location and the authenticator code, and is in the audit log.
+5. **The setting is where a sign-in starts, not a lock.** The cashier may switch, and a reload keeps their choice. The next sign-in starts on the till's side again. A change in Admin is taken up the next time the till's page loads. The cookie `mk-till-side` holds the side with a short hash of the sign-in, never the session itself.
+
+**Consequences.** Migration 0086 must be applied before this version of the app is deployed. A device that is not a registered till opens on Order.
+
+**Tests.** pgTAP `42_till_opens_on` (18); Vitest `till-side.test.ts`; e2e `pos-checkout` (the bar's place on both sides at six sizes, scanning on Order, the starting side) and `devices` (setting it).
+
+## ADR-098 — Store products from a spreadsheet, and tax categories the admin manages
+
+**Status: Accepted (owner answers, 2026-12-23). Built (M5.7, the code part).** Amends ADR-081 (tax categories were fixed by migration; only their rates changed in Admin) and FR-A-02.
+
+**Context.** The Store opens with a real grocery catalogue: many products, most with several packs, each with a price, a barcode, a category, a tax category and a count on the shelf. Typed one at a time on Admin → Products that is days of work. Texas taxes some groceries (soft drinks, candy) and not others, and the four tax categories that came with the schema could not be changed.
+
+**Decision (owner answers, 2026-12-23).**
+1. **A spreadsheet import for Store products**, on Admin → Products → **Import** (a side panel, not a page: owner, 2026-12-23; a chosen file is checked at once), for whoever may edit the Store's catalogue (prices need the authenticator code, as on the form). A CSV, one row per pack: Name and Price required; Pack, Barcode, SKU, Category, Tax, Stock and Description optional. Rows with the same name are one product's packs. A Category the Store does not have is added. An empty Tax means Grocery (exempt).
+2. **New products only.** A product the Store already sells, by name or by one of its barcodes, is skipped and listed as skipped, so the same file can be uploaded again. Changing prices or stock from a file is not part of this.
+3. **Checked first, all or nothing.** Choosing a file asks the database to do the whole import and then undo it, so the preview shows what the database itself says of each row: new, skipped, or the problem to fix. While any row has a problem nothing is imported. Products come in as **drafts** unless "On sale" is chosen.
+4. **Each product goes through the same checks as the form**: `api.import_products` calls `api.save_offering` for the product and `api.count_stock` for its stock, with the importer's own session. Imported Store products track stock, as typed ones do; a pack without a count has none on hand until stock is received (migration 0088).
+5. **Photos stay one at a time**, on each product's page.
+6. **The admin manages tax categories** on the Sales tax card: **Add tax category** (name, what it covers, rate, confirmed, note), rename one in its Edit dialog, and **Delete** one. A category that products use asks which category they move to, and only a category with a rate can take them. A deleted category is archived, never erased: order lines keep the code they were charged under, its rate history stays, and no product can be put in it again. The last category cannot be deleted. Admin only, with the authenticator code, as for rates; every change is audited.
+
+**Not changed.** Prices are still never computed in the browser: the file's prices are list prices, saved by the database as typed. The order core and its tax calculation are unchanged. A Store checklist page was offered and declined (the printed LAUNCH_DAY list is used).
+
+**Consequences.** Migrations 0087 and 0088 must be applied before this version of the app is deployed. A file is sent to the database 100 products at a time, each batch all or nothing, to stay inside a request's time limit (about 1.5 s per 100); if a later batch fails after an earlier one was saved, the page says how many were imported, and importing the same file again adds only the rest (R-83). At most 1,000 rows and 1 MB a file. A barcode another product still uses (a Kitchen one, say) is refused, and that product is added on its own page; the codes of archived products are free (0090, ADR-100).
+
+**Tests.** pgTAP `43_import_and_tax_categories` (46); Vitest `product-import.test.ts`; e2e `admin-import` (smanager: a row with a problem stops the import, the preview, the import as drafts with packs, prices, barcodes, category and stock, and the same file again adds nothing) and `settings` (the admin adds, renames and deletes a tax category).
+
+## ADR-099 — A product and its prices are saved in one transaction
+
+**Status: Accepted (owner bug report, 2026-12-23).** Amends the save path of FR-M-01 and FR-M-02.
+
+**Context.** Editing a product called `api.save_product` (name, sizes) and then `api.save_offering` (prices, status) as two transactions. A database check at commit requires every size of an active product to have a price. A new size was committed by the first call without its price, so adding a size or a pack to a product on sale was always refused with "Every size needs a price", whatever price was typed.
+
+**Decision.** `api.save_product_and_offering(p_product, p_offering)` calls both in one transaction, so a new size arrives with its price, or nothing is saved. Each part keeps its own permission check. The commit-time check is unchanged. When it does refuse, the message names the size and the division, which matters for a product both divisions sell.
+
+**Also.** A refused save in Admin shows in the pop-up card (`useAdminFlash`), wherever the page is scrolled to and over an open window, for 8 seconds; the line at the top of the page is gone from the product editor, Products, Orders, an order, a customer, an employee and a role. The error under the field stays, and the cursor goes to the field.
+
+**Consequences.** Migration 0089 must be applied before this version of the app is deployed.
+
+**Tests.** pgTAP `44_save_product_with_prices` (12); e2e `store-admin` (a pack added to a product on sale, and the pop-up in view after a refused save).
+
+## ADR-100 — Saves that cannot half-happen or refuse the innocent, and errors in view
+
+**Status: Accepted (owner request, 2026-12-23).** Follows ADR-099, from a search of the whole project for the same two faults. Amends FR-M-01, FR-M-07 and the uniqueness of SKUs and barcodes (DATABASE_DESIGN, `product_variants`).
+
+**Decision.**
+1. **Photos are read before anything is saved.** A photo that is too small or not a photo refuses the save with nothing created; it used to leave the product behind, and a second press made another. If storing a good photo fails after the save, the products list says the product was saved but not its photo.
+2. **A size added to a product both divisions sell gets a price in each.** For someone who edits and prices both, the form shows a second price box while there is a new size, and `api.save_product_and_offering(p_product, p_offering, p_other_prices)` saves both sides' prices with it. Only prices of the other division can be sent this way. Someone who manages one division still cannot add a size to it (`catalogue.shared.edit`).
+3. **A barcode or SKU belongs to what is in use.** A removed size frees its codes; so does a product once every division that sells it has archived it (`product_variants.codes_held`, kept by a trigger on offerings; the unique indexes cover codes in use). The codes stay on the row. Restoring the product while another uses its code is refused (`MAKOLA_CODE_TAKEN`) until one of them changes. Hiding a product or making it a draft does not free its codes.
+4. **Sizes can swap names, barcodes and SKUs in one save**, and a pack can be replaced by one with the same codes: the save lets go of the old values before it sets the new ones.
+5. **Errors stand where the person is looking.** Side panels show a refused save in their fixed footer, beside Save. On Business and Ordering, Save is pressable whenever something changed; when a value is wrong it says why in the pop-up card and goes to it, where a greyed button used to say nothing. The customer's Pay page shows a declined card beside the Pay button.
+
+**Not changed.** Business, Ordering, Sales tax, Stock and Devices still save their parts one after another: no part depends on another, and each part saved stays saved.
+
+**Consequences.** Migration 0090 must be applied before this version of the app is deployed; it replaces the two-argument function of 0089.
+
+**Tests.** pgTAP `45_codes_in_use_and_shared_prices` (24); Vitest `outlet-settings` and `product-paths`; e2e `store-admin` (a photo refused before anything is created, two packs swapping barcodes). The Pay page's e2e (`checkout-payments`) needs Stripe test keys.
+
+## ADR-101 — The Store's own shop: the landing frame, shelves, product pages, filters and photos
+
+**Status: Accepted (owner request, 2026-12-23). Built. §1 replaced by ADR-104 (2026-12-23): the Store wears the marketplace's own header and footer.** Amends ADR-084 §1 and §2 for the Store (the Kitchen keeps its frame) and FR-ST-01.
+
+**Context.** In the Kitchen's frame the Store did not look like a grocery shop with many products. The owner asked for a standard above wazobia.market's clarity and chose: the landing page's frame; a full-width Add on each card; a page for each product; category photos, several photos per product, sort and filters, and brands.
+
+**Decision.**
+1. **The Store wears the landing frame** (`components/store/StoreFrame.tsx`): the red top line with the phone and the open status; the two-row header with the logo, a search for groceries, the account menu and the rich cart; a row with All categories, Shop all, On offer, the first four categories, Restaurant and the pickup address; and the landing footer. The account pages keep it. ADR-084 §1 (one set of components) now holds for the Kitchen only.
+2. **Cards** are white: photo, brand, a two-line name, the pack, the price (the old price struck through on offer) and "Only n left". A full-width red **Add** turns into a − n + stepper (a bin at one) once the item is in the cart; the stepper stops at what is left, and at 99. A product with several packs says **Choose a pack** and opens its page. A weighed item says In store only; none left says Sold out.
+3. **Pages.** The home has a hero (the Store's banners, or a default panel), Shop by category tiles, On offer, and a shelf per category. `/category/<slug>`, `/shop` (`?offer=1` for On offer) and `/search?q=` are shelves with filters at the side (a sheet on phones): category, price band, brand (when there is more than one), On offer and In stock. **Sort by** offers Featured, Price low to high, Price high to low and Name, plus Best match on a search. The choices are kept in the address, so a link or a reload keeps them. A shelf shows 48 products, then Show more. `/products/<slug>` is the product's own page: photos, pack, quantity, Add to cart with the total, the stock note, About this product, and More from its category. The old `/#<category>` links land on that category's shelf on the home.
+4. **Brands** are `products.brand`, which already existed. They are set in the product editor and by a Brand column in the import (migration 0092: one brand per product, up to 80 characters).
+5. **Category photos** (migration 0091): `categories.image_path`, in `categories/<division>/<uuid>.webp`, set in Admin → Categories through `api.set_category_image` (`catalogue.edit` on the division; audited). A category without one shows its first product's photo.
+6. **Extra photos** (0091): up to 8 per product besides the main photo, flagged `product_images.in_gallery`, added and removed in the product editor through `api.add_product_photo` and `api.remove_product_photo`. Only those and the main photo show on the product page; a replaced main photo stays hidden. A size's photo is never an extra one, and the main photo changes only by choosing another.
+
+**Not changed.** The cart, the checkout, prices, stock and permissions. Every price and count on the pages comes from `sellable_items`, and the order checks them again (ADR-005, ADR-024).
+
+**Consequences.** Migrations 0091 and 0092 must be applied before this version is deployed. A shelf page sends that shelf's whole catalogue to the browser, which sorts and filters it there (R-84).
+
+**Tests.** pgTAP `46_store_shop_photos` (30); Vitest `store-shop` (6) and `product-import` (11); e2e `store-site` (12), `joint-checkout` (5) and `a11y` (the Store's home, a category, search, a product and sign-in).
+
+## ADR-102 — The display's cards: the pickup time first, To make, and text size
+
+**Status: Accepted (owner request, 2026-12-23). Built and verified (e2e `kds` 10/10, 2026-12-23). Amended by ADR-103: the List view is gone, so what this says of the list no longer applies.** Refines ADR-059 and ADR-095 in how a screen looks. What a screen can do and the data it receives are unchanged (ADR-028).
+
+**Context.** The owner asked for clearer cards and a better left side of the top bar: red and green as the old Makola app used them, A− and A+ and a To make list as in their order screen reference, the pickup time on top of a card instead of the order number, and less text. They chose the design from drawings before any code changed.
+
+**Decision.**
+1. **Top bar.** MAKOLA in red with the division (KITCHEN or STORE) in small green letters under it, then the screen's name. "Live" and the seconds since the last check have fixed places, so a changing number moves nothing. Two new tools: **To make** (on the Store, **To pack**) and **A−** / **A+**.
+2. **To make** opens a list beside the board of everything still to make on this screen, added up by item and by size, largest first. It counts waiting and in-progress orders only: scheduled, ready and cancelled orders and ticked lines are left out (`lib/kds/ticket.ts`, `toMake`). Under 700px it covers the board.
+3. **Text size** has six steps, from 85% to 175%, for the cards, the list and To make.
+4. **Each screen remembers** its text size and whether To make is open, in the browser's storage (`mk-kds-text`, `mk-kds-totals`, `lib/kds/prefs.ts`). Nothing about orders is kept there, and never a token. When storage is blocked, the choice lasts for the visit.
+5. **Cards.** The top line is the **pickup time**, large ("10:30 AM"), with the day when it is not today ("Tue 4:01 PM"). An ASAP order shows when it reached the screen plus its preparation time. The customer and the order number follow in small type. The badge keeps "Just now" and "14 min ago", counted from when the order reached the screen. The items sit in one thin grey box: each line is the name, with the amount at the right ("1 Regular", "2 Large"), not a number in front. The meta line (Online · Pickup · Unpaid · pay at pickup) is gone. On the Kitchen, the other part of a mixed order is one line, "Store part: 2 items"; the Store still says how far the Kitchen part is.
+6. **Colours.** At the two timings in the Kitchen settings, the pickup time and the badge turn amber, then red, and the card's thin outline turns soft amber, then red, as before. A ready order's time is green. Cards have no coloured bars.
+7. **Upright and narrow screens.** When the columns stack, the cards in a row share one height: the items box keeps its size and the buttons sit at the foot. In the list, the buttons stay side by side, and under 900px the Status column is hidden because the buttons show the state.
+
+**Not changed.** The buttons' actions, realtime as data-free signals with a refetch, the timings and who may do what.
+
+**Tests.** Vitest `ticket` and `packing` (15); e2e `store-display` (2) on real Kitchen and Store screens, with pictures checked at 1440×900, 1024×768, 768×1024 and 1080×1920 in both views. e2e `kds` (10) passed on 2026-12-23 with the owner's yes (it resets an account's authenticator).
+
+## ADR-103 — Day tabs on the display, and Kitchen orders that move along by themselves
+
+**Status: Accepted (owner request and decisions, 2026-12-23). Built and verified (e2e `kds` 10/10, 2026-12-23).** Amends ADR-102 (no List view), ADR-052 (no deadline at an outlet with automatic status) and the display's upcoming orders (0019: the next 4 hours become the next days).
+
+**Context.** The Kitchen has few orders, and the cooks rarely have time to press Accept, Start and Ready, though the food is being made. Customers then see an order stuck at "Placed". The owner asked for one switch in Admin that moves orders along by themselves, and for day tabs on the display in place of Board | List, as in their order screen reference.
+
+**Decision.**
+
+1. **Day tabs.** The top bar shows Today, Tomorrow and the next two days ("Fri 25"), in the outlet's time zone, each with its open orders. They form one radio group, and the arrow keys move between them. Each tab keeps the three columns, which open at their top with a short fade. An order already sent to the kitchen is on Today, whatever its pickup day, so nothing the cooks must act on hides on another tab. A scheduled order not yet sent sits on its own day, as a card without buttons under "Scheduled" in the first column. The board now sends scheduled orders up to the end of the fourth day; before, it sent only the next 4 hours (`kds_scheduled_lead_minutes`, which the board no longer uses).
+2. **No List view.** The Board | List switch is gone, and so is the Layout choice in Admin → Devices. The saved `layout` stays in the database and is ignored.
+2a. **To make and History open over the board** (owner request): a soft backdrop; Escape or a tap outside closes them, and focus returns to the button. History is a card in the middle. To make slides in on the right like Admin's side panel, under the top bar, so the day tabs stay in reach, with **Print** in its footer. To make follows the day tab: on Today, what is in the kitchen now; on a later day, that day's scheduled orders, to plan the prep. **Print** prints the summary alone (the outlet, the screen, the day, the time and the totals) through the browser's own print dialog. This is a person printing a page, not a print job: kitchen tickets still go only through `route_print_jobs` (ADR-030). To make is no longer remembered open (ADR-102 §4); the text size still is.
+2b. **One button per card** (owner decision): always the next step, full width. The Kitchen's steps are Accept, Start, Ready, then Served where the screen may hand over; an order with nothing to cook (drinks) skips Start. The Store's are Start packing, Packed, then Hand over. Undo is a small underlined link under the button while its 5 minutes last, not a second button. The permissions and the steps the database allows are unchanged.
+3. **Automatic status** (`division_locations.auto_progress`; Admin → Ordering → Automatic status; Kitchen only; `settings.edit`; audited). Where it is on, a job every minute (`private.auto_progress`):
+   - accepts a new order at once (a scheduled one when it is released);
+   - moves it to Preparing 5 minutes later;
+   - moves it to Ready 30 minutes before the chosen pickup time, or for an ASAP order at the quoted time (when it reached the kitchen plus the preparation time);
+   - stops for an order a person has undone, and for a card order not yet paid (ADR-074).
+
+   Staff can still move any order by hand. A cancel is never automatic.
+4. **What the customer sees.** A part that is ready early still shows Preparing to the customer until its pickup time (`fulfillment_groups.announce_at`). The ready email is sent then, too. Staff see Ready at once.
+5. **Collection.** Paying at the till counts as collecting, because Kitchen customers pay at the Store's cashier:
+   - paid while Ready, the order is collected at once;
+   - paid before it was ready, it stays on the screen with a **Paid** tag and is collected at its pickup time.
+
+   If nobody marks it collected an hour after pickup, it is marked **Unknown** (`unknown_at`, event `collection_unknown`). It then leaves the display and shows on Admin → Orders as "Not marked collected". Nothing is cancelled by itself there: the "Not collected" deadline (ADR-052) does not run at such an outlet. A till payment still closes an Unknown order.
+6. **Managers settle Unknown orders** (`api.resolve_unknown_order`, `orders.cancel.after_accept` at the outlet). **Collected** completes it, and an unpaid amount stays owed in the till's Unpaid list. **Did not come** cancels it as Not collected, keeps the charge and voids a pending payment. Once an order is Unknown, every change of its status needs that permission (migration 0095); only the system's own jobs are exempt. Kitchen staff, a display and a customer cannot change it, even with the ordinary Picked up button.
+7. **Admin's order page** says, for a ready order at such an outlet, "Paying at the till marks it collected. If nobody does, a manager decides an hour after pickup", in place of the Collect-by line (0096).
+
+**Not changed.** Orders are still created only by `api.place_order`. Print jobs are routed as for a staff step (`on_accept`, `on_ready`). Realtime stays data-free signals. The Store has no automatic status.
+
+**Consequences.** Migrations 0093 to 0096 must be applied before this version is deployed. On a live Kitchen, turning the switch on moves every open order at once: accepted orders go to Preparing, and orders past their time go to Ready. Automatic Ready says only that the time has come, not that the food is done (R-85).
+
+**Tests.** pgTAP `47_kitchen_auto_progress` (46), with `12_devices_kds` and `15_outlet_settings` updated; Vitest `days` (6) and `order-status`; e2e `store-display` (2) and `admin-devices` updated. e2e `kds` (10) passed on 2026-12-23, with the one-button cards.
+
+## ADR-104 — The Store keeps the marketplace's header
+
+**Status: Accepted (owner request, 2026-12-23). Built.** Replaces ADR-101 §1. The rest of ADR-101 (cards, pages, brands, photos) stands.
+
+**Context.** Groceries on the marketplace opened the Store, but the Store showed its own header ("Makola Store", a grocery search, its own links), and its logo led to the Store's home. So a press on the logo kept the customer in the Store instead of taking them back to the marketplace. The owner wants the marketplace to be the shell, and the Store to grow inside it step by step.
+
+**Decision.**
+1. **One header and one footer** (`app/landing/_components/MarketChrome.tsx`: `MarketHeader`, `MarketFooter`) are used by the landing page and by every Store page (`StoreFrame`). They are the same on both: the logo "Makola Marketplace", the marketplace search (everything sold online), Browse, the account menu, the cart, the links Restaurant, Groceries, Market favorites and Visit us, the pickup address, and the marketplace's footer.
+2. **The marketplace's links lead back to it.** On the landing page they are written as before (`#`, `#products`, `/faq`), so the page and its visual baselines are unchanged. On the Store, the logo, Browse → Home, the `#` anchors and the legal links are the landing page's absolute addresses (`getAppUrl("landing")`).
+3. **The Store's own navigation leaves the header for now:** All categories, Shop all, On offer and the category links. The home's category tiles and shelves still lead to every page, and `/shop`, `/category/<slug>` and `/search?q=` still work. As the Store grows, its navigation comes back inside its pages, never as a second header. `CategoryMenu` and `StoreSearch` are kept for that, unused.
+4. **The Store's main page is the whole shop** (owner request, same day). Groceries on the marketplace opens `store./`, which shows what `/shop` shows: All groceries, with Categories, Price, Brand and Show at the side, and Sort by (`components/store/AllGroceries.tsx`, used by both). The filters keep the page's own address (`/?sort=…`). The first home (banners, Shop by category tiles, a shelf per category) is no longer routed; it is kept as `components/store/StoreHome.tsx` for when the Store's home is built again. Until then the Store's banners and its category photos are not shown to customers, though Admin still sets them. The landing page's Store category tiles open `/category/<slug>` instead of the old home's `/#<slug>` shelves; old `/#<slug>` links open the whole shop.
+
+**Not changed.** The Kitchen keeps its own frame (ADR-084 §1; until ADR-105, the same day). The cart, the checkout, prices, stock and permissions.
+
+**Tests.** e2e `store-site`: Groceries opens the whole shop at `/`, the same as `/shop`; every Store page has the marketplace's header, its logo goes to the marketplace, the header search finds groceries; `landing-behaviour`, `landing-visual` and `hosts` unchanged and passing.
+
+## ADR-105 — The Kitchen in the marketplace's header, with its cart
+
+**Status: Accepted (owner request, 2026-12-23: "keep the header from the marketplace … just like store looks like … the cart will work just like the store"). Built.** Replaces, for `kitchen.`, the frame of ADR-041, ADR-049 §7 and ADR-084 §1. Extends ADR-104 to the Kitchen.
+
+**Context.** The marketplace and the Store shared one header and one cart panel, and the Kitchen had its own: another logo, a dishes-only search, shortcut buttons, an account row in the sidebar, a cart column that was always open, and a tab bar on phones. The cart was already the same one (`mk-cart`), but it looked and worked differently.
+
+**Decision.**
+1. **One frame on all three customer sites.** `KitchenFrame` draws `MarketHeader away`, the page and `MarketFooter away` on the menu, sign-in and account pages.
+2. **One cart.** The always-open Order Cart column, the floating "View cart" and the phone's tab bar are gone. The header's cart button and its panel do the work, as on the Store. The card that confirms an added dish has **View cart**, which opens the panel.
+3. **The Kitchen keeps what is its own**, inside the page: the Makola Deli wordmark (taken out the same day, ADR-106), the dish categories down the side, the till's dish cards with the round +, Popular and Favorites, and the dish window with sizes and options. The till is not changed: a cashier needs the cart open all the time.
+4. **The search is the marketplace's.** It covers dishes and groceries; a dish opens on the menu. The menu no longer has a filter field, and `/#search` and `/#cart` are no longer read. `/#<category>` and `/menu/<slug>` work as before, and `/#favorites` is now kept in the address.
+5. **The page scrolls**, not a panel inside it. The categories stay beside the dishes. A category chosen from further down starts in sight, and a short one keeps the scrollbar, so nothing shifts.
+6. **The address is a link to Google Maps on the Kitchen.** The map window needs `frame-src www.google.com`, which SECURITY §5 allows on the main site only. The rule is not widened here. (Changed the same day: ADR-106.)
+7. **The sign-in window's terms and privacy links** go to the marketplace from every site (`AccountMenu` takes `marketUrl`). On the Store they led to `/terms` on the Store's own address.
+
+**Not changed.** Prices, availability, `api.place_order`, the checkout and the cart cookie.
+
+**Consequences.** `KitchenShell`, `KitchenTopBar`, `KitchenCart` and `KitchenTabBar` are removed, with the Store's branches in the menu (unused since ADR-101) and `shopSections`. Customers no longer see the whole order while they add dishes; the header shows its total and count.
+
+**Tests.** e2e `kitchen-register` rewritten; `cart-helpers.ts` reads the header's cart for every spec that orders from the Kitchen.
+
+## ADR-106 — The map window on the Kitchen and the Store, and one "added" card
+
+**Status: Accepted (owner approval and requests, 2026-12-23). Built.** Amends ADR-105 §3 and §6.
+
+**Context.** The marketplace's header and footer, with the shop's address, are now on all three customer sites, but Google's map could be framed on the main site only. On the Kitchen the address was a link that left the page; on the Store the map window opened and the browser refused the map inside it. The owner also asked for one logo on the Kitchen, and for the Store to confirm an added product as the Kitchen does, for longer.
+
+**Decision.**
+1. **`frame-src https://www.google.com` on every customer site** (`proxy.ts`: `maps: audience === "customer"`). Staff sites are not changed. Everything else about the map stays: no key, sandboxed, no referrer, no Google script, and nothing is asked of Google until a visitor opens the window.
+2. **The Kitchen opens the map window** (`LocationMapProvider` in `KitchenFrame`), like the marketplace and the Store.
+3. **One logo.** The Makola Deli wordmark leaves the Kitchen's menu; the marketplace's logo in the header is the only one. The till keeps it.
+4. **One "added" card** (`components/storefront/AddedFlash.tsx`) on the Kitchen and the Store, with **View cart**. On the Store it follows the card's **Add**; the product page keeps its own "n in your cart · View cart" line.
+5. **It stays 15 seconds.** It goes sooner when it is closed, when a window such as the cart opens, or when the product is taken out again. Another add takes its place, so there is never a stack. Problem messages stay 6 seconds.
+6. **It comes out of the header's cart** *(owner request, 2026-12-24; at the foot of the page before)*, on both sites, and the Store's problem messages use the same card.
+
+**Tests.** e2e `security` (the rule per site), `kitchen-register` and `store-site` (the map in its window; the card's 15 seconds and its ways out); Vitest `csp` unchanged.
+
+## ADR-107 — Settings for what the divisions share, and customer sites that follow Admin
+
+**Status: Accepted (owner approval, 2026-12-23: "yes. i hope there is no overlapping information from business pages"). Built.** Amends ADR-075 (the page called Business), ADR-077 (R-46) and ADR-081 (where sales tax is). No migration.
+
+**Context.** Administration → Settings was still marked Soon. What it was meant to hold had been built on other pages: the phone, address, time zone and sales tax beside one division's opening hours, and the till rule inside one division's Ordering, though all of them are the location's. Separately, the customer sites did not read any of it: the phone, address and hours in the header, footer, map, FAQ and legal texts were written in code, so a change in Admin reached the checkout but not the pages.
+
+**Decision.**
+1. **Settings (`/platform`) is open**, for the admin only (`admin.platform`, with the authenticator code). It holds **Contact and address**, **Sales tax**, **Region** (time zone, currency) and **Tills** (Registered tills only).
+2. **Each setting is on one page.** The page called Business is renamed **Opening hours** (owner request, the same day), with the week under **Weekly hours**. It keeps a division's opening hours and special days; Ordering keeps its order rules. Nothing shared is left on them, not even read-only.
+3. **The database rules are not changed.** `api.save_location_details` and `api.save_till_registration` still ask for `settings.edit` at every outlet of the location, and sales tax for `platform.manage`. The page and its server actions are stricter: `admin.platform`.
+4. **The customer sites read the shop from the database** (`lib/shop`): `getShop()`, once per request, with the publishable key and columns any visitor may already read. It feeds the header, the footer, the map window, the FAQ and the contact lines of the legal texts (`{address}`, `{phone}`; the wording is never generated).
+5. **Hours.** The Kitchen's site shows the Kitchen's hours and the Store's site the Store's. The main site is open when either is; its footer prints one list, or one per division when their weeks differ. The open line follows special days too.
+6. **If the database cannot be read**, the page still renders, with the details the business opened with (`FALLBACK_SHOP`).
+7. **Left out:** the business name (part of the design and the legal texts) and the order prefix (part of every order number).
+
+**Tests.** Vitest `lib/shop`, `content/reader`, `admin-nav`; e2e `admin-settings`: a manager has no Settings; a new phone and address reach the three sites and the terms; hours and special days reach the header and the footer; sales tax. That spec now makes `kmanager` an admin for those tests, so it no longer removes the `admin` account's authenticator.
+
+## ADR-108 — Assets: the register, moves that split groups, costs kept to those who see them
+
+**Status: Accepted (owner decisions, 2026-12-23). Stage A1 (the register) built 2026-12-23 and A2 (service) built 2026-12-24; A3 (labels and room checks) and A4 (import and reports) to come.** Migrations 0097 and 0098 (0104 and 0105 reserved for A3 and A4; 0099 was left unused when the till's 0100–0101 were applied first); pgTAP 48 and 49 (50 reserved). Made from the behaviour of the owner's IBMS asset module, re-implemented for Makola: no IBMS code was copied.
+
+**Context.** Admin → Facilities → Assets and Maintenance were marked Soon. The owner asked for the asset module "powerfully, and with great standard", from what IBMS does. IBMS keeps every piece of equipment with its place, keeper, papers, service and room checks; it also had weak spots this module must not repeat: a split copied the serial number, the quantity could be typed down, taking a repair back did not restore its plan's due date, retired assets showed up in room checks, warranty windows differed between screens, and records could be deleted for good.
+
+**Owner decisions (2026-12-23).**
+- **Managers run it.** The admin and the location manager do everything; Kitchen and Store managers view, add and change, move, log service, check rooms and see costs, but do not retire; division staff view, move and check rooms; a viewer views; cashiers see nothing.
+- **An estimated value**, beside the price paid, with the gain or loss when an asset is sold. Marked as an estimate: the accountant's books decide.
+- **Service plans and a log of repairs and services.** No problem reports.
+- **Room checks scan with the camera on every device**, iPhones and iPads included (a small barcode reader loaded on that page only).
+
+**Decision.**
+1. **Permissions** (location scope, module `assets`, all on Admin): `assets.view`, `assets.edit`, `assets.move`, `assets.check`, `assets.costs` (sensitive) and `assets.retire` (sensitive, authenticator code). They are given to the roles as decided above. The workspace `admin.assets` ("Assets and maintenance", `/assets`, sort 65) opens with `assets.view`. Facilities → Assets links to it, and since A2 Facilities → Maintenance (`/maintenance`) too.
+2. **One entry per thing, or per group of identical pieces** (20 chairs). Every entry gets the next tag, `A-0001` onward, never reused. A tag can have gaps, because a number is taken even when the save is later undone. **Moving or retiring part of a group splits it:** those pieces become a new entry with its own tag and history, `split_from` the old one, which keeps the rest. A split keeps the photo and, on a move, the service plans. It does not copy the serial number, and a retirement does not copy plans. A group's quantity only grows by editing; fewer pieces are a retirement.
+3. **A move is the only way to change** where an asset is (location, place, division, person). Every move is an append-only `asset_moves` row. Moving to another location needs `assets.move` at both. Only what changes must be in use, so an asset can stay in a place that has been switched off until it moves.
+4. **Costs never reach those without `assets.costs`.** No asset table is granted to anyone: everything is read through `api.*`. Each function leaves the price, the value, repair costs and amounts received out for those without it, and so do the history (audit rows keep money under `costs`, which is stripped) and the CSV export. Receipts and invoices are refused to them on upload and on reading, in the database and in the storage policy. An editor without costs keeps the stored price: the database never overwrites what the person cannot see.
+5. **The estimated value** is straight-line in whole months, from the price (each × quantity) to the category's "left at the end" share over its useful life. An asset may set its own useful life. A retired asset is valued on its retirement day, and a sale shows `received − value` as a gain or a loss. Without a price, a day bought or a useful life, there is no estimate.
+6. **Retiring** (sold, given away, scrapped, lost, stolen) needs a day (not in the future, not before purchase) and a reason; the amount received is kept only when sold and only from someone who sees costs. A retired asset keeps its history and papers, cannot be changed or moved, and can be **brought back** (in storage) with a reason. **Nothing is deleted:** the module's site tables refuse `DELETE`, and moves and scans also refuse updates.
+7. **Places** are a location's rooms and areas, unique by name there in any case. **Categories** (eight to start, with useful lives) and **suppliers** are the business's (suppliers have their own page under Inventory since ADR-110, no longer in Setup). All three are switched off, not deleted. A place that still holds assets, or has a room check going on, cannot be switched off.
+8. **Photos and papers** go to the private bucket `asset-files` (4 MB; WebP and PDF): `assets/{asset}/{uuid}.webp` for the photo, `assets/{asset}/files/{uuid}.{webp|pdf}` for a paper. A photo goes through the product photo intake. A paper is kept as sent when its first bytes are `%PDF-`, otherwise it is decoded and re-encoded to WebP at up to 2400px. The storage policy lets `assets.edit` upload for assets that are not retired. They are read through 10-minute signed links that the read policy decides. A paper is taken off with a reason and stops opening; its row stays.
+9. **The register** follows the products list: four overview cards over the list (assets, service due within 30 days, in repair, warranty ending within 60 days; owner request 2026-12-24, replacing tabs; each links to the same choice as the Show filter), a Show filter beside the others (all, service due, in repair, warranty ending, no place, retired), a search where every word must match, category, place and division filters, sortable columns and pages of 50, all in the address and done by the database. A typed or scanned label (`A-12`, or a label's link) and Enter opens the asset. **Export** writes the filtered list as CSV, with purchase and value columns for those who see costs; cells a spreadsheet would run as a formula are made harmless. **One asset** follows the order page: Details, Value, Service and History on the left; Photo, Where it is, Papers and Group on the right; Move, Retire, Bring back and papers in the side panel; Edit opens the editor. **Setup** (Facilities → Setup, `/assets/setup`; it was Places and categories) switches between Places, Categories and Suppliers.
+10. **Sync (ADR-022):** places, categories and suppliers belong to the cloud. The asset tables belong to the site, like orders.
+11. **Still to come.** A2: plans (every n days, weeks, months or years), logging, correcting and taking back repairs and services (a take-back restores the plan's due date), and the Maintenance page. A3: QR labels (rolls and Avery sheets) and room checks. A check snapshots the list when it starts and leaves out retired assets; anyone can join one that is open; scans are idempotent; things found that belong elsewhere can be moved in. The camera uses `BarcodeDetector`, with a WASM reader for iOS; the admin host's CSP gains `'wasm-unsafe-eval'` for that page only. A4: an all-or-nothing CSV import, and reports by place, division and category, service due, repairs by asset, warranties ending, retired and room checks. 0098 also gives the list the cost columns, so the export no longer reads each asset.
+
+12. **Service as built (A2, 0098, 2026-12-24).**
+    - **Plans** (`api.save_maintenance_plan`, `assets.edit`): what is done, every 1–999 days, weeks, months or years, the next due day and who usually does it. Two plans of an asset in use never share a name. A plan is paused, never deleted.
+    - **Logging** (`api.log_maintenance`, `assets.edit`): a repair or a service, the day (not to come, not before the asset was bought), the work, a supplier or a name, and the cost (only from someone with `assets.costs`). A repair is never under a plan, and a paused plan cannot be logged against.
+    - **A service under a plan sets its next day** to the day done plus the interval, as `private.service_after` counts it (a month after Jan 31 is the end of February). Only the latest service of a plan does this: one logged late for an earlier day leaves the plan.
+    - **The asset's status can change with the log** (a repair logged when it comes back sets it back in use). That needs the asset's version, so a status is never changed on a stale page.
+    - **Correcting** (`api.correct_maintenance`) changes the day, the work, who did it and the cost, never the kind or the plan (take it back and log it again for those). A new day for the service that set its plan moves the plan with it. A cost the person cannot see is never overwritten.
+    - **Taking back** (`api.take_back_maintenance`) needs a reason, and the record stays, struck through. When the plan's day is still the one that service gave it, the plan goes as if the service had never been logged: an interval after the latest service of the plan that still stands, or with none left, the day the plan had before these services, going back past every one taken back. A day set by hand since is left alone.
+    - **The Maintenance page** (`api.maintenance_list`, `assets.view`) has Due (within 30 days, late ones marked), In repair, Log and All plans. The log can be filtered by kind, period and supplier, and its total cost is shown to those with costs. Logging there opens the same panel as on the asset's page, with the asset read fresh.
+    - **The asset page** lists its plans and its latest ten repairs and services, with Correct and Take back. A paper can be about one of them. The history describes plan changes and corrections, without money for those without costs.
+    - **The list gives costs** (price, paid, useful life and estimated value) to those who see them, so the export reads only pages of the list (R-109 closed).
+
+**Tests.** pgTAP `48_assets_register` (70: roles and workspace, places and suppliers, adding, costs hidden, the estimated value, stale and forbidden changes, partial moves and retirements, history without money for staff, search and labels, places that hold assets, papers and the storage policies); `00`, `06` (the new workspace in every role's list) and `25` (the new api-only tables). `49_asset_service` (54: plans, logging, out-of-order services, the status with a repair, costs kept from an editor without them, corrections, chained take-backs, the Maintenance lists and the list's cost columns). Vitest `lib/admin/assets` (21). e2e `admin-assets` (12, project `assets`): `kmanager` is made an admin for the spec, as in admin-settings, so the owner's `admin` and `gmanager` authenticators are never reset.
+
+## ADR-109 — The tender window: one sale, several payments, and EBT SNAP switched off until the shop may take it
+
+**Status: Accepted (owner, 2026-12-23: three drawings of the window; "when a cashier hits tender, it opens"; EBT SNAP "build it, off for now"; Direct pay is "Zelle, Cash App and similar").** Amends ADR-096 points 2, 7 and 8 (the cash keypad, Card and Cash stood beside the sale) and brings split tender forward from Phase 6 (M6.2).
+
+**Context.** Money was typed beside the sale, one payment paid all of it, and only cash and card existed. Customers pay with a card and some cash, with a check, or by sending the money from a phone, and two people share a bill. The owner drew one window for all of it.
+
+**Decision.**
+1. **One red button, Tender, opens the payment inside the till** (`TenderWindow`). ~~It filled the screen.~~ Since 2026-12-24 (owner: "too big … implement it while maintaining our shell") the top bar and the sidebar stay, and it stands in place of the page, in Checkout's own two cards and sizes; Accept is exactly where Tender was. The shell goes on working: a category, the search, Orders or the switch leaves the payment and does what was tapped. It holds the balance, the payment types (four, and EBT SNAP once it is on), banknotes to tap (or a keypad in the same place), what was tendered, the change, and **Exact · Return · Accept**. The same window pays a sale in Checkout and an earlier order, from Orders and from the sent-order card on either side of the till. The keypad beside the sale is now only for a quantity or a weight.
+2. **Tenders wait in the window; nothing is saved until together they cover the total.** Then the sale and all its payments are saved in one transaction. An amount smaller than the balance is taken as one part and the balance goes down. Leaving with money in the list asks first, whichever way it is left. The lock covers it and keeps it.
+3. **The server decides** (migrations 0100 and 0101). `api.sell_at_counter(order, tenders)` replaces the three-argument version, and `api.record_counter_tenders(order, tenders)` pays an earlier order. Up to ten tenders; together they must be exactly what is owed; only cash may be more than its part, and gives change once; a refused tender leaves no order behind. The retry key is still per sale (ADR-096), so a lost answer never takes money twice. `api.record_counter_payment` stays for Admin.
+4. **Check and Direct pay are recorded, not processed.** The cashier has the check, or sees the money arrive, then accepts. Choosing one asks at once for what is written down about it (owner, 2026-12-24; migration 0102): a check's **number** and the **phone number** of who wrote it (filled in when the sale has a customer's); for Direct pay the **app**, its **reference number** and its **receipt number**. They are kept in `payments.reference`, `payer_phone_e164`, `sent_with` and `receipt_number`, and shown on the order in the till and in Admin. The database refuses them on any other payment type, so a card number has nowhere to go; the phone number is left out of the audit log. **Skip** is there for a payment without them: nothing is compulsory, so a missing number never holds up a sale.
+5. **Split** (More menu) divides what is left between two and six people. Each share is filled in, and a person's cash gives them their own change.
+6. **EBT SNAP is built and off, and while it is off the till does not show it** (owner, 2026-12-24). It needs the shop's own USDA authorisation and an EBT terminal (R-113). Admin → Store → Ordering has the switch, which stays shut until groceries are marked. **Mark tax-free groceries** marks a start, and each Store product has **EBT eligible**. The database lets SNAP pay only for marked Store items sold at that outlet's till, never for food the Kitchen prepares, never online, and never for an earlier order.
+7. **What SNAP pays for has no sales tax** (7 CFR 272.1). Its amount goes to the eligible lines with the highest tax first, and `order_items.snap_cents` keeps it per line. So it must be taken before other payments: it changes the total. `api.place_order` records the SNAP payment itself, so no order can have the tax relief without the payment.
+8. **The keyboard works as well as the finger:** digits, Backspace, Delete, Space for Exact, Enter for Accept, Escape for Return. A scan while the window is open changes nothing and accepts nothing.
+
+**Not included.** A card, check or EBT machine that talks to the till, the drawer, receipts, EBT Cash, and refunds of counter payments (M6.3, M6.4).
+
+**Consequences.** Migrations 0100 to 0102 must be applied together with this version of the app: the old till calls a function that no longer exists. The lock is now a native dialog, so it covers every open window. Reports list the new types by themselves; each payment is shared over an order's divisions by their totals, SNAP too, although it paid only for groceries (R-115). `payment_allocations` is still not needed.
+
+**Tests.** pgTAP `51_tenders` (48), `41_sell_at_counter` (24) and `15_outlet_settings`; Vitest `tender.test.ts` (12); e2e `pos-tender` (10: the details asked for and kept, the shell stays in place and leaves the payment, seven screen sizes, notes, keyboard and scanner, a sale paid four ways, a split, the More menu, a lost connection, the lock, EBT off and on, axe), and `pos-checkout`, `pos`, `till-mixed` and `store-admin` (the EBT switch and marks) follow the window.
+
+## ADR-110 — Suppliers: one list for the stock and the assets, and receipts that say who they came from
+
+**Status: Accepted (owner, 2026-12-24: "let us build the inventory suppliers").** Amends ADR-080 (suppliers were later) and ADR-108 point 7 (suppliers were in Facilities → Setup).
+
+**Context.** The asset register had just made `suppliers`, listed inside its Setup page. Receiving stock could keep a cost and a note, but not who it came from, although `inventory_movements.supplier_id` had stood empty since 0005. A second list for stock would have been the same businesses twice, and the owner wants no information kept on two pages.
+
+**Decision.**
+1. **One list, `public.suppliers`, on one page: Admin → Inventory → Suppliers** (`/suppliers`). It left Facilities → Setup. The asset pages still choose from it.
+2. **Who:** `inventory.view`, `inventory.receive` or `assets.edit` opens it. `inventory.receive` or `assets.edit` adds and changes suppliers, without the authenticator code: whoever takes a delivery may add the business that brought it. A location manager without stock sees the suppliers and nothing about receipts. Those who only look at assets do not see the page.
+3. **Receiving names the supplier** (Stock levels → Receive; *a whole delivery at once since ADR-112*). It is optional, and starts on the supplier the item last came from there. One switched off cannot be chosen, and the database refuses it. Only a receipt can have a supplier (a check).
+4. **A supplier's page** shows what came from it, by item (last day, quantity and cost) or delivery by delivery, only for the person's own outlets, and how to reach it. The Store's manager never sees what the Kitchen bought or paid.
+5. **Nothing is deleted.** A supplier no longer used is switched off and keeps its history.
+6. **Sales are untouched.** `private.apply_movement` got a nine-argument form that takes the supplier; the eight-argument one every sale and return calls keeps its signature and calls it.
+
+**Not included.** Purchase orders, receiving a whole delivery at once, prices agreed with a supplier, supplier item codes, and correcting a receipt (R-117). Purchase orders and Transfers stay "Soon" *(built since: ADR-115, ADR-119)*.
+
+**Consequences.** Migrations 0106 and 0107 (its index) go live before this version of the app. Stock received before them has no supplier.
+
+**Tests.** pgTAP `54_suppliers` (34: who sees and changes them, receiving, the history, one supplier, the other division kept out, the audit log). Vitest `suppliers.test.ts` and `admin-nav.test.ts`. e2e `admin-suppliers` (4, project `suppliers`, as `kmanager`), and `admin-assets` adds its supplier on the new page.
+
+## ADR-111 — The customer's screen: a second window of the till, and the shop's Zelle code on it
+
+**Status: Accepted (owner, 2026-12-24: "stores usually have second screens", pictures of its four moments shown first, then "Build it").** Brings the customer-facing display forward from M6.6, and adds to ADR-109 point 4 (Direct pay).
+
+**Context.** Customers who pay with Zelle need the shop's code to scan. A shop's till usually has a second monitor facing the customer. The bank gives the shop its Zelle code as a picture; the code holds no amount, so the customer types it.
+
+**Decision.**
+1. **It is a second window of the till's own browser**, `/customer-screen` on the POS host, moved once to the monitor plugged into the till. It is not a paired device: nothing to register, and it works at the speed of the till. The cashier opens it from the account menu (**Customer screen**), and its corner button fills the monitor.
+2. **It has no session, no token and no database.** The till sends it each view over a `BroadcastChannel` (`lib/pos/customer-screen.ts`), which only windows of the same browser and address hear. So the page is public and shows a welcome to whoever opens it, and a sign-in page never faces the customer.
+3. **Only what this customer may see is sent:** items, options, prices, the totals, what was paid and the change. Never a staff name, a note, another order, or a call-in order. The till locked, signed out or closed: the welcome.
+4. **Four moments:** a welcome; the items, the newest on top, beside the total; **Pay with Zelle** with the code and the amount to enter (in a split, only that part); **Thank you** with the change. The total never changes its place. Thanks stay until the next item, or one minute.
+5. **The code shows the moment Zelle is chosen**, before the cashier writes its numbers down, because the customer pays first. Without a code in Admin the screen says the amount alone.
+6. **The code is set in Admin → Settings, by the admin only** (`platform.manage`, with the authenticator; a manager of both divisions cannot). Whoever changes it decides where the money goes, so it is kept in the database (`location_pay_codes`, 0103) and not in a storage bucket, and each change is in the audit log with a fingerprint of the picture. The picture must be the square code alone; it is re-encoded without loss, and its border is cut off.
+
+**Not included.** Knowing that the money arrived: the cashier looks before Accept (R-116). Cash App and Venmo codes (the table and the functions take them already). Adverts on the welcome (after launch). A tip or anything to tap.
+
+**Consequences.** Migrations 0103 and 0110 (the table's owner, ADR-076) go live before this version of the app (the comments in 0103 say ADR-110, the number planned for this decision before Suppliers took it). The till's browser must allow pop-ups for the POS address. Two tills in one browser would share one customer's screen; a shop's till is one computer.
+
+**Tests.** pgTAP `52_pay_codes` (17). Vitest `customer-screen.test.ts` (6: what is shown and what never is, and the two windows). e2e `pos-tender` (the four moments beside the till, a split, the total's place, three monitor sizes, the till closed, axe) and `store-admin` (the code uploaded, a whole screenshot refused, removed, and no page for a manager).
+
+## ADR-112 — Receive items: a whole delivery with its scanned invoice, paid later
+
+**Status: Accepted (owner, 2026-12-24: Stock with a History button and a Receive items button; "a person with access to receive stock will simply choose a supplier, scan their invoice, record what they brought, and submit. This way, manager can later do payment"; "if you look at ../ibms, the receiver also scans the invoice").** Replaces ADR-080's one-item receiving and ADR-092's history page. Comes before purchase orders and transfers.
+
+**Context.** Stock came in one item at a time, with nothing of the invoice kept and no record of what was owed. Whoever stands at the door knows what arrived; what it cost and when it is paid is the manager's work. The owner's own system IBMS already divides it that way. Its behaviour was followed and none of its code copied.
+
+**Decision.**
+1. **One page, Admin → Inventory → Stock** (`/stock`). **History** opens over the list (`?history=received` and so on), and old addresses still arrive. **Receive items** opens a panel, and its scanner opens inside that same panel. An item's own panel keeps Waste, Count and the low-stock line.
+2. **The receiver does three things:** chooses the supplier (or types a new one), scans the invoice, lists what arrived. No cost, total or invoice number is asked. **No invoice came** is a switch, so a missing scan is always said.
+3. **The scanner runs on the person's device.** The camera marks the page it sees; the photo is pulled straight, cleaned of shadow and can be turned or kept as photographed; up to 10 pages. Without a camera, a photo or a PDF is chosen. It is our own arithmetic (`lib/admin/paper-scan.ts`), no library and no outside service. **Nothing is read off the invoice by machine:** people list the items.
+4. **Items** are found by name or by barcode (a scan adds one each time). Something that is not tracked, such as a sack of onions, is listed by its name and moves no stock (`stock_delivery_extras`).
+5. **One delivery is for one outlet and goes in at once or not at all** (`api.receive_delivery`). The browser makes its id, so a second press records nothing twice. An invoice number is used once per supplier and outlet.
+6. **Those who pay finish it later** from the supplier's page, with the scan in view: number, total and costs (`api.check_delivery`), then payments, in parts if need be (`api.pay_delivery`). **A payment is a record: no money moves.** A cost learned later sits on the delivery's line, because a stock movement never changes; `private.receipt_cost` gives the later one everywhere.
+7. **New permission `inventory.pay`** (outlet, with the authenticator code; division managers and the admin). Without it, money is left out of what the database returns.
+8. **Mistakes:** a payment is removed with a reason, and a delivery with nothing paid is taken back with a reason (`inventory.adjust`): its stock comes off and nothing is owed. Both stay on record.
+
+**Not included.** Reading items off the invoice automatically, setting the page's corners by hand (IBMS has it), a signature, due dates, credits and returns to a supplier, one payment for several invoices, and purchase orders *(built since, ADR-115)*.
+
+**Consequences.** Migrations 0111, 0112, 0113, 0115 (the tables' owners, ADR-076) and 0116 go live before this version of the app. The camera is allowed on `admin.` only, and browsers give it only over https, so on the local http address a photo is chosen. A page uploaded for a delivery that is never submitted stays in the private bucket (R-120).
+
+**Tests.** pgTAP `55_deliveries` (74). Vitest `deliveries.test.ts` and `paper-scan.test.ts`. e2e `admin-suppliers` (8, with a photo and with a camera that sees an invoice lying askew), `store-admin` (receiving by pack, by weight and by barcode; the history); `admin-stock` and `admin-staff` follow the new page.
+
+## ADR-113 — Finance, the admin's only; Payouts are the money taken to the bank
+
+**Status: Accepted (owner, 2026-12-24: "begin building the finance section, from bottom up, report is already built"; Payouts track "money into the bank"; counter refunds are recorded too; Finance is "Admin only").** Finance → Payouts is built; Refunds, Transactions and Overview follow in that order. Amends ADR-059's Finance group: Reports keeps `reports.view`; the other four are the admin's.
+
+**Context.** The shop takes cash, checks, direct payments (Zelle and the like), EBT and cards on its own card machine. Online card payment is built but switched off (Q-02), so there is no Stripe payout to read. What the owner needs to know is whether what the till took reached the bank, and which day's takings are still in the drawer.
+
+**Decision.**
+1. **Finance is the admin's only.** A new permission `finance.manage` (admin_only, with the authenticator code) belongs to the admin role; the pages open with `admin.platform`, and every finance function checks `finance.manage` again (`private.require_finance`). Managers keep Reports.
+2. **A deposit** (`public.bank_deposits`) is one way of paying (cash, card machine, checks, direct pay, EBT SNAP), a run of the location's days it holds, the day it went to the bank, the amount, and optionally a slip number and a note. Card payments online are not deposited by hand: they will come as Stripe payouts, read from Stripe, once it is on.
+3. **Set against the takings.** What the till took that way on those days (payments that went through, less refunds paid back the same way, each on its own local day; `private.daily_takings`) is worked out when the page is read, not stored, so a refund recorded later shows. The difference, deposited less taken, is shown on each row; red when short.
+4. **No day counted twice.** Two live deposits of one way of paying never share a day: the function says which deposit is in the way, and an exclusion constraint holds it under a race.
+5. **What waits.** Each way of paying has a card: what was taken on days no deposit covers, and since when. A card filters the list. Recording suggests the days: from the first day not deposited to yesterday.
+6. **Mistakes are voided with a reason**, never changed or deleted; the days wait again. Both are in the audit log. Deposits are records: no money moves. Supplier payments are ADR-112's and are not recorded here.
+
+**Consequences.** Migration 0114 (and 0118, which only marks two asset reads VOLATILE for `db lint`). The Overview cards move to `components/admin/Overview.tsx` and take an amount as well as a count. Stripe payouts, counter refunds (Refunds), every payment in one list (Transactions) and the Overview page are still to come (R-122).
+
+**Tests.** pgTAP `56_bank_deposits` (41). Vitest `finance.test.ts`. e2e `admin-finance` (6), with an admin of its own (`e2e-finance`), so no seeded authenticator is reset.
+
+## ADR-114 — Refunds: every refund in one list, and money handed back at the counter
+
+**Status: Accepted (owner, 2026-12-24: "continue with refunds"; with ADR-113, counter refunds are recorded with the way, the amount, a reason and the authenticator code, and Finance is "Admin only").** Finance → Refunds is built. Amends ADR-074 (refunds were Stripe's only) and ADR-090 (what is due at the till).
+
+**Context.** Refunds were online only: a manager refunds a card payment from the order, and Stripe pays it. Money handed back at the counter (cash for a cold meal, a check paid twice) was not recorded anywhere (R-80), so the day's cash came up short against the drawer and Reports never saw it. A Stripe refund that Stripe refused, or never answered, showed only on the outlet's order page.
+
+**Decision.**
+1. **One list** (`/refunds`, the admin's only, `finance.manage`): every refund of the location, newest first, with its day, order, how the money went back, the reason, who gave it, the amount and its state: **Needs attention** (Stripe refused it, or did not answer after three tries), **On the way**, **Refunded**, **Canceled**. Cards: Needs attention (count and amount), On the way, this month's refunds online, this month's at the counter; each filters the list. *(Removed by ADR-117: the Overview holds Finance's cards.)*
+2. **A counter refund is a refund row** (`provider = 'counter'`), settled when it is recorded, so the sales report, the order's payment status, the points reversal and the payment's refund ceiling (`check_refund_total`) see it unchanged. It is set against **one payment the counter took** on the order (found by its number, "5217" or "MK-261224-5217") and never exceeds what that payment still holds. The money goes back **the same way, or as cash**; EBT SNAP only back to the card. A new column `refunds.method` says how it went back, so Payouts takes it off the right takings (a check given back in cash lowers the cash). A part may be named on a two-part order, so Reports gives it to the right division. Card payments online are still refunded from the order, through Stripe.
+3. **The authenticator code** is entered with each counter refund (a fresh two-step proof, five minutes: `private.require_refund_step_up`), as for a Stripe refund. Every one is in the order's history (`refund_recorded`) and the audit log (`finance.refund_recorded`).
+4. **A refund Stripe refused for good** is given back another way: cash, direct pay or a check, with the code. The refused one is cancelled and the counter refund replaces it (`replaces_refund_id`), keeping its kind, its part and the item it was for (the item link is unique among live refunds only). **A refund Stripe has not answered** is only tried again (same idempotency key): settling it by hand could pay twice.
+5. **A refund staff choose to give is not due again.** `private.order_due_cents` no longer adds back refunds of kind `staff`: a goodwill refund lowers what the order costs. Before, a collected order with a goodwill refund (online or now at the counter) made the till offer "Take payment" for that amount. Refunds that follow a change (items taken out, a part cancelled) count as before.
+
+**Consequences.** Migrations 0119, 0121 (a plain index for the removal link's foreign key) and 0122 (each refund's local day, for the list). The order page's refund list shows counter refunds as staff refunds. Transactions (every payment and refund as one ledger) and the Overview follow (R-123).
+
+**Tests.** pgTAP `57_counter_refunds` (46). Vitest `finance.test.ts`. e2e `admin-finance` (+3: the page, a counter refund with its refusals and the code, the list and its card); the spec gives its own $12.00 sale back whole, so the day's cash nets to nothing.
+
+## ADR-115 — Purchase orders: small, optional, and answered by deliveries
+
+**Status: Accepted (owner, 2026-12-24: "we dont even do purchase order in our store, but i think it will be good to build it. probably for future use"; the small version was proposed and "Yes, build it").** Builds on suppliers (ADR-110) and deliveries (ADR-112).
+
+**Context.** The business orders by phone and message, and keeps no record of what it asked for. A full procurement module (requests, approvals, budgets) would be work nobody needs. What helps is knowing what is still to come, and noticing when something is missing or costs more than expected.
+
+**Decision.**
+1. **Optional.** Receive items works without an order, exactly as before. Nothing asks for one.
+2. **An order is one supplier's, for one outlet** (Kitchen or Store): items, quantities, the cost expected, the day it is wanted, a note to the supplier. Items are tracked ones, or anything else by its name, as in a delivery. What the supplier brought before is listed to begin with, at its last cost; what is left empty is not ordered. Numbers run PO-0001 and up; a discarded draft leaves a gap.
+3. **Nothing is sent from here.** The order is printed (or saved as a PDF by the browser), or copied as text for WhatsApp or an email; the text has no costs. The person then presses **Mark as ordered**.
+4. **The status is worked out, not kept:** Draft, Ordered, Partly received, Received, Closed (the rest is not coming), Cancelled. What came is counted from the deliveries that answer the order (`stock_deliveries.purchase_order_id`), so taking a delivery back opens the order again by itself.
+5. **Receiving against it.** In Receive items, a supplier's only open order is chosen at once and fills the list with what is still to come; with several, the person chooses. Each line says how many were ordered; an ordered line left empty did not come. More, less or something else may arrive: it is recorded as it came. The receiver sees no costs.
+6. **Prices side by side.** Where the invoice's costs are entered, the cost ordered at is shown and stands out when the invoice says something else; the order shows the invoice's cost too.
+7. **Changing it.** A draft and an order nothing has come for can be changed (each save names the version it read, so two people never overwrite each other); after that it is fixed. An ordered one is cancelled with a reason, a part-received one is closed and can be opened again. Drafts are not in the audit log; everything after is.
+8. **New permission `inventory.order`** (outlet, with the authenticator code; division managers and the admin) writes orders and sees their costs, as does `inventory.pay`. `inventory.view` sees orders without costs or drafts; `inventory.receive` receives against them.
+
+**Not included.** Requests and approvals, budgets, ordering by itself at a low level, sending from the app, agreed price lists, a supplier's own item codes, and one delivery for several orders (R-124).
+
+**Consequences.** Migration 0126 goes live before this version of the app. `api.receive_delivery` takes an optional `order_id`; the version before still works.
+
+**Tests.** pgTAP `58_purchase_orders` (70). Vitest `purchase-orders.test.ts`. e2e `admin-purchasing` (5): drafted, printed, copied, ordered, received in two parts, another price on the invoice, cancelled.
+
+## ADR-116 — Transactions: every payment and refund as one ledger, by the moment the money moved
+
+**Status: Accepted (owner, 2026-12-24: "continue with transactions"; Finance is "Admin only", ADR-113).** Finance → Transactions is built. Refines F3's acceptance ("the list adds up to Reports for the same days"), which cannot hold for payments as written.
+
+**Context.** Reports answers "what did we sell": sales by the day a part was completed, and how those sales were paid. Payouts answers "did the takings reach the bank". Neither lists the money itself: which payment came in when, by which way, taken by whom, and which went back. The owner's accountant wants that list as a file.
+
+**Decision.**
+1. **One ledger** (`/transactions`, the admin's only, `finance.manage`): every payment that went through (never the pay-at-pickup placeholder, nothing pending or failed) and every refund that went back, at the moment it happened, newest first. A refund is negative and is on the way it went back (ADR-114). Nothing is stored: the ledger is read from payments and refunds (`api.finance_transactions`).
+2. **Days**, chosen as in Reports (Today, Yesterday, Last 7 days, Last 30 days, This month, Last month, Custom), at most a year; today when none are chosen. The preset is turned into days in the browser from the location's today, and the address keeps both, so a link shows the same days tomorrow.
+3. **Filters:** way of paying, division (an order with a part of the division; an order of two parts shows under both and says so), and the person who took the payment or gave the refund back (a Stripe refund: who asked for it; an online payment: nobody, shown "Online"). The cards (Taken, Given back, Net) keep every filter but the type, and Taken and Given back filter by type. *(ADR-117: the cards and totals are gone, a select filters by type, and a search finds an order, reference, person or reason.)*
+4. **Export CSV** gives the whole filtered range (up to the newest 10,000; more asks for fewer days): local date and time, order reference, division, type, way, by, amount as a signed number of dollars, reason and reference. The formula guard leaves numbers alone, so a refund's minus stays a number.
+5. **What it adds up to.** Refunds in the range are Reports' refunds for the same days (both count a refund on the day it settled). The counter's payments and refunds are Payouts' takings for the same days (`private.daily_takings`). Payments do not equal Reports' payments: Reports counts a payment on the day its sale was completed, so an order paid one day and collected another falls on different days. Both are checked in pgTAP.
+
+**Consequences.** Migration 0123 (the function and `payments_succeeded_idx`). The Overview (F4) reads the same figures.
+
+**Tests.** pgTAP `59_finance_transactions` (31), on two days of 2020 at the shop's location so its real divisions and Reports can be compared. Vitest `finance.test.ts` (+3). e2e `admin-finance` (+3: today's ledger and its cards against SQL, a type card and a range in the address, the CSV).
+
+## ADR-117 — Finance Overview: the cards in one place, and a search in Transactions
+
+**Status: Accepted (owner, 2026-12-24: "continue with overview"; "some of the pages under finance does not need cards, since overview may have important cards"; "there is no search on transactions?").** Finance → Overview is built. Amends ADR-113, ADR-114 (1) and ADR-116 (3): Payouts, Refunds and Transactions lose their cards; Reports (ADR-078) takes Admin's shared cards.
+
+**Context.** Each Finance page had its own row of cards, so the same figures (today's takings, refunds to see to) sat on three pages and none answered "how is the money today" alone. The Transactions ledger had filters but no way to find one order, a check number or a reason.
+
+**Decision.**
+1. **One Overview** (`/finance`, the first Finance link, the admin's only, `finance.manage`). Four cards, each opening the page that holds the figure: **Net today** (payments less refunds today, with the count of payments; opens Transactions), **Net in Dec** (this month, what went back under it; opens Transactions for the month), **Waiting for the bank** (what the counter took and has not deposited, since its first day; opens Payouts), **Refunds to see to** (refused or unanswered; opens Refunds on Needs attention). Then net takings for the last 14 days (Reports' daily chart), the month by way of paying (net, and what waits for the bank, each a link), and the 5 latest deposits with their differences.
+2. **The Overview reads the pages' own functions** (`api.finance_overview` calls `finance_transactions`, `finance_payouts` and `finance_refunds`), so its figures are the pages' figures by construction. Nothing is stored.
+3. **Cards stay on the Overview only.** Refunds keeps its State and Way selects. Transactions has no totals either (owner request: the list sits under its filters; the Overview has the net) and filters by type with a select. Payouts lost its cards too (owner request): its Way of paying select filters, and the Overview says what waits for the bank. Reports, which "looks old", takes the shared cards as figures (not links), Export CSV moves beside its title, its subtitle goes, and its figures and tabs are 500 like the rest of Admin. The daily chart's hover glides: a band and the tip slide from day to day, the other columns fade back (UI_UX §Reports).
+4. **Transactions has a search**: an order's number ("#5217", "5217") or reference, a payment's or refund's reference (a check number), the person, or a refund's reason, within the chosen days and filters. It is kept in the address (`q`, at most 80 letters) and applies as one types (after 300 ms); Clear empties it; the CSV follows it.
+
+**Consequences.** Migrations 0124 (`api.finance_overview`) and 0125 (`finance_transactions` takes `q`). The Transactions toolbar is one row (owner request): a small search, the days, the type, way, division and person selects as wide as their words, and Clear; the date range is no longer written out (Custom shows its dates). The e2e spec removes its own sale and refund after the run, so today's real figures are left alone (it had left one $12 sale and refund on the day of each run).
+
+**Tests.** pgTAP `60_finance_overview` (14: each figure against the function of the page it opens) and `59_finance_transactions` (+5, the search). Vitest `finance.test.ts` (+1). e2e `admin-finance` (15: Net today against the database's sums, opening Transactions, a way of paying opening the month's transactions, the search by order number and Clear; Refunds and Transactions have no cards).
+
+## ADR-118 — The admin chooses the color of Admin
+
+**Status: Accepted (owner, 2026-12-24: "inside settings, can we allow admin to choose them color? right now, it is just red. maybe we can add some colors. place it in a nice row").**
+
+**Context.** Everything strong in Admin (the one main button, the open page, the chosen tile) came from one set of red tokens. The owner wants other colors to choose from.
+
+**Decision.**
+1. **Eight fixed colors**, no free picker: red (the default), orange, green, teal, blue, purple, pink and charcoal. Each is a block of `--a-primary*` tokens in `admin.css`, and each passes the same contrast tests as the red.
+2. **One color for all staff**, kept in `platform_settings.admin_color` and changed by `api.save_admin_color`: `platform.manage` with the authenticator code, written to the audit log.
+3. **Only the Admin frame takes it.** The logo keeps the brand's red (`--a-brand`). The customer sites, the till, the kitchen display and the staff sign-in stay red. Errors and offline marks stay red too: they are a meaning, not the theme.
+4. **Tried before it is kept.** Choosing a circle shows the color on the whole page; Save changes keeps it.
+
+**Consequences.** Migration 0127 goes live before this version of the app. The frame carries `data-admin-color`, so whatever is drawn outside it (a portal on `document.body`) would stay red: `SidePanel` draws inside the frame. A new color needs its tokens, its line in `lib/admin/color.ts` and a migration for the list.
+
+**Tests.** pgTAP `61_admin_color` (13). Vitest `contrast.test.ts` (every color). e2e `admin-store` (trying a color, leaving, saving, a side panel, the logo).
+
+## ADR-119 — Transfers: stock the Kitchen takes from the Store, and the other way round
+
+**Status: Accepted (owner, 2026-12-24: asked what Transfers is about, then "Build it").**
+
+**Context.** When the Kitchen cooks with rice from the Store's shelf, nothing is sold, so the Store's count stays too high until somebody counts it or writes it off as waste. Waste then looks bigger than it is, and nobody can see what the Kitchen takes. The ledger has had the reasons `transfer_in` and `transfer_out` since ADR-022.
+
+**Decision.**
+1. **It happens at once.** Both divisions are at one location, so there is no request, no approval and nothing "on the way". The stock moves when the transfer is saved.
+2. **Out where it is counted, in only if it is counted there.** The item leaves the stock of the outlet it comes from. The other outlet's count goes up when it tracks the item; when it does not, the transfer says "Used by the Kitchen". The Kitchen tracks nothing today, so most transfers are of that kind.
+3. **Never more than there is** of an item that stops selling at zero. Items that keep selling may go below, as with a sale.
+4. **Managers of the outlet it leaves** write and undo it: `inventory.adjust` with the authenticator code. Whoever may see either outlet's stock sees it.
+5. **Undone, not edited.** Undoing writes the opposite movements and keeps the transfer in the list, marked Undone. It needs no reason. It may take the receiving side below zero when some was already sold there.
+6. **The cost is read, not kept:** the last price paid before the transfer. An invoice is often typed in after the goods arrive, and the transfer then has its cost. It is shown to those who order or pay suppliers. A total shows only when every item has a price.
+
+**Alternatives.** Selling to the Kitchen through the till: rejected, it would put a sale and its tax in the books. A waste reason "Used by the Kitchen": rejected, it hides the use among losses and cannot add stock on the other side.
+
+**Not included.** Transfers between locations, which need sending and receiving and are refused by the database (R-128); recipes that take ingredients off by themselves.
+
+**Consequences.** Migration 0128 goes live before this version of the app. `api.stock_activity` has a new kind, `transfer`, and Stock history a new list. `ItemFinder` has `stockOnly`, for a form in which an unknown name means nothing.
+
+**Tests.** pgTAP `62_stock_transfers` (44). Vitest `transfers.test.ts`. e2e `admin-transfers`.
+
+## ADR-120 — A bar of the Reports chart opens into its parts, and the page follows it
+
+**Status: Accepted (owner, 2026-12-24: "when i click a bar that has month, it reveals the date within the month in the chart. and so on."). The points under Decision are the build's choices, for the owner to confirm.**
+
+**Context.** Reports drew one column per day whatever the range: a year was 365 hairs, and one day a single column. To see when a day was busy, or which days made a month, one had to type other dates.
+
+**Decision.**
+1. **Months, days, hours.** More than 62 days are drawn as months, one day as its hours, anything between as days. A click opens a month into its days and a day into its hours. There is no year or week level: a report covers at most 367 days.
+2. **The whole page follows the open period:** figures, Money, tables and Export. One page with two periods on it would need every number labelled. The range row and the chart both name the period, and the file name carries its dates.
+3. **The open period is in the address** (`open=2026-12` or `open=2026-12-15`), always cut to the chosen dates. The browser's Back steps out, the Kitchen/Store filter keeps it, and a new range drops it.
+4. **Last 12 months** joins the ranges of Reports, so that months can be reached without typing dates. Transactions keeps its own list.
+5. **Hours come from the database** (`api.sales_hours_together`, migration 0129) by the report's own rules, on the shop's clock. The first tab is then **By hour**.
+
+**Alternatives.** Only the chart opens, and the figures stay on the range: rejected, the page would show two periods at once. Loading every hour with the report: rejected, up to 8,800 hours for a bar nobody may open. Month totals from the database: not needed, a month is its days added up.
+
+**Consequences.** Migration 0129 goes live before this version of the app. Orders in a month's bar are its days' orders added up, so an order whose Kitchen and Store parts were handed over on two days counts on both there, and once in the Orders figure; By day already worked that way. Within a day the hours always add up. `DailyChart` (Finance's Overview) is now a thin layer over `SalesChart` and does not open.
+
+**Tests.** pgTAP `27_sales_reports` (87, 11 new). Vitest `report-periods.test.ts`. e2e `reports` (10, 3 new).
+
+## ADR-121 — Finance asks for a fresh authenticator code, when the environment says so
+
+**Status: Accepted (owner, 2026-12-24: "before anyone accesses finance module, they have to get otp on their mfa. that could last for maybe 15 minutes … set it on env so that if env don't have that value, there will be no lock").** Amends ADR-050 §7 (no second sign-in inside Admin).
+
+**Context.** Finance (Overview, Transactions, Refunds, Payouts) is the admin's only and already needs two-step sign-in (`finance.manage`, MFA, ADR-113). The admin asked that Finance also need a code entered shortly before, so that a signed-in computer left open does not show the money. The owner wants it switchable without a release.
+
+**Decision.**
+1. **`MAKOLA_FINANCE_CODE_MINUTES`**, server only. Unset, empty, 0 or anything but a whole number: **no lock**, Finance opens as before. A whole number is the window in minutes, at most 720 (the staff session's 12-hour cap).
+2. **The window counts from the session's last authenticator code**, read from the token's `amr` (`method: totp`), the same proof refunds use (`private.recent_totp`). The code typed at sign-in counts, and so does a refund's code: a code is a code.
+3. **The four Finance pages** (`/finance`, `/transactions`, `/refunds`, `/payouts`) read nothing while locked. They show one small card in the canvas (**Enter your code**, "Finance opens for 15 minutes.", the code, a red **Open Finance**). A good code (`unlockFinance`, `challengeAndVerify`) refreshes the page and opens every Finance page for the window.
+4. **Every Finance action** checks the same window first and answers "Finance needs your authenticator code again. Reload the page." The refund actions verify their own code before that check, so they always pass it.
+5. **Reports is not part of it.** It is a managers' page (`reports.view`, ADR-078), outside `finance.manage`.
+
+**Alternatives.** A separate Finance cookie set by the card: rejected, it would be a second credential to protect, and the token's `amr` already says when a code was entered. A database setting checked by `private.require_finance()`: possible later, but the owner asked for the environment, and the database cannot read Vercel's variables. Counting only codes typed on the card: rejected, it would ask again straight after sign-in.
+
+**Consequences.** The window is enforced by the app, not by the database: the database still requires `finance.manage` with two-step sign-in for every row (R-129). Changing the value needs a redeploy on Vercel, or a restart of the dev server, because the environment is read when the server starts. The e2e suite runs without it.
+
+**Tests.** Vitest `finance-lock.test.ts` (3): the variable, the newest `totp` entry, the window. Checked by hand in the browser with a 1-minute window: open after sign-in, locked a minute later, a wrong code refused, a good code opens Transactions, Refunds and the Overview.
+
+## ADR-122 — The checkout and order pages have the marketplace's header
+
+**Status: Accepted (owner, 2026-12-24: "i think the checkout screen has a different top bar and needs to be fixed").** Amends the order frame of ADR-057 and ADR-083 (a slim bar with the brand, the account and the cart).
+
+**Context.** The landing page, the Store and the Kitchen share one header (ADR-104, ADR-105). The checkout, order, pay and tracking pages had their own slim white bar, so going to Checkout changed the top of the page.
+
+**Decision.**
+1. `OrderShell` shows `MarketHeader` (with `away`, so its #links lead to the landing page) in place of its own bar, inside a `LocationMapProvider` for the pickup address. The grey canvas, and the absence of a footer and of a division sidebar, stay.
+2. Signing in from the header's account menu comes back to the page it was opened on (`next`, `/checkout` on the checkout).
+3. Sticky cards on these pages stop under the header at every height it has (`--page-top` from `--header-edge`).
+
+**Alternatives.** Keeping a slim bar to cut distraction at checkout (the usual shop practice): the owner chose one header everywhere.
+
+**Consequences.** The header's search, Browse and links are on the checkout, so a customer can leave it from there; the cart is kept in the cookie, so nothing is lost.
+
+**Tests.** The checkout, joint checkout and accessibility specs run on the new frame.
+
+## ADR-125 — The Admin Dashboard: today at a glance, each figure from the page it opens
+
+**Status: Accepted (owner request, 2026-12-24: "build the dashboard before commiting. take your time and design a timeless dashboard for the project").** Builds the Dashboard that ADR-050 §3 promised. Its access rule is unchanged.
+
+**Context.** Since ADR-050 the Admin home was a placeholder: a "Dashboard · Soon" link in the sidebar and a list of the person's workspaces. The figures a manager looks for first existed on many pages (Reports, Orders, Stock, Devices, Maintenance, Finance), each behind its own permission, and nothing gathered them.
+
+**Decision.**
+1. **One page at `/`, for everyone who opens Admin, scoped as ADR-050 said.** Each part is read through the same database function as the page it opens (`api.sales_report_together` and `api.sales_hours_together`, `api.division_orders`, `api.outlet_settings`, `api.payments_attention`, `api.stock_levels`, `api.list_devices`, `api.maintenance_list`, `api.finance_overview`), with the person's own session. A part the database refuses is left out; the rest still shows. No migration and no new database function. Someone whose access shows none of it gets the list of what they may open.
+2. **From the top, in as few words as possible** (owner, 2026-12-24: "the dashboard looks soo bombarded with text. keep it clean by stripping away unimportant texts"):
+   - the greeting with the first name and the shop's date; on the right, **the shops now**: a chip per division the person sees (`orders.view` or `settings.view`) with a dot (green open, amber paused or till only, grey closed) and the name, plus one word only when the shop is not simply open ("Closed", "Paused", "Till only"). The times ("Open until 9:00 PM", "Opens tomorrow 11:00 AM", "Online orders paused until …") are in the chip's tooltip and read to screen readers. Open and closed follow the database's `open_now`; the times come from the opening hours, a special day first;
+   - **four figures**, each opening its page, with no line under them but a bare "↑ 12%" or "↓ 4%": **Sales today** (`reports.view`: Reports' net sales for today, against the same day last week up to the same time), **Orders today** (`orders.view`: placed today, a mixed order once, cancelled ones left out), **This week** (Monday to today) and **This month** (the 1st to today), both Reports' net sales against the same days last time: the whole days before today's match, then the matching day up to this moment, so a morning is not set against a whole day (on the 31st after a 30-day month, last month whole). The owner kept the first two and asked for two that are not about orders (2026-12-24); In progress and Ready for pickup were dropped, as Coming up and Needs attention already show them. Staff without `reports.view` see Orders today alone;
+   - **Last 14 days** (Reports' chart) beside **Needs attention**;
+   - **Coming up** (five open parts next due: the time, red when late, the number, the name and the status) beside **Best sellers** (the five products sold most in the 14 days, their sizes added together, with how many). No item lists, no division words (the number's -K or -S says it), no money in Best sellers, and no "Reports" or "All orders" links: the cards above open those pages.
+3. **Needs attention lists only what has something in it**, the most pressing first, each row opening the page that deals with it: new orders to accept, orders past their time, payments to look at and a stopped card-payments job (ADR-074), refunds to see to (ADR-114), orders not marked collected (ADR-103), sold out and running low (Stock's words), devices offline (Devices' 90-second rule), service overdue, due soon and in repair (Maintenance). Empty, it says **All clear**.
+4. **Finance only when Finance itself would open.** The refunds row needs `admin.platform` and is read only when `financeLock` (ADR-121) says Finance is open; while a code is due it is left out, so the Dashboard never shows Finance figures around the code.
+5. **It stays current without saying so**: a realtime signal on the outlets' topics refreshes it (ADR-038), and it also refreshes every 60 seconds (the Orders page keeps 15). The Orders page's Live mark is read to screen readers only.
+6. **Links land where they say.** The Orders page opens the tab the address names (`?tab=new`, `active`, `ready`, `unknown`). The sidebar's Dashboard loses "Soon", and the brand mark leads to it (`adminHome` returns `/` for anyone with an Admin workspace). The top bar's product search, which showed on the Dashboard only, is gone (owner, 2026-12-24); Products keeps its own.
+7. **Design: calm and fixed.** The Admin canvas with white cards in Finance Overview's measures; only titles bold; one colour per meaning (red: act now, amber: look soon, blue: for information, green: open or good); no red button, because the page only opens other pages. On a narrow screen one column, with Needs attention above the chart. Everyone sees the same layout, less what they may not see.
+
+**Alternatives.**
+- **One database function returning every figure.** Rejected for now: it would be a second definition of each figure that could drift from its page. Reconsider if the page grows slow (R-136).
+- **Widgets each person arranges.** Rejected: a dashboard people learn by heart works because it does not move.
+- **Today by the hour.** Reports already shows it when today's bar is opened (ADR-120); two weeks shows the trend.
+
+**Consequences.**
+- About a dozen reads per visit, repeated each minute while it is open (R-136).
+- The order figures come from `api.division_orders` with the Orders page's 200-row cap, so on a very busy day they undercount exactly as that page does (R-135).
+- `admin-nav.test.ts` now expects the brand mark to open the Dashboard.
+
+**Tests.** Vitest `dashboard.test.ts` (19: the shop's clock, greeting, last week so far, the change, the week from Monday, this week and this month against the same days last time (a Monday, the 1st, the 31st after February), the shops' words with special days, the order counts, due times, Coming up, best sellers, stock words, Needs attention's order); `admin-nav.test.ts` updated (14). e2e `admin-dashboard` (5, passed 2026-12-24): its own admin `e2e-dashboard` enrols two-step sign-in, so no seeded authenticator is touched; no search in the top bar; Sales today, This week and This month each equal Reports' net sales for the same days and open it; Kitchen staff see only the Kitchen and no money; nothing is wider than the window at 1440 and 390px. axe: no violations for the admin at 1440 and 390px, nor for Kitchen staff. `auth.spec.ts` is updated for the new page but was not run, because it resets `kmanager`'s authenticator.

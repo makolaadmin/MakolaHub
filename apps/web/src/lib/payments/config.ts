@@ -25,6 +25,9 @@ export interface StripeEnv {
   readonly MAKOLA_PAYMENTS_LIVE?: string | undefined;
 }
 
+/** Nothing is set yet: no mistake, only not done. */
+export const NO_KEYS = "Stripe keys are not set";
+
 const SECRET = /^(sk|rk)_(test|live)_[A-Za-z0-9]{10,}$/;
 const PUBLISHABLE = /^pk_(test|live)_[A-Za-z0-9]{10,}$/;
 const WEBHOOK = /^whsec_[A-Za-z0-9+/=]{10,}$/;
@@ -33,7 +36,7 @@ export function readStripeConfig(env: StripeEnv): StripeConfig {
   const secretKey = env.STRIPE_SECRET_KEY?.trim() ?? "";
   const publishableKey = env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() ?? "";
   const webhookSecret = env.STRIPE_WEBHOOK_SECRET?.trim() ?? "";
-  if (!secretKey && !publishableKey) return { configured: false, problem: "Stripe keys are not set" };
+  if (!secretKey && !publishableKey) return { configured: false, problem: NO_KEYS };
 
   const secret = SECRET.exec(secretKey);
   const publishable = PUBLISHABLE.exec(publishableKey);

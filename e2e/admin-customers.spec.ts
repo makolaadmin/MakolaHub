@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
+import { checkoutFromCart, expectInCart } from "./cart-helpers";
 
 /**
  * Admin → Customers (M3.2, ADR-072). The Kitchen manager (`kmanager`, two-step
@@ -61,8 +62,12 @@ test.afterAll(async () => {
 
 test("the manager finds a customer by email and opens them", async () => {
   await expect(manager.getByRole("heading", { name: "Customers", level: 1 })).toBeVisible();
-  await manager.getByLabel("Search customers").fill(EMAIL);
-  await expect(manager).toHaveURL(/\?q=e2e-cust-/);
+  // Retried and cleared first: text typed before hydration stays in the field and never searches.
+  await expect(async () => {
+    await manager.getByLabel("Search customers").fill("");
+    await manager.getByLabel("Search customers").fill(EMAIL);
+    await expect(manager).toHaveURL(/\?q=e2e-cust-/, { timeout: 2_000 });
+  }).toPass();
   const table = manager.getByRole("table", { name: "Customers" });
   await expect(table.getByRole("row")).toHaveCount(2);
   await expect(table).toContainText(`(832) 557-${DIGITS}`);
@@ -70,7 +75,7 @@ test("the manager finds a customer by email and opens them", async () => {
   await table.getByRole("link", { name: NAME }).click();
   await expect(manager).toHaveURL(`${origin("admin")}/customers/${customerId}`);
   await expect(manager.getByRole("heading", { name: NAME, level: 1 })).toBeVisible();
-  await expect(manager.getByText("No orders here yet.")).toBeVisible();
+  await expect(manager.getByText("No orders yet.")).toBeVisible();
 });
 
 test("the Type filter keeps the search and shows only that type", async () => {
@@ -80,11 +85,39 @@ test("the Type filter keeps the search and shows only that type", async () => {
   await manager.getByLabel("Type").selectOption("account");
   await expect(manager).toHaveURL(/type=account/);
   await expect(manager).toHaveURL(/q=e2e-cust-/);
-  await expect(manager.getByRole("heading", { name: "No customers match" })).toBeVisible();
+  await expect(manager.getByText("No customers match")).toBeVisible();
   await manager.getByLabel("Type").selectOption("guest");
   await expect(manager).toHaveURL(/type=guest/);
   await expect(table.getByRole("row")).toHaveCount(2);
   await expect(table).toContainText(NAME);
+});
+
+test("page numbers walk through a long list and keep the search (ADR-072)", async () => {
+  const name = `Pages ${STAMP}`;
+  await sql(
+    `insert into public.customers (full_name, email, created_via)
+     select $1 || ' ' || n, 'e2e-cust-' || n || '-' || $2 || '@example.test', 'guest_checkout' from generate_series(1, 120) n`,
+    [name, STAMP],
+  );
+  await manager.goto(`${origin("admin")}/customers?q=${encodeURIComponent(name)}`);
+  const list = manager.getByRole("region", { name: "Customer list" });
+  const pages = list.getByRole("navigation", { name: "Pages" });
+  await expect(list.getByText("1–50 of 120")).toBeVisible();
+  await expect(pages.getByRole("link", { name: "Previous page" })).toHaveAttribute("aria-disabled", "true");
+
+  await pages.getByRole("link", { name: "Page 3" }).click();
+  await expect(list.getByText("101–120 of 120")).toBeVisible();
+  await expect(manager).toHaveURL(/q=Pages.*&page=3$/);
+  await expect(list.locator("tbody tr")).toHaveCount(20);
+  await expect(pages.getByRole("link", { name: "Page 3" })).toHaveAttribute("aria-current", "page");
+  await expect(pages.getByRole("link", { name: "Next page" })).toHaveAttribute("aria-disabled", "true");
+
+  await pages.getByRole("link", { name: "Previous page" }).click();
+  await expect(list.getByText("51–100 of 120")).toBeVisible();
+
+  // An old link past the end shows the last page.
+  await manager.goto(`${origin("admin")}/customers?q=${encodeURIComponent(name)}&page=9`);
+  await expect(list.getByText("101–120 of 120")).toBeVisible();
 });
 
 test("a staff note is shared, signed and removable", async () => {
@@ -106,7 +139,7 @@ test("a staff note is shared, signed and removable", async () => {
 
   await notes.getByRole("button", { name: "Remove note" }).click();
   await manager.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
-  await expect(notes.getByText("No notes. Customers never see them.")).toBeVisible();
+  await expect(notes.getByText("No notes yet.")).toBeVisible();
 });
 
 test("blocking stops online checkout with that email; unblocking lets it through", async ({ page }) => {
@@ -127,8 +160,8 @@ test("blocking stops online checkout with that email; unblocking lets it through
     "true",
   );
   await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
-  await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: /^Checkout/ }).click();
+  await expectInCart(page, 1);
+  await checkoutFromCart(page);
   await expect(page).toHaveURL(`${origin(null)}/checkout`);
   await expect(page.getByTestId("cart-button")).toHaveAccessibleName(/\d items?$/);
   await page.getByLabel("First name").fill("Efua");
@@ -161,7 +194,7 @@ test("Kitchen staff see customers read-only", async ({ page }) => {
   await expect(page.getByText("View only")).toBeVisible();
   await page.goto(`${origin("admin")}/customers/${customerId}`);
   await expect(page.getByRole("heading", { name: NAME, level: 1 })).toBeVisible();
-  await expect(page.getByText("View only. A manager blocks customers and writes notes.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Online ordering" })).toContainText("View only.");
   await expect(page.getByRole("button", { name: "Block online orders" })).toHaveCount(0);
   await expect(page.getByLabel("Add a note")).toHaveCount(0);
 });

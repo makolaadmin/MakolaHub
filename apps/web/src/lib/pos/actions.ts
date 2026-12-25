@@ -17,6 +17,7 @@ import { clientIpHash, padResponse } from "@/lib/auth/request";
 import { changedTotal, codeRejectedMessage } from "@/lib/checkout/checkout";
 import { orderPayload, parseWeight, type CheckoutInput, type PosCartLine } from "./cart";
 import { posClient, TILL_COOKIE } from "./session";
+import { DETAILS, settle, TENDER_METHODS, type Tender, type TenderDetails } from "./tender";
 import type { PosCustomer, PosOrder, PosOutlet, PosQuote } from "./types";
 
 /**
@@ -169,6 +170,7 @@ function cleanInput(input: CheckoutInput): CheckoutInput | null {
   for (const [division, at] of Object.entries(input.pickupAt ?? {})) {
     if (!UUID.test(division) || (at !== null && Number.isNaN(Date.parse(at)))) return null;
   }
+  if (input.snapCents !== undefined && !(Number.isInteger(input.snapCents) && input.snapCents >= 0)) return null;
   if (input.couponCode != null && !/^[A-Z0-9]{4,20}$/.test(input.couponCode)) return null;
   // Points need a found customer; a code and points never go together.
   if (input.useReward && (!input.customer?.id || input.couponCode)) return null;
@@ -216,6 +218,7 @@ export async function quoteOrder(
       tax_cents: n(raw.tax_cents),
       fee_cents: n(raw.fee_cents),
       total_cents: n(raw.total_cents),
+      snap_eligible_cents: n(raw.snap_eligible_cents),
     },
   };
 }
@@ -271,10 +274,29 @@ export async function placeOrder(
   return { ok: true, order: order.data as unknown as PosOrder };
 }
 
+/** The tenders as the window sent them, or null when one makes no sense; the database checks again. */
+function cleanTenders(tenders: readonly Tender[]): Tender[] | null {
+  if (!Array.isArray(tenders) || tenders.length > 10) return null;
+  const cleaned = tenders.map((t: Tender) => ({
+    method: t.method,
+    cents: t.cents,
+    details: Object.fromEntries(
+      Object.entries(DETAILS[t.method] ?? {}).flatMap(([name, longest]) => {
+        const value: unknown = t.details?.[name as keyof TenderDetails];
+        const text = typeof value === "string" ? value.trim().slice(0, longest) : "";
+        return text ? [[name, text]] : [];
+      }),
+    ),
+  }));
+  return cleaned.every((t) => TENDER_METHODS.includes(t.method) && Number.isSafeInteger(t.cents) && t.cents > 0)
+    ? cleaned
+    : null;
+}
+
 /**
- * Sells at the counter (ADR-096): the order and its payment are saved together or not at all, so
- * nothing leaves unpaid when a connection drops. The same key returns the same sale and never
- * records a second payment.
+ * Sells at the counter (ADR-096, ADR-109): the order and all its payments are saved together or not
+ * at all, so nothing leaves unpaid when a connection drops. The same key returns the same sale and
+ * never takes a second payment.
  */
 export async function sellOrder(
   lines: PosCartLine[],
@@ -282,24 +304,23 @@ export async function sellOrder(
   input: CheckoutInput,
   expectedTotalCents: number,
   idempotencyKey: string,
-  method: "cash" | "card_present",
-  receivedCents: number | null,
+  tenders: Tender[],
 ): Promise<PlaceResult> {
   const cart = cleanLines(lines);
   const checkout = cleanInput(input);
+  const paid = cleanTenders(tenders);
   if (
     !cart ||
     !checkout ||
     checkout.orderType !== "pos" ||
     !UUID.test(idempotencyKey) ||
     !Number.isInteger(expectedTotalCents) ||
-    (method !== "cash" && method !== "card_present")
+    !paid
   ) {
     return { ok: false, message: "The sale is not valid." };
   }
-  if (method === "cash" && (!Number.isInteger(receivedCents) || (receivedCents ?? 0) < expectedTotalCents)) {
-    return { ok: false, message: "The cash received must cover the total." };
-  }
+  const payments = settle(expectedTotalCents, paid);
+  if (!payments) return { ok: false, message: "The payments do not add up to the total." };
   const { data, error } = await (
     await posClient()
   ).rpc("sell_at_counter", {
@@ -308,8 +329,7 @@ export async function sellOrder(
       expected_total_cents: expectedTotalCents,
       idempotency_key: idempotencyKey,
     } as never,
-    p_method: method,
-    ...(method === "cash" ? { p_received_cents: receivedCents! } : {}),
+    p_tenders: payments as never,
   });
   if (error) return refusedOrder(error.message);
   return { ok: true, order: data as unknown as PosOrder };
@@ -319,31 +339,15 @@ export async function sellOrder(
 
 export type OrderResult = { readonly ok: true; readonly order: PosOrder } | PosFailure;
 
-/** Records the whole outstanding amount as paid at the counter (FR-P-09). */
-export async function recordPayment(
-  orderId: string,
-  method: "cash" | "card_present",
-  amountCents: number,
-  receivedCents: number | null,
-): Promise<OrderResult & { readonly changeCents?: number }> {
-  if (!UUID.test(orderId) || (method !== "cash" && method !== "card_present") || !Number.isInteger(amountCents)) {
-    return { ok: false, message: "The payment is not valid." };
-  }
-  if (method === "cash" && (!Number.isInteger(receivedCents) || (receivedCents ?? 0) < amountCents)) {
-    return { ok: false, message: "The cash received must cover the total." };
-  }
+/** Takes everything still owed on an earlier order (FR-P-09), with one or more tenders (ADR-109). */
+export async function recordPayment(orderId: string, amountCents: number, tenders: Tender[]): Promise<OrderResult> {
+  const paid = cleanTenders(tenders);
+  const payments = paid && Number.isInteger(amountCents) ? settle(amountCents, paid) : null;
+  if (!UUID.test(orderId) || !payments?.length) return { ok: false, message: "The payment is not valid." };
   const client = await posClient();
-  const { data, error } = await client.rpc("record_counter_payment", {
-    p_order_id: orderId,
-    p_method: method,
-    p_amount_cents: amountCents,
-    ...(method === "cash" ? { p_received_cents: receivedCents! } : {}),
-  });
+  const { error } = await client.rpc("record_counter_tenders", { p_order_id: orderId, p_tenders: payments as never });
   if (error) return failure(error.message);
-  const change = Number((data as Record<string, unknown>).change_cents ?? 0);
-  const order = await client.rpc("pos_order", { p_order_id: orderId });
-  if (order.error) return failure(order.error.message);
-  return { ok: true, order: order.data as unknown as PosOrder, ...(method === "cash" ? { changeCents: change } : {}) };
+  return getOrder(orderId);
 }
 
 export async function getOrder(orderId: string): Promise<OrderResult> {

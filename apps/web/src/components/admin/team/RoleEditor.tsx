@@ -7,6 +7,7 @@ import { Check, Minus } from "lucide-react";
 import { Button, ConfirmDialog, Field, Input, Panel, Textarea } from "@makola/ui";
 import { permissionGroups, toggled, withNeeded, type PermissionInfo, type RoleInfo } from "@/lib/admin/permissions";
 import { deleteRole, saveRole } from "@/lib/admin/staff-actions";
+import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import styles from "./team.module.css";
 
@@ -26,7 +27,7 @@ export function RoleEditor({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const { flash, region } = useAdminFlash();
   const [name, setName] = useState(role?.name ?? "");
   const [description, setDescription] = useState(role?.description ?? "");
   const [deleting, setDeleting] = useState(false);
@@ -59,7 +60,7 @@ export function RoleEditor({
   const save = () =>
     startTransition(async () => {
       const result = await saveRole({ id: role?.id ?? null, name, description, permissions: [...picked] });
-      setError(result.ok ? null : (result.error ?? null));
+      if (!result.ok) flash(result.error ?? "That did not work. Try again.", "bad");
       if (!result.ok) return;
       if (role) router.refresh();
       else router.push(`/roles/${result.roleId}`);
@@ -67,11 +68,7 @@ export function RoleEditor({
 
   return (
     <div className={styles.detail}>
-      {error ? (
-        <p className={`${adminStyles.flash} ${adminStyles.flashError}`} role="alert">
-          {error}
-        </p>
-      ) : null}
+      {region}
 
       <div className={styles.groups}>
         {permissionGroups(offered).map((group) => {
@@ -159,11 +156,9 @@ export function RoleEditor({
           ) : (
             <div className={styles.stack}>
               {role?.description ? <p className={styles.empty}>{role.description}</p> : null}
-              <p className={styles.hint}>
-                {mine && !role?.is_system
-                  ? "You have this role. Another admin changes it."
-                  : "Ready-made. Copy it to make your own version."}
-              </p>
+              {mine && !role?.is_system ? (
+                <p className={styles.hint}>You have this role. Another admin changes it.</p>
+              ) : null}
               <div>
                 <Button size="sm" onClick={() => router.push(`/roles/new?from=${role!.key}`)}>
                   Copy role
@@ -205,7 +200,7 @@ export function RoleEditor({
           startTransition(async () => {
             const result = await deleteRole(role!.id);
             setDeleting(false);
-            setError(result.ok ? null : (result.error ?? null));
+            if (!result.ok) flash(result.error ?? "That did not work. Try again.", "bad");
             if (result.ok) router.push("/roles");
           })
         }

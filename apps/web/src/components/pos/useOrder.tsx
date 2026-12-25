@@ -23,17 +23,15 @@ import {
 } from "@/lib/pos/actions";
 import { normalizeCode } from "@/lib/checkout/codes";
 import { formatCents } from "@/lib/catalogue/paths";
+import { settle as settleTenders, type Tender } from "@/lib/pos/tender";
 import type { PosAddon, PosOrder, PosQuote, PosRegisterInfo } from "@/lib/pos/types";
 import { savingLabel } from "./catalogue";
 import { ApprovalDialog } from "./PosApproval";
 import type { DetailField } from "./PosOrderDetails";
 import styles from "./register.module.css";
 
-/** How the customer pays now. Cash without an amount is the exact total. */
-export interface Payment {
-  readonly method: "cash" | "card_present";
-  readonly receivedCents: number | null;
-}
+/** How the customer pays now: everything taken in the tender window (ADR-109). */
+export type Payment = readonly Tender[];
 
 export interface OrderInput {
   readonly info: PosRegisterInfo;
@@ -48,6 +46,10 @@ export interface OrderInput {
   readonly addon: PosAddon | null;
   /** The sale's idempotency key: kept until the order is confirmed, on either side of the till. */
   readonly requestKey: string;
+  /** What EBT SNAP pays in the tender window: it takes tax off the total. */
+  readonly snapCents?: number;
+  /** The sale may be paid now: `begin` found nothing against it. */
+  readonly onReady?: () => void;
   readonly onNewKey: () => void;
   /** While the order is on its way, the cart must not change. */
   readonly onSending: (sending: boolean) => void;
@@ -72,6 +74,8 @@ export function useOrder({
   locked,
   addon,
   requestKey: key,
+  snapCents = 0,
+  onReady,
   onNewKey,
   onSending,
   onPlaced,
@@ -86,7 +90,9 @@ export function useOrder({
   const [placeError, setPlaceError] = useState<string | null>(null);
   const [changedTo, setChangedTo] = useState<number | null>(null);
   // The payment a question was asked about, and one more count when the total must be asked again.
-  const [asked, setAsked] = useState<Payment | null>(null);
+  const [asked, setAsked] = useState<Payment | "begin" | null>(null);
+  // The cashier said the kitchen agreed to this late sale, before any money was taken.
+  const [agreed, setAgreed] = useState(false);
   const [round, setRound] = useState(0);
   // A manager's cutoff approval belongs to one idempotency key: a new key drops it (ADR-062).
   const [approval, setApproval] = useState<Approval | null>(null);
@@ -111,7 +117,7 @@ export function useOrder({
   const atCounterOnly = groups.filter((g) => !g.method);
   if (atCounterOnly.length) {
     const names = atCounterOnly.map((g) => g.outlet?.division_name).join(" and ");
-    problems.push(`${names} does not take phone orders. Switch to Walk-in, or remove its items.`);
+    problems.push(`${names} does not take call-in orders. Switch to Walk-in, or remove its items.`);
   }
   const phone = details.phone.trim();
   if (!addon && phone && !toE164(phone)) {
@@ -123,7 +129,7 @@ export function useOrder({
   }
   if (!addon && orderType === "phone") {
     const noName = !details.name.trim();
-    if (noName || !phone) problems.push("A phone order needs the customer's name and phone number.");
+    if (noName || !phone) problems.push("A call-in order needs the customer's name and phone number.");
     if (noName) wrong.push("name");
     if (!phone) wrong.push("phone");
   }
@@ -168,6 +174,7 @@ export function useOrder({
     cutoffApprovals: late.length > 0 && !overridesAlone ? approved : null,
     couponCode: code,
     useReward: rewardOn,
+    snapCents,
     relatedOrderId: addon?.orderId ?? null,
   };
   // The customer changes the total only through a code or points; the note never does.
@@ -261,13 +268,12 @@ export function useOrder({
         expected = settle(quoteKey, await quoteOrder([...lines], [...outlets], quoteInput))?.total_cents ?? null;
         if (expected === null) return;
       }
-      const received = payment?.method === "cash" ? (payment.receivedCents ?? expected) : null;
-      if (received !== null && received < expected) {
+      if (payment && !settleTenders(expected, payment)) {
         setPlaceError(`The total is now ${formatCents(expected)}.`);
         return;
       }
       const result = payment
-        ? await sellOrder([...lines], [...outlets], input, expected, key, payment.method, received)
+        ? await sellOrder([...lines], [...outlets], input, expected, key, [...payment])
         : await placeOrder([...lines], [...outlets], input, expected, key);
       if (result.ok) {
         onPlaced(result.order, payment);
@@ -312,12 +318,24 @@ export function useOrder({
   const submit = (payment: Payment | null = null) => {
     if (problems.length) {
       setTried(true);
-    } else if (late.length && !approved) {
+    } else if (late.length && !approved && !(agreed && overridesAlone)) {
       setApprovalError(null);
       setAsked(payment);
       setAsking(overridesAlone ? "confirm" : "approve");
     } else {
       void send(null, payment);
+    }
+  };
+
+  /** Before the tender window opens: what is missing or late is settled before money is taken. */
+  const begin = () => {
+    if (problems.length) {
+      setTried(true);
+    } else if (late.length && !approved && !agreed) {
+      setAsked("begin");
+      setAsking("confirm");
+    } else {
+      onReady?.();
     }
   };
 
@@ -469,7 +487,12 @@ export function useOrder({
         onCancel={() => setAsking(null)}
         onConfirm={() => {
           setAsking(null);
-          void send(null, asked);
+          if (asked === "begin") {
+            setAgreed(true);
+            onReady?.();
+          } else {
+            void send(null, asked);
+          }
         }}
       />
 
@@ -509,6 +532,7 @@ export function useOrder({
     lateText,
     placing,
     submit,
+    begin,
     openExtras: () => setExtras(true),
     /** A code or points are used; or the customer has points they could use. */
     extraUsed: code !== null || rewardOn,

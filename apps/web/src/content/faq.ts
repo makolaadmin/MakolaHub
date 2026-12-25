@@ -1,8 +1,9 @@
+import { shopHours, type Shop } from "../lib/shop/shop";
 import type { ReaderSection } from "./reader";
 
 /**
  * The questions at /faq on the main site. Answers say what the platform does today, in
- * step with the terms (content/legal.ts) and the opening hours (app/landing/content.ts).
+ * step with the terms (content/legal.ts). The phone, address and hours come from Admin (ADR-107).
  * What depends on a switch is worded with "if" or points to the checkout, so it stays
  * true when the switch changes. At most four short questions a topic: a topic fits on
  * one screen without scrolling.
@@ -14,7 +15,12 @@ const topic = (id: string, title: string, questions: NonNullable<ReaderSection["
   questions,
 });
 
-export const FAQ: readonly ReaderSection[] = [
+const hoursLine = (shop: Shop) =>
+  shopHours(shop, undefined, " to ")
+    .map((g) => `${g.name ? `${g.name}: ` : ""}${g.rows.map((r) => `${r.days}, ${r.hours}.`).join(" ")}`)
+    .join(" ");
+
+export const faq = (shop: Shop): readonly ReaderSection[] => [
   topic("ordering-and-pickup", "Ordering and pickup", [
     {
       q: "How do I order online?",
@@ -40,7 +46,7 @@ export const FAQ: readonly ReaderSection[] = [
     },
     {
       q: "Can I cancel my order?",
-      a: "For a short time after you order, you may be able to cancel it on your order's page. If you no longer see that option, call us right away at (713) 995-4343.",
+      a: `For a short time after you order, you may be able to cancel it on your order's page. If you no longer see that option, call us right away${shop.phone ? ` at ${shop.phone.display}` : ""}.`,
     },
     {
       q: "Something is wrong with my order. What do I do?",
@@ -66,7 +72,7 @@ export const FAQ: readonly ReaderSection[] = [
     },
     {
       q: "How do I close my account?",
-      a: "Ask us at the market or call (713) 995-4343. We may need to check who you are, and to keep some records of past orders.",
+      a: `Ask us at the market${shop.phone ? ` or call ${shop.phone.display}` : ""}. We may need to check who you are, and to keep some records of past orders.`,
     },
   ]),
   topic("food-and-visits", "Food and visits", [
@@ -80,11 +86,11 @@ export const FAQ: readonly ReaderSection[] = [
     },
     {
       q: "When are you open?",
-      a: "Monday to Saturday, 9:00 AM to 9:00 PM. Sunday, 11:00 AM to 9:00 PM.",
+      a: hoursLine(shop),
     },
     {
       q: "Where are you, and how can I reach you?",
-      a: "9051 West Bellfort Ave, Houston, TX 77031. Call (713) 995-4343 during opening hours.",
+      a: `${shop.addressLines.join(", ")}.${shop.phone ? ` Call ${shop.phone.display} during opening hours.` : ""}`,
     },
   ]),
 ];

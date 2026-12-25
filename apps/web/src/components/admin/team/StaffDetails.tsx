@@ -13,9 +13,13 @@ import {
   type StaffDetail,
 } from "@/lib/admin/staff";
 import { saveStaffDetails } from "@/lib/admin/staff-actions";
+import { localToday } from "@/lib/admin/dates";
+import { DateField } from "../DateField";
 import { PanelSection, SidePanel } from "../SidePanel";
 import adminStyles from "../admin.module.css";
 import styles from "./team.module.css";
+
+const THIS_YEAR = new Date().getFullYear();
 
 /** A date without a time is the same day everywhere. */
 const day = (iso: string | null) =>
@@ -74,10 +78,10 @@ export function StaffDetails({ member }: { member: StaffDetail }) {
           ]}
         />
       </Panel>
-      {p ? (
-        <Panel className={adminStyles.card} title="Personal (admin only)" headingLevel={2}>
+      {p && Object.values(p).some(Boolean) ? (
+        <Panel className={adminStyles.card} title="Personal" headingLevel={2}>
           <Facts
-            empty="None yet."
+            empty=""
             rows={[
               [
                 "Emergency contact",
@@ -146,20 +150,22 @@ function EditDetails({ member, onClose }: { member: StaffDetail; onClose: () => 
     });
   };
 
+  const put = (key: DetailKey, value: string) => {
+    setValues({ ...values, [key]: value });
+    setError(null);
+  };
   const bind = (key: DetailKey) => ({
     value: values[key],
     maxLength: DETAIL_LIMITS[key],
     autoComplete: "off",
-    onChange: (event: { target: { value: string } }) => {
-      setValues({ ...values, [key]: event.target.value });
-      setError(null);
-    },
+    onChange: (event: { target: { value: string } }) => put(key, event.target.value),
   });
   const shown = (key: DetailKey) => (tried ? problem(key) : null);
 
   return (
     <SidePanel
       title="Edit details"
+      className={styles.quiet}
       onClose={onClose}
       dismissOnBackdrop={!dirty}
       footer={
@@ -211,11 +217,15 @@ function EditDetails({ member, onClose }: { member: StaffDetail; onClose: () => 
             </Select>
           </Field>
           <Field label="Start date">
-            <Input type="date" value={values.start_date} onChange={bind("start_date").onChange} />
+            <DateField
+              value={values.start_date}
+              years={{ from: THIS_YEAR - 40, to: THIS_YEAR + 1 }}
+              onChange={(value) => put("start_date", value)}
+            />
           </Field>
         </div>
       </PanelSection>
-      <PanelSection title="Emergency contact (admin only)">
+      <PanelSection title="Emergency contact">
         <div className={styles.pair}>
           <div data-full="">
             <Field label="Contact name">
@@ -230,10 +240,15 @@ function EditDetails({ member, onClose }: { member: StaffDetail; onClose: () => 
           </Field>
         </div>
       </PanelSection>
-      <PanelSection title="Personal (admin only)">
+      <PanelSection title="Personal">
         <div className={styles.pair}>
           <Field label="Date of birth">
-            <Input type="date" value={values.date_of_birth} onChange={bind("date_of_birth").onChange} />
+            <DateField
+              value={values.date_of_birth}
+              max={localToday()}
+              years={{ from: THIS_YEAR - 90, to: THIS_YEAR }}
+              onChange={(value) => put("date_of_birth", value)}
+            />
           </Field>
           <div data-full="">
             <Field label="Home address">

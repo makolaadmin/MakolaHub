@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { IS_LOCAL, origin } from "./env";
 import { signInStaff } from "./auth-helpers";
+import { expectInCart } from "./cart-helpers";
 
 /**
  * Security headers and the enforced Content-Security-Policy (M3.8, ADR-077,
@@ -84,7 +85,7 @@ test("customer pages load with no CSP violation", async ({ page }) => {
   await visit(page, `${origin("kitchen")}/`, () => expect(page.getByRole("region", { name: "Dishes" })).toBeVisible());
   // Hydrated: a tap adds to the cart (an inline script blocked by the CSP would leave it dead).
   await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
-  await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
+  await expectInCart(page, 1);
   await visit(page, `${origin(null)}/checkout`, () =>
     expect(page.getByRole("heading", { name: "Checkout", level: 1 })).toBeVisible(),
   );
@@ -134,8 +135,14 @@ test("the privacy notice and terms are linked from the landing footer and sign-u
   await expect(page).toHaveURL(`${origin(null)}/terms`);
 
   await page.goto(`${origin("kitchen")}/sign-up`);
-  await expect(page.getByRole("link", { name: "terms" })).toHaveAttribute("href", `${origin(null)}/terms`);
-  await expect(page.getByRole("link", { name: "privacy notice" })).toHaveAttribute("href", `${origin(null)}/privacy`);
+  await expect(page.getByRole("main").getByRole("link", { name: "terms" })).toHaveAttribute(
+    "href",
+    `${origin(null)}/terms`,
+  );
+  await expect(page.getByRole("main").getByRole("link", { name: "privacy notice" })).toHaveAttribute(
+    "href",
+    `${origin(null)}/privacy`,
+  );
 });
 
 /** A value from the server's environment, as Next loads it: .env.local wins over .env. */
@@ -171,9 +178,13 @@ test("Supabase Auth refuses a password sign-in, sign-up or reset that does not c
   }
 });
 
-test("Google's map may be framed on the main site only", async ({ request }) => {
+test("Google's map may be framed on the customer sites only", async ({ request }) => {
   const csp = async (url: string) => (await request.get(url)).headers()["content-security-policy"];
-  expect(await csp(`${origin(null)}/`)).toMatch(/frame-src [^;]*https:\/\/www\.google\.com/);
-  expect(await csp(`${origin("kitchen")}/`)).not.toContain("www.google.com");
+  for (const site of [origin(null), origin("kitchen"), origin("store")]) {
+    expect(await csp(`${site}/`)).toMatch(/frame-src [^;]*https:\/\/www\.google\.com/);
+    // The frame only: no Google script on our pages.
+    expect(/script-src [^;]*/.exec((await csp(`${site}/`))!)![0]).not.toContain("google");
+  }
   expect(await csp(`${origin("admin")}/sign-in`)).not.toContain("www.google.com");
+  expect(await csp(`${origin("pos")}/sign-in`)).not.toContain("www.google.com");
 });

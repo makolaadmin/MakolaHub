@@ -44,11 +44,14 @@ select is(
   (select array_agg(c.relname::text order by c.relname)
    from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind in ('r', 'v', 'm') and not has_any_column_privilege('authenticated', c.oid, 'SELECT')),
-  array['allocation_reservations', 'customer_notes', 'devices', 'kds_hidden_groups', 'kds_item_picks',
-        'kds_screens', 'kitchen_alert_recipients', 'notification_outbox', 'offer_targets', 'offers', 'order_item_removals',
-        'order_savings',
-        'payment_disputes', 'payment_events', 'promo_banners', 'promo_codes', 'refunds', 'review_flags',
-        'reward_ledger', 'reward_programs', 'sites', 'stock_allocations'],
+  array['allocation_reservations', 'asset_categories', 'asset_check_codes', 'asset_check_lines', 'asset_check_scans',
+        'asset_checks', 'asset_files', 'asset_moves', 'assets', 'bank_deposits', 'customer_notes', 'devices', 'kds_hidden_groups',
+        'kds_item_picks', 'kds_screens', 'kitchen_alert_recipients', 'location_pay_codes', 'maintenance_plans', 'maintenance_records',
+        'notification_outbox', 'offer_targets', 'offers', 'order_item_removals', 'order_savings',
+        'payment_disputes', 'payment_events', 'places', 'promo_banners', 'promo_codes', 'purchase_order_lines', 'purchase_orders', 'refunds', 'review_flags',
+        'reward_ledger', 'reward_programs', 'sites', 'stock_allocations',
+        'stock_deliveries', 'stock_delivery_extras', 'stock_delivery_files', 'stock_delivery_lines', 'stock_delivery_payments', 'stock_transfer_lines',
+        'stock_transfers', 'suppliers'],
   'these are reached only through api functions');
 
 select is(
@@ -347,7 +350,8 @@ select lives_ok(format($$ select api.save_till_registration(%L, false) $$, pg_te
                 'a manager of every division at the location can');
 select is((api.outlet_settings(pg_temp.id('a0c1')) ->> 'require_registered_pos_terminal')::boolean, false, 'it is saved');
 reset role;
-select is((select after from public.audit_logs where entity_id = pg_temp.id('1') and action = 'location.till_registration_saved'),
+select is((select after from public.audit_logs where entity_id = pg_temp.id('1') and action = 'location.till_registration_saved'
+                   and occurred_at >= now()),
           '{"require_registered_pos_terminal": false}'::jsonb, 'and audited');
 
 -- ---------------------------------------------------------------------------

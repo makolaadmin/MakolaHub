@@ -6,6 +6,7 @@ import {
   dateLabel,
   hoursPayload,
   orderingProblem,
+  problemBox,
   rangesLabel,
   rangesProblem,
   weekRows,
@@ -162,5 +163,42 @@ describe("deliveryPayload", () => {
       problem: "Set where deliveries start before adding distances.",
     });
     expect(deliveryPayload({ ...form, freeFrom: "" })).toHaveProperty("payload.free_from_cents", null);
+  });
+});
+
+describe("problemBox", () => {
+  it("finds the box each problem is about", () => {
+    const ok = {
+      onlineOrderingEnabled: true,
+      posEnabled: true,
+      allowGuestCheckout: true,
+      prepMinutesMin: 20,
+      prepMinutesMax: 30,
+      lastOrderCutoffMinutes: 15,
+      customerCancelWindowMinutes: 5,
+      collectionDeadlineMinutes: 60,
+      requirePaymentBeforeHandover: false,
+      allowedPosMethods: ["pickup"] as const,
+    };
+    const ordering = (change: object) => problemBox(orderingProblem({ ...ok, ...change } as never)!);
+    expect(ordering({ prepMinutesMin: 40 })).toBe("prepMinutesMin");
+    expect(ordering({ lastOrderCutoffMinutes: 300 })).toBe("lastOrderCutoffMinutes");
+    expect(ordering({ customerCancelWindowMinutes: -1 })).toBe("customerCancelWindowMinutes");
+    expect(ordering({ collectionDeadlineMinutes: 5 })).toBe("collectionDeadlineMinutes");
+    expect(ordering({ allowedPosMethods: [] })).toBeNull();
+
+    const form = { point: "29.65, -95.55", tiers: [{ miles: "3", fee: "2" }], minimum: "0", freeFrom: "" };
+    const delivery = (change: object) => {
+      const result = deliveryPayload({ ...form, ...change });
+      return "problem" in result ? problemBox(result.problem) : "no problem";
+    };
+    expect(delivery({})).toBe("no problem");
+    expect(delivery({ point: "here" })).toBe("point");
+    expect(delivery({ point: "" })).toBe("point");
+    expect(delivery({ tiers: [{ miles: "90", fee: "2" }] })).toBe("miles");
+    expect(delivery({ tiers: [{ miles: "3", fee: "x" }] })).toBe("fee");
+    expect(delivery({ minimum: "x" })).toBe("minimum");
+    expect(delivery({ freeFrom: "x" })).toBe("freeFrom");
+    expect(problemBox("Time to pay must be 10–120 minutes.")).toBe("cardMinutes");
   });
 });

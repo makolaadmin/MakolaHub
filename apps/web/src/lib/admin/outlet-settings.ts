@@ -42,9 +42,19 @@ export interface OutletSettings {
   readonly card_payments_enabled: boolean;
   /** Minutes a customer has to pay before the order is cancelled (10–120). */
   readonly card_payment_minutes: number;
+  /** EBT SNAP at the till (ADR-109): the Store's only, off until turned on here. */
+  readonly ebt_snap: {
+    readonly enabled: boolean;
+    /** Groceries it may pay for, and tax-free groceries not marked yet. */
+    readonly marked: number;
+    readonly unmarked_groceries: number;
+    readonly can_mark: boolean;
+  } | null;
   /** New orders skip Pending (0049; moved here from Kitchen displays). */
   readonly auto_accept_online: boolean;
   readonly auto_accept_pos: boolean;
+  /** Kitchen orders move along by themselves (ADR-103): Accepted, Preparing after 5 minutes, Ready 30 minutes before pickup. */
+  readonly auto_progress: boolean;
   /** The location's "only registered tills can sell" (ADR-031, R-46); shared with the Store. */
   readonly location_id: string;
   readonly require_registered_pos_terminal: boolean;
@@ -162,6 +172,23 @@ export function orderingProblem(s: OrderingInput): string | null {
   if (!whole(s.collectionDeadlineMinutes, 15, 1440)) return "A ready order waits 15 to 1440 minutes.";
   if (s.allowedPosMethods.length === 0) return "Choose how the till hands orders over.";
   return null;
+}
+
+/** The box a problem on the Ordering page is about, by its name, so the cursor can go there. */
+export function problemBox(problem: string): string | null {
+  const boxes: readonly (readonly [RegExp, string])[] = [
+    [/prep estimate/, "prepMinutesMin"],
+    [/^Last orders/, "lastOrderCutoffMinutes"],
+    [/^Customers can cancel/, "customerCancelWindowMinutes"],
+    [/^A ready order/, "collectionDeadlineMinutes"],
+    [/map point|deliveries start/, "point"],
+    [/distance/, "miles"],
+    [/^Each fee/, "fee"],
+    [/minimum order/, "minimum"],
+    [/free delivery/, "freeFrom"],
+    [/^Time to pay/, "cardMinutes"],
+  ];
+  return boxes.find(([words]) => words.test(problem))?.[1] ?? null;
 }
 
 export function orderingInput(s: OutletSettings): OrderingInput {

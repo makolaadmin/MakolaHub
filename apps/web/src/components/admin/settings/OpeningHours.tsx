@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, MoreVertical, Plus, X } from "lucide-react";
 import type { DivisionCode } from "@makola/config";
-import { Button, Dialog, Field, IconButton, Input, Menu, Notice, SegmentedControl, Select, Switch } from "@makola/ui";
+import { Button, Dialog, IconButton, Input, Menu, Notice, SegmentedControl, Switch } from "@makola/ui";
 import { useAdminFlash } from "@/components/admin/AdminFlash";
-import { DivisionTabs } from "@/components/admin/DivisionTabs";
+import { TimeField } from "@/components/admin/DateField";
+import { DivisionSelect } from "@/components/admin/DivisionSelect";
 import adminStyles from "@/components/admin/admin.module.css";
 import {
   dateLabel,
@@ -20,27 +21,13 @@ import {
   type SpecialDay,
   type TimeRange,
 } from "@/lib/admin/outlet-settings";
-import {
-  currencyLabel,
-  detailsForm,
-  detailsPayload,
-  zoneLabel,
-  type DetailsForm,
-  type LocationDetails,
-} from "@/lib/admin/location-details";
-import { saveLocationDetails } from "@/lib/admin/location-details-actions";
-import type { TaxRates } from "@/lib/admin/tax";
 import { deleteSpecialDay, saveHours, saveSpecialDay } from "@/lib/admin/outlet-settings-actions";
-import { SalesTax } from "./SalesTax";
 import styles from "./settings.module.css";
 
 /**
- * Admin → Business (M3.1, ADR-066, ADR-075): a division's week and special days
- * (holidays, early closings) on the left; the location's contact, address and time zone
- * in an aside on the right. One Save for both. The hours need settings.edit at the
- * outlet; the details, settings.edit at every outlet of the location (the admin).
- * Sales tax (0060) is the admin's alone: its card is there only when the database
- * answered with the rates, and each rate is saved in its own dialog.
+ * Admin → Opening hours (M3.1, ADR-066): a division's week, with its special days (holidays,
+ * early closings) beside it. Saving needs settings.edit at the outlet. The phone, the
+ * address, the time zone and sales tax are both divisions' and live in Settings (ADR-107).
  */
 
 const DEFAULT_RANGE: TimeRange = { opens_at: "09:00", closes_at: "21:00" };
@@ -48,14 +35,10 @@ const DEFAULT_RANGE: TimeRange = { opens_at: "09:00", closes_at: "21:00" };
 export function OpeningHours({
   divisions,
   settings,
-  details,
-  tax = null,
 }: {
-  /** The divisions whose hours the person sees; with two, Kitchen and Store tabs (ADR-093). */
+  /** The divisions whose hours the person sees; with two, a Kitchen or Store dropdown (ADR-093). */
   divisions: readonly DivisionCode[];
   settings: OutletSettings;
-  details: LocationDetails | null;
-  tax?: TaxRates | null;
 }) {
   const router = useRouter();
   const { flash, region } = useAdminFlash();
@@ -64,66 +47,61 @@ export function OpeningHours({
   const [rows, setRows] = useState<DayHours[]>(baseline);
   const [editing, setEditing] = useState<SpecialDay | "new" | null>(null);
   const edit = settings.can_edit;
-  const editDetails = details?.can_edit === true;
-  const [detailsBase, setDetailsBase] = useState<DetailsForm | null>(() => (details ? detailsForm(details) : null));
-  const [form, setForm] = useState<DetailsForm | null>(detailsBase);
-  const setField = (key: keyof DetailsForm, value: string) => setForm((f) => (f ? { ...f, [key]: value } : f));
-  const detailsDirty = JSON.stringify(form) !== JSON.stringify(detailsBase);
-  const detailsResult = form && details ? detailsPayload(form, details.time_zones) : null;
-  const detailsProblem = detailsResult && "problem" in detailsResult ? detailsResult.problem : null;
 
   const problems = rows.map((d) => rangesProblem(d.ranges));
-  const hoursDirty = JSON.stringify(rows) !== JSON.stringify(baseline);
-  const dirty = hoursDirty || detailsDirty;
-  const blocked = problems.some(Boolean) || (detailsDirty && detailsProblem !== null);
+  const dirty = JSON.stringify(rows) !== JSON.stringify(baseline);
+  const blockedBy = problems.find(Boolean) ?? null;
+  const page = useRef<HTMLDivElement>(null);
 
   const setDay = (weekday: number, ranges: TimeRange[]) =>
     setRows((prev) => prev.map((d) => (d.weekday === weekday ? { ...d, ranges } : d)));
   const copy = (from: DayHours, to: (weekday: number) => boolean) =>
     setRows((prev) => prev.map((d) => (to(d.weekday) ? { ...d, ranges: from.ranges.map((r) => ({ ...r })) } : d)));
 
-  const save = () =>
+  const save = () => {
+    if (blockedBy) {
+      // The reason also stands beside what it is about: bring that into view.
+      flash(blockedBy, "bad");
+      page.current?.querySelector(`.${styles.error}`)?.scrollIntoView({ block: "center" });
+      return;
+    }
     start(async () => {
-      if (hoursDirty) {
-        const result = await saveHours(settings.division_location_id, hoursPayload(rows));
-        if (!result.ok) return flash(result.error ?? "Something went wrong.", "bad");
-        setBaseline(rows);
-      }
-      if (detailsDirty && detailsResult && "payload" in detailsResult) {
-        const result = await saveLocationDetails(settings.division_location_id, detailsResult.payload);
-        if (!result.ok) return flash(result.error ?? "Something went wrong.", "bad");
-        setDetailsBase(form);
-      }
-      flash(hoursDirty && !detailsDirty ? "Opening hours saved." : "Changes saved.");
+      const result = await saveHours(settings.division_location_id, hoursPayload(rows));
+      if (!result.ok) return flash(result.error ?? "Something went wrong.", "bad");
+      setBaseline(rows);
+      flash("Opening hours saved.");
       router.refresh();
     });
+  };
 
   const today = todayHours(settings);
   return (
-    <div className={`${styles.page} ${styles.wide}`}>
+    <div ref={page} className={`${styles.page} ${styles.wide}`}>
       <header className={adminStyles.productsHead}>
         <div>
-          <h1 className={adminStyles.productsTitle}>Business</h1>
+          <h1 className={adminStyles.productsTitle}>Opening hours</h1>
           <p className={styles.status}>
             <span className={styles.dot} data-tone={settings.open_now ? "good" : undefined} aria-hidden="true" />
             {settings.open_now ? "Open now" : "Closed now"} · Today {today}
           </p>
         </div>
-        {edit || editDetails ? (
-          <Button variant="primary" disabled={!dirty || blocked} pending={pending} onClick={save}>
-            Save changes
-          </Button>
-        ) : null}
+        <div className={adminStyles.headActions}>
+          <DivisionSelect divisions={divisions} page="hours" unsaved={dirty} />
+          {edit ? (
+            <Button variant="primary" disabled={!dirty} pending={pending} onClick={save}>
+              Save changes
+            </Button>
+          ) : null}
+        </div>
       </header>
-      <DivisionTabs divisions={divisions} page="hours" unsaved={dirty} />
 
-      {!edit && !editDetails ? <Notice tone="info">View only.</Notice> : null}
+      {!edit ? <Notice tone="info">View only.</Notice> : null}
 
       <div className={styles.layout}>
         <div className={styles.main}>
           <section className={styles.card} aria-labelledby="week-title">
             <div className={styles.cardHead}>
-              <h2 id="week-title">Opening hours</h2>
+              <h2 id="week-title">Weekly hours</h2>
             </div>
             <ul className={styles.days}>
               {rows.map((d, i) => {
@@ -148,7 +126,7 @@ export function OpeningHours({
                         onChange={(ranges) => setDay(d.weekday, ranges)}
                       />
                     ) : (
-                      <span className={styles.closed}>Closed all day</span>
+                      <span className={styles.closed}>Closed</span>
                     )}
                     {edit && open ? (
                       <Menu
@@ -157,7 +135,7 @@ export function OpeningHours({
                         trigger={<MoreVertical size={16} aria-hidden="true" />}
                         items={[
                           { label: "Copy to every day", onSelect: () => copy(d, () => true) },
-                          { label: "Copy to Monday to Friday", onSelect: () => copy(d, (w) => w >= 1 && w <= 5) },
+                          { label: "Copy to weekdays", onSelect: () => copy(d, (w) => w >= 1 && w <= 5) },
                         ]}
                       />
                     ) : (
@@ -168,18 +146,20 @@ export function OpeningHours({
               })}
             </ul>
           </section>
+        </div>
 
+        <aside className={styles.aside} aria-label="Special days">
           <section className={styles.card} aria-labelledby="special-title">
             <div className={styles.cardHead}>
               <h2 id="special-title">Special days</h2>
               {edit ? (
                 <Button size="sm" onClick={() => setEditing("new")}>
-                  <Plus size={14} aria-hidden="true" /> Add a special day
+                  <Plus size={14} aria-hidden="true" /> Add special day
                 </Button>
               ) : null}
             </div>
             {settings.special_days.length === 0 ? (
-              <p className={styles.empty}>None ahead.</p>
+              <p className={styles.empty}>None</p>
             ) : (
               <ul className={styles.specials}>
                 {settings.special_days.map((s) => (
@@ -203,7 +183,7 @@ export function OpeningHours({
                               start(async () => {
                                 const r = await deleteSpecialDay(settings.division_location_id, s.date);
                                 if (!r.ok) return flash(r.error ?? "Something went wrong.", "bad");
-                                flash(`${dateLabel(s.date)} removed. The week's hours apply.`);
+                                flash(`${dateLabel(s.date)} removed.`);
                                 router.refresh();
                               }),
                           },
@@ -217,124 +197,7 @@ export function OpeningHours({
               </ul>
             )}
           </section>
-          {details && form ? (
-            <section className={styles.card} aria-labelledby="region-title">
-              <div className={styles.cardHead}>
-                <h2 id="region-title">Time zone and currency</h2>
-              </div>
-              <div className={styles.block}>
-                <div className={styles.pair}>
-                  <Field label="Time zone">
-                    <Select
-                      value={form.timezone}
-                      disabled={!editDetails}
-                      onChange={(e) => setField("timezone", e.target.value)}
-                    >
-                      {details.time_zones.map((z) => (
-                        <option key={z} value={z}>
-                          {zoneLabel(z)}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <Field label="Currency">
-                    <Select value={details.currency} disabled>
-                      <option value={details.currency}>{currencyLabel(details.currency)}</option>
-                    </Select>
-                  </Field>
-                </div>
-              </div>
-            </section>
-          ) : null}
-          {tax ? <SalesTax tax={tax} flash={flash} /> : null}
-        </div>
-
-        {details && form ? (
-          <aside className={styles.aside} aria-label="Contact and address">
-            <section className={styles.card} aria-labelledby="contact-title">
-              <div className={styles.cardHead}>
-                <h2 id="contact-title">Contact</h2>
-              </div>
-              <div className={styles.block}>
-                <Field label="Phone">
-                  <Input
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="off"
-                    value={form.phone}
-                    disabled={!editDetails}
-                    onChange={(e) => setField("phone", e.target.value)}
-                  />
-                </Field>
-                <Field label="Email">
-                  <Input
-                    type="email"
-                    autoComplete="off"
-                    value={form.email}
-                    disabled={!editDetails}
-                    onChange={(e) => setField("email", e.target.value)}
-                  />
-                </Field>
-              </div>
-            </section>
-
-            <section className={styles.card} aria-labelledby="address-title">
-              <div className={styles.cardHead}>
-                <h2 id="address-title">Address</h2>
-              </div>
-              <div className={styles.block}>
-                <Field label="Street address">
-                  <Input
-                    value={form.line1}
-                    maxLength={120}
-                    disabled={!editDetails}
-                    onChange={(e) => setField("line1", e.target.value)}
-                  />
-                </Field>
-                <Input
-                  aria-label="Address line 2"
-                  placeholder="Suite, unit"
-                  value={form.line2}
-                  maxLength={120}
-                  disabled={!editDetails}
-                  onChange={(e) => setField("line2", e.target.value)}
-                />
-                <Field label="City">
-                  <Input
-                    value={form.city}
-                    maxLength={80}
-                    disabled={!editDetails}
-                    onChange={(e) => setField("city", e.target.value)}
-                  />
-                </Field>
-                <div className={styles.pair}>
-                  <Field label="State">
-                    <Input
-                      value={form.state}
-                      maxLength={2}
-                      disabled={!editDetails}
-                      onChange={(e) => setField("state", e.target.value.toUpperCase())}
-                    />
-                  </Field>
-                  <Field label="ZIP code">
-                    <Input
-                      inputMode="numeric"
-                      value={form.zip}
-                      maxLength={10}
-                      disabled={!editDetails}
-                      onChange={(e) => setField("zip", e.target.value)}
-                    />
-                  </Field>
-                </div>
-              </div>
-            </section>
-            {detailsDirty && detailsProblem ? (
-              <p className={styles.error} role="alert">
-                {detailsProblem}
-              </p>
-            ) : null}
-          </aside>
-        ) : null}
+        </aside>
       </div>
 
       {editing ? (
@@ -391,22 +254,22 @@ function RangesEditor(props: {
     <div className={styles.ranges}>
       {props.ranges.map((r, i) => (
         <div key={i} className={styles.range}>
-          <Input
+          <TimeField
             className={styles.time}
-            type="time"
             aria-label={`${props.day} opens`}
             value={fieldTime(r.opens_at)}
+            required
             disabled={props.disabled}
-            onChange={(e) => set(i, "opens_at", e.target.value)}
+            onChange={(value) => set(i, "opens_at", value)}
           />
           <span>to</span>
-          <Input
+          <TimeField
             className={styles.time}
-            type="time"
             aria-label={`${props.day} closes`}
             value={fieldTime(r.closes_at)}
+            required
             disabled={props.disabled}
-            onChange={(e) => set(i, "closes_at", e.target.value)}
+            onChange={(value) => set(i, "closes_at", value)}
           />
           {!props.disabled && props.ranges.length > 1 ? (
             <IconButton
@@ -463,7 +326,7 @@ function SpecialDayDialog(props: {
       onClose={props.onCancel}
       dismissOnBackdrop={false}
       className={styles.specialDialog}
-      title={props.day ? `Edit ${dateLabel(props.day.date)}` : "Add a special day"}
+      title={props.day ? `Edit ${dateLabel(props.day.date)}` : "Add special day"}
       footer={
         <>
           {/* The hours problem sits in the footer, so the dialog never changes size. */}
@@ -510,15 +373,13 @@ function SpecialDayDialog(props: {
           <div className={styles.specialHours}>
             {state === "open" ? (
               <RangesEditor day="That day" ranges={ranges} disabled={false} problem={null} onChange={setRanges} />
-            ) : (
-              <p className={styles.specialClosed}>Closed all day. No orders for this date.</p>
-            )}
+            ) : null}
           </div>
           <Input
             aria-label="Note"
             value={note}
             maxLength={120}
-            placeholder="Note (optional), e.g. Christmas Eve"
+            placeholder="Note (optional)"
             onChange={(e) => setNote(e.target.value)}
           />
         </div>

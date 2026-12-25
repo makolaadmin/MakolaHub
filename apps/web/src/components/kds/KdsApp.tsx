@@ -1,18 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Bell, BellOff, History, Maximize, RefreshCw, WifiOff, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { Bell, BellOff, History, List, Maximize, Printer } from "lucide-react";
 import { subscribePublicSignals, type SignalSubscription } from "@makola/auth/realtime";
 import { deviceBoard, deviceMove, devicePick, deviceStart, forgetScreen } from "@/lib/kds/actions";
-import { displayWords } from "@/lib/kds/packing";
+import { boardDays } from "@/lib/kds/days";
+import { displayWords, withPicks } from "@/lib/kds/packing";
+import { stepSize, TEXT_SIZES, useRemembered } from "@/lib/kds/prefs";
+import { amount, toMake } from "@/lib/kds/ticket";
 import type { BoardResult, KdsBoard, KdsItem, KdsTicket as Ticket, MoveResult } from "@/lib/kds/types";
-import { KdsListRow, KdsTicket, type Move } from "./KdsTicket";
+import { KdsDialog } from "./KdsDialog";
+import { KdsTicket, type Move } from "./KdsTicket";
 import styles from "./kds.module.css";
 
 /**
  * The Kitchen display (M2.6, simplified in ADR-059): a screen of its own, paired
- * with a code; Admin only configures it. Pending · Preparing · Ready, or one
- * list. A screen at the Store outlet is the Store's packing display (ADR-095):
+ * with a code; Admin only configures it. Pending · Preparing · Ready for the day
+ * chosen in the top bar: Today, Tomorrow and the two days after (ADR-103). Orders
+ * scheduled for later on that day wait under Pending. A screen at the Store outlet is the Store's packing display (ADR-095):
  * New · Packing · Packed, with a tick per line. Signals carry no data: a signal, a 15-second poll or a reconnect
  * refetches the whole board, keyed by group id, so duplicate or out-of-order
  * signals never duplicate a ticket (LOCAL_HARDWARE §7.4). Actions send the
@@ -57,7 +62,7 @@ function chime(context: AudioContext | null) {
 }
 
 function since(seconds: number): string {
-  if (seconds < 60) return `${Math.max(0, Math.floor(seconds))}s`;
+  if (seconds < 60) return `${Math.max(0, Math.floor(seconds))} s`;
   return `${Math.floor(seconds / 60)} min`;
 }
 
@@ -80,9 +85,8 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
     () => true,
     () => false,
   );
-  const [view, setView] = useState<"board" | "list">(
-    initial.kind === "board" && initial.board.device?.layout === "list" ? "list" : "board",
-  );
+  // The chosen day tab, by date; null is Today (and a tab that has passed falls back to it).
+  const [dayChosen, setDayChosen] = useState<string | null>(null);
   const [tab, setTab] = useState<Lane>("pending");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -94,6 +98,10 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
   const [portrait, setPortrait] = useState(false);
   const [isFull, setIsFull] = useState(false);
   const holdRef = useRef<number | null>(null);
+  // Each screen keeps its own text size. To make is a dialog now, so it opens closed (ADR-103).
+  const [sizeText, setSizeText] = useRemembered("mk-kds-text", "1");
+  const [totalsOpen, setTotalsOpen] = useState(false);
+  const size = TEXT_SIZES.find((s) => String(s) === sizeText) ?? 1;
 
   const boardRef = useRef<KdsBoard | null>(board);
   // Server clock minus device clock: timers use the server's time (no device clock drift).
@@ -112,12 +120,15 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
   const backoffRef = useRef(2_000);
   const debounceRef = useRef<number | null>(null);
   const refetchRef = useRef<() => Promise<void>>(async () => undefined);
+  // Ticks still being saved: a board fetched before one was saved must not untick it.
+  const pendingPicks = useRef<Map<string, boolean>>(new Map());
 
   useEffect(() => {
     mutedRef.current = muted;
   }, [muted]);
 
-  const apply = useCallback((next: KdsBoard) => {
+  const apply = useCallback((fetched: KdsBoard) => {
+    const next = withPicks(fetched, pendingPicks.current);
     const arrived = next.groups.filter((g) => !seenRef.current.has(g.id) && g.status !== "cancelled");
     for (const g of next.groups) seenRef.current.add(g.id);
     boardRef.current = next;
@@ -329,14 +340,10 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
   // A tick shows at once; the refetch that follows shows what was saved (ADR-095).
   const pick = useCallback(
     async (ticket: Ticket, item: KdsItem, picked: boolean) => {
+      pendingPicks.current.set(item.id, picked);
       const current = boardRef.current;
       if (current) {
-        const next: KdsBoard = {
-          ...current,
-          groups: current.groups.map((g) =>
-            g.id !== ticket.id ? g : { ...g, items: g.items.map((i) => (i.id === item.id ? { ...i, picked } : i)) },
-          ),
-        };
+        const next = withPicks(current, new Map([[item.id, picked]]));
         boardRef.current = next;
         setBoard(next);
       }
@@ -346,13 +353,27 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
       } catch {
         result = { ok: false, error: "No connection. Try again when the connection returns." };
       }
+      // Saved or refused, the next board says which: it no longer needs holding.
+      if (pendingPicks.current.get(item.id) === picked) pendingPicks.current.delete(item.id);
       settle(ticket, result);
     },
     [settle],
   );
 
-  const groups = useMemo(() => board?.groups ?? [], [board]);
+  const timeZone = board?.outlet.timezone ?? "UTC";
+  // Recomputed each minute with the clock, so the tabs move on at midnight.
+  const minute = Math.floor(now / 60_000);
+  const days = useMemo(() => boardDays(board?.groups ?? [], minute * 60_000, timeZone), [board, minute, timeZone]);
+  const day = days.find((d) => d.key === dayChosen) ?? days[0]!;
+  const groups = day.tickets;
   const scheduled = groups.filter((g) => laneOf(g) === "scheduled");
+  // To make follows the day tab: on Today what is in the kitchen now; on a later day its
+  // scheduled orders, to plan the prep.
+  const later = day.key !== days[0]!.key;
+  const totals = useMemo(() => toMake(day.tickets, { scheduled: later }), [day, later]);
+  const totalOrders = day.tickets.filter((t) =>
+    later ? t.status === "held" : t.status === "pending" || t.status === "accepted" || t.status === "preparing",
+  ).length;
   const words = displayWords(board?.outlet.division_code);
   const LANES = LANE_IDS.map((id) => ({ id, title: words.lanes[id] }));
   const counts = Object.fromEntries(
@@ -379,10 +400,26 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
     );
   }
 
+  // "Makola Kitchen": the first word in red, the rest in green under it.
+  const [brand = "", ...rest] = (board?.outlet.division ?? `Makola ${words.fallbackTitle}`).split(" ");
   const title = board ? `${board.outlet.division} · ${board.screen.name}` : words.fallbackTitle;
-  const timeZone = board?.outlet.timezone ?? "UTC";
   const clock = (ms: number) =>
     new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(ms));
+  // The day tabs are one radio group: the arrow keys move between days (as in OrderDesk).
+  const dayKeys = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const step =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? 1
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -1
+          : 0;
+    if (!step) return;
+    event.preventDefault();
+    const at = days.findIndex((d) => d.key === day.key);
+    const next = days[(at + step + days.length) % days.length]!;
+    setDayChosen(next.key);
+    event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-day="${next.key}"]`)?.focus();
+  };
   const ticketProps = {
     now,
     timeZone,
@@ -391,6 +428,8 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
     lateMinutes: board?.screen.late_minutes ?? 20,
     canAct,
     canComplete: Boolean(board?.device?.can_complete),
+    // Where orders move by themselves, the card says when the order is paid (ADR-103).
+    showPaid: Boolean(board?.outlet.auto_progress),
     offline,
     onMove: move,
     onPick: pick,
@@ -439,39 +478,96 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
       ) : null}
 
       <header className={styles.topBar}>
-        <div className={styles.brand}>
-          <span className={styles.mark} aria-hidden="true">
-            M
+        <h1 className={styles.brand}>
+          <span className={styles.wordmark}>
+            <span>{brand}</span> <span className={styles.division}>{rest.join(" ")}</span>
           </span>
-          <h1 className={styles.title}>{title}</h1>
-        </div>
-        <div className={styles.viewSwitch} role="group" aria-label="View">
-          <button type="button" aria-pressed={view === "board"} onClick={() => setView("board")}>
-            Board
-          </button>
-          <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}>
-            List
-          </button>
+          {board ? (
+            <>
+              <span className={styles.srOnly}> · </span>
+              <span className={styles.screenName}>{board.screen.name}</span>
+            </>
+          ) : null}
+        </h1>
+        <div className={styles.days} role="radiogroup" aria-label="Day">
+          {days.map((d) => (
+            <button
+              key={d.key}
+              type="button"
+              role="radio"
+              data-day={d.key}
+              aria-checked={d.key === day.key}
+              tabIndex={d.key === day.key ? 0 : -1}
+              onClick={() => setDayChosen(d.key)}
+              onKeyDown={dayKeys}
+              aria-label={`${d.label}, ${d.open} open`}
+            >
+              {d.label}
+              <span className={styles.dayCount} aria-hidden="true">
+                {d.open}
+              </span>
+            </button>
+          ))}
         </div>
         <div className={styles.tools}>
-          <span className={styles.sync} data-state={offline ? "offline" : degraded ? "degraded" : "live"} role="status">
-            {offline ? <WifiOff size={16} aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
-            {offline ? "Offline" : `Sync (${since((now - lastOk) / 1000)})`}
+          {/* Fixed places for the word and the seconds, so a longer number moves nothing. */}
+          <span className={styles.sync} data-state={offline ? "offline" : degraded ? "degraded" : "live"}>
+            <span role="status">{offline ? "Offline" : "Live"}</span>
+            <span className={styles.syncAge} title="Last checked for orders" aria-hidden="true">
+              {since((now - lastOk) / 1000)}
+            </span>
           </span>
           <button
             type="button"
             className={styles.tool}
-            aria-pressed={muted}
+            aria-haspopup="dialog"
+            aria-expanded={totalsOpen}
+            onClick={() => setTotalsOpen(true)}
+          >
+            <List size={18} aria-hidden="true" /> <span className={styles.toolLabel}>{words.totals}</span>
+          </button>
+          <span role="group" aria-label="Text size" className={styles.textSize}>
+            <button
+              type="button"
+              className={styles.tool}
+              aria-label="Smaller text"
+              title="Smaller text"
+              disabled={size === TEXT_SIZES[0]}
+              onClick={() => setSizeText(String(stepSize(size, -1)))}
+            >
+              A<sup>−</sup>
+            </button>
+            <button
+              type="button"
+              className={styles.tool}
+              aria-label="Bigger text"
+              title="Bigger text"
+              disabled={size === TEXT_SIZES[TEXT_SIZES.length - 1]}
+              onClick={() => setSizeText(String(stepSize(size, 1)))}
+            >
+              A<sup>+</sup>
+            </button>
+          </span>
+          <button
+            type="button"
+            className={styles.tool}
+            aria-label={muted ? "Unmute" : "Mute"}
+            title={muted ? "Unmute" : "Mute"}
             onClick={() => {
               setMuted((m) => !m);
               if (muted) chime(audioRef.current);
             }}
           >
-            {muted ? <BellOff size={16} aria-hidden="true" /> : <Bell size={16} aria-hidden="true" />}
-            {muted ? "Unmute" : "Mute"}
+            {muted ? <BellOff size={18} aria-hidden="true" /> : <Bell size={18} aria-hidden="true" />}
           </button>
-          <button type="button" className={styles.tool} onClick={() => setHistoryOpen(true)}>
-            <History size={16} aria-hidden="true" /> {words.history}
+          <button
+            type="button"
+            className={styles.tool}
+            aria-label={words.history}
+            title={words.history}
+            onClick={() => setHistoryOpen(true)}
+          >
+            <History size={18} aria-hidden="true" />
           </button>
           {kiosk && isFull ? (
             <button
@@ -482,11 +578,17 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
               onPointerLeave={holdEnd}
               onPointerCancel={holdEnd}
             >
-              Hold 3 s to leave full screen
+              Hold 3 s to exit
             </button>
           ) : (
-            <button type="button" className={styles.tool} aria-label="Full screen" onClick={fullScreen}>
-              <Maximize size={16} aria-hidden="true" />
+            <button
+              type="button"
+              className={styles.tool}
+              aria-label="Full screen"
+              title="Full screen"
+              onClick={fullScreen}
+            >
+              <Maximize size={18} aria-hidden="true" />
             </button>
           )}
           <span className={styles.clock}>{clock(now)}</span>
@@ -508,8 +610,8 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
         </div>
       ) : null}
 
-      {view === "board" ? (
-        <>
+      <div className={styles.body}>
+        <div className={styles.board}>
           {stacked ? null : (
             <div className={styles.tabs} role="tablist" aria-label="Columns">
               {LANES.map((l) => (
@@ -538,88 +640,109 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
                 <h2 className={styles.laneTitle}>
                   {l.title} <span className={styles.count}>{counts[l.id]}</span>
                 </h2>
-                <div className={styles.laneList}>
-                  {groups
-                    .filter((g) => laneOf(g) === l.id)
-                    .map((t) => (
-                      <KdsTicket
-                        key={t.id}
-                        ticket={t}
-                        {...ticketProps}
-                        busy={busy === t.id}
-                        fresh={fresh.has(t.id)}
-                        message={messages[t.id] ?? null}
-                      />
-                    ))}
-                  {counts[l.id] === 0 ? <p className={styles.empty}>No orders</p> : null}
-                  {l.id === "pending" && scheduled.length > 0 ? (
-                    <details className={styles.scheduled}>
-                      <summary>Scheduled later ({scheduled.length})</summary>
-                      <ul>
+                {/* Keyed by day: each column opens at its top, not where the last day was scrolled. */}
+                <div key={day.key} className={styles.laneList}>
+                  <div className={styles.cards} style={{ zoom: size }}>
+                    {groups
+                      .filter((g) => laneOf(g) === l.id)
+                      .map((t) => (
+                        <KdsTicket
+                          key={t.id}
+                          ticket={t}
+                          {...ticketProps}
+                          busy={busy === t.id}
+                          fresh={fresh.has(t.id)}
+                          message={messages[t.id] ?? null}
+                        />
+                      ))}
+                    {counts[l.id] === 0 && !(l.id === "pending" && scheduled.length > 0) ? (
+                      <p className={styles.empty}>No orders</p>
+                    ) : null}
+                    {/* Orders for later on this day, not yet sent to the kitchen: cards without buttons. */}
+                    {l.id === "pending" && scheduled.length > 0 ? (
+                      <>
+                        <h3 className={styles.laterHead}>Scheduled ({scheduled.length})</h3>
                         {scheduled.map((t) => (
-                          <li key={t.id} aria-label={`Order ${t.number}${t.customer ? `, ${t.customer}` : ""}`}>
-                            <strong>{t.label}</strong>
-                            <span>{t.customer ?? `Order ${t.number}`}</span>
-                            <span>Starts {t.release_at ? clock(Date.parse(t.release_at)) : "later"}</span>
-                          </li>
+                          <KdsTicket
+                            key={t.id}
+                            ticket={t}
+                            {...ticketProps}
+                            busy={busy === t.id}
+                            fresh={fresh.has(t.id)}
+                            message={messages[t.id] ?? null}
+                          />
                         ))}
-                      </ul>
-                    </details>
-                  ) : null}
+                      </>
+                    ) : null}
+                  </div>
                 </div>
               </section>
             ))}
           </main>
-        </>
-      ) : (
-        <main className={styles.list}>
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Ticket</th>
-                <th scope="col">Items</th>
-                <th scope="col">Status</th>
-                <th scope="col">Time</th>
-                <th scope="col">
-                  <span className={styles.srOnly}>Action</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {groups.map((t) => (
-                <KdsListRow
-                  key={t.id}
-                  ticket={t}
-                  {...ticketProps}
-                  busy={busy === t.id}
-                  fresh={fresh.has(t.id)}
-                  message={messages[t.id] ?? null}
-                />
-              ))}
-            </tbody>
-          </table>
-          {groups.length === 0 ? <p className={styles.empty}>No orders</p> : null}
-        </main>
-      )}
+        </div>
+        {totalsOpen ? (
+          <KdsDialog
+            title={`${words.totals} · ${day.label}`}
+            side
+            onClose={() => setTotalsOpen(false)}
+            footer={
+              <button
+                type="button"
+                className={styles.action}
+                data-tone="main"
+                onClick={() => window.print()}
+                disabled={totals.length === 0}
+              >
+                <Printer size={18} aria-hidden="true" /> Print
+              </button>
+            }
+          >
+            <div className={styles.totals}>
+              {/* On paper: what it is, for which day and screen, and when it was printed. */}
+              <p className={styles.printHead}>
+                {board?.outlet.division ?? words.fallbackTitle} · {board?.screen.name} · {words.totals} · {day.label}
+              </p>
+              <p className={styles.totalsNote}>
+                {later
+                  ? `${totalOrders} scheduled order${totalOrders === 1 ? "" : "s"} for ${day.label}`
+                  : `${totalOrders} order${totalOrders === 1 ? "" : "s"} in the kitchen now`}{" "}
+                · as of {clock(now)}
+              </p>
+              <ul style={{ zoom: size }}>
+                {totals.map((item) => (
+                  <li key={item.name}>
+                    <span className={styles.total}>
+                      <span>{item.name}</span>
+                      <strong>
+                        {item.sizes.length > 1
+                          ? amount(item.quantity, null)
+                          : amount(item.quantity, item.sizes[0]!.size)}
+                      </strong>
+                    </span>
+                    {item.sizes.length > 1
+                      ? item.sizes.map((s) => (
+                          <span key={s.size ?? ""} className={styles.totalSize}>
+                            <span>{s.size ?? "No size"}</span>
+                            <span>{amount(s.quantity, null)}</span>
+                          </span>
+                        ))
+                      : null}
+                  </li>
+                ))}
+              </ul>
+              {totals.length === 0 ? <p className={styles.empty}>{words.totalsEmpty}</p> : null}
+            </div>
+          </KdsDialog>
+        ) : null}
+      </div>
 
       {historyOpen ? (
-        <div className={styles.history} role="dialog" aria-modal="true" aria-label={words.history}>
-          <header>
-            <h2>{words.history}</h2>
-            <button
-              type="button"
-              className={styles.iconButton}
-              aria-label="Close"
-              onClick={() => setHistoryOpen(false)}
-            >
-              <X size={20} aria-hidden="true" />
-            </button>
-          </header>
-          <ul>
+        <KdsDialog title={words.history} onClose={() => setHistoryOpen(false)}>
+          <ul className={styles.history}>
             {(board?.recall ?? []).map((r) => (
               <li key={r.id}>
-                <span className={styles.historyNumber}>{r.label}</span>
-                <span>{r.customer ?? `Order ${r.number}`}</span>
+                <span className={styles.historyNumber}>{r.number}</span>
+                <span>{r.customer ?? "Order"}</span>
                 <span className={styles.historyStatus} data-status={r.status}>
                   {words.status[r.status === "completed" || r.status === "cancelled" ? r.status : "ready"]}
                 </span>
@@ -628,7 +751,7 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
             ))}
             {board?.recall.length ? null : <li className={styles.empty}>{words.historyEmpty}</li>}
           </ul>
-        </div>
+        </KdsDialog>
       ) : null}
 
       {toast ? (

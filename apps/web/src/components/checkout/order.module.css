@@ -437,7 +437,7 @@
   padding: 10px 0;
 }
 .item + .item,
-.more .item:first-child {
+.rest .item:first-child {
   border-top: 1px solid var(--sf-border);
 }
 .itemQty {
@@ -480,37 +480,32 @@
   color: var(--sf-text-muted);
   text-decoration: line-through;
 }
-.more summary {
+.showAll {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 4px 0;
+  border: 0;
+  background: none;
   color: var(--sf-primary-text);
+  font: inherit;
   font-size: 14px;
   font-weight: 500;
-  list-style: none;
   cursor: pointer;
 }
-.more summary::-webkit-details-marker {
-  display: none;
+.showAll svg {
+  width: 16px;
+  height: 16px;
+  transition: transform var(--motion-fold) var(--motion-ease);
 }
-.more summary::after {
-  content: "";
-  width: 7px;
-  height: 7px;
-  margin-left: 4px;
-  border-right: 2px solid currentcolor;
-  border-bottom: 2px solid currentcolor;
-  transform: translateY(-2px) rotate(45deg);
+.showAll[aria-expanded="true"] svg {
+  transform: rotate(180deg);
 }
-.more[open] summary {
-  display: none;
-}
-.more summary:hover {
+.showAll:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.more summary:focus-visible {
+.showAll:focus-visible {
   outline: 2px solid var(--sf-brand);
   outline-offset: 2px;
   border-radius: 2px;

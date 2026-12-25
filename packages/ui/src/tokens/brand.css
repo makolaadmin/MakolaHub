@@ -59,6 +59,16 @@ html:where(.theme-brand) {
   font-weight: 800;
   letter-spacing: -0.02em;
 }
+/* Where the marketplace's header ends, for what sticks under it. StickyHeader keeps it at
+   the header's real height; these stand until the page is ready. */
+:where(.theme-brand) {
+  --header-edge: 122px;
+}
+@media (max-width: 1000px) {
+  :where(.theme-brand) {
+    --header-edge: 176px;
+  }
+}
 :where(.theme-brand) :focus-visible {
   outline: 3px solid var(--sf-text);
   outline-offset: 3px;

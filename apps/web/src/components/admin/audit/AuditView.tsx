@@ -1,42 +1,32 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ScrollText } from "lucide-react";
-import { Button, Notice } from "@makola/ui";
 import {
   actionLabel,
   areaLabel,
   AUDIT_AREAS,
+  AUDIT_PER_PAGE,
+  auditHref,
   fieldChanges,
   fieldLabel,
   type AuditEntry,
   type AuditFilters,
   type AuditLog,
 } from "@/lib/admin/audit";
-import { moreAuditEntries } from "@/lib/admin/audit-actions";
+import { DateField } from "../DateField";
+import { EmptyList } from "../EmptyList";
 import adminStyles from "../admin.module.css";
+import { Pager } from "../Pager";
 import { PanelSection, SidePanel } from "../SidePanel";
 import styles from "./audit.module.css";
 
-function auditHref(filters: AuditFilters): string {
-  const params = new URLSearchParams();
-  if (filters.area) params.set("area", filters.area);
-  if (filters.staffId) params.set("staff", filters.staffId);
-  if (filters.from) params.set("from", filters.from);
-  if (filters.to) params.set("to", filters.to);
-  const query = params.toString();
-  return query ? `/audit?${query}` : "/audit";
-}
-
 /** The audit log: filters in one row, entries newest first, one entry's details in a side panel. */
-export function AuditView({ log, filters }: { log: AuditLog; filters: AuditFilters }) {
+export function AuditView({ log, filters, page }: { log: AuditLog; filters: AuditFilters; page: number }) {
   const router = useRouter();
-  const [entries, setEntries] = useState(log.entries);
-  const [more, setMore] = useState(log.more);
+  const { entries } = log;
   const [open, setOpen] = useState<AuditEntry | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
   const filtered = Boolean(filters.area || filters.staffId || filters.from || filters.to);
   const when = new Intl.DateTimeFormat("en-US", {
     timeZone: log.timeZone,
@@ -46,17 +36,6 @@ export function AuditView({ log, filters }: { log: AuditLog; filters: AuditFilte
     minute: "2-digit",
   });
   const go = (change: Partial<AuditFilters>) => router.push(auditHref({ ...filters, ...change }));
-
-  const loadMore = () =>
-    start(async () => {
-      const last = entries[entries.length - 1];
-      if (!last) return;
-      const result = await moreAuditEntries(filters, { at: last.at, id: last.id });
-      if (!result.ok) return setError(result.error);
-      setError(null);
-      setEntries((e) => [...e, ...result.entries]);
-      setMore(result.more);
-    });
 
   return (
     <section className={adminStyles.productsCard} aria-label="Audit log">
@@ -87,24 +66,26 @@ export function AuditView({ log, filters }: { log: AuditLog; filters: AuditFilte
           </select>
           <ChevronDown aria-hidden="true" />
         </span>
-        <label className={styles.dateField}>
-          <span>From</span>
-          <input
-            type="date"
+        <span className={styles.dateField}>
+          <span aria-hidden="true">From</span>
+          <DateField
+            filter
+            aria-label="From"
             value={filters.from ?? ""}
             max={filters.to ?? undefined}
-            onChange={(e) => go({ from: e.target.value || null })}
+            onChange={(from) => go({ from: from || null })}
           />
-        </label>
-        <label className={styles.dateField}>
-          <span>To</span>
-          <input
-            type="date"
+        </span>
+        <span className={styles.dateField}>
+          <span aria-hidden="true">To</span>
+          <DateField
+            filter
+            aria-label="To"
             value={filters.to ?? ""}
             min={filters.from ?? undefined}
-            onChange={(e) => go({ to: e.target.value || null })}
+            onChange={(to) => go({ to: to || null })}
           />
-        </label>
+        </span>
         <button
           type="button"
           className={adminStyles.filterButton}
@@ -116,14 +97,9 @@ export function AuditView({ log, filters }: { log: AuditLog; filters: AuditFilte
       </div>
 
       {entries.length === 0 ? (
-        <div className={adminStyles.empty}>
-          <span className={adminStyles.emptyIcon} aria-hidden="true">
-            <ScrollText />
-          </span>
-          <h2 className={adminStyles.emptyTitle}>
-            {filtered ? "Nothing matches these filters" : "Nothing recorded yet"}
-          </h2>
-        </div>
+        <EmptyList icon={<ScrollText />}>
+          {filtered ? "Nothing matches these filters" : "Nothing recorded yet"}
+        </EmptyList>
       ) : (
         <div className={styles.scroll}>
           <table className={adminStyles.table} aria-label="Entries">
@@ -166,14 +142,7 @@ export function AuditView({ log, filters }: { log: AuditLog; filters: AuditFilte
           </table>
         </div>
       )}
-      {error ? <Notice tone="bad">{error}</Notice> : null}
-      {more ? (
-        <div className={styles.more}>
-          <Button pending={pending} pendingLabel="Loading…" onClick={loadMore}>
-            Show more
-          </Button>
-        </div>
-      ) : null}
+      <Pager page={page} size={AUDIT_PER_PAGE} total={log.total} hrefFor={(to) => auditHref(filters, to)} />
       {open ? <AuditPanel entry={open} when={when} onClose={() => setOpen(null)} /> : null}
     </section>
   );

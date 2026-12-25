@@ -1,4 +1,4 @@
-import type { KdsItem, KdsOtherPart, KdsStatus } from "./types";
+import type { KdsBoard, KdsItem, KdsOtherPart, KdsStatus } from "./types";
 
 /**
  * The words and pick order of a display (ADR-095). A screen at the Store outlet is a
@@ -16,6 +16,9 @@ export interface DisplayWords {
   readonly historyEmpty: string;
   readonly doNot: string;
   readonly elapsed: string;
+  /** The list of open items added up. */
+  readonly totals: string;
+  readonly totalsEmpty: string;
 }
 
 const KITCHEN: DisplayWords = {
@@ -31,11 +34,13 @@ const KITCHEN: DisplayWords = {
     completed: "Served",
     cancelled: "Cancelled",
   },
-  complete: "Serve",
+  complete: "Served",
   history: "Served history",
   historyEmpty: "Nothing served in the last 30 minutes.",
   doNot: "Do not make.",
   elapsed: "Time since the order was sent to the kitchen",
+  totals: "To make",
+  totalsEmpty: "Nothing to make.",
 };
 
 const STORE: DisplayWords = {
@@ -56,6 +61,8 @@ const STORE: DisplayWords = {
   historyEmpty: "Nothing collected in the last 30 minutes.",
   doNot: "Do not pack.",
   elapsed: "Time since the order reached the Store",
+  totals: "To pack",
+  totalsEmpty: "Nothing to pack.",
 };
 
 export function displayWords(divisionCode: string | undefined): DisplayWords {
@@ -89,6 +96,11 @@ export function pickedCount(items: readonly KdsItem[]): number {
 
 const PART: Record<string, string> = { kitchen: "Kitchen", store: "Store" };
 
+/** "Store part: 2 items": the kitchen only needs to know there is more to this order. */
+export function otherPartCount(part: KdsOtherPart): string {
+  return `${PART[part.division_code] ?? part.division} part: ${part.items} item${part.items === 1 ? "" : "s"}`;
+}
+
 /** "Kitchen part: Preparing · ready about 12:40": how far the other part of a mixed order is. */
 export function otherPartLine(part: KdsOtherPart, clock: (iso: string) => string): string {
   const name = `${PART[part.division_code] ?? part.division} part`;
@@ -111,4 +123,21 @@ export function otherPartLine(part: KdsOtherPart, clock: (iso: string) => string
     default:
       return `${name}: Cancelled`;
   }
+}
+
+/**
+ * A board with ticks laid over it: the ones still being saved. A board fetched before a
+ * tick was saved would otherwise untick it, and "Packed" would then ask about a line
+ * the packer has ticked.
+ */
+export function withPicks(board: KdsBoard, picks: ReadonlyMap<string, boolean>): KdsBoard {
+  if (picks.size === 0) return board;
+  return {
+    ...board,
+    groups: board.groups.map((g) =>
+      g.items.some((i) => picks.has(i.id))
+        ? { ...g, items: g.items.map((i) => (picks.has(i.id) ? { ...i, picked: picks.get(i.id)! } : i)) }
+        : g,
+    ),
+  };
 }

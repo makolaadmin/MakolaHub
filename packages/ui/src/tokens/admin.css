@@ -14,8 +14,11 @@
   --a-chip-hover: #e7e7e7;
   --a-border: #e4e4e4;
   --a-border-strong: #d6d6d6;
+  --a-outline: #c4c4c4; /* the bold outline of a choice */
+  --a-sheet: #107c41; /* the spreadsheet on Export, whatever the color of Admin */
   /* Brand */
   /* The storefront's brand red (owner request, 2026-12-21: the admin matches the storefront). */
+  --a-brand: #b11111; /* the logo, whatever the color of Admin */
   --a-primary: #b11111;
   --a-primary-hover: #8e0e0e;
   --a-primary-text: #a31010;
@@ -103,6 +106,22 @@
   --ui-sel-bg: var(--a-selected);
   --ui-sel-fg: var(--a-on-selected);
 
+  /* A choice between a few: outlined tiles, the chosen one tinted red like the open page in
+     the sidebar. Plain words in bold outlines (owner's choice, 2026-12-24). */
+  --ui-seg-gap: 6px;
+  --ui-seg-pad: 0;
+  --ui-seg-track: transparent;
+  --ui-seg-h: 34px;
+  --ui-seg-radius: 8px;
+  --ui-seg-font: 400 13.5px/20px var(--ui-font);
+  --ui-seg-line: 2px solid var(--a-outline);
+  --ui-seg-bg: var(--a-bg);
+  --ui-seg-hover: var(--a-subtle);
+  --ui-seg-on-line: var(--a-primary);
+  --ui-seg-on-bg: var(--a-primary-tint);
+  --ui-seg-on-fg: var(--a-primary-text);
+  --ui-seg-on-shadow: none;
+
   /* White fields with a soft grey outline, like the staff sign-in (owner request, 2026-12-22). */
   --ui-field-h: 40px;
   --ui-field-bg: var(--a-bg);
@@ -159,4 +178,62 @@
   font-weight: 500;
   color: var(--ui-text);
   background: var(--ui-bg);
+}
+
+/* The colors the admin can choose in Settings (ADR-118; lib/admin/color.ts). The frame of Admin
+   carries one, beside `theme-admin`; the logo keeps the brand's red. */
+:where([data-admin-color="red"]) {
+  --a-primary: #b11111;
+  --a-primary-hover: #8e0e0e;
+  --a-primary-text: #a31010;
+  --a-primary-tint: #faeeee;
+}
+
+:where([data-admin-color="orange"]) {
+  --a-primary: #b4440c;
+  --a-primary-hover: #8f3609;
+  --a-primary-text: #a03c0a;
+  --a-primary-tint: #fcf1ea;
+}
+
+:where([data-admin-color="green"]) {
+  --a-primary: #0f7038;
+  --a-primary-hover: #0b592c;
+  --a-primary-text: #0d6432;
+  --a-primary-tint: #eaf5ee;
+}
+
+:where([data-admin-color="teal"]) {
+  --a-primary: #0b6b70;
+  --a-primary-hover: #085558;
+  --a-primary-text: #095f64;
+  --a-primary-tint: #e8f4f4;
+}
+
+:where([data-admin-color="blue"]) {
+  --a-primary: #1d4fc4;
+  --a-primary-hover: #173f9d;
+  --a-primary-text: #1a47b0;
+  --a-primary-tint: #ebf0fc;
+}
+
+:where([data-admin-color="purple"]) {
+  --a-primary: #6b34b8;
+  --a-primary-hover: #562a94;
+  --a-primary-text: #6130a6;
+  --a-primary-tint: #f3edfb;
+}
+
+:where([data-admin-color="pink"]) {
+  --a-primary: #a81d66;
+  --a-primary-hover: #8a1753;
+  --a-primary-text: #981a5c;
+  --a-primary-tint: #fbecf4;
+}
+
+:where([data-admin-color="charcoal"]) {
+  --a-primary: #2f3338;
+  --a-primary-hover: #1b1e21;
+  --a-primary-text: #2b2f34;
+  --a-primary-tint: #eff0f1;
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cx } from "../lib/cx";
+import { usePresence } from "../lib/presence";
 import buttonStyles from "./Button.module.css";
 import styles from "./Menu.module.css";
 
@@ -39,6 +40,7 @@ export function Menu({ label, trigger, iconOnly = false, items, align = "end", c
   const menuRef = useRef<HTMLDivElement>(null);
   const focusFirst = useRef<"first" | "last">("first");
   const menuId = useId();
+  const { shown, leaving } = usePresence(open);
 
   function itemButtons(): HTMLButtonElement[] {
     return Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []);
@@ -65,14 +67,23 @@ export function Menu({ label, trigger, iconOnly = false, items, align = "end", c
   useLayoutEffect(() => {
     if (!open) return;
     // No room below the trigger (a row near the bottom of the window): open upwards.
-    const menu = menuRef.current?.getBoundingClientRect();
+    // Its size without the opening motion, which starts a little higher and smaller.
+    const menu = menuRef.current;
     const rect = triggerRef.current?.getBoundingClientRect();
-    if (menu && rect && menu.bottom > window.innerHeight - 8 && rect.top - menu.height - 4 >= 8) {
-      setPosition((p) => ({ ...p, top: rect.top - menu.height - 4 }));
+    if (menu && rect && rect.bottom + 4 + menu.offsetHeight > window.innerHeight - 8) {
+      const top = rect.top - menu.offsetHeight - 4;
+      if (top >= 8) setPosition((p) => ({ ...p, top }));
+    }
+    // Wider than the room on its side (a phone): keep it inside the window.
+    if (menu && rect) {
+      const left =
+        align === "end" ? Math.min(rect.right, window.innerWidth - 8) - menu.offsetWidth : Math.max(8, rect.left);
+      if (left < 8) setPosition((p) => ({ top: p.top, left: 8 }));
+      else if (left + menu.offsetWidth > window.innerWidth - 8) setPosition((p) => ({ top: p.top, right: 8 }));
     }
     const buttons = itemButtons();
     (focusFirst.current === "first" ? buttons[0] : buttons[buttons.length - 1])?.focus();
-  }, [open]);
+  }, [open, align]);
 
   useEffect(() => {
     if (!open) return;
@@ -148,17 +159,19 @@ export function Menu({ label, trigger, iconOnly = false, items, align = "end", c
           }
         }}
       >
-        <span className={buttonStyles.icon} aria-hidden={iconOnly || undefined}>
+        <span className={cx(buttonStyles.icon, !iconOnly && styles.trigger)} aria-hidden={iconOnly || undefined}>
           {trigger}
         </span>
       </button>
-      {open ? (
+      {shown ? (
         <div
+          {...leaving}
           ref={menuRef}
           id={menuId}
           role="menu"
           aria-label={label}
           className={styles.menu}
+          data-align={align}
           style={{ top: position.top, left: position.left, right: position.right }}
           onKeyDown={onMenuKeyDown}
         >

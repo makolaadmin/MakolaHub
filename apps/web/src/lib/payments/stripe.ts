@@ -11,6 +11,7 @@ import {
   type PaymentWork,
 } from "@makola/database/admin";
 import { readStripeConfig, type StripeConfig, type StripeEnv } from "./config";
+import type { StripeAnswer } from "./status";
 import { intentSnapshot, refundSnapshot } from "./stripe-events";
 
 /**
@@ -36,6 +37,19 @@ function client(): { stripe: Stripe; live: boolean } {
     };
   }
   return { stripe: cached.client, live: config.mode === "live" };
+}
+
+/** Whose account the secret key opens, for Admin → Settings. It only reads, and does not wait long. */
+export async function askStripeAccount(): Promise<StripeAnswer> {
+  try {
+    const account = await client().stripe.accounts.retrieveCurrent({}, { timeout: 5_000, maxNetworkRetries: 0 });
+    const name = account.settings?.dashboard?.display_name || account.business_profile?.name || null;
+    return { kind: "account", name, canCharge: account.charges_enabled };
+  } catch (error) {
+    if (error instanceof Stripe.errors.StripePermissionError) return { kind: "limited" };
+    if (error instanceof Stripe.errors.StripeAuthenticationError) return { kind: "refused" };
+    return { kind: "silent" };
+  }
 }
 
 /** Verifies a webhook's signature on its raw body; throws when it does not match. */

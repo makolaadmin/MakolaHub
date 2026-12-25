@@ -257,12 +257,20 @@
 .wide {
   max-width: 1280px;
 
-  /* Only headings are bold (owner request, 2026-12-21). */
-  --ui-label-font: 500 14px/20px var(--ui-font);
+  /* Only headings and the labels of the fields are bold (owner request, 2026-12-24):
+     buttons, badges, switches and what is typed are plain. */
+  --ui-label-font: 700 14px/20px var(--ui-font);
+  --ui-field-font: 400 14px/20px var(--ui-font);
+  --ui-control-font: 400 14px/20px var(--ui-font);
+  --ui-badge-font: 400 12px/18px var(--ui-font);
   --ui-switch-label-weight: 400;
+  --ui-tile-label-weight: 400;
+
+  font-weight: 400;
 }
+.wide li b,
 .wide .pauseState b {
-  font-weight: 500;
+  font-weight: 400;
 }
 .till {
   display: grid;
@@ -280,7 +288,7 @@
   padding: 0;
   color: var(--a-text);
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 700;
 }
 .tillOptions {
   display: grid;
@@ -303,6 +311,27 @@
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
+.street {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px;
+  gap: 12px;
+}
+.place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 130px;
+  gap: 12px;
+}
+@media (width <= 480px) {
+  .street {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .place {
+    grid-template-columns: 1fr 1fr;
+  }
+  .place > :first-child {
+    grid-column: 1 / -1;
+  }
+}
 .aside .tierInput {
   width: 72px;
 }
@@ -312,7 +341,7 @@
   }
 }
 
-/* Business: a day's row needs about 660px, so the contact and address cards go below
+/* Opening hours: a day's row needs about 660px, so the special days go below
    the hours before the row's menu would sit on top of the closing time. */
 @media (width <= 1400px) {
   .layout:has(.days) {
@@ -324,19 +353,57 @@
   }
 }
 
-/* Business: one compact row per day (the switch alone, + beside the times). */
+/* Opening hours: one compact row per day (the switch alone, + beside the times). */
 .wide .day {
   grid-template-columns: 112px 52px minmax(0, 1fr) auto;
   align-items: center;
   padding: 10px 16px;
 }
 .wide .dayName,
-.wide .dayToggle,
 .wide .closed {
   padding-top: 0;
 }
+.wide .dayToggle {
+  padding: 0;
+}
 .wide .dayName {
-  font-weight: 500;
+  font-weight: 400;
+}
+/* Phones: the day, its switch and its menu on one line, the times across the next. */
+@media (width <= 720px) {
+  .wide .day {
+    grid-template-columns: minmax(0, 1fr) auto 40px;
+    gap: 8px 12px;
+  }
+  .wide .day > :last-child {
+    grid-row: 1;
+    grid-column: 3;
+  }
+  .wide .day .ranges {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: stretch;
+  }
+  .wide .day .time {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    max-width: 160px;
+  }
+  /* AM and PM need the arrow's room. */
+  .wide .day .time input {
+    padding-inline: 8px;
+  }
+  .wide .day .time [data-field-icon] {
+    display: none;
+  }
+}
+@media (width <= 430px) {
+  .wide .day .range {
+    gap: 4px;
+  }
+  .wide .day .time input {
+    padding-inline: 6px;
+  }
 }
 
 /* Special day (owner request, 2026-12-21): landscape, a month on the left, the day's
@@ -453,16 +520,9 @@
 }
 .specialState button {
   justify-content: center;
-  font-weight: 500;
 }
 .specialHours {
   height: calc(3 * var(--ui-control-h) + 16px);
-}
-.specialClosed {
-  margin: 0;
-  padding: 10px 0 0;
-  color: var(--a-muted);
-  font-size: 13.5px;
 }
 .specialProblem {
   flex: 1 1 0;
@@ -492,7 +552,7 @@
 }
 .tax {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 150px 120px auto;
+  grid-template-columns: minmax(0, 1fr) 72px 120px auto;
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
@@ -508,12 +568,6 @@
   color: var(--a-muted);
   font-size: 13px;
 }
-.taxName {
-  font-weight: 500;
-}
-.taxName small {
-  font-weight: 400;
-}
 .taxRate {
   font-variant-numeric: tabular-nums;
 }
@@ -521,4 +575,121 @@
   .tax {
     grid-template-columns: minmax(0, 1fr) auto;
   }
+}
+
+/* The Zelle code for the till's second screen (ADR-111). */
+.zelle {
+  grid-template-columns: 112px 1fr;
+  align-items: center;
+  gap: 16px;
+}
+.zelle > img,
+.zelle > span {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 112px;
+  padding: 8px;
+  border: 1px solid var(--a-border);
+  border-radius: 8px;
+  color: var(--a-faint);
+}
+.zelle > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The color of Admin: a row of circles, each in its own color (`data-admin-color`). */
+.colors {
+  display: flex;
+  justify-content: space-between;
+  max-width: 340px;
+}
+.color {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--a-primary);
+  color: var(--a-on-primary);
+  cursor: pointer;
+}
+.color input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.color svg {
+  width: 16px;
+  height: 16px;
+  opacity: 0;
+  pointer-events: none;
+}
+.color:has(:checked) {
+  box-shadow:
+    0 0 0 2px var(--a-bg),
+    0 0 0 3.5px var(--a-primary);
+}
+.color:has(:checked) svg {
+  opacity: 1;
+}
+.color:has(:focus-visible) {
+  outline: 2px solid var(--a-text);
+  outline-offset: 5px;
+}
+.color:has(:disabled) {
+  cursor: default;
+}
+
+/* Online payments (0130): what stands, then what is missing. */
+.facts {
+  margin: 0;
+}
+.facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--a-border);
+  font-size: 14px;
+  line-height: 20px;
+}
+.facts > div:last-child {
+  border-bottom: 0;
+}
+.facts dt {
+  color: var(--a-muted);
+}
+.facts dt a {
+  color: inherit;
+}
+.facts dt a:hover {
+  color: var(--a-text);
+}
+.facts dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--a-text);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.problems {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--a-border);
+  color: var(--a-danger);
+  font-size: 13px;
+  line-height: 18px;
+  list-style: none;
+}
+.problems[data-calm] {
+  color: var(--a-muted);
 }

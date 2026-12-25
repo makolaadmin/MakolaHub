@@ -1,0 +1,58 @@
+/* What a page shows, as tiles with an icon and a count (owner's choice, 2026-12-24). */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The shared choice's own look; the words stay dark and only the icon takes the color.
+   Small on purpose (owner request, 2026-12-24). */
+.tiles {
+  --ui-seg-pad-x: 12px;
+  --ui-seg-on-fg: var(--a-text);
+}
+.row > .tiles {
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+.tiles button {
+  justify-content: flex-start;
+  gap: 8px;
+  white-space: nowrap;
+}
+.tiles button svg {
+  width: 16px;
+  height: 16px;
+  color: var(--a-muted);
+}
+.tiles button[aria-checked="true"] svg {
+  color: var(--a-primary-text);
+}
+
+.count {
+  margin-left: auto;
+  color: var(--a-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.soon {
+  margin-left: auto;
+  color: var(--a-muted);
+  font-size: 12px;
+}
+
+/* On a phone the tiles share the width, two to a row. */
+@media (width <= 760px) {
+  .row > .tiles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .tiles button {
+    width: auto;
+    min-width: 0;
+  }
+}

@@ -1,0 +1,286 @@
+/* A delivery's panel (ADR-112): the scan stays at the top while its numbers are typed below. */
+.panel button,
+.panel label {
+  font-weight: 500;
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.quiet {
+  margin: 0;
+  color: var(--a-muted);
+}
+
+.scan {
+  position: sticky;
+  top: -20px;
+  z-index: 1;
+  margin-top: -20px;
+  padding: 12px 0;
+  background: var(--a-bg);
+}
+
+.scanBar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-height: 32px;
+  margin-bottom: 8px;
+}
+
+.scanBar a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--a-text);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.scanBar a:hover {
+  color: var(--a-primary-hover);
+}
+
+.scanBar svg {
+  width: 16px;
+  height: 16px;
+}
+
+.scanPages {
+  display: flex;
+  gap: 4px;
+  margin-right: auto;
+}
+
+.scanPages button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--a-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.scanPages button:hover {
+  background: var(--a-chip);
+}
+
+.scanPages button[aria-pressed="true"] {
+  background: var(--a-selected);
+  color: var(--a-on-selected);
+}
+
+.paper {
+  display: grid;
+  place-items: start center;
+  height: clamp(170px, 27dvh, 380px);
+  overflow: auto;
+  border: 1px solid var(--a-border);
+  border-radius: 10px;
+  background: var(--a-chip);
+}
+
+.paper img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.paper .quiet,
+.pdf {
+  align-self: center;
+}
+
+.pdf {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: var(--a-text);
+  text-decoration: none;
+}
+
+.pdf svg {
+  width: 32px;
+  height: 32px;
+  color: var(--a-muted);
+}
+
+.scanPages button:focus-visible,
+.scanBar a:focus-visible,
+.paper:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+.sums {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--a-border);
+}
+
+.sums dt {
+  color: var(--a-muted);
+  font-size: 13px;
+}
+
+.sums dd {
+  margin: 2px 0 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.lines,
+.payments,
+.costs {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  line-height: 20px;
+  list-style: none;
+}
+
+.lines li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 80px 130px;
+  gap: 12px;
+  padding: 8px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.lines small,
+.costs small,
+.payments small {
+  color: var(--a-muted);
+  font-size: 13px;
+}
+
+.lines small {
+  margin-left: 8px;
+}
+
+.costs small,
+.payments small {
+  display: block;
+}
+
+/* What was expected, under the item; amber when the invoice charges something else (ADR-115). */
+.lines .expected,
+.costs .expected {
+  display: block;
+  margin-left: 0;
+}
+
+.lines .expected[data-differs],
+.costs .expected[data-differs] {
+  color: var(--a-warning);
+}
+
+.order {
+  color: inherit;
+}
+
+.cost {
+  color: var(--a-muted);
+  text-align: right;
+}
+
+.costs li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 20px;
+}
+
+.sum {
+  margin: 0;
+  color: var(--a-muted);
+  font-size: 14px;
+  text-align: right;
+}
+
+.payments li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+}
+
+.note {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ask {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 12px;
+}
+
+.whole {
+  grid-column: 1 / -1;
+}
+
+.first {
+  margin-right: auto;
+}
+
+@media (width <= 640px) {
+  .sums {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .costs li {
+    grid-template-columns: minmax(0, 1fr) 130px;
+  }
+
+  .lines li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .cost {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+
+  .paper {
+    height: 28dvh;
+  }
+}
+
+/* While a delivery loads: grey lines where its items go, so the panel keeps its shape. */
+.ghost li {
+  align-items: center;
+}
+.ghost li span {
+  display: block;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--a-subtle);
+}
+.ghost li span:first-child {
+  width: 70%;
+}

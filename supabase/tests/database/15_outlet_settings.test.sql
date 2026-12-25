@@ -293,7 +293,11 @@ select is(api.outlet_settings(pg_temp.id('a0c1')) - array['division_location_id'
             'collection_deadline_minutes', 'require_payment_before_handover', 'allowed_pos_methods', 'delivery_enabled', 'delivery',
             'card_payments_enabled', 'card_payment_minutes',
             -- 0049: auto-accept and the location's till switch
-            'auto_accept_online', 'auto_accept_pos', 'location_id', 'require_registered_pos_terminal', 'can_edit_location'],
+            'auto_accept_online', 'auto_accept_pos', 'location_id', 'require_registered_pos_terminal', 'can_edit_location',
+            -- 0093: automatic status
+            'auto_progress',
+            -- 0101: EBT SNAP
+            'ebt_snap'],
           '{"paused": true, "paused_until": null, "open_now": true, "taking_orders_now": true}'::jsonb,
           'paused until reopened: no end time');
 select api.resume_online_ordering(pg_temp.id('a0c1'));

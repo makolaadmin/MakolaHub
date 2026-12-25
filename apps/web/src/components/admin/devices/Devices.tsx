@@ -2,8 +2,19 @@
 
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { CreditCard, Monitor, MonitorSmartphone, MoreVertical, Plus, Printer, Settings, Tablet, X } from "lucide-react";
-import { Badge, Button, Dialog, Menu, Notice, SegmentedControl, useHoldPageScroll } from "@makola/ui";
+import {
+  CreditCard,
+  LayoutGrid,
+  Monitor,
+  MonitorSmartphone,
+  MoreVertical,
+  Plus,
+  Printer,
+  Settings,
+  Tablet,
+  X,
+} from "lucide-react";
+import { Badge, Button, Dialog, Menu, useHoldPageScroll } from "@makola/ui";
 import {
   addKitchenDisplay,
   addPosTerminal,
@@ -12,6 +23,7 @@ import {
   type DeviceActionResult,
 } from "@/lib/admin/device-actions";
 import { useAdminFlash } from "@/components/admin/AdminFlash";
+import { EmptyList } from "@/components/admin/EmptyList";
 import { PageHeader } from "@/components/admin/PageHeader";
 import {
   ADD_FORM_ID,
@@ -25,7 +37,11 @@ import {
 } from "./DeviceForms";
 import { KitchenSettingsForm, SETTINGS_FORM_ID } from "./KitchenSettingsForm";
 import { isTill, type DeviceRow, type KitchenSettings } from "./types";
+import table from "../admin.module.css";
 import styles from "./devices.module.css";
+import { Pager } from "../Pager";
+import { usePages } from "../usePages";
+import { ViewTiles } from "../ViewTiles";
 
 /**
  * Admin → Devices (ADR-091, on the Kitchen displays design of ADR-063). One list of the
@@ -66,24 +82,17 @@ type Code = { name: string; device: DeviceKind; code: string; expiresAt: string 
 
 /** A device asks for news at least every 15 seconds; 90 seconds of silence means it is off or offline. */
 const ONLINE_MS = 90_000;
-const FILTERS: { value: Filter; label: ReactNode }[] = [
-  { value: "all", label: "All" },
-  { value: "tills", label: "Tills" },
-  { value: "displays", label: "Displays" },
-  {
-    value: "printers",
-    label: (
-      <>
-        Printers <span className={styles.soon}>Soon</span>
-      </>
-    ),
-  },
+const FILTERS: { value: Filter; label: string; icon: ReactNode }[] = [
+  { value: "all", label: "All", icon: <LayoutGrid /> },
+  { value: "tills", label: "Tills", icon: <CreditCard /> },
+  { value: "displays", label: "Displays", icon: <Monitor /> },
+  { value: "printers", label: "Printers", icon: <Printer /> },
 ];
-const EMPTY: Record<Filter, { title: string; text: string }> = {
-  all: { title: "No devices yet", text: "Add one, then enter its code on the device." },
-  tills: { title: "No tills yet", text: "Add one, then enter its code on the till." },
-  displays: { title: "No displays yet", text: "Add one, then enter its code on the screen." },
-  printers: { title: "Printers are coming soon", text: "Printing is not built yet." },
+const EMPTY: Record<Filter, string> = {
+  all: "No devices yet",
+  tills: "No tills yet",
+  displays: "No displays yet",
+  printers: "Printers are coming soon",
 };
 const shows = (filter: Filter, d: DeviceRow) =>
   filter === "all" || (filter === "tills" ? isTill(d) : filter === "displays" && d.kind === "kds_display");
@@ -93,11 +102,14 @@ const displayName = (code: string | undefined) => (code === "store" ? "Store dis
 /** The settings of an outlet's screens. */
 const settingsName = (code: string | undefined) => (code === "store" ? "Store display settings" : "Kitchen settings");
 
-function describe(d: DeviceRow, code: string | undefined): string {
-  if (isTill(d)) return "POS till";
-  if (d.kind !== "kds_display") return "Device";
-  const mode = d.screen?.mode === "display" ? "Display only" : "Interactive";
-  return `${displayName(code)} · ${mode} · ${d.screen?.layout === "list" ? "List" : "Board"}`;
+/** What a device is and how it is set, a column each in the list. A till's mode is the side it opens on (ADR-097). */
+function factsOf(d: DeviceRow, code: string | undefined): { type: string; mode?: string } {
+  if (isTill(d)) return { type: "POS till", mode: d.opens_on === "checkout" ? "Checkout" : "Order" };
+  if (d.kind !== "kds_display") return { type: "Device" };
+  return {
+    type: displayName(code),
+    mode: d.screen?.mode === "display" ? "Display only" : "Interactive",
+  };
 }
 
 function DeviceIcon({ device: d }: { device: DeviceRow }) {
@@ -166,6 +178,7 @@ export function Devices(props: DevicesProps) {
   const online = (d: DeviceRow) =>
     d.status === "active" && d.last_seen_at !== null && now - Date.parse(d.last_seen_at) < ONLINE_MS;
   const onlineCount = current.filter(online).length;
+  const { rows: onPage, pager } = usePages(current, filter);
 
   const status = (d: DeviceRow): { label: string; tone: "good" | "warn" | "bad" | "neutral"; detail: string } => {
     if (d.status === "revoked") return { label: "Revoked", tone: "neutral", detail: clock(d.revoked_at) };
@@ -181,6 +194,8 @@ export function Devices(props: DevicesProps) {
   const codeOf = new Map(props.outlets.map((o) => [o.id, o.code]));
   const outletCode = (d: DeviceRow) => (d.division_location_id ? codeOf.get(d.division_location_id) : undefined);
   const codes = [...new Set(props.outlets.map((o) => o.code))];
+  // Two Kitchens, say: then the type alone does not tell whose screen it is.
+  const manyOutlets = codes.length < props.outlets.length;
   const s =
     panel?.kind === "settings" ? (props.settings.find((x) => x.division_location_id === panel.outletId) ?? null) : null;
   const alertBroken = (x: KitchenSettings) => x.alert_minutes !== null && !x.recipients.some((r) => r.has_email);
@@ -199,6 +214,13 @@ export function Devices(props: DevicesProps) {
     showCode(name, device)(r);
   };
 
+  const onlineNow =
+    filter === "printers" ? null : (
+      <span className={styles.stat}>
+        <span className={styles.dot} data-on={onlineCount > 0 || undefined} aria-hidden="true" />
+        {onlineCount} of {current.length} online
+      </span>
+    );
   const panelOpen = panel !== null && (panel.kind !== "manage" || managed !== null);
   useHoldPageScroll(panelOpen);
   return (
@@ -215,7 +237,12 @@ export function Devices(props: DevicesProps) {
                   key={x.division_location_id}
                   onClick={() => open({ kind: "settings", outletId: x.division_location_id })}
                 >
-                  <Settings size={16} aria-hidden="true" /> {settingsName(codeOf.get(x.division_location_id))}
+                  <Settings size={16} aria-hidden="true" />{" "}
+                  <span className={styles.fullWords}>{settingsName(codeOf.get(x.division_location_id))}</span>
+                  <span className={styles.phoneWord}>
+                    {codeOf.get(x.division_location_id) === "store" ? "Store" : "Kitchen"}
+                    <span className="sr-only"> settings</span>
+                  </span>
                   {alertBroken(x) ? (
                     <span className={styles.countBad} aria-label="needs attention">
                       !
@@ -262,79 +289,126 @@ export function Devices(props: DevicesProps) {
           }
         />
 
+        {props.everyKind ? (
+          <ViewTiles
+            label="Type of device"
+            tiles={FILTERS.map((f) => ({
+              ...f,
+              count:
+                f.value === "printers"
+                  ? null
+                  : props.devices.filter((d) => d.status !== "revoked" && shows(f.value, d)).length,
+            }))}
+            value={filter}
+            onChange={setFilter}
+            aside={onlineNow}
+          />
+        ) : null}
+
         <section className={styles.panel} aria-label="Devices">
-          <div className={styles.bar}>
-            {props.everyKind ? (
-              <div className={styles.filter}>
-                <SegmentedControl label="Type of device" options={FILTERS} value={filter} onChange={setFilter} />
-              </div>
-            ) : null}
-            {filter === "printers" ? null : (
-              <span className={styles.stat}>
-                <span className={styles.dot} data-on={onlineCount > 0 || undefined} aria-hidden="true" />
-                {onlineCount} of {current.length} online
-              </span>
-            )}
-          </div>
+          {props.everyKind ? null : <div className={styles.bar}>{onlineNow}</div>}
           {current.length === 0 ? (
-            <div className={styles.emptyState}>
-              {filter === "printers" ? (
-                <Printer size={28} aria-hidden="true" />
-              ) : (
-                <MonitorSmartphone size={28} aria-hidden="true" />
-              )}
-              <b>{EMPTY[props.everyKind ? filter : "displays"].title}</b>
-              <span>{EMPTY[props.everyKind ? filter : "displays"].text}</span>
-            </div>
+            <EmptyList icon={filter === "printers" ? <Printer /> : <MonitorSmartphone />}>
+              {EMPTY[props.everyKind ? filter : "displays"]}
+            </EmptyList>
           ) : (
-            <ul className={styles.list}>
-              {current.map((d) => {
-                const st = status(d);
-                return (
-                  <li key={d.id} className={styles.row}>
-                    <span className={styles.icon} aria-hidden="true">
-                      <DeviceIcon device={d} />
-                    </span>
-                    <button
-                      type="button"
-                      className={styles.name}
-                      aria-label={`Manage ${d.name}`}
-                      onClick={() => open({ kind: "manage", id: d.id })}
-                    >
-                      <b>{d.name}</b>
-                      <small>
-                        {describe(d, outletCode(d))}
-                        {props.outlets.filter((o) => o.code === outletCode(d)).length > 1 && d.outlet
-                          ? ` · ${d.outlet}`
-                          : ""}
-                      </small>
-                    </button>
-                    <span className={styles.kiosk}>{d.screen?.kiosk ? <Badge tone="info">Kiosk on</Badge> : null}</span>
-                    <span className={styles.state}>
-                      <Badge tone={st.tone}>{st.label}</Badge>
-                      {st.detail ? <small>{st.detail}</small> : null}
-                    </span>
-                    <Menu
-                      label={`Actions for ${d.name}`}
-                      iconOnly
-                      trigger={<MoreVertical size={16} />}
-                      items={[
-                        { label: "Manage", onSelect: () => open({ kind: "manage", id: d.id }) },
-                        ...(d.status === "pending_pairing"
-                          ? [
-                              {
-                                label: d.pairing_expires_at ? "New code" : "Get a code",
-                                onSelect: () => run(() => newPairingCode(d.id), showCode(d.name, kindOf(d))),
-                              },
-                            ]
-                          : []),
-                      ]}
-                    />
-                  </li>
-                );
-              })}
-            </ul>
+            <div className={styles.scroll}>
+              <table className={`${table.table} ${styles.table}`} aria-label="Devices">
+                <thead>
+                  <tr>
+                    <th scope="col">Device</th>
+                    <th scope="col" className={styles.colType}>
+                      Type
+                    </th>
+                    {manyOutlets ? (
+                      <th scope="col" className={styles.colOutlet}>
+                        Outlet
+                      </th>
+                    ) : null}
+                    <th scope="col" className={styles.colMode}>
+                      Mode
+                    </th>
+                    <th scope="col" className={styles.colKiosk}>
+                      Kiosk
+                    </th>
+                    <th scope="col" className={styles.colStatus}>
+                      Status
+                    </th>
+                    <th scope="col" className={styles.colSeen}>
+                      Last seen
+                    </th>
+                    <th scope="col">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {onPage.map((d) => {
+                    const st = status(d);
+                    const facts = factsOf(d, outletCode(d));
+                    const manage = () => open({ kind: "manage", id: d.id });
+                    return (
+                      <tr key={d.id} onClick={manage}>
+                        <td>
+                          <span className={styles.device}>
+                            <span className={styles.icon} aria-hidden="true">
+                              <DeviceIcon device={d} />
+                            </span>
+                            <button
+                              type="button"
+                              className={styles.name}
+                              aria-label={`Manage ${d.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                manage();
+                              }}
+                            >
+                              {d.name}
+                            </button>
+                          </span>
+                        </td>
+                        <td>{facts.type}</td>
+                        {manyOutlets ? <td className={styles.colOutlet}>{d.outlet ?? "—"}</td> : null}
+                        <td className={styles.colMode}>{facts.mode ?? "—"}</td>
+                        <td className={styles.colKiosk}>{d.screen ? (d.screen.kiosk ? "On" : "Off") : "—"}</td>
+                        <td>
+                          <Badge tone={st.tone}>{st.label}</Badge>
+                        </td>
+                        <td className={styles.colSeen}>
+                          {d.status !== "active"
+                            ? "—"
+                            : online(d)
+                              ? "Now"
+                              : d.last_seen_at
+                                ? clock(d.last_seen_at)
+                                : "Never"}
+                        </td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <Menu
+                            label={`Actions for ${d.name}`}
+                            iconOnly
+                            trigger={<MoreVertical size={16} />}
+                            items={[
+                              { label: "Manage", onSelect: manage },
+                              ...(d.status === "pending_pairing"
+                                ? [
+                                    {
+                                      label: d.pairing_expires_at ? "New code" : "Get a code",
+                                      onSelect: () => run(() => newPairingCode(d.id), showCode(d.name, kindOf(d))),
+                                    },
+                                  ]
+                                : []),
+                            ]}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
+          <Pager {...pager} quiet />
           {revoked.length ? (
             <div className={styles.listFoot}>
               <button type="button" className={styles.inlineLink} onClick={() => open({ kind: "revoked" })}>
@@ -347,7 +421,9 @@ export function Devices(props: DevicesProps) {
         {code ? (
           <Dialog
             open
+            size="sm"
             title="Pairing code"
+            description={code.name}
             onClose={() => setCode(null)}
             footer={
               <Button variant="primary" onClick={() => setCode(null)}>
@@ -356,15 +432,12 @@ export function Devices(props: DevicesProps) {
             }
           >
             <div className={styles.codeBox}>
-              <p>
-                On the {code.device === "pos_terminal" ? "till" : "screen"} for {code.name}, open
-              </p>
+              <p className={styles.hint}>Open on the {code.device === "pos_terminal" ? "till" : "screen"}</p>
               <p className={styles.url}>{props.pairUrls[code.device]}</p>
-              <p>and enter</p>
               <p className={styles.code} aria-label={`Code ${code.code.split("").join(" ")}`}>
                 {formatCode(code.code)}
               </p>
-              <p className={styles.hint}>Works once, until {clock(code.expiresAt, false)}. It is not shown again.</p>
+              <p className={styles.hint}>Works once, until {clock(code.expiresAt, false)}</p>
             </div>
           </Dialog>
         ) : null}
@@ -376,8 +449,9 @@ export function Devices(props: DevicesProps) {
         <SidePanel
           key={managed.id}
           title={managed.name}
-          description={describe(managed, outletCode(managed))}
+          description={factsOf(managed, outletCode(managed)).type}
           onClose={() => setPanel(null)}
+          error={error}
           footer={
             managed.status !== "revoked" ? (
               <>
@@ -394,7 +468,6 @@ export function Devices(props: DevicesProps) {
             status={status(managed)}
             canEdit={managed.status !== "revoked"}
             pending={pending}
-            error={error}
             clock={clock}
             onGuide={() => open({ kind: "guide" })}
             run={run}
@@ -411,6 +484,7 @@ export function Devices(props: DevicesProps) {
         <SidePanel
           title={settingsName(codeOf.get(s.division_location_id))}
           onClose={() => setPanel(null)}
+          error={error}
           footer={
             s.can_edit ? (
               <>
@@ -429,11 +503,6 @@ export function Devices(props: DevicesProps) {
             ) : undefined
           }
         >
-          {error ? (
-            <Notice tone="bad" live>
-              {error}
-            </Notice>
-          ) : null}
           <KitchenSettingsForm
             key={JSON.stringify(s)}
             settings={s}
@@ -488,15 +557,15 @@ export function Devices(props: DevicesProps) {
             <AddTillForm
               pairUrl={props.pairUrls.pos_terminal}
               pending={pending}
-              error={error}
-              onAdd={(name) => run(() => addPosTerminal(props.locationId, name), added(name, "pos_terminal"))}
+              onAdd={(name, opensOn) =>
+                run(() => addPosTerminal(props.locationId, name, opensOn), added(name, "pos_terminal"))
+              }
             />
           ) : (
             <AddDisplayForm
               pairUrl={props.pairUrls.kds_display}
               outlets={props.outlets.filter((o) => o.code === (panel.code ?? "kitchen"))}
               pending={pending}
-              error={error}
               onAdd={(outletId, name, setup) =>
                 run(() => addKitchenDisplay(props.locationId, outletId, name, setup), added(name, "kds_display"))
               }
@@ -514,6 +583,8 @@ function SidePanel(props: {
   title: string;
   description?: string;
   footer?: ReactNode;
+  /** Why the last change was refused: beside the buttons, always in view. */
+  error?: string | null;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -551,7 +622,16 @@ function SidePanel(props: {
         </button>
       </header>
       <div className={styles.sideBody}>{props.children}</div>
-      {props.footer ? <footer className={styles.sideFoot}>{props.footer}</footer> : null}
+      {props.footer || props.error ? (
+        <footer className={styles.sideFoot}>
+          {props.error ? (
+            <p className={styles.footError} role="alert">
+              {props.error}
+            </p>
+          ) : null}
+          {props.footer}
+        </footer>
+      ) : null}
     </aside>
   );
 }

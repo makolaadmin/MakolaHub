@@ -1,6 +1,6 @@
 /**
- * Landing page copy. Business details, hours and the hero are as on the reference
- * page (ADR-018); the look and the product section follow ADR-049: storefront
+ * Landing page copy. The phone, address and hours are not here: they come from Admin
+ * (lib/shop, ADR-107). The hero is as on the reference page (ADR-018); the look and the product section follow ADR-049: storefront
  * colours, real catalogue items, no cart actions on this page. Every piece of
  * copy lives here, not in components.
  */
@@ -14,31 +14,7 @@ export const business = {
   name: "Makola Marketplace",
   tagline: "African groceries & more",
   footerTagline: "Authentic African groceries, right here in Houston.",
-  phoneDisplay: "(713) 995-4343",
-  phoneHref: "tel:+17139954343",
-  addressLines: ["9051 West Bellfort Ave", "Houston, TX 77031"],
-  mapsHref: "https://www.google.com/maps/search/?api=1&query=9051+West+Bellfort+Ave+Houston+TX+77031",
-  /** The map in the address window (LocationMap): no key needed; it pins the address. */
-  mapEmbedHref: "https://www.google.com/maps?q=9051+West+Bellfort+Ave,+Houston,+TX+77031&z=16&output=embed",
-  directionsHref: "https://www.google.com/maps/dir/?api=1&destination=9051+West+Bellfort+Ave+Houston+TX+77031",
-  timeZone: "America/Chicago",
 } as const;
-
-/** Opening hours by weekday (0 = Sunday), in 24-hour local time. */
-export const openingHours: Record<number, readonly [open: number, close: number]> = {
-  0: [11, 21],
-  1: [9, 21],
-  2: [9, 21],
-  3: [9, 21],
-  4: [9, 21],
-  5: [9, 21],
-  6: [9, 21],
-};
-
-export const hoursDisplay = [
-  { days: "Monday to Saturday", hours: "9:00 AM – 9:00 PM" },
-  { days: "Sunday", hours: "11:00 AM – 9:00 PM" },
-] as const;
 
 export const header = {
   searchPlaceholder: "Search dishes and groceries",
@@ -54,7 +30,7 @@ export const navItems: ReadonlyArray<{ label: string; href: string | { app: "kit
 ];
 
 /** The pickup note at the right of the second row (Kitchen orders are picked up: PROJECT_MASTER). */
-export const pickupNote = { lead: "Pickup", place: "9051 West Bellfort Ave" };
+export const pickupNote = { lead: "Pickup" };
 
 export const hero = {
   eyebrow: "Your neighborhood African market",

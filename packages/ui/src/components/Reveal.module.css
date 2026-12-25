@@ -1,0 +1,34 @@
+/* One motion for everything that folds: a grid row from nothing to its own height. */
+.fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  grid-template-columns: minmax(0, 1fr);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--motion-fold) var(--motion-ease),
+    opacity var(--motion-close) ease-out,
+    visibility 0s linear var(--motion-fold);
+}
+
+.fold[data-open] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--motion-fold) var(--motion-ease),
+    opacity var(--motion-fold) ease-out,
+    visibility 0s;
+}
+
+/* Clipped while it moves, with room for a focus ring at the edges. */
+.inner {
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  transition: translate var(--motion-fold) var(--motion-ease);
+}
+
+.fold:not([data-open]) > .inner {
+  translate: 0 -8px;
+}

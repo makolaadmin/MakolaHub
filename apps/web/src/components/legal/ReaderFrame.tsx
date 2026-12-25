@@ -2,6 +2,8 @@ import { ArrowLeft, MapPin, Phone } from "lucide-react";
 import type { ReactNode } from "react";
 import { business } from "@/app/landing/content";
 import { LocationMapProvider, MapLink } from "@/components/location/LocationMap";
+import { shopSchedule } from "@/lib/shop/shop";
+import { getShop } from "@/lib/shop/shop-server";
 import styles from "./legal.module.css";
 
 const PAGES = [
@@ -15,9 +17,16 @@ const PAGES = [
  * three, the reader, and a slim footer. It fills the window exactly, so the footer is
  * always in view and the page itself never scrolls (UI_UX §2.10).
  */
-export function ReaderFrame({ current, children }: { current: (typeof PAGES)[number]["key"]; children: ReactNode }) {
+export async function ReaderFrame({
+  current,
+  children,
+}: {
+  current: (typeof PAGES)[number]["key"];
+  children: ReactNode;
+}) {
+  const shop = await getShop();
   return (
-    <LocationMapProvider>
+    <LocationMapProvider shop={shop} schedule={shopSchedule(shop)}>
       <div className={styles.frame}>
         <header className={styles.bar}>
           <a className={styles.brand} href="/">
@@ -46,12 +55,14 @@ export function ReaderFrame({ current, children }: { current: (typeof PAGES)[num
           <span className={styles.footerContact}>
             <MapLink className={styles.footerPlace}>
               <MapPin aria-hidden="true" />
-              {business.addressLines.join(", ")}
+              {shop.addressLines.join(", ")}
             </MapLink>
-            <a href={business.phoneHref}>
-              <Phone aria-hidden="true" />
-              {business.phoneDisplay}
-            </a>
+            {shop.phone ? (
+              <a href={shop.phone.href}>
+                <Phone aria-hidden="true" />
+                {shop.phone.display}
+              </a>
+            ) : null}
           </span>
           <span className={styles.footerLinks}>
             {PAGES.map((page) => (

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { sql } from "./auth-helpers";
 import { IS_LOCAL, origin } from "./env";
+import { expectInCart } from "./cart-helpers";
 
 /**
  * The joint checkout on the main site (roadmap M5.3; ADR-057, ADR-083, ADR-085): dishes and
@@ -13,19 +14,43 @@ test.describe.configure({ mode: "serial" });
 const main = origin(null);
 const run = Date.now().toString().slice(-4);
 
-/** The hash is applied in the browser, so the pressed category says the page listens to taps. */
+/**
+ * The Kitchen applies the hash in the browser, so the pressed category says the page listens
+ * to taps. The Store has a page per category (ADR-101), where a card adds in one press.
+ */
 async function add(page: Page, app: "kitchen" | "store", slug: string, category: string, item: string, count: number) {
+  if (app === "store") {
+    await page.goto(`${origin("store")}/category/${slug}`);
+    await live(page);
+    await page.getByRole("button", { name: `Add to cart, ${item}` }).click();
+    // `count` is the whole cart's, as the header's cart says it.
+    await expect(page.getByRole("banner").getByTestId("cart-button")).toHaveAccessibleName(
+      new RegExp(`, ${count} items?$`),
+      { timeout: 15_000 },
+    );
+    // A Store add opens the cart (owner, 2026-12-24): Continue shopping closes it.
+    const cart = page.getByRole("dialog", { name: "Your cart" });
+    await cart.getByRole("button", { name: "Continue shopping" }).click();
+    await expect(cart).toBeHidden();
+    return;
+  }
   await page.goto(`${origin(app)}/#${slug}`);
   await expect(page.getByRole("button", { name: category, exact: true }).first()).toHaveAttribute(
     "aria-pressed",
     "true",
   );
   await page.getByRole("button", { name: `Add ${item}` }).click();
-  await expect(page.getByText(`Order Cart (${count})`)).toBeVisible({ timeout: 15_000 });
+  await expectInCart(page, count);
 }
 
 /** The cart in the bar is read in the browser, so its count says the page listens to taps. */
 const live = (page: Page) => expect(page.getByTestId("cart-button")).toHaveAccessibleName(/\d items?$/);
+
+/** The Store's frame keeps its cart in the header's panel, which leads to the checkout. */
+async function checkout(page: Page) {
+  await page.getByRole("banner").getByTestId("cart-button").click();
+  await page.getByRole("dialog", { name: "Your cart" }).getByRole("link", { name: "Checkout" }).click();
+}
 
 async function placeOrder(page: Page, who: string): Promise<string> {
   await live(page);
@@ -53,7 +78,7 @@ const facts = async (ref: string) =>
 test("dishes and groceries make one order, one payment and two parts", async ({ page }) => {
   await add(page, "kitchen", "drinks", "Drinks", "Chilled Sobolo", 1);
   await add(page, "store", "snacks", "Snacks", "Peace Chin Chin", 2);
-  await page.getByRole("button", { name: /^Checkout/ }).click();
+  await checkout(page);
   await expect(page).toHaveURL(`${main}/checkout`);
   const items = page.getByRole("region", { name: /^Your order/ });
   await expect(items.getByRole("heading", { level: 3 })).toHaveText([/^Kitchen/, /^Groceries/]);
@@ -106,7 +131,7 @@ test("details typed before the page is live are kept", async ({ page }) => {
 
 test("groceries alone are an order with one part", async ({ page }) => {
   await add(page, "store", "snacks", "Snacks", "Peace Chin Chin", 1);
-  await page.getByRole("button", { name: /^Checkout/ }).click();
+  await checkout(page);
   await expect(page).toHaveURL(`${main}/checkout`);
   await expect(page.getByRole("region", { name: /^Your order/ }).getByRole("heading", { level: 3 })).toHaveCount(0);
   const ref = await placeOrder(page, "Yaa");

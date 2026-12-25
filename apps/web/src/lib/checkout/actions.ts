@@ -35,6 +35,19 @@ export interface CheckoutState {
   readonly fields?: Readonly<Record<string, string>>;
   /** The server's total when it differs from the one the customer saw (FR-C-19). */
   readonly totalCents?: number;
+  /** What the customer entered. A form sent before the page is ready is a plain page post: the page is drawn again from this. */
+  readonly entered?: CheckoutEntered;
+}
+
+export interface CheckoutEntered {
+  readonly firstName: string;
+  readonly lastName: string;
+  readonly phone: string;
+  readonly email: string;
+  /** Schedule was chosen; `when` is the time, or "asap" when none was picked yet. */
+  readonly later: boolean;
+  readonly when: string;
+  readonly payNow: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -87,18 +100,28 @@ export async function requoteOrder(input: { when: string; code?: string; useRewa
  */
 export async function placeOrder(_previous: CheckoutState, form: FormData): Promise<CheckoutState> {
   await assertMainSite();
+  const entered: CheckoutEntered = {
+    firstName: text(form, "firstName", 60),
+    lastName: text(form, "lastName", 60),
+    phone: text(form, "phone", 30),
+    email: text(form, "email", 254),
+    later: text(form, "pickupMode", 10) === "later",
+    when: text(form, "when", 40),
+    // The hidden field follows the choice only once the page is ready; the choice itself always counts.
+    payNow: text(form, "payment", 20) === "card" || text(form, "paymentChoice", 20) === "card",
+  };
+  return { ...(await submitOrder(form, entered)), entered };
+}
+
+async function submitOrder(form: FormData, entered: CheckoutEntered): Promise<CheckoutState> {
   const key = text(form, "idempotencyKey", 36);
   const expected = Number(text(form, "expectedTotal", 12));
-  const when = text(form, "when", 40);
-  const firstName = text(form, "firstName", 60);
-  const lastName = text(form, "lastName", 60);
+  const { when, firstName, lastName, payNow } = entered;
   // The order keeps one contact name (orders.contact_name): "First Last".
   const name = [firstName, lastName].filter(Boolean).join(" ");
-  const email = text(form, "email", 254).toLowerCase();
-  const phoneInput = text(form, "phone", 30);
+  const email = entered.email.toLowerCase();
+  const phoneInput = entered.phone;
   const note = text(form, "note", 500);
-  // Pay now (ADR-074): only while the server has Stripe; the database checks the outlet.
-  const payNow = text(form, "payment", 20) === "card";
   // A code or points (ADR-079): the database prices them; the total shown must still match.
   const saving = savingFrom(text(form, "couponCode", 40), text(form, "useReward", 1) === "1");
 
@@ -106,7 +129,8 @@ export async function placeOrder(_previous: CheckoutState, form: FormData): Prom
     return { status: "error", message: "Please reload the page and try again." };
   }
   const scheduledFor = when === "asap" ? null : new Date(when);
-  if (scheduledFor && Number.isNaN(scheduledFor.getTime())) {
+  // Schedule chosen and sent before the page was ready: no time was picked, and it must not go out as ASAP.
+  if ((entered.later && !scheduledFor) || (scheduledFor && Number.isNaN(scheduledFor.getTime()))) {
     return { status: "error", fields: { when: "Choose a pickup time." } };
   }
 
@@ -127,6 +151,7 @@ export async function placeOrder(_previous: CheckoutState, form: FormData): Prom
 
   const { items, staying } = await checkoutCart();
   if (items.length === 0) return { status: "error", message: "Your cart is empty." };
+  // Pay now (ADR-074): only while the server has Stripe; the database checks the outlet.
   if (payNow && (!stripeConfig().configured || expected < STRIPE_MINIMUM_CENTS)) {
     return { status: "error", message: "Paying online is not available right now. Choose Pay at pickup." };
   }

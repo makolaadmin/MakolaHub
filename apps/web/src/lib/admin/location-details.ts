@@ -1,6 +1,6 @@
 /**
- * Business details (ADR-075): the location's phone, email, address and time zone, shown
- * beside the Kitchen's opening hours. Pure helpers; the database checks everything again.
+ * Business details (ADR-075): the location's phone, email, address and time zone, in
+ * Admin → Settings (ADR-107). Pure helpers; the database checks everything again.
  */
 import { isEmail, normalizePhone } from "@/lib/checkout/contact";
 import { displayPhone } from "./customers";
@@ -83,19 +83,19 @@ export function detailsForm(d: LocationDetails): DetailsForm {
 export function detailsPayload(
   f: DetailsForm,
   zones: readonly string[],
-): { payload: DetailsPayload } | { problem: string } {
+): { payload: DetailsPayload } | { problem: string; field: keyof DetailsForm } {
   const phone = f.phone.trim();
   const phoneE164 = phone ? normalizePhone(phone) : null;
-  if (phone && !phoneE164) return { problem: "Enter a valid phone number." };
+  if (phone && !phoneE164) return { problem: "Enter a valid phone number.", field: "phone" };
   const email = f.email.trim().toLowerCase();
-  if (email && !isEmail(email)) return { problem: "Enter a valid email address." };
-  if (!f.line1.trim()) return { problem: "Enter the street address." };
-  if (!f.city.trim()) return { problem: "Enter the city." };
+  if (email && !isEmail(email)) return { problem: "Enter a valid email address.", field: "email" };
+  if (!f.line1.trim()) return { problem: "Enter the street address.", field: "line1" };
+  if (!f.city.trim()) return { problem: "Enter the city.", field: "city" };
   const state = f.state.trim().toUpperCase();
-  if (!/^[A-Z]{2}$/.test(state)) return { problem: "Enter the state as two letters, for example TX." };
+  if (!/^[A-Z]{2}$/.test(state)) return { problem: "Enter the state as two letters, for example TX.", field: "state" };
   const zip = f.zip.trim();
-  if (!/^\d{5}(-\d{4})?$/.test(zip)) return { problem: "Enter a 5-digit ZIP code." };
-  if (!zones.includes(f.timezone)) return { problem: "Choose a time zone." };
+  if (!/^\d{5}(-\d{4})?$/.test(zip)) return { problem: "Enter a 5-digit ZIP code.", field: "zip" };
+  if (!zones.includes(f.timezone)) return { problem: "Choose a time zone.", field: "timezone" };
   return {
     payload: {
       phone_e164: phoneE164,

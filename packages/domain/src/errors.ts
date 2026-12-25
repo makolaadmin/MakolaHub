@@ -14,6 +14,7 @@ export const ERROR_CODES = [
   "UNDO_WINDOW_PASSED",
   "PRICE_CHANGED",
   "PRICE_MISSING",
+  "CODE_TAKEN",
   "OUT_OF_STOCK",
   "ITEM_UNAVAILABLE",
   "OUTLET_CLOSED",
@@ -41,6 +42,8 @@ export const ERROR_CODES = [
   "NOT_OWNER",
   /** A promo code or points the order cannot use; the message says why (ADR-079). */
   "CODE_REJECTED",
+  /** A name already used where it must be unique, such as an asset's service plan (ADR-108). */
+  "CONFLICT",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

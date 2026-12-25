@@ -32,6 +32,20 @@
   font-size: 14px;
 }
 
+/* The button, and the place under its circle for the card that says something was added. */
+.place {
+  position: relative;
+  display: flex;
+}
+.flash {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 40px;
+  height: 40px;
+  pointer-events: none;
+}
+
 /* The rich trigger (landing header, UI_UX §2.7): a twin of the account button. */
 .rich {
   display: flex;
@@ -127,11 +141,12 @@
 }
 
 /* The cart panel, in the style of Admin's side panels (owner request, 2026-12-22): a white
-   card on the right over a dark backdrop; only the items scroll, Checkout stays put. */
+   card on the right over a dark backdrop; only the items scroll, Checkout stays put. Half the
+   window's height since 2026-12-24 (owner: "not that tall"), at least 440px, at the top right. */
 .panel {
   width: min(440px, calc(100vw - 48px));
   max-width: none;
-  height: calc(100dvh - 48px);
+  height: min(calc(100dvh - 48px), max(440px, calc(50dvh - 24px)));
   max-height: none;
   margin: 24px 24px 24px auto;
   padding: 0;
@@ -141,22 +156,35 @@
   background: var(--sf-bg);
   color: var(--sf-text);
   box-shadow: var(--sf-shadow-dialog);
-}
-.panel[open] {
-  animation: panelIn 0.2s ease;
+
+  /* Where it slides in from, and back to (UI_UX §2.8). */
+  --from: 48px;
+  --faint: 0;
+  transition:
+    opacity var(--motion-open) ease-out,
+    translate var(--motion-fold) var(--motion-ease);
 }
 .panel::backdrop {
   background: var(--sf-overlay);
-  animation: backdropIn 0.2s ease;
+  transition: opacity var(--motion-open) ease-out;
 }
-@keyframes panelIn {
-  from {
-    opacity: 0;
-    transform: translateX(12px);
+.panel[data-leaving] {
+  opacity: var(--faint);
+  translate: var(--from) 0;
+  transition-duration: var(--motion-close);
+  transition-timing-function: ease-out;
+  pointer-events: none;
+}
+.panel[data-leaving]::backdrop {
+  opacity: 0;
+  transition-duration: var(--motion-close);
+}
+@starting-style {
+  .panel[open] {
+    opacity: var(--faint);
+    translate: var(--from) 0;
   }
-}
-@keyframes backdropIn {
-  from {
+  .panel[open]::backdrop {
     opacity: 0;
   }
 }
@@ -203,15 +231,18 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 20px;
   min-height: 0;
   padding: 20px 24px 24px;
   overflow: hidden auto;
   overscroll-behavior: contain;
 }
+/* They scroll, never squeeze. */
+.panelBody > * {
+  flex: none;
+}
 .error,
 .notice {
-  margin: 0;
+  margin: 0 0 20px;
   padding: 10px 12px;
   border-radius: 8px;
   font-size: 14px;
@@ -230,6 +261,12 @@
   gap: 12px;
   margin: auto;
   color: var(--sf-text-subdued);
+  transition: opacity var(--motion-open) ease-out;
+}
+@starting-style {
+  .empty {
+    opacity: 0;
+  }
 }
 .empty svg {
   width: 40px;
@@ -253,14 +290,24 @@
   letter-spacing: 0;
   text-transform: none;
 }
-.group + .group {
-  padding-top: 20px;
-  border-top: 1px solid var(--sf-border);
+/* A hairline between two divisions; its room goes as one of them folds away. */
+.part,
+.group {
+  transition:
+    padding-top var(--motion-fold) var(--motion-ease),
+    box-shadow var(--motion-fold) ease-out;
 }
+.part:not([data-gone]) ~ .part:not([data-gone]),
+.part:not([data-gone]) ~ .part:not([data-gone]) .group {
+  padding-top: 20px;
+}
+.part:not([data-gone]) ~ .part:not([data-gone]) .group {
+  box-shadow: inset 0 1px var(--sf-border);
+}
+/* The room between lines is theirs, so it folds with them. */
 .lines {
   display: grid;
-  gap: 18px;
-  margin: 0;
+  margin: -9px 0;
   padding: 0;
   list-style: none;
 }
@@ -268,6 +315,7 @@
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr) auto;
   gap: 14px;
+  padding: 9px 0;
 }
 .thumb {
   display: grid;
@@ -343,8 +391,12 @@
   width: 15px;
   height: 15px;
 }
+.clearRow {
+  display: grid;
+  justify-items: center;
+  padding-top: 20px;
+}
 .clear {
-  align-self: center;
   padding: 6px 10px;
   border: 0;
   background: none;
@@ -355,6 +407,9 @@
 .clear:hover {
   color: var(--sf-danger);
 }
+.foot {
+  flex: none;
+}
 .panelFoot {
   padding: 16px 24px 20px;
   border-top: 1px solid var(--sf-border);
@@ -364,6 +419,29 @@
   justify-content: space-between;
   margin: 0 0 14px;
   font-variant-numeric: tabular-nums;
+}
+/* Continue shopping and Checkout on one row; Checkout is the one red action. */
+.footActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.continue {
+  height: 48px;
+  border: 1px solid var(--sf-border-strong);
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.continue:hover {
+  background: var(--sf-bg-subtle);
+}
+.continue:focus-visible {
+  outline: 2px solid var(--sf-text);
+  outline-offset: 2px;
 }
 .checkout {
   display: grid;
@@ -384,11 +462,8 @@
     height: 100dvh;
     margin: 0;
     border-radius: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .panel[open],
-  .panel::backdrop {
-    animation: none;
+
+    --from: 100%;
+    --faint: 1;
   }
 }

@@ -20,10 +20,13 @@ import {
 } from "@/lib/admin/promotions";
 import { DIVISION_WORDS } from "@/lib/admin/division";
 import { archivePromotion, moveBanner, setPromotionActive } from "@/lib/admin/promotion-actions";
+import { EmptyList } from "../EmptyList";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import { BannerPanel, CodePanel, OfferPanel } from "./PromotionPanels";
 import styles from "./promotions.module.css";
+import { Pager } from "../Pager";
+import { usePages } from "../usePages";
 
 export type PromotionTab = "offers" | "codes" | "banners";
 type Kind = "offer" | "code" | "banner";
@@ -75,6 +78,9 @@ export function PromotionsView({
     codes: sides.flatMap((side) => side.promotions.codes.map((item) => ({ side, item }))),
     banners: sides.flatMap((side) => side.promotions.banners.map((item, index) => ({ side, item, index }))),
   };
+  const offers = usePages(rows.offers);
+  const codes = usePages(rows.codes);
+  const banners = usePages(rows.banners);
   const current = TABS.find((t) => t.key === tab) ?? TABS[0]!;
 
   const chooseTab = (next: PromotionTab) => {
@@ -224,14 +230,10 @@ export function PromotionsView({
         <div id="promo-panel" className={styles.panel} role="tabpanel" aria-labelledby={`promo-tab-${tab}`}>
           {tab === "offers" ? (
             rows.offers.length === 0 ? (
-              <Empty
-                icon={<BadgePercent />}
-                title="No offers yet"
-                body={`Money off ${both ? "dishes and products" : DIVISION_WORDS[sides[0]!.code].items}, online and at the till.`}
-              />
+              <EmptyList icon={<BadgePercent />}>No offers yet</EmptyList>
             ) : (
               <Table both={both} head={["Offer", "For", "When", "Status", ""]}>
-                {rows.offers.map(({ side, item: o }) => (
+                {offers.rows.map(({ side, item: o }) => (
                   <tr key={o.id} onClick={() => setEditing({ kind: "offer", item: o, side })}>
                     <td>
                       <span className={styles.name}>{o.label}</span>
@@ -259,14 +261,10 @@ export function PromotionsView({
 
           {tab === "codes" ? (
             rows.codes.length === 0 ? (
-              <Empty
-                icon={<TicketPercent />}
-                title="No promo codes yet"
-                body="Money off an order when a customer gives the code."
-              />
+              <EmptyList icon={<TicketPercent />}>No promo codes yet</EmptyList>
             ) : (
               <Table both={both} head={["Code", "Limits", "When", "Status", ""]}>
-                {rows.codes.map(({ side, item: c }) => (
+                {codes.rows.map(({ side, item: c }) => (
                   <tr key={c.id} onClick={() => setEditing({ kind: "code", item: c, side })}>
                     <td>
                       <span className={`${styles.name} ${styles.code}`}>{c.code}</span>
@@ -292,18 +290,10 @@ export function PromotionsView({
 
           {tab === "banners" ? (
             rows.banners.length === 0 ? (
-              <Empty
-                icon={<GalleryHorizontal />}
-                title="No banners yet"
-                body={
-                  both
-                    ? "Up to three on the Kitchen menu and three in the Store."
-                    : `Up to three, above the ${sides[0]!.code === "store" ? "products in the Store" : "dishes on the menu"}.`
-                }
-              />
+              <EmptyList icon={<GalleryHorizontal />}>No banners yet</EmptyList>
             ) : (
               <Table both={both} head={["Banner", "Button", "When", "Status", ""]}>
-                {rows.banners.map(({ side, item: b, index }) => (
+                {banners.rows.map(({ side, item: b, index }) => (
                   <tr key={b.id} onClick={() => setEditing({ kind: "banner", item: b, side })}>
                     <td>
                       <span className={styles.bannerCell}>
@@ -348,6 +338,7 @@ export function PromotionsView({
               </Table>
             )
           ) : null}
+          <Pager {...{ offers, codes, banners }[tab].pager} quiet />
         </div>
       </section>
 
@@ -462,17 +453,5 @@ function Table({
       </thead>
       <tbody>{children}</tbody>
     </table>
-  );
-}
-
-function Empty({ icon, title, body }: { icon: ReactNode; title: string; body: string }) {
-  return (
-    <div className={adminStyles.empty}>
-      <span className={adminStyles.emptyIcon} aria-hidden="true">
-        {icon}
-      </span>
-      <h2 className={adminStyles.emptyTitle}>{title}</h2>
-      <p className={styles.emptyBody}>{body}</p>
-    </div>
   );
 }

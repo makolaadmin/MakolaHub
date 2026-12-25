@@ -322,15 +322,26 @@
   border: 1px solid var(--sf-border);
   border-radius: 16px;
   box-shadow: var(--sf-shadow-pop);
-  animation: panelIn 0.16s ease-out;
+  transform-origin: top;
+  transition:
+    opacity var(--motion-open) var(--motion-ease),
+    translate var(--motion-open) var(--motion-ease),
+    scale var(--motion-open) var(--motion-ease),
+    display var(--motion-close) allow-discrete;
 }
 .panel[hidden] {
   display: none;
+  opacity: 0;
+  translate: 0 -8px;
+  scale: 0.98;
+  transition-duration: var(--motion-close);
+  transition-timing-function: ease-out;
 }
-@keyframes panelIn {
-  from {
+@starting-style {
+  .panel {
     opacity: 0;
-    transform: translateY(-4px);
+    translate: 0 -8px;
+    scale: 0.98;
   }
 }
 /* Account */
@@ -683,6 +694,11 @@
     visibility 0s linear 0.35s;
 }
 
+/* While StickyHeader reads its full height: no motion. */
+.siteHeader.isMeasured * {
+  transition: none !important;
+}
+
 /* Scroll reveal (UI_UX §2.8; ScrollReveal.tsx). The hidden state exists only
    once the script has marked what is already on screen. */
 .revealReady [data-reveal="up"] {
@@ -732,8 +748,34 @@
     min-height: 0;
     padding-block: 10px;
   }
+  /* The search row glides away with the second row, in the same time. */
+  .head {
+    transition: row-gap 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .search {
+    transition:
+      height 0.35s cubic-bezier(0.2, 0.7, 0.2, 1),
+      margin-top 0.35s cubic-bezier(0.2, 0.7, 0.2, 1),
+      opacity 0.25s ease,
+      border-color 0.2s,
+      background 0.2s,
+      visibility 0s;
+  }
+  .siteHeader.isTucked .head:not(:has(.search[data-open])) {
+    row-gap: 0;
+  }
   .siteHeader.isTucked .search:not([data-open]) {
-    display: none;
+    height: 0;
+    /* Its own borders. */
+    margin-top: -4px;
+    overflow: clip;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      height 0.35s cubic-bezier(0.2, 0.7, 0.2, 1),
+      margin-top 0.35s cubic-bezier(0.2, 0.7, 0.2, 1),
+      opacity 0.25s ease,
+      visibility 0s linear 0.35s;
   }
 }
 
@@ -1328,4 +1370,21 @@
 .legal a {
   color: inherit;
   text-decoration: underline;
+}
+
+/* A phone: the red bar stays one line whatever the hours say ("Closed · opens tomorrow
+   at 9:00 AM"), so the page under it never moves. The number is still read out and dialled. */
+@media (max-width: 560px) {
+  .toplineInner {
+    gap: 12px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .toplineNumber {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }

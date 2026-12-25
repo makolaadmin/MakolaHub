@@ -33,7 +33,7 @@
   --sel-hover: #1f2328;
   --on-sel: #ffffff;
   --focus-ring: 0 0 0 3px rgb(45 51 57 / 12%);
-  /* The Checkout side stays slate whatever the accent, so Cash is its only red (ADR-096). */
+  /* Slate whatever the accent: the till's cashier circle. */
   --slate: #2d3339;
   --slate-hover: #1f2328;
   --on-slate: #ffffff;
@@ -75,6 +75,21 @@
   --photo-strip: #ece7e1;
   --photo-icon: #9b3b33;
   --scrim: rgb(31 35 40 / 50%);
+  /* A payment (ADR-109): one soft colour for each banknote. */
+  --note-100: #dcebf0;
+  --note-100-ink: #3d6878;
+  --note-50: #f1e2e6;
+  --note-50-ink: #7d4c5d;
+  --note-20: #dfebdc;
+  --note-20-ink: #446a46;
+  --note-10: #f5e9d0;
+  --note-10-ink: #7b5e26;
+  --note-5: #e6e2ee;
+  --note-5-ink: #5a5085;
+  --note-2: #f5e3d6;
+  --note-2-ink: #8d4d2b;
+  --note-1: #e8eae4;
+  --note-1-ink: #596056;
   /* Brand lockup (POS only) */
   --brand-red: #f51113;
   --brand-green: #028700;
@@ -184,6 +199,22 @@
   --ui-switch-off: var(--line-strong);
   --ui-switch-on: var(--good);
   --ui-switch-thumb: var(--panel);
+
+  /* Admin's own look for a choice, reset so a theme shown inside Admin keeps its own. */
+  --ui-seg-gap: initial;
+  --ui-seg-pad: initial;
+  --ui-seg-pad-x: initial;
+  --ui-seg-track: initial;
+  --ui-seg-h: initial;
+  --ui-seg-radius: initial;
+  --ui-seg-font: initial;
+  --ui-seg-line: initial;
+  --ui-seg-bg: initial;
+  --ui-seg-hover: initial;
+  --ui-seg-on-line: initial;
+  --ui-seg-on-bg: initial;
+  --ui-seg-on-fg: initial;
+  --ui-seg-on-shadow: initial;
 
   color-scheme: light;
   font-family: var(--ui-font);

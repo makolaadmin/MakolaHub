@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { FAQ } from "./faq";
-import { LEGAL, parseLegalBody } from "./legal";
+import { FALLBACK_SHOP } from "../lib/shop/shop";
+import { faq } from "./faq";
+import { LEGAL, legalBody, parseLegalBody } from "./legal";
 import { LEGAL_GROUPS, legalSections, matchingQuestion, sectionAt, sectionMatches, splitMatches } from "./reader";
 
 describe("the section reader's content", () => {
@@ -35,8 +36,27 @@ describe("the section reader's content", () => {
   });
 
   it("gives every FAQ topic its own address and questions", () => {
+    const FAQ = faq(FALLBACK_SHOP);
     expect(new Set(FAQ.map((s) => s.id)).size).toBe(FAQ.length);
     expect(FAQ.every((s) => (s.questions ?? []).length > 0)).toBe(true);
+  });
+
+  it("fills the shop's details from Admin into the FAQ and the legal texts (ADR-107)", () => {
+    const shop = {
+      ...FALLBACK_SHOP,
+      addressLines: ["1 Main St", "Houston, TX 77001"] as const,
+      phone: { display: "(713) 555-0142", href: "tel:+17135550142" },
+    };
+    const answers = (s: Parameters<typeof faq>[0]) => JSON.stringify(faq(s));
+    expect(answers(shop)).toContain("1 Main St, Houston, TX 77001. Call (713) 555-0142 during opening hours.");
+    expect(answers(shop)).toContain("Monday to Saturday, 9:00 AM to 9:00 PM. Sunday, 11:00 AM to 9:00 PM.");
+    expect(answers({ ...shop, phone: null })).not.toMatch(/555|undefined|null/);
+    for (const key of ["terms", "privacy"] as const) {
+      expect(legalBody(key, shop)).toContain(
+        "- Makola Marketplace, 1 Main St, Houston, TX 77001\n- Phone: (713) 555-0142",
+      );
+      expect(legalBody(key, { ...shop, phone: null })).not.toMatch(/Phone:|[{}]/);
+    }
   });
 
   it("finds a term in titles, lists, questions and answers", () => {

@@ -2,14 +2,15 @@
 
 import { useState } from "react";
 import { StickyNote } from "lucide-react";
-import { otherPartLine, pickOrder, pickedCount, type DisplayWords } from "@/lib/kds/packing";
+import { otherPartCount, otherPartLine, pickOrder, pickedCount, type DisplayWords } from "@/lib/kds/packing";
+import { amount, dueAt, dueText, lineText, type DueText } from "@/lib/kds/ticket";
 import type { KdsItem, KdsTicket as Ticket } from "@/lib/kds/types";
 import styles from "./kds.module.css";
 
 /**
- * One ticket, kept simple (ADR-059): ticket label and a time badge, the order
- * and customer, the items in one box, and small buttons. The list view shows
- * the same ticket as one row. On a Store screen (a packing display, ADR-095) each
+ * One ticket, kept simple (ADR-059, ADR-102): the pickup time, the customer and order
+ * number and a time badge on one line, the items in one box ("Jollof Rice · 2 Large"),
+ * and one wide button, always the next step, with Undo as a small link under it. Where orders move by themselves (ADR-103) the card says Paid. On a Store screen (a packing display, ADR-095) each
  * line has a tick, the lines follow the shop's categories, "Start packing" and
  * "Packed" move the order, and a mixed order says how far the Kitchen part is.
  */
@@ -28,6 +29,8 @@ export interface TicketProps {
   /** False on a display-only screen: no buttons at all. */
   readonly canAct: boolean;
   readonly canComplete: boolean;
+  /** Say "Paid" on the card: where orders move by themselves, paying at the till counts as collecting (ADR-103). */
+  readonly showPaid: boolean;
   readonly offline: boolean;
   readonly busy: boolean;
   readonly fresh: boolean;
@@ -36,19 +39,6 @@ export interface TicketProps {
   readonly onPick: (ticket: Ticket, item: KdsItem, picked: boolean) => void;
 }
 
-const CHANNEL: Record<Ticket["channel"], string> = {
-  online: "Online",
-  pos: "POS",
-  phone: "Phone",
-  integration: "Partner",
-};
-const METHOD: Record<string, string> = {
-  pay_at_pickup: "pay at pickup",
-  cash: "cash",
-  card_present: "card",
-  card_online: "online",
-  other: "other",
-};
 const UNDO_SECONDS = 300;
 
 function clock(iso: string | null, timeZone: string): string {
@@ -66,33 +56,30 @@ function countdown(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function collection(t: Ticket, timeZone: string): string {
-  if (t.method === "counter_handover") return "Counter";
-  if (t.method === "delivery")
-    return t.scheduled_for ? `Delivery · due ${clock(t.scheduled_for, timeZone)}` : "Delivery";
-  return t.scheduled_for ? `Pickup · ${clock(t.scheduled_for, timeZone)}` : "Pickup · ASAP";
-}
-
-function payment(t: Ticket): { text: string; paid: boolean } {
-  const { status, methods, due_method } = t.payment;
-  if (status === "paid")
-    return { text: `Paid${methods[0] ? ` · ${METHOD[methods[0]] ?? methods[0]}` : ""}`, paid: true };
-  if (status === "refunded" || status === "voided")
-    return { text: status === "refunded" ? "Refunded" : "Voided", paid: false };
-  return { text: `Unpaid${due_method ? ` · ${METHOD[due_method] ?? due_method}` : ""}`, paid: false };
-}
-
-function quantity(q: number): string {
-  return Number.isInteger(Number(q)) ? String(Number(q)) : Number(q).toFixed(2).replace(/0+$/, "");
-}
-
-const lineText = (item: KdsItem) => `${quantity(item.quantity)}× ${item.name}${item.variant ? ` ${item.variant}` : ""}`;
-
 /** Items staff took out of the order (ADR-090), so nobody makes or packs them; "" when none. */
 function takenOut(t: Ticket): string {
-  return (t.removed ?? [])
-    .map((r) => `${quantity(r.quantity)}× ${r.name}${r.variant ? ` ${r.variant}` : ""}`)
-    .join(", ");
+  return (t.removed ?? []).map((r) => lineText(r)).join("; ");
+}
+
+/** Who the order is for; a counter order may have no name. */
+function who(t: Ticket): string {
+  return t.customer ?? (t.channel === "pos" ? "Counter" : "Order");
+}
+
+/** Only what changes the work: a partner's order, or one that is delivered. */
+function kind(t: Ticket): string {
+  return [t.external_source, t.method === "delivery" ? "Delivery" : null].filter(Boolean).join(" · ");
+}
+
+function Due({ due, tone }: { readonly due: DueText; readonly tone: string | undefined }) {
+  return (
+    <span className={styles.due} data-state={tone}>
+      <span className={styles.srOnly}>Due </span>
+      {due.day ? <span className={styles.half}>{due.day} </span> : null}
+      {due.time}
+      <span className={styles.half}> {due.half}</span>
+    </span>
+  );
 }
 
 /**
@@ -101,7 +88,7 @@ function takenOut(t: Ticket): string {
  */
 function useTicketState(props: TicketProps) {
   const { ticket: t, now, words } = props;
-  const [confirming, setConfirming] = useState(false);
+  const [asked, setConfirming] = useState(false);
   const elapsed = (now - Date.parse(t.released_at ?? t.placed_at)) / 1000;
   const active = t.status === "pending" || t.status === "accepted" || t.status === "preparing";
   const late = active && elapsed >= props.lateMinutes * 60;
@@ -110,6 +97,8 @@ function useTicketState(props: TicketProps) {
   const disabled = props.offline || props.busy;
   const why = props.offline ? "Actions are disabled until the connection returns." : undefined;
   const unticked = t.items.length - pickedCount(t.items);
+  // Asking only while a line is unticked: a tick that lands after "Packed" closes the question.
+  const confirming = asked && unticked > 0;
 
   const request = (to: Move) => {
     if (disabled) return;
@@ -135,30 +124,39 @@ function useTicketState(props: TicketProps) {
     </button>
   );
 
-  const undo =
-    t.status === "ready" && undoLeft > 0 ? button("preparing", `Undo · ${countdown(undoLeft)}`, "plain") : null;
-  const complete = t.status === "ready" && props.canComplete ? button("completed", words.complete, "main") : null;
-  const buttons =
+  // One button per card: always the next step (owner decision, 2026-12-23). An order with
+  // nothing to cook skips Start. Undo is a small link under it while its 5 minutes last.
+  const next: [Move, string, "main" | "go"] | null =
     !props.canAct || t.status === "cancelled" || t.status === "held"
-      ? []
+      ? null
       : confirming && t.status === "preparing"
-        ? [button("ready", "Packed anyway", "go")]
-        : words.packing
-          ? [
-              t.status === "pending" || t.status === "accepted" ? button("start", "Start packing", "main") : null,
-              t.status === "preparing" ? button("ready", "Packed", "go") : null,
-              complete,
-              undo,
-            ].filter(Boolean)
-          : [
-              t.status === "pending" ? button("accepted", "Accept", "main") : null,
-              t.status === "accepted" ? button("preparing", "Start", "main") : null,
-              (t.status === "accepted" && !t.requires_preparation) || t.status === "preparing"
-                ? button("ready", "Ready", "go")
-                : null,
-              complete,
-              undo,
-            ].filter(Boolean);
+        ? ["ready", "Packed anyway", "go"]
+        : t.status === "ready"
+          ? props.canComplete
+            ? ["completed", words.complete, "main"]
+            : null
+          : words.packing
+            ? t.status === "preparing"
+              ? ["ready", "Packed", "go"]
+              : ["start", "Start packing", "main"]
+            : t.status === "pending"
+              ? ["accepted", "Accept", "main"]
+              : t.status === "accepted" && t.requires_preparation
+                ? ["preparing", "Start", "main"]
+                : ["ready", "Ready", "go"];
+  const action = next ? button(...next) : null;
+  const undo =
+    props.canAct && t.status === "ready" && undoLeft > 0 ? (
+      <button
+        type="button"
+        className={styles.undoLink}
+        aria-disabled={disabled || undefined}
+        title={why}
+        onClick={() => request("preparing")}
+      >
+        Undo · {countdown(undoLeft)}
+      </button>
+    ) : null;
 
   const confirm =
     confirming && t.status === "preparing" ? (
@@ -174,12 +172,22 @@ function useTicketState(props: TicketProps) {
 
   return {
     elapsed,
+    due: dueText(dueAt(t), now, props.timeZone),
     tone: t.status === "cancelled" ? "cancelled" : late ? "late" : warn ? "warn" : undefined,
-    buttons,
+    action,
+    undo,
     confirm,
     // Ticks while the part is being packed, on a screen that acts (the database checks again).
     tickable: words.packing && props.canAct && !disabled && (t.status === "accepted" || t.status === "preparing"),
   };
+}
+
+function ItemLine({ item }: { readonly item: KdsItem }) {
+  return (
+    <span className={styles.itemLine}>
+      <span>{item.name}</span> <span className={styles.amount}>{amount(item.quantity, item.variant)}</span>
+    </span>
+  );
 }
 
 function PickList(props: TicketProps & { readonly tickable: boolean }) {
@@ -204,11 +212,11 @@ function PickList(props: TicketProps & { readonly tickable: boolean }) {
                     disabled={!props.tickable}
                     onChange={(event) => props.onPick(t, item, event.target.checked)}
                   />
-                  <span className={styles.itemLine}>{lineText(item)}</span>
+                  <ItemLine item={item} />
                 </label>
                 {item.notes ? (
                   <span className={styles.note}>
-                    <StickyNote size={14} aria-hidden="true" /> {item.notes}
+                    <StickyNote size={15} aria-hidden="true" /> {item.notes}
                   </span>
                 ) : null}
               </li>
@@ -222,10 +230,11 @@ function PickList(props: TicketProps & { readonly tickable: boolean }) {
 
 export function KdsTicket(props: TicketProps) {
   const { ticket: t, timeZone, words } = props;
-  const { elapsed, tone, buttons, confirm, tickable } = useTicketState(props);
+  const { elapsed, due, tone, action, undo, confirm, tickable } = useTicketState(props);
   const cancelled = t.status === "cancelled";
-  const pay = payment(t);
   const removed = takenOut(t);
+  const paid = props.showPaid && t.payment.status === "paid";
+  const meta = kind(t);
 
   return (
     <article
@@ -235,22 +244,22 @@ export function KdsTicket(props: TicketProps) {
       aria-label={`Order ${t.number}${t.addon_to ? `, add-on to ${t.addon_to}` : ""}${t.customer ? `, ${t.customer}` : ""}`}
     >
       <header className={styles.ticketHead}>
-        <span className={styles.label}>{t.label}</span>
-        <span className={styles.ago} data-state={tone} aria-label={words.elapsed}>
-          {cancelled ? "Cancelled" : ago(elapsed)}
+        <Due due={due} tone={tone ?? (t.status === "ready" ? "ready" : undefined)} />
+        <span className={styles.who}>
+          <span className={styles.customer}>{who(t)}</span>
+          <span className={styles.number}>{t.number}</span>
+        </span>
+        <span className={styles.ago} data-state={tone} title={words.elapsed}>
+          {cancelled ? "Cancelled" : t.status === "held" ? "Scheduled" : ago(elapsed)}
         </span>
       </header>
-      <p className={styles.orderLine}>
-        Order {t.number}
-        {t.customer ? <span className={styles.customer}> · {t.customer}</span> : null}
-      </p>
+      {meta || paid ? (
+        <p className={styles.meta}>
+          {paid ? <span className={styles.paid}>Paid</span> : null}
+          {meta}
+        </p>
+      ) : null}
       {t.addon_to ? <p className={styles.addonBand}>Add-on to {t.addon_to}</p> : null}
-      <p className={styles.meta}>
-        {t.external_source ?? CHANNEL[t.channel]} · {collection(t, timeZone)} ·{" "}
-        <span className={styles.pay} data-paid={pay.paid || undefined}>
-          {pay.text}
-        </span>
-      </p>
       {cancelled ? (
         <p className={styles.cancelBand}>
           Cancelled{t.cancel_reason ? ` · ${t.cancel_reason}` : ""}. {words.doNot}
@@ -260,7 +269,7 @@ export function KdsTicket(props: TicketProps) {
       <div className={styles.itemsBox} data-struck={cancelled || undefined}>
         {t.order_note ? (
           <p className={styles.note}>
-            <StickyNote size={14} aria-hidden="true" /> {t.order_note}
+            <StickyNote size={15} aria-hidden="true" /> {t.order_note}
           </p>
         ) : null}
         {words.packing ? (
@@ -269,15 +278,13 @@ export function KdsTicket(props: TicketProps) {
           <ul className={styles.items}>
             {t.items.map((item) => (
               <li key={item.id}>
-                <span className={styles.itemLine}>{lineText(item)}</span>
-                {item.modifiers.map((m, i) => (
-                  <span key={i} className={styles.modifier}>
-                    {m}
-                  </span>
-                ))}
+                <ItemLine item={item} />
+                {item.modifiers.length > 0 ? (
+                  <span className={styles.modifier}>{item.modifiers.join(", ")}</span>
+                ) : null}
                 {item.notes ? (
                   <span className={styles.note}>
-                    <StickyNote size={14} aria-hidden="true" /> {item.notes}
+                    <StickyNote size={15} aria-hidden="true" /> {item.notes}
                   </span>
                 ) : null}
               </li>
@@ -292,82 +299,23 @@ export function KdsTicket(props: TicketProps) {
         ) : null}
       </div>
 
-      {t.other_groups.length > 0 ? (
-        words.packing ? (
-          t.other_groups.map((g) => (
-            <p key={g.division_code} className={styles.other}>
-              {otherPartLine(g, (iso) => clock(iso, timeZone))}
-            </p>
-          ))
-        ) : (
-          <p className={styles.other}>
-            Also in this order: {t.other_groups.map((g) => `${g.division} (${g.items})`).join(", ")}, handled separately
-          </p>
-        )
-      ) : null}
+      {t.other_groups.map((g) => (
+        <p key={g.division_code} className={styles.other}>
+          {words.packing ? otherPartLine(g, (iso) => clock(iso, timeZone)) : otherPartCount(g)}
+        </p>
+      ))}
       {props.message ? (
         <p className={styles.ticketMessage} role="alert">
           {props.message}
         </p>
       ) : null}
       {confirm}
-      {buttons.length > 0 ? <div className={styles.actions}>{buttons}</div> : null}
+      {action || undo ? (
+        <div className={styles.actions}>
+          {action}
+          {undo}
+        </div>
+      ) : null}
     </article>
-  );
-}
-
-/** The same ticket as one row of the list view. */
-export function KdsListRow(props: TicketProps) {
-  const { ticket: t, words } = props;
-  const { elapsed, tone, buttons, confirm } = useTicketState(props);
-  const summary = t.items.map(lineText).join(", ");
-  const removed = takenOut(t);
-
-  return (
-    <tr
-      className={styles.row}
-      data-state={tone}
-      data-fresh={props.fresh || undefined}
-      aria-label={`Order ${t.number}${t.customer ? `, ${t.customer}` : ""}`}
-    >
-      <td>
-        <strong className={styles.label}>{t.label}</strong>
-        <span className={styles.meta}>
-          Order {t.number}
-          {t.customer ? ` · ${t.customer}` : ""}
-          {t.addon_to ? ` · Add-on to ${t.addon_to}` : ""}
-        </span>
-      </td>
-      <td className={styles.rowItems} data-struck={t.status === "cancelled" || undefined}>
-        {summary}
-        {words.packing ? (
-          <span className={styles.meta}>
-            {" "}
-            · {pickedCount(t.items)} of {t.items.length} picked
-          </span>
-        ) : null}
-        {t.order_note ? <span className={styles.note}> {t.order_note}</span> : null}
-        {removed ? <span className={styles.removed}> Taken out: {removed}</span> : null}
-      </td>
-      <td>
-        <span className={styles.status} data-status={t.status}>
-          {words.status[t.status]}
-        </span>
-      </td>
-      <td>
-        <span className={styles.ago} data-state={tone}>
-          {t.status === "held" ? clock(t.release_at, props.timeZone) : ago(elapsed)}
-        </span>
-      </td>
-      <td>
-        {props.message ? (
-          <span className={styles.ticketMessage} role="alert">
-            {props.message}
-          </span>
-        ) : null}
-        {confirm}
-        {buttons.length > 0 ? <div className={styles.actions}>{buttons}</div> : null}
-      </td>
-    </tr>
   );
 }

@@ -136,6 +136,7 @@ This replaces v1's `division_settings`. Every value is typed, with **no jsonb "s
 | delivery_fee_cents, delivery_fee_taxable, delivery_minimum_cents, free_delivery_threshold_cents | | Q-03, Q-04 |
 | prep_minutes_min, prep_minutes_max | int | Customer-facing estimate; also the default lead time for releasing scheduled orders |
 | auto_accept_online, auto_accept_pos | boolean | Auto-accept when a group is released |
+| auto_progress | boolean not null default false | Kitchen only (`api.save_auto_progress`): the job `auto_progress` moves its orders along by themselves (0093, ADR-103) |
 | require_payment_before_handover | boolean default true | Blocks `ready → completed` for **pickup** groups while the order is unpaid (§7.4, Q-22) |
 | customer_cancel_window_minutes | int | |
 | allowed_pos_methods | `fulfillment_method[]` | Kitchen `{pickup}`; Store `{pickup,counter_handover}`: pickup for phone orders, handover for walk-ins (ADR-033, ADR-094) |
@@ -153,7 +154,7 @@ This replaces v1's `division_settings`. Every value is typed, with **no jsonb "s
 - K1 uses only the default station. Stations exist so ticket routing and per-station KDS screens need no reshaping (review F-19).
 
 ### `platform_settings`
-A single-row table for platform-wide values: brand name, support email. The platform serves **one business** (ADR-037).
+A single-row table for platform-wide values: brand name, support email, and the color of Admin (`admin_color`, one of eight; 0127, ADR-118), changed by `api.save_admin_color(p_color)` (`platform.manage`, MFA, audited; pgTAP `61_admin_color`, 13). The platform serves **one business** (ADR-037).
 
 ---
 
@@ -205,7 +206,7 @@ erDiagram
 | name | text | 1–120 characters |
 | description | text null | ≤ 2000 characters |
 | kind | enum `product_kind` | `prepared_food`, `packaged_good`, `fresh_produce`, `beverage`, `household`, `other`. Used for defaults and reporting, **not** for pricing. |
-| brand | text null | |
+| brand | text null | Shown on the Store's cards and filters (ADR-101); set in the editor and by the import's Brand column (0092) |
 | created_by_division_id | uuid FK → divisions | Which division's staff created it (audit only, not ownership) |
 | archived_at | timestamptz null | |
 
@@ -221,8 +222,9 @@ Who may edit a product's identity, given that it is shared:
 | id | uuid PK | |
 | product_id | uuid FK → products | |
 | name | text | `Regular` for the default variant; `Large`, `500 ml × 12` |
-| sku | text unique null | |
-| barcode | text null | GTIN/UPC; unique where not null |
+| sku | text null | Unique among codes in use (0090) |
+| barcode | text null | GTIN/UPC; unique among codes in use (0090) |
+| codes_held | boolean | False while every division has archived the product: its SKUs and barcodes are free (0090, ADR-100) |
 | sold_by | enum `sold_by` | `unit` \| `weight` \| `volume` (ADR-035) |
 | unit_of_measure | enum `uom` | `each`, `lb`, `kg`, `oz`, `g`, `l`, `ml`. `CHECK (sold_by <> 'unit' OR unit_of_measure = 'each')` |
 | quantity_step | numeric(12,3) | `1` for each; e.g. `0.01` for weight |
@@ -235,7 +237,9 @@ Constraints:
 - Prices of weighted or volume variants are **per unit of measure** (for example per lb).
 
 ### `product_images` [P1]
-`(id, product_id, storage_path, alt_text, width, height, sort_order)`.
+`(id, product_id, variant_id, storage_path, alt_text, width, height, sort_order, in_gallery)`.
+
+- `in_gallery` (0091, ADR-101): an extra photo shown on the product's page beside the main one, at most 8 (`private.gallery_limit()`). Never a size's photo (`product_images_gallery_check`). Added by `api.add_product_photo` and removed by `api.remove_product_photo`, which refuses the main photo of any offering. A replaced main photo keeps its row with `in_gallery` false, so it does not show.
 
 - `storage_path` must match `products/{product_id}/{uuid}.{webp|jpg|png}`.
 - The first image by `sort_order` is primary.
@@ -339,6 +343,7 @@ Migration `0004_catalogue.sql`. Decisions made while building it:
   - On update, only keys present in the payload change. Prices in the payload name their variant by `variant_id` or `variant_name`. Variant names are unique per product among live variants.
   - Status is applied last, so an offering can be created `active` together with its prices.
   - `api.save_product(payload)` edits identity and variants only.
+  - `api.save_product_and_offering(p_product, p_offering, p_other_prices)` (0089, 0090, ADR-099, ADR-100) runs both in one transaction, so a size added to an active product is saved with its price. `p_other_prices` (`[{id, prices}]`) prices the size for the other division that sells it; nothing else of that offering changes. Admin uses it whenever a product's name, description or sizes change.
   - Payload values are type-checked (`private.jtext`, `jbool`, `jint`, `jnum`, `juuid`, `jarray`); a bad value raises `MAKOLA_INVALID_INPUT`.
 - **Division-wide writes** (offering fields, categories, a division default price) need the permission at **every** active outlet of the division (`private.has_division_permission`). Per-outlet writes need it at that outlet: availability, and a location price override. A manager assigned to one location therefore changes only that location's overrides and availability.
 - **Shared products.** A product offered by one division needs `catalogue.edit` there. A product offered by several needs `catalogue.shared.edit` for **every** division offering it, so a Kitchen manager holding it only for the Kitchen still cannot rename what the Store sells. Archiving a product needs `catalogue.archive` for every such division.
@@ -359,8 +364,10 @@ Migration `0004_catalogue.sql`. Decisions made while building it:
 `offering_discounts(offering_id, variant_id null, location_id null, kind percent|amount|fixed_price, value, effective tstzrange)`. Order-level promotions and coupons are in §10.
 
 ### `categories` and `category_assignments` [P1]
-- `categories(id, division_id, slug, name, icon, sort_order, is_visible, archived_at)` with `UNIQUE (division_id, slug)`. Categories are division-owned: the Kitchen's "Soups" and the Store's "Pantry" are separate trees. Single level in v1, with an optional `parent_id` reserved for the Store.
+- `categories(id, division_id, slug, name, icon, image_path, sort_order, is_visible, archived_at)` with `UNIQUE (division_id, slug)`. Categories are division-owned: the Kitchen's "Soups" and the Store's "Pantry" are separate trees. Single level in v1, with an optional `parent_id` reserved for the Store.
 - `category_assignments(category_id, offering_id, sort_order)`, primary key `(category_id, offering_id)`. A trigger requires the category and the offering to share a division.
+
+- `image_path` (0091, ADR-101): the category's photo, `categories/{division_id}/{uuid}.webp` (`categories_image_path_check`), readable by visitors, set only through `api.set_category_image(category, path)`. It needs `catalogue.edit` on the division and a stored file in that division's folder; it returns the previous path for the app to delete, and audits `catalogue.category_photo_set`.
 
 The POS shows a combined category list grouped by division.
 
@@ -603,6 +610,8 @@ erDiagram
 | prep_estimate_minutes | int null | |
 | released_at, accepted_at, started_at, ready_at, completed_at, cancelled_at | timestamptz | |
 | cancel_reason | text null | |
+| announce_at | timestamptz null | Ready early by the automatic status: the customer sees Preparing, and the ready email waits, until this time (0093, ADR-103). Cleared by a change of status |
+| unknown_at | timestamptz null | Not marked collected an hour after pickup where orders move by themselves: a manager settles it (`api.resolve_unknown_order`). While set, a change of status needs `orders.cancel.after_accept` (0095). Cleared by a change of status |
 | version | int not null default 1 | Incremented on every change. Used for optimistic concurrency and KDS change detection (review F-23). |
 
 #### `order_items` [P1] — immutable snapshot
@@ -719,7 +728,7 @@ Every amount exists per line and per group, and sums exactly to the order totals
 2. **Order-level discounts** (coupons, manual POS discounts in Phase 6) are allocated to eligible lines in proportion to `line_subtotal − line_discount`, using the **largest-remainder** method, so the line allocations sum exactly to the discount.
 3. **Tax** is computed per (fulfillment group, tax category) on the sum of `taxable_cents`, at the location's effective rate for that category, rounded half-up. It is then allocated back to the group's lines by largest remainder. Line tax always sums to group tax. Rounding is to be confirmed by the accountant (Q-04).
 4. **Fees** (delivery) belong to the group that incurs them. **Tips** belong to the group they reward: delivery tips go to the delivering group. POS tips come in Phase 6.
-5. **Payments.** Until split tender exists (Phase 6), every payment covers the whole order, so division revenue for a paid order is exactly its group totals. From Phase 6, `payment_allocations` records how each payment is split across groups, pro rata by group total unless staff split explicitly.
+5. **Payments.** The payments of a counter sale together cover the whole order (split tender, 0101, ADR-109), so division revenue for a paid order is exactly its group totals. Reports share each payment across the groups pro rata by group total. `payment_allocations` is needed only if staff ever split a payment between divisions themselves.
 6. **Refunds** reference items (`refund_items`), so refunding the Store item of a mixed order reduces only Store revenue, and restocks only Store inventory when `restock` is set.
 
 ### 7.7 Order creation (`api.place_order`)
@@ -846,24 +855,30 @@ erDiagram
 |---|---|---|
 | id | uuid PK | |
 | order_id | uuid FK | |
-| method | enum `payment_method` | `pay_at_pickup`, `cash`, `card_present`, `card_online`, `other` |
+| method | enum `payment_method` | `pay_at_pickup`, `cash`, `card_present`, `card_online`, `other`; `check`, `direct_pay`, `ebt_snap` since 0100 (ADR-109) |
 | status | enum | `pending`, `authorized`, `succeeded`, `failed`, `cancelled`, `refunded`, `partially_refunded` |
 | amount_cents, currency | | |
 | provider | text null | `stripe` |
 | provider_reference | text null | PaymentIntent id; unique per provider |
 | collected_by_staff_id | uuid null | Cash or card-present |
 | collected_on_device_id | uuid FK → devices null | POS terminal where it was recorded (receipt routing) |
-| received_cents, change_cents | bigint null | Cash (Phase 6) |
+| received_cents, change_cents | bigint null | Cash |
+| reference | text null | 0101: a check's number, or (since 0102) a direct payment's reference number (1–40); refused for other methods |
+| sent_with, receipt_number | text null | 0102: a direct payment's app (1–20) and receipt number (1–40) |
+| payer_phone_e164 | text null | 0102: the phone of who wrote a check. Read only through `api.pos_order(s)` and `api.order_payments`; not in the audit log |
 | card_brand, card_last4, wallet | text null | Never a full card number. Card data never touches Makola servers. `wallet`: `apple_pay`, `google_pay`, `link` (0044) |
 | livemode, expires_at, provider_state, provider_state_at, failure_message | | Online card only (0044, ADR-074): the PaymentIntent's mode, the time to pay, Stripe's last state and the time of the event it came from, and the decline message |
 | created_at, succeeded_at | | |
 
 - Partial unique index: at most one `pending` online payment per order.
 - `orders.payment_status` is recomputed from `payments` and `refunds` by `private.refresh_payment_status(order_id)` (`refunded` / `partially_refunded` from succeeded refunds since 0044). A paid online order is released by `private.release_paid_order` (0044), which also fires the `on_payment` print routes.
+- **Payment codes (0103, ADR-111).** `location_pay_codes` `(location_id, app, image bytea, updated_at, updated_by_staff_id)`, key `(location_id, app)`; `app` is `Zelle`, `Cash App` or `Venmo`, the image a PNG up to 200 kB. No grants and no policies: `api.pay_codes(p_location_id)` gives them as base64 to staff with `pos.access` there or `platform.manage`; `api.save_pay_code(p_location_id, p_app, p_image)` saves or, without a picture, removes one: `platform.manage` with two-step sign-in, audited as `location.pay_code_saved` / `_removed` with a fingerprint.
+- **Tenders (0101, ADR-109).** `api.sell_at_counter(p_order, p_tenders)` and `api.record_counter_tenders(p_order_id, p_tenders)` take 0–10 tenders `{method, amount_cents, received_cents?, reference?, sent_with?, receipt_number?, payer_phone?}`, whose amounts must be exactly what is owed; only cash has `received_cents`, and at most one tender gives change. `api.record_counter_payment` is one tender (Admin).
+- **EBT SNAP (0101).** `division_locations.ebt_snap_enabled` (Store, off), `division_offerings.snap_eligible`, and `order_items.snap_cents`: what SNAP paid of a line, taken off its taxable amount, highest tax first. `snap_cents` in the order payload (till only) makes `api.place_order` record the payment itself. `api.save_ebt_snap` and `api.mark_snap_groceries` (audited) set it up; `api.quote_cart` returns `snap_eligible_cents`.
 - **Cash at the POS and online card are different methods with different evidence.** They are never merged into one "paid" flag.
 
 ### `payment_allocations` [P6]
-`(payment_id, fulfillment_group_id, amount_cents)`. The sum per payment equals the payment amount (commit-time trigger). This is needed only once split tender or partial payment exists (§7.6 rule 5).
+`(payment_id, fulfillment_group_id, amount_cents)`. The sum per payment equals the payment amount (commit-time trigger). Not built: split tender (0101) does not need it (§7.6 rule 5).
 
 ### `payment_events` [P3]
 `(id, provider, provider_event_id, event_type, livemode, occurred_at, payment_id null, order_id null, outcome 'applied'|'ignored'|'rejected'|'refund_required', detail, received_at)`, with `UNIQUE (provider, provider_event_id)`, which makes webhooks idempotent. Immutable. Built in 0044 (ADR-074); events the server reads from Stripe itself are recorded as `sync:<intent>:<status>`.
@@ -871,7 +886,7 @@ erDiagram
 ### `refunds` and `refund_items` [P3 online / P6 POS]
 - `refunds(id, payment_id, order_id, kind late_payment|staff|provider, status requested|sent|succeeded|failed|canceled, amount_cents, currency, reason, provider_reference unique, idempotency_key unique, requested_by_staff_id, failure_message, created_at, sent_at, settled_at)` (0044, ADR-074). A deferred constraint trigger keeps the sum of succeeded refunds ≤ the payment amount; a new refund takes only what the refunds not failed or cancelled leave (`private.refund_committed`). Staff refunds go through `api.request_refund`. Retry state is in `private.refund_attempts`, outside the replicated row (ADR-044).
 - Since 0078 (ADR-090) a refund can belong to one part (`fulfillment_group_id`) or to an item taken out (`order_item_removal_id`, unique), and kind `order_change` (0077) is a refund that follows a change: `private.refund_excess` refunds a card payment whatever it holds beyond what the order now costs. `api.request_refund(order, reason, group default null)` refunds one part with that outlet's `payments.refund`.
-- `kds_item_picks(id, order_item_id unique, fulfillment_group_id, device_id, picked_at)` (0083, ADR-095, site-owned): a line ticked as picked on the Store's packing display through `api.kds_pick`; untick deletes it. Progress only: no order, item or total changes. The board (`private.kds_board`) changes with the ticks and with the order's other part; `api.kds_start` accepts and starts a part in one step.
+- `kds_item_picks(id, order_item_id unique, fulfillment_group_id, device_id, picked_at)` (0083, ADR-095, site-owned): a line ticked as picked on the Store's packing display through `api.kds_pick`; untick deletes it. Progress only: no order, item or total changes. The board (`private.kds_board`) changes with the ticks, with the order's other part and with the order's payment status (0085); `api.kds_start` accepts and starts a part in one step.
 - `order_item_removals(id, order_id, fulfillment_group_id, order_item_id, quantity, subtotal_cents, discount_cents, tax_cents, total_cents, reason, staff_id, created_at)` (0078, ADR-090, site-owned, append-only): a missing item taken out before handover through `api.remove_order_item`, at the line's own amounts pro rata by quantity (cumulative rounding, so the steps add up to the line). The line never changes. What an order costs now is `private.order_owed_cents` (the parts' totals less what was taken out; nothing for a cancelled part unless `fulfillment_groups.charge_kept`, set when it was not collected); what is still to pay is `private.order_due_cents`. `orders.payment_status` compares payments with what is owed. Reports read `private.groups_net` and `private.items_net`.
 - `payment_disputes(id, payment_id, order_id, provider_reference unique, amount_cents, currency, reason, status, opened_at, status_at)` (0044): chargebacks, from `charge.dispute.*` events.
 - `refund_items(refund_id, order_item_id, quantity numeric(12,3), amount_cents, restock boolean)`:
@@ -898,7 +913,23 @@ erDiagram
 - `inventory_locations` [P1]: `(id, division_location_id, location_id (denormalized), name, code, is_active)`. Examples: "Kitchen walk-in", "Store shelf".
 - `inventory_levels` [P1]: `(inventory_location_id, variant_id) PK, on_hand numeric(12,3), reserved numeric(12,3), updated_at`. Written **only** by `private.apply_movement`.
 - `inventory_movements` [P1]: `(id, inventory_location_id, variant_id, quantity numeric(12,3) signed, reason 'receipt'|'sale'|'return'|'adjustment'|'transfer_in'|'transfer_out'|'waste'|'count', order_item_id null, refund_item_id null, supplier_id null, unit_cost_cents null, note, actor_kind, actor_id, created_at)`. Append-only.
-- `suppliers` [P5]: `(id, name, contact…)`. Purchase orders come after Phase 5.
+- `suppliers`: built in 0097 for assets (§19), cloud-owned: `(id, name, contact_name, phone, email, account_number, notes, is_active)`. Since 0106 (ADR-110) `inventory_movements.supplier_id` references it, on receipts only. Read through `api.suppliers()` and `api.supplier(id)`, which count and list what the caller's own outlets received (`inventory.view`); `api.save_supplier` needs `assets.edit` or `inventory.receive`. `api.stock_activity` filters by it. `api.suppliers()` adds what is owed for those with `inventory.pay`. `private.apply_movement` has a nine-argument form with the supplier; the older one calls it. Purchase orders come later.
+- **Deliveries (0111–0113, 0115, ADR-112):** site-owned, each table with `owner_site_id` and `origin`. No role is granted any of them; reads and writes go through `api.*`.
+  - `stock_deliveries (id made by the browser, division_location_id, supplier_id, invoice_number, total_cents, note, received_by/at, cancelled_at/by/reason)`: the number is unique per outlet and supplier unless taken back.
+  - `stock_delivery_lines (movement_id, delivery_id, position, unit_cost_cents)`: one per tracked item; its quantity is the movement's. `unit_cost_cents` is a cost learned later, and wins over the movement's (`private.receipt_cost`).
+  - `stock_delivery_extras (id, delivery_id, position, name, quantity, unit_cost_cents)`: things that are not tracked, by name. No stock moves.
+  - `stock_delivery_files (delivery_id, position, storage_path, content_type)`: the invoice's pages, in the private bucket `stock-invoices`.
+  - `stock_delivery_payments (id, delivery_id, amount_cents, method, paid_on, reference, recorded_by, removed …)`: records only; one removed stays with its reason. The status (Not paid, Part paid, Paid, Taken back) is worked out, never stored.
+  - `api.receive_delivery`, `api.check_delivery`, `api.pay_delivery`, `api.remove_delivery_payment`, `api.cancel_delivery`, `api.deliveries`, `api.delivery(id)`.
+- **Purchase orders (0126, ADR-115):** site-owned like deliveries; no role is granted the tables.
+  - `purchase_orders (id from the form, number 'PO-0001' from private.purchase_order_seq, division_location_id, supplier_id, expected_on, note, version, created_by/at, ordered_by/at, closed_at, cancelled_at, cancelled_reason)`: never deleted; its outlet and number never change.
+  - `purchase_order_lines (order_id, position, variant_id | name, quantity, unit_cost_cents)`: an item once per order; written anew with each save.
+  - `stock_deliveries.purchase_order_id`: the order a delivery answers, set when it is received. `private.order_received(id)` adds up what its standing deliveries brought, by variant or by name (capitals aside); `private.order_status(order)` works out draft, ordered, part, received, closed or cancelled. Neither is stored.
+  - `api.save_purchase_order(p)` (new, changed, or `order: true` to order it; names the `version` it read), `api.end_purchase_order(p {id, to closed|open|cancelled, reason})`, `api.purchase_orders(p {show, division, q, page})`, `api.purchase_order(id)`, and `api.expected_orders(outlet)` for Receive items: what is left of each item, no costs. `api.receive_delivery` takes `order_id`; `api.delivery` returns the order and, for those who pay, `ordered_cost_cents` per line.
+- **Transfers (0128, ADR-119):** site-owned; no role is granted the tables.
+  - `stock_transfers (id from the form, from_outlet_id, to_outlet_id, note, created_by/at, undone_by/at)`: never deleted; only the undo columns change.
+  - `stock_transfer_lines (out_movement_id, in_movement_id, transfer_id, position)`: append-only. A line is its movements; `in_movement_id` is null when the other outlet does not count the item.
+  - `api.transfer_stock(p)`, `api.undo_transfer(p)`, `api.stock_transfers(p {from, q, page})`, `api.stock_transfer(id)`. Costs are the last price paid before the transfer, worked out on reading. `api.stock_activity` takes the kind `transfer`.
 
 Implemented in `0005_inventory.sql` (2026-12-20):
 - `inventory_locations.is_default` marks one stock location per outlet. Making an offering tracked fills in each outlet's default. A deferred check requires a tracked offering to have a stock location at every outlet where it is listed. A stock location must belong to the listing's outlet.
@@ -918,6 +949,8 @@ Rules:
 - `tax_categories` [P1]: `(id, code unique, name, description)`. Seeded: `prepared_food`, `grocery_exempt`, `general_merchandise`, `non_taxable`.
 - `tax_rates` [P1]: `(id, location_id, tax_category_id, rate_bps, effective tstzrange, is_confirmed, note)`, with an exclusion constraint against overlapping periods. The seed (`01_business.sql`) loads 8.25% on prepared food, **confirmed by the owner on 2026-12-22**, and placeholder rates for the Store's categories, unconfirmed until the Store opens (Q-04).
   - **Sales tax in Admin (0060, ADR-081):** `api.tax_rates_admin()` returns every tax category of the location with the rate in effect now, since when, `is_confirmed` and the note; a category with no current rate is listed with a null rate, because orders for its items are refused. `api.set_tax_rate(category, rate_bps, confirmed, note)` checks 0 to 10,000 bps and a note of at most 300 characters. A new rate closes the current row at `now()` and inserts a row from `now()`: history is kept, and orders keep the rate stored on their lines. A change of only the confirmed mark or the note updates the row in place. Both need platform-wide `platform.manage` (the admin, with MFA) and audit `tax.rate_changed` / `tax.rate_confirmed`.
+  - **Tax categories in Admin (0087, ADR-098):** `tax_categories.archived_at` (a deleted category is archived; a partial unique index keeps live names distinct, case ignored). `api.create_tax_category(name, description, rate_bps, confirmed, note)` makes a code from the name and sets the first rate through `api.set_tax_rate`; `api.rename_tax_category(id, name, description)` keeps the code; `api.delete_tax_category(id, move_to)` moves every offering in the category to `move_to` (another live category with a current rate), then archives it, and refuses the last live category. `api.tax_rates_admin()` lists live categories only, with `products` (offerings not archived). The trigger `division_offerings_live_tax_category` refuses an archived category on any offering. Same guard as rates; audits `tax.category_created`, `tax.category_renamed`, `tax.category_deleted`.
+  - **Store import (0087, 0088, ADR-098):** `api.import_products({division_id, status, dry_run, products})`, Store only, at most 200 products a call (the app sends 100). Each product goes through `api.save_offering` (tracked, available online and at the till) and each counted pack through `api.count_stock` at the Store's single outlet; a missing category is added with `api.save_category`. A product the Store sells by name or barcode is skipped; a barcode another product still uses is a row's problem, while archived products' codes are free (0090); a row's error is caught and listed; a missing permission or authenticator code stops the whole call. A dry run, or any row with a problem, rolls everything back in a subtransaction and still returns the results. Audits `catalogue.imported`.
 - Delivery fees are taxed according to the outlet's `delivery_fee_taxable` (accountant to confirm).
 - Promotions (as built in M3.5, ADR-079; the earlier `promotions` / `coupons` design was replaced):
   - `offers(id, division_id, label, kind percent|amount, value, applies_to all|categories|dishes, starts_at, ends_at, is_active, archived_at)` and `offer_targets(offer_id, category_id | offering_id)`;
@@ -1044,7 +1077,8 @@ erDiagram
 | Job | Schedule | Effect |
 |---|---|---|
 | `release_due_groups` | Every minute | `held/scheduled` → `pending` at `release_at` |
-| `expire_uncollected` | Every minute | A pickup reminder halfway through the collection window; ready pickup groups past the deadline → `cancelled`, reason "Not collected" (0014, ADR-052) |
+| `auto_progress` | Every minute | Where `division_locations.auto_progress` is on (0093, ADR-103): pending → accepted; accepted for 5 minutes → preparing; preparing → ready 30 minutes before the chosen time (ASAP: at the quoted time), with `announce_at`; ready and paid at the till → completed; ready an hour after pickup → `unknown_at`. Skips a part a person undid and a card order not yet paid |
+| `expire_uncollected` | Every minute | Not at an outlet with automatic status (0093). A pickup reminder halfway through the collection window; ready pickup groups past the deadline → `cancelled`, reason "Not collected" (0014, ADR-052) |
 | `notify_outbox` | Every minute | Calls the `notify-outbox` Edge Function through `pg_net` when outbox rows are due; needs the Vault secrets `notify_outbox_url` and `notify_outbox_secret` (0015, ADR-053) |
 | `payments_sweep` | Every minute | When online card work is due, calls `POST /api/payments/sweep` through `pg_net` (Vault `payments_sweep_url`, `payments_sweep_secret`, optional `payments_sweep_host`). The web server asks Stripe first: paid → released; open → cancelled at Stripe, then the order cancelled as "Payment not completed"; and it sends queued refunds (0044, ADR-074) |
 | `requeue_expired_leases` (P3) | Every 30 s | `claimed` leases past expiry → `queued`; `printing` leases past expiry → `unknown` |
@@ -1072,6 +1106,10 @@ Thirteen jobs exist after 0059; the rows marked P3 above come with printing.
 | `api.place_order(payload)` | as above | Order core (§7.7) |
 | `api.first_admin_needed()`, `api.create_first_admin(staff_member_id, auth_user_id, username, display_name)` | `service_role` only (the secret key) | The first admin of a new project (0057, ADR-081): works only while no staff member has signed in; uses the checks of an invitation; audited `staff.first_admin_created`. `first_admin_needed` is also the health check's proof that the secret key works |
 | `api.tax_rates_admin()`, `api.set_tax_rate(category, rate_bps, confirmed, note)` | staff with platform-wide `platform.manage` (MFA) | Sales tax in Admin (0060, §10) |
+| `api.create_tax_category(…)`, `api.rename_tax_category(…)`, `api.delete_tax_category(category, move_to)` | staff with platform-wide `platform.manage` (MFA) | Tax categories in Admin (0087, ADR-098) |
+| `api.import_products(p)` | staff with `catalogue.edit` on the Store; prices need `catalogue.price` (MFA), stock `inventory.adjust` | Store products from a spreadsheet (0087, 0088, ADR-098) |
+| `api.set_category_image(category, path)` | staff with `catalogue.edit` on the category's division | A category's photo, or none (0091, ADR-101) |
+| `api.add_product_photo(product, path, width, height, alt)`, `api.remove_product_photo(image)` | staff who may write the product's photos (`private.can_write_product_image`) | Up to 8 extra photos (0091, ADR-101) |
 | `api.begin_staff_mfa_reset(staff_member_id)` | staff with `staff.manage` (MFA); never for the caller's own account | Step 1 of "Reset two-step sign-in" (0061): ends the employee's sessions, audits `staff.mfa_reset`, returns the auth user whose authenticator the server then removes |
 | `api.staff_roles()`, `api.save_role(role_id, name, description, permission_keys)`, `api.archive_role(role_id)` | staff with platform-wide `staff.manage` (MFA); never a role the caller has | Roles and permissions (0062, ADR-082): lists every live role with its people; creates (null id) or changes a custom role with what its permissions need; archives one nobody has |
 | `api.save_staff_details(staff_member_id, details)` | staff with platform-wide `staff.manage` (MFA); their own too | Names, contact, work and personal details (0071, ADR-086): only the keys given change; audited by name, without values |
@@ -1089,6 +1127,7 @@ Thirteen jobs exist after 0059; the rows marked P3 above come with printing.
 | `api.cancel_my_order(order_ref)` / `api.cancel_order_by_token(token)` | customer (window) | Built in 0012; staff cancel through `api.transition_fulfillment` with a reason |
 | `api.record_counter_payment(order, method, amount)` | staff with `pos.payment.record` (POS) or `orders.fulfill` (division pickup desk) | P1: full amount, method cash (with the cash received and change) or card_present. Phase 6 adds splits and register sessions. |
 | `api.sell_at_counter(order, method, received_cents?)` | staff who may place the order and record its payment, on a registered till where one is required | ADR-096: `place_order` then `record_counter_payment` in one transaction; `expected_total_cents` is required; the order's idempotency key covers both. Returns the order as `pos_order` does. |
+| `api.set_till_side(device_id, opens_on)` | `devices.manage` at the location, with the authenticator code | ADR-097: the side a till opens on, `order` or `checkout`; tills only, not revoked ones; audited as `device.till_side_changed` |
 | `api.save_product(…)`, `api.save_offering(…)`, `api.set_offering_price(…)`, `api.set_offering_availability(offering, outlet, available, until?)` | staff | Catalogue management; audited |
 | `api.save_modifier_group(…)`, `api.save_category(…)` | staff | |
 | `api.find_customers(phone_or_name)` | staff with `customers.view` | POS lookup; rate-limited, returns masked results |
@@ -1201,7 +1240,7 @@ Failures are counted in `private.rate_limits`.
 | `offering_prices` gist (created by the exclusion constraint) | Current-price lookup |
 | `category_assignments (category_id, sort_order)` | Category pages |
 | `products using gin (to_tsvector('simple', name \|\| ' ' \|\| coalesce(brand,'')))` | Search (POS, storefront) |
-| `product_variants (barcode) where barcode is not null` | Store and POS scanning |
+| `product_variants (barcode)` and `(sku)`, unique, where not null, not archived and `codes_held` | Store and POS scanning; codes in use are unique (0090) |
 | `orders (order_ref)` unique; `orders (location_id, business_date, daily_number)` unique | Lookup |
 | `orders (customer_id, placed_at desc)` | "My orders" |
 | `orders (location_id, placed_at desc)`; `orders (location_id, payment_status) where payment_status in ('unpaid','pending')` | Dashboards, POS unpaid list |
@@ -1211,7 +1250,7 @@ Failures are counted in `private.rate_limits`.
 | `order_items (fulfillment_group_id)`, `(product_id)`, `(prep_station_id)` | Detail, reporting, station filtering |
 | `customers (phone_e164)`, `(email_normalized)` | POS lookup, guest matching |
 | `payments (order_id)`, unique `(provider, provider_reference)` | |
-| `inventory_movements (inventory_location_id, variant_id, created_at)` | Stock history |
+| `inventory_movements (inventory_location_id, variant_id, created_at)` | The stock history |
 | `devices (token_hash)` unique, `devices (token_hash_previous)` | Device authentication |
 | `print_jobs (printer_id, status, next_attempt_at) where status in ('queued','claimed','printing')` | Bridge claim |
 | `print_jobs (fulfillment_group_id)`, `(order_id)`, `(status, expires_at) where status = 'queued'` | Print status, reprint, expiry |
@@ -1308,7 +1347,7 @@ Failures are counted in `private.rate_limits`.
 
 **Implemented (2026-12-21, ADR-073, M3.3):** `0043_staff_management.sql` removes `staff.manage` from `division_manager`, sets the `must_change_password` default to false, and adds the staff API: `api.staff_list(query, status)`, `api.staff_member(id)` (`staff.view` over one of the employee's outlets, or everywhere), `api.staff_options()`, `api.check_new_staff`, `api.create_staff_member` (checks that the auth user is a staff account at `{staff id}@staff-login.*`; inserts `invited` with `must_change_password`), `api.update_staff_name`, `api.assign_staff_role` / `revoke_staff_role`, `api.grant_staff_permission` (reason 1–300, expiry within a year) / `revoke_staff_permission`, `api.begin_staff_password_reset`, `api.set_staff_status` (active, suspended, deactivated; deactivation revokes roles and grants) and `api.staff_password_changed` (service role only). Every change needs platform-wide `staff.manage` with MFA (`private.require_staff_admin`), refuses the caller's own record and protects the last active admin; all are audited. `private.my_grants()` now also requires `not must_change_password`; `api.set_default_workspace` is admin only.
 
-**Implemented (2026-12-21, ADR-074, M3.6):** `0044_online_payments.sql`. Columns: `division_locations.card_payments_enabled` (default false) and `card_payment_minutes` (10–120, default 30); `orders.pay_online` and `paid_online_at`; the online columns on `payments` above. Tables: `payment_events`, `refunds`, `payment_disputes` (RLS on, no grants to `anon` or `authenticated`; read through functions), and the cloud-only `private.card_payment_checks`, `private.refund_attempts`, `private.payments_sweep_state`. Restated: `private.order_options` (`payment`), `private.refresh_payment_status`, `api.place_order` (the card branch: online only, ≥ 50 cents, every outlet's switch on; groups held `awaiting_payment`; a `card_online` payment with `expires_at`; no confirmation email, print or signal until paid), `private.customer_order_view` (`pay_online`, `payment`, `refunded_cents`), `api.division_orders` and `private.kds_board` (an online card order shows once paid), `api.record_counter_payment` (refuses an order waiting for its online payment), `api.outlet_settings`. New, service role only (called from `packages/database/src/admin.ts`): `api.card_payment`, `api.attach_payment_intent`, `api.apply_payment_event`, `api.claim_payment_work`, `api.expire_card_payment`, `api.record_refund_attempt`. New for staff: `api.request_refund` (`payments.refund` at every outlet of the order, a TOTP within 5 minutes, reason 3–300; audited), `api.order_payments`, `api.payments_attention`, `api.save_card_payments` (`settings.edit` + MFA; refuses on without the job's Vault secrets; audited). For everyone: `api.card_payments_offered(division)`. The pg_cron job `payments_sweep`. Tests: `20_online_payments.test.sql` (78).
+**Implemented (2026-12-21, ADR-074, M3.6):** `0044_online_payments.sql`. Columns: `division_locations.card_payments_enabled` (default false) and `card_payment_minutes` (10–120, default 30); `orders.pay_online` and `paid_online_at`; the online columns on `payments` above. Tables: `payment_events`, `refunds`, `payment_disputes` (RLS on, no grants to `anon` or `authenticated`; read through functions), and the cloud-only `private.card_payment_checks`, `private.refund_attempts`, `private.payments_sweep_state`. Restated: `private.order_options` (`payment`), `private.refresh_payment_status`, `api.place_order` (the card branch: online only, ≥ 50 cents, every outlet's switch on; groups held `awaiting_payment`; a `card_online` payment with `expires_at`; no confirmation email, print or signal until paid), `private.customer_order_view` (`pay_online`, `payment`, `refunded_cents`), `api.division_orders` and `private.kds_board` (an online card order shows once paid), `api.record_counter_payment` (refuses an order waiting for its online payment), `api.outlet_settings`. New, service role only (called from `packages/database/src/admin.ts`): `api.card_payment`, `api.attach_payment_intent`, `api.apply_payment_event`, `api.claim_payment_work`, `api.expire_card_payment`, `api.record_refund_attempt`. New for staff: `api.request_refund` (`payments.refund` at every outlet of the order, a TOTP within 5 minutes, reason 3–300; audited), `api.order_payments`, `api.payments_attention`, `api.save_card_payments` (`settings.edit` + MFA; refuses on without the job's Vault secrets; audited). For everyone: `api.card_payments_offered(division)`. The pg_cron job `payments_sweep`. Tests: `20_online_payments.test.sql` (78). **0130:** `api.payments_status()` for the admin (last webhook, the job: ready, missing or stopped, and On or Off per division), and `private.payment_work_late()`, which `api.payments_attention` uses for `job_stalled`.
 **Implemented (2026-12-21, ADR-072, M3.2):** `0042_customers_admin.sql` adds `customer_notes` (customer, body 1–500, author staff member, time; no grant to `anon` or `authenticated`), `api.staff_customers(query, blocked_only, offset)` and `api.staff_customer(id)` (`customers.view` at any outlet; order history and counts only at the caller's `orders.view` outlets), `api.block_customer`, `api.unblock_customer`, `api.add_customer_note`, `api.delete_customer_note` (`customers.manage`, MFA; audited as `customer.blocked`, `customer.unblocked`, `customer.note_added`, `customer.note_deleted`). Guest history (FR-C-43): the trigger `on_auth_user_email_confirmed` on `auth.users` sets `merged_into_id` on guest records with the confirmed email (`private.link_guest_history`, audited as `customer.guest_history_linked`; a block carries over), and `customers_link_guest` joins a later guest record to a confirmed account at once. `private.my_customer_ids()` (the account plus its joined guest records) replaces `my_customer_id()` in `api.my_orders`, `private.my_order_id`, `api.order_detail` and the `orders_read` policy. Blocking: the trigger `orders_reject_blocked` refuses an online order for a blocked customer, the account a guest record joined, or a blocked customer with the order's email; `private.order_context` checks a block only for online orders, so the till serves blocked customers.
 
 **Implemented (2026-12-21, ADR-070):** `0041_delivery_fees.sql` adds `division_locations.delivery_origin_latitude` / `_longitude` (both or neither), `delivery_fee_tiers` (outlet, `up_to_miles` 0–50 with two decimals, `fee_cents` 0–100000; unique per outlet; readable by everyone, written only by `api.save_delivery_settings`), and `customer_addresses.latitude` / `longitude` / `geocoded_at` (no customer column grant; `private.clear_address_point` clears them when the address changes). `private.delivery_quote(outlet, lat, lng)` returns the straight-line miles and the fee of the first tier that covers them, or refuses (not set up, no map point, outside the area). `private.resolve_cart` (restated) uses it for a delivery group's `delivery_fee_cents`; `division_locations.delivery_fee_cents` is no longer used. `api.save_delivery_settings(outlet, p)` (`settings.edit`, audited) takes the starting point, up to ten tiers, `minimum_cents` and `free_from_cents`; `api.outlet_settings` returns them as `delivery`. Nothing sets `delivery_enabled`. Tests: `15_outlet_settings.test.sql` (69).
@@ -1319,7 +1358,11 @@ Failures are counted in `private.rate_limits`.
 
 **Implemented (2026-12-23, ADR-093):** `0082_sales_report_together.sql`: `private.sales_report_for(outlets[], from, to)` holds the report's body (no grants); `api.sales_report` calls it for one outlet, as before, and the new `api.sales_report_together(outlets[], from, to)` for several (`reports.view` at every one; the same currency and time zone; signed-in users only). Orders are counted distinct, amounts are the exact sum. Items and cancellations carry `division`, refunds `divisions`; `outlet.id` is null for several. Test: `27_sales_reports.test.sql` (76).
 
+**Implemented (2026-12-24, ADR-120):** `0129_sales_hours.sql`: `api.sales_hours_together(outlets[], day)`, the hours of one local day with the same figures as a day of the report, empty hours included (23 or 25 when the clocks change). Same sales and same permission as the report, so the hours add up to their day; an order whose parts were handed over in two hours counts in the first.
+
 **Implemented (2026-12-23, ADR-096):** `0084_sell_at_counter.sql`: `api.sell_at_counter(order, method, received_cents)` (signed-in staff only; channel and app must be `pos`; cash or card_present), and `api.pos_catalogue` recreated with each variant's `barcode`. No table changes. Test: `41_sell_at_counter.test.sql` (24).
+
+**Implemented (2026-12-23, ADR-097):** `0086_till_opens_on.sql`: `devices.opens_on` (`order` by default; `checkout` only for a till), `api.set_till_side`, and `api.list_devices` and `api.pos_register` recreated to return it. pgTAP `42_till_opens_on`.
 
 **Implemented (2026-12-22, ADR-079, M3.5):** `0053_promotions.sql`: the permissions `promotions.view` and `promotions.manage` (MFA) and `private.promotions_allowed`; the cloud tables `offers`, `offer_targets`, `promo_codes`, `promo_banners` and `reward_programs` (one per division, seeded off); the site tables `order_savings` and `reward_ledger` (append-only, with owner rules, ADR-076); `private.best_offer` (on the regular price; a sale keeps the lower price); `private.apply_savings` (codes with advisory locks and plain-words `MAKOLA_CODE_REJECTED` reasons; rewards) and `private.savings_summary`; `sellable_items` recreated with `security_invoker` and the offer columns; `price_cart`, `quote_cart`, `order_options`, `place_order` and `pos_catalogue` updated; triggers that earn points at handover, return them on cancel and reverse them on refunds; `private.expire_reward_points` (cron `41 3 * * *`); the APIs `my_rewards`, `live_banners` (anon), `promotions`, `save_offer`, `save_promo_code`, `save_banner`, `set_promotion_active`, `archive_promotion`, `move_banner`, `save_reward_program`, `customer_rewards` and `adjust_reward_points` (all changes audited); storage policies for `product-images/banners/<division>/`. `0054_promo_code_quote.sql`: a quote made before a guest's email or phone prices a code that is limited per customer; placing the order still checks the customer.
 
@@ -1330,6 +1373,10 @@ Failures are counted in `private.rate_limits`.
 - `0058_predeploy_hardening.sql`: the trigger `divisions_reward_program` (and a backfill), so every division has its `reward_programs` row and saving the programme works on a new database; column grants in place of table grants that hide `offering_prices.created_by` (anon, authenticated) and `orders.assisted_by_staff_id`, `order_events.actor_id`, `payments.collected_by_staff_id` (authenticated), because a staff id is half of a staff login address; the job `purge_cron_history`; the index `notification_outbox_pending_idx`.
 - `0059_lockout_and_retention.sql`: `private.login_throttled` rewritten with the known-address rule (§6) and its index; `private.purge_old_records()` and its daily job.
 - `0060_tax_admin.sql`: `private.tax_location_id()`, `private.require_tax_admin()`, `api.tax_rates_admin()`, `api.set_tax_rate(…)` (§10).
+- `0087_import_and_tax_categories.sql`: `tax_categories.archived_at`, the live-name index and the offering trigger; `api.create_tax_category`, `api.rename_tax_category`, `api.delete_tax_category`; `api.tax_rates_admin()` with product counts; `api.import_products`. `0088_import_tracks_stock.sql`: imported products always track stock (ADR-098).
+- `0089_save_product_with_prices.sql`, `0090_codes_in_use_and_shared_prices.sql`: `api.save_product_and_offering`; `product_variants.codes_held` with its trigger and the unique indexes over codes in use; `private.save_variants` lets go of old names and codes first (ADR-099, ADR-100). pgTAP `44` and `45`.
+- `0091_store_shop_photos.sql`: `categories.image_path`, `private.can_write_category_image` and the `categories/` storage policies, `api.set_category_image`; `product_images.in_gallery`, `private.gallery_limit()`, `api.add_product_photo`, `api.remove_product_photo`. `0092_import_brand.sql`: `api.import_products` reads `brand` (ADR-101). pgTAP `46`.
+- `0093_kitchen_auto_progress.sql` (ADR-103): `division_locations.auto_progress`; `fulfillment_groups.announce_at` and `unknown_at` (in `private.mutable_columns`, cleared on a change of status by the trigger `fulfillment_groups_auto_marks`); `private.group_pickup_at`, `private.customer_order_status`, `private.auto_step`, `private.auto_progress` and its cron job; `api.save_auto_progress(outlet, enabled)` (`settings.edit`, Kitchen only, audited `outlet.auto_progress_saved`); `api.resolve_unknown_order(group, 'collected' | 'no_show', version)` (`orders.cancel.after_accept`; audited `order.collected_later` or `order.not_collected`). Restated: `release_due_groups` (accepts at once at such an outlet), `expire_uncollected` (skips it), `queue_order_ready` (waits for `announce_at`), `customer_order_view` and `api.my_orders` (Preparing until `announce_at`), `group_json` (`unknown_at`, `announce_at`), `api.outlet_settings` (`auto_progress`) and `private.kds_board` (scheduled parts to the end of the fourth local day, in place of `kds_scheduled_lead_minutes`; at such an outlet a ready part stays until it is Unknown). `0094_resolve_unknown_cast.sql`: the same function with typed values (lint). `0095_unknown_managers_only.sql`: the trigger refuses a change of status of an Unknown part to Kitchen staff without `orders.cancel.after_accept`, displays and customers; `auto_progress` completes an Unknown part once a till payment is in. `0096_outlet_order_auto.sql`: `api.outlet_order` gives no `collect_by` at such an outlet and returns `auto_progress`. Test: `47_kitchen_auto_progress.test.sql` (46).
 - `0061_staff_mfa_reset.sql`: `api.begin_staff_mfa_reset(…)` (§13).
 - Seeds: tax rates and stock locations moved from `02_catalogue.sql` to `01_business.sql`.
 - Tests: pgTAP `30_first_admin_hardening` (28), `31_lockout_and_retention` (15), `32_tax_admin` (43), `33_staff_mfa_reset` (19); `25_launch_readiness` checks column privileges and lists the new server-only functions.
@@ -1353,6 +1400,8 @@ Failures are counted in `private.rate_limits`.
 **Implemented (2026-12-22, ADR-088):** `0074_pos_order_units.sql`: the items of `private.pos_order_json` carry `unit` ("each", "lb").
 
 **Implemented (2026-12-22, ADR-089):** `0075_weighed_stock.sql`: `api.stock_levels` lists variants sold by weight too, and `api.stock_activity` rows carry `unit`.
+
+**Implemented (2026-12-24, ADR-080 addendum):** `0109_page_numbers.sql`: `page` and `total` on `api.audit_log` and `api.stock_activity`, `outlet_ids` on the second, `private.page_of(jsonb)`; `api.staff_customer` returns the last 500 orders instead of 50.
 
 Because the order core calls the `route_print_jobs` stub from the start, printing ships in migration 12 with **no change to the order core's contract** (ADR-030).
 
@@ -1383,3 +1432,67 @@ Rules unchanged: no price, availability or stock column on `products` (ADR-005);
 - **86:** `outlet_availability` (above); `offering_locations.is_available` and `unavailable_until` dropped; `private.offering_available(offering, outlet, variant)`; `sellable_items`, `api.set_offering_availability`, `private.restore_availability()` and `private.resolve_cart` restated.
 - **Unused until later milestones:** `orders.catalogue_version`; `stock_allocations (site_id, offering_id, variant_id, quantity, valid_until)` (site), `allocation_reservations (allocation_id, order_item_id, quantity)` (cloud), `review_flags (site_id, entity, entity_id, kind, detail, resolved_by_staff_id, resolved_at, resolution)` (cloud); the `sync` tables `outbox`, `site_sequences`, `outbox_delivery`, `inbox`, `change_log`, `cursor`, `requests`, `failures`, `audit`, with RLS on and all access revoked from `anon` and `authenticated`.
 - **Tests:** pgTAP `22_sync_ready` (56) and three rules in `00_schema_rules` (every public table has a rule; every site table has the columns and the row guard; every cloud table has the statement guard).
+
+## 19. Assets and maintenance (ADR-108; built in 0097)
+
+> Stage A1 (the register) built on 2026-12-23 in `0097_assets.sql`, A2 (service) on 2026-12-24 in `0098_asset_service.sql`. The tables for A2 and A3 (room checks) were created in 0097, so 0098 and 0099 add functions, not tables. Specification: [BUSINESS_OPERATIONS_AND_PROCUREMENT_ARCHITECTURE.md §4](BUSINESS_OPERATIONS_AND_PROCUREMENT_ARCHITECTURE.md).
+
+**Enums:** `asset_status` (`in_use`, `in_storage`, `in_repair`, `out_of_service`, `retired`), `asset_condition` (`new`, `good`, `fair`, `poor`), `asset_retirement` (`sold`, `donated`, `scrapped`, `lost`, `stolen`), `maintenance_kind` (`repair`, `service`), `service_interval` (`day`, `week`, `month`, `year`), `asset_check_state` (`open`, `finished`, `given_up`), `asset_file_kind` (`receipt`, `invoice`, `warranty`, `manual`, `photo`, `other`).
+
+**Cloud-owned** (business-wide, switched off and never deleted):
+- `places (id, location_id, name, is_active)`: a location's rooms and areas. A name is unique per location, ignoring case.
+- `asset_categories (id, name, useful_life_months, residual_percent, is_active)`: eight seeded with useful lives.
+- `suppliers` (§9).
+
+**Site-owned** (`owner_site_id`, `origin`, `assert_owner`; `DELETE` refused on every one):
+- `assets (id, location_id, tag, name, category_id, quantity, make, model, serial_number, power, status, condition, notes, photo_path, place_id, division_id, assigned_staff_id, supplier_id, bought_on, price_cents, warranty_until, useful_life_months, split_from, retired_on, retired_how, retired_reason, received_cents, version)`.
+  - `tag` is `A-0001` onward from `private.asset_tag_seq`, unique, never reused, possibly with gaps.
+  - `price_cents` is per piece.
+  - `version` is the optimistic lock for edits.
+  - The retirement columns are set together, or not at all.
+- `asset_moves (id, asset_id, moved_at, moved_by, quantity, from_* and to_* location, place, division and staff, split_to, check_id, note)`: append-only; updates are refused too. The first row is where the asset started. A split writes one row on the old entry, with `split_to` naming the new entry, and one on the new entry.
+- `maintenance_plans (id, asset_id, name, every_count, every_unit, next_due, supplier_id, is_active, version)`: A2.
+- `maintenance_records (id, asset_id, kind, plan_id, done_on, work, supplier_id, done_by, cost_cents, plan_due_before, plan_due_after, removed_at/by/reason, version)`: A2. Taking a record back restores `plan_due_before`.
+- `asset_checks (id, location_id, place_id, state, started_by/at, finished_by/at)`, `asset_check_lines (check_id, asset_id, expected, found, by_hand, found_by, found_at, listed_place_id, moved_here)`, `asset_check_codes (check_id, code, seen_at)` (labels scanned that match no asset) and `asset_check_scans (check_id, scan_key, result)`: A3. A scan sent again after a lost connection counts once: the second send returns the first result, keyed by `scan_key`.
+- `asset_files (id, asset_id, maintenance_id, kind, title, storage_path, content_type, bytes, shows_cost, added_by/at, removed_at/by/reason)`: papers in the private bucket `asset-files`. `shows_cost` is set for receipts and invoices.
+
+**Access:** no asset table is granted to `anon` or `authenticated` (they are in pgTAP 25's api-only list). Everything goes through security-definer functions that check `assets.*` permissions at the asset's location:
+- **Reads:** `api.asset_setup`, `api.asset_list` (filters, search, sort and pages, all in SQL), `api.asset`, `api.asset_history`, `api.find_asset` (a label or tag).
+- **Writes:** `api.save_asset`, `api.move_asset`, `api.retire_asset`, `api.bring_back_asset`, `api.set_asset_photo`, `api.add_asset_file`, `api.remove_asset_file`, `api.save_place`, `api.save_asset_category`, `api.save_supplier`.
+- **Service (0098):** `api.save_maintenance_plan`, `api.log_maintenance` (with an optional new status and the asset's version), `api.correct_maintenance`, `api.take_back_maintenance` and `api.maintenance_list` (due, repair, log, plans). Helpers: `private.service_after(day, count, unit)` (the next due day), `private.location_plans(location, words)`, and `private.plan_facts` / `private.maintenance_facts` for the audit log. `api.asset` and `api.asset_list` are restated: the asset gets `records` (its latest ten repairs and services with what correcting one needs) and `records_total`; list rows get make, model, the day bought, the supplier and, with costs, `costs` (price, paid, useful life, estimated value).
+- **Plan days:** a service under a plan writes `plan_due_before` and `plan_due_after` when it set the plan's day (only the latest service of a plan does). Correcting its day moves the plan with it. Taking it back puts the plan as if it had never been logged: an interval after the latest service of the plan that still stands, otherwise the day before these services, following `plan_due_before` back past every one taken back.
+- **Costs:** without `assets.costs`, every read leaves out prices, values, repair costs and amounts received. The history strips `costs` from audit rows.
+- **Value:** `private.asset_value` gives the straight-line estimate in whole months.
+- **Storage policies** on `asset-files`:
+  - Reading needs `assets.view` at the asset's location, plus `assets.costs` for a paper with `shows_cost`.
+  - Uploading needs `assets.edit` for an asset that is not retired.
+
+**Tests:** pgTAP `48_assets_register` (70), `49_asset_service` (54), `00_schema_rules`, `06_staff_identity`, `25_launch_readiness`.
+
+## 20. Finance: deposits (ADR-113; built in 0114)
+
+The admin's only: every function checks `finance.manage` (admin_only, with the authenticator code) through `private.require_finance`.
+
+- **`bank_deposits (id, location_id, method, covers_from, covers_to, deposited_on, amount_cents, reference, note, recorded_by, created_at, voided_at, voided_by, void_reason)`**: money taken to the bank for one way of paying (`cash`, `card_present`, `check`, `direct_pay`, `ebt_snap`) and a run of the location's days. Cloud-owned (statement guard), never deleted; a mistake is voided with a reason. An exclusion constraint (`btree_gist`) keeps two live deposits of one way of paying from sharing a day.
+- **Takings** are worked out, never stored: `private.daily_takings(location, from, to)` gives, per local day and way of paying, payments that went through less refunds paid back on those payments; `private.takings` sums a run of days. Index `payments_takings_idx (method, succeeded_at) where status = 'succeeded'`.
+- **Reads:** `api.finance_payouts` (per way of paying, what waits and since when; the deposits, newest first, each with what was taken on its days now; filter and pages), `api.deposit_preview` (the takings of chosen days and the deposit in the way, or the days to suggest).
+- **Writes:** `api.record_deposit`, `api.void_deposit`; both audited (`finance.deposit_recorded`, `finance.deposit_voided`).
+
+**Tests:** pgTAP `56_bank_deposits` (41), `00_schema_rules`, `25_launch_readiness`.
+
+**Refunds (ADR-114; built in 0119, 0121, 0122).**
+
+- **`refunds`** gains `method` (how the money went back; required exactly when `provider = 'counter'`, one of the five counter ways) and `replaces_refund_id` (unique; the refused Stripe refund a counter refund replaces). `provider` is `stripe` or `counter`; a counter refund is `succeeded` (or `canceled`) and always names who recorded it (`requested_by_staff_id`, whatever its kind). `order_item_removal_id` is unique among refunds not cancelled (plus a plain index for its foreign key).
+- **`private.order_due_cents`** leaves out refunds of kind `staff`: a refund staff chose to give is not due again. **`private.daily_takings`** counts a refund against `coalesce(refunds.method, payments.method)`.
+- **Reads:** `api.finance_refunds` (the overview, then the refunds filtered by state `attention|open|done|canceled` and way `online|counter`, with pages), `api.counter_refund_order` (an order by reference or number, its counter payments with what each still holds, its online card total and its parts). `private.refund_state`, `private.refund_row`.
+- **Writes:** `api.record_counter_refund` (one counter payment; the same way or cash, EBT SNAP only to the card; up to what the payment holds; a reason; the authenticator code), `api.settle_refund` (a refused Stripe refund given back in cash, direct pay or by check), `api.retry_refund` (a Stripe refund not answered, tried again at once). Audited `finance.refund_recorded`, `finance.refund_settled`, `finance.refund_retried`.
+
+**Tests:** pgTAP `57_counter_refunds` (46).
+
+**Transactions (ADR-116; built in 0123).** `api.finance_transactions(p {location_id, from, to, type payment|refund, method, division, staff_id, page, per_page, all})`: payments `succeeded` (not `pay_at_pickup`) at `succeeded_at` and refunds `succeeded` at `settled_at` (on `coalesce(refunds.method, payments.method)`, amount negative) for the location's local days (default today; at most 367); filtered by way, division (an order with a part of it), person (`collected_by_staff_id` / `requested_by_staff_id`); the summary (payments, refunds, net) keeps every filter but the type; rows with order, first part, divisions, channel, local time, who, reason and reference; pages (`private.page_of`) or `all` (the newest 10,000, `truncated`); the location's divisions and everyone who ever took or gave back money there. Index `payments_succeeded_idx (succeeded_at) where status = 'succeeded'`. Nothing stored. **Search (ADR-117, 0125):** `q` matches the movement's reference or reason, the order's number (`#` dropped) or reference, or the person's name, case ignored; `%`, `_` and `\` are removed from it.
+
+**Tests:** pgTAP `59_finance_transactions` (36).
+
+**Overview (ADR-117; built in 0124).** `api.finance_overview(p {location_id})`: `today_summary` and `month_summary` (the summary of `api.finance_transactions` for today and this month), `days` (the last 14 local days: date, net, payments), `methods` (this month by way: taken, given back, net), `waiting` (`api.finance_payouts`' ways), `refunds` (`api.finance_refunds`' overview) and `deposits` (the 5 latest live, with what they were set against). It calls the pages' functions, so it says what they say. Nothing stored.
+
+**Tests:** pgTAP `60_finance_overview` (14).

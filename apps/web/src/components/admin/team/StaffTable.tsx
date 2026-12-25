@@ -8,9 +8,12 @@ import type { DivisionCode } from "@makola/config";
 import { Badge } from "@makola/ui";
 import type { Show } from "@/lib/admin/division";
 import { STATUS, roleLabel, type StaffRow, type StaffStatus } from "@/lib/admin/staff";
+import { EmptyList } from "../EmptyList";
 import adminStyles from "../admin.module.css";
 import { DivisionFilter } from "../DivisionFilter";
 import styles from "./team.module.css";
+import { Pager } from "../Pager";
+import { usePages } from "../usePages";
 
 const href = (show: Show, q: string, status: StaffStatus | null, role: string | null) => {
   const p = new URLSearchParams();
@@ -24,7 +27,7 @@ const href = (show: Show, q: string, status: StaffStatus | null, role: string | 
 
 /**
  * Everyone the caller may see (ADR-073): name, username, roles, status, last sign-in.
- * People are one list; All, Kitchen or Store only narrows it (ADR-093).
+ * People are one list; Kitchen or Store is a filter like the others, not a switch (ADR-093).
  */
 export function StaffTable({
   rows,
@@ -61,20 +64,12 @@ export function StaffTable({
   }, [text, show, status, role, router]);
 
   const day = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", year: "numeric" });
+  const { rows: onPage, pager } = usePages(rows, [show, query, status, role].join("|"));
   const filtered = Boolean(query) || show !== "all" || status !== null || role !== null;
 
   return (
     <section className={adminStyles.productsCard} aria-label="Staff list">
       <div className={adminStyles.toolbar} role="search" aria-label="Filter staff">
-        <DivisionFilter
-          divisions={divisions}
-          value={show}
-          onChange={(next) => {
-            // A search typed a moment ago goes with it.
-            sent.current = text.trim();
-            router.push(href(next, text.trim(), status, role), { scroll: false });
-          }}
-        />
         <label className={adminStyles.filterSearch}>
           <Search aria-hidden="true" />
           <input
@@ -86,6 +81,16 @@ export function StaffTable({
             aria-label="Search staff"
           />
         </label>
+        <DivisionFilter
+          divisions={divisions}
+          all="All staff"
+          value={show}
+          onChange={(next) => {
+            // A search typed a moment ago goes with it.
+            sent.current = text.trim();
+            router.push(href(next, text.trim(), status, role), { scroll: false });
+          }}
+        />
         <span className={adminStyles.filterSelect}>
           <select
             value={role ?? ""}
@@ -133,12 +138,7 @@ export function StaffTable({
         </button>
       </div>
       {rows.length === 0 ? (
-        <div className={adminStyles.empty}>
-          <span className={adminStyles.emptyIcon} aria-hidden="true">
-            <UserCog />
-          </span>
-          <h2 className={adminStyles.emptyTitle}>{filtered ? "Nobody matches" : "No staff yet"}</h2>
-        </div>
+        <EmptyList icon={<UserCog />}>{filtered ? "Nobody matches" : "No staff yet"}</EmptyList>
       ) : (
         <div className={styles.tableScroll}>
           <table className={`${adminStyles.table} ${styles.staffTable}`} aria-label="Staff">
@@ -160,7 +160,7 @@ export function StaffTable({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {onPage.map((row) => {
                 const link = `/staff/${row.id}`;
                 return (
                   <tr
@@ -200,6 +200,7 @@ export function StaffTable({
           </table>
         </div>
       )}
+      <Pager {...pager} />
     </section>
   );
 }

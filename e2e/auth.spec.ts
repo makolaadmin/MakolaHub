@@ -55,8 +55,10 @@ test.describe("landing after sign-in (§12.3)", () => {
     // Every Admin user has a Dashboard, scoped to what they may see.
     await rail.getByRole("link", { name: /^Dashboard/ }).click();
     await expect(page).toHaveURL(`${origin("admin")}/`);
-    await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-    await expect(page.getByText(/for your division/)).toBeVisible();
+    // The Dashboard (ADR-125): the Kitchen's orders, and no money without reports.view.
+    await expect(page.getByRole("heading", { name: /^Good (morning|afternoon|evening), Kwame$/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Orders today/ })).toBeVisible();
+    await expect(page.getByText("Sales today")).toHaveCount(0);
     // Modules not built yet show only to those who see the settings (ADR-082).
     await expect(rail.getByText("Inventory")).toHaveCount(0);
     await expect(rail.getByText("Administration")).toHaveCount(0);

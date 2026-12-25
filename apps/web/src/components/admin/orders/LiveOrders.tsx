@@ -23,10 +23,19 @@ async function realtimeToken(): Promise<string | null> {
 
 /**
  * Keeps an orders page current (M2.5): a realtime signal on the outlet's private
- * topic refetches the page (signals carry no order data), polling every 15 s
+ * topic refetches the page (signals carry no order data), polling (every 15 s unless the page asks otherwise)
  * covers missed signals, and a tab that becomes visible refetches at once.
  */
-export function LiveOrders({ config }: { config: LiveConfig }) {
+export function LiveOrders({
+  config,
+  pollSeconds = 15,
+  quiet = false,
+}: {
+  config: LiveConfig;
+  pollSeconds?: number;
+  /** Keeps the page current without showing the mark (the Dashboard, ADR-125). */
+  quiet?: boolean;
+}) {
   const router = useRouter();
   const [connected, setConnected] = useState(false);
   const pending = useRef<number | null>(null);
@@ -53,7 +62,7 @@ export function LiveOrders({ config }: { config: LiveConfig }) {
     });
     const poll = window.setInterval(() => {
       if (document.visibilityState === "visible") refresh();
-    }, 15_000);
+    }, pollSeconds * 1000);
     const onVisible = () => {
       if (document.visibilityState === "visible") refresh();
     };
@@ -64,11 +73,11 @@ export function LiveOrders({ config }: { config: LiveConfig }) {
       document.removeEventListener("visibilitychange", onVisible);
       if (pending.current !== null) window.clearTimeout(pending.current);
     };
-  }, [url, publishableKey, topics, router]);
+  }, [url, publishableKey, topics, router, pollSeconds]);
 
   return (
-    <span className={styles.live} data-connected={connected ? "" : undefined} role="status">
-      {connected ? "Live" : "Refreshing every 15 s"}
+    <span className={quiet ? "sr-only" : styles.live} data-connected={connected ? "" : undefined} role="status">
+      {connected ? "Live" : `Refreshing every ${pollSeconds} s`}
     </span>
   );
 }

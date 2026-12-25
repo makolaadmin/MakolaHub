@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionLabel, areaLabel, auditFilters, fieldChanges, fieldLabel, toAuditLog } from "./audit";
+import { actionLabel, areaLabel, auditFilters, auditHref, fieldChanges, fieldLabel, toAuditLog } from "./audit";
 
 describe("audit log (M3.7, ADR-080)", () => {
   it("names actions in plain words, with a readable fallback", () => {
@@ -28,6 +28,14 @@ describe("audit log (M3.7, ADR-080)", () => {
     });
   });
 
+  it("keeps the filters and the page in the address", () => {
+    const none = { area: null, staffId: null, from: null, to: null };
+    expect(auditHref(none)).toBe("/audit");
+    expect(auditHref({ ...none, area: "order", from: "2026-12-01" }, 2)).toBe(
+      "/audit?area=order&from=2026-12-01&page=2",
+    );
+  });
+
   it("shows what changed, field by field", () => {
     expect(fieldChanges({ price: 500, name: "Jollof" }, { price: 650, name: "Jollof" })).toEqual([
       { field: "price", before: "500", after: "650" },
@@ -53,11 +61,11 @@ describe("audit log (M3.7, ADR-080)", () => {
           actor_kind: "odd",
         },
       ],
-      more: true,
+      total: 51,
       timezone: "America/New_York",
       people: [{ id: "p", name: "Ama" }],
     });
     expect(log.entries[0]).toMatchObject({ actorKind: "system", who: "System", entityId: null, before: null });
-    expect(log).toMatchObject({ more: true, timeZone: "America/New_York", people: [{ id: "p", name: "Ama" }] });
+    expect(log).toMatchObject({ total: 51, timeZone: "America/New_York", people: [{ id: "p", name: "Ama" }] });
   });
 });

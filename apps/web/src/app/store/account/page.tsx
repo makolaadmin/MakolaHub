@@ -1,10 +1,13 @@
 import { CustomerAccountPage } from "@/components/customer-auth/pages";
-import { KitchenShell } from "@/components/kitchen/KitchenShell";
+import { StoreFrame } from "@/components/store/StoreFrame";
+import { AccountBody } from "@/components/store/StorePage";
 
 export default function Page(props: PageProps<"/store/account">) {
   return (
-    <KitchenShell division="store" selected="account">
-      <CustomerAccountPage searchParams={props.searchParams} />
-    </KitchenShell>
+    <StoreFrame main={false}>
+      <AccountBody>
+        <CustomerAccountPage searchParams={props.searchParams} />
+      </AccountBody>
+    </StoreFrame>
   );
 }

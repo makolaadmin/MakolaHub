@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useLayoutEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Field, Input } from "@makola/ui";
 import { unlockRegister, type UnlockState } from "@/lib/pos/actions";
@@ -12,15 +12,28 @@ import styles from "./register.module.css";
 /**
  * The idle lock (FR-P-16, ADR-013): after 10 idle minutes the register asks for
  * the cashier's password again. The cart stays as it was underneath. The lock is
- * enforced by the database, not only by this screen.
+ * enforced by the database, not only by this screen. A native dialog, so it covers whatever was
+ * open, the tender window too, and nothing of it can be reached or is lost.
  */
 export function PosLock({ name, username, onUnlocked }: { name: string; username: string; onUnlocked: () => void }) {
   const [state, action, pending] = useActionState<UnlockState, FormData>(unlockRegister, {});
   useEffect(() => {
     if (state.unlocked) onUnlocked();
   }, [state, onUnlocked]);
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
   return (
-    <div className={styles.lockOverlay} role="dialog" aria-modal="true" aria-labelledby="pos-lock-title">
+    <dialog
+      ref={ref}
+      className={styles.lockOverlay}
+      aria-labelledby="pos-lock-title"
+      onCancel={(event) => event.preventDefault()}
+      // A browser may close it on a second Escape all the same.
+      onClose={() => ref.current?.showModal()}
+    >
       <StaffCard
         appLabel="Makola POS"
         title={name}
@@ -44,7 +57,7 @@ export function PosLock({ name, username, onUnlocked }: { name: string; username
           </Button>
         </form>
       </StaffCard>
-    </div>
+    </dialog>
   );
 }
 

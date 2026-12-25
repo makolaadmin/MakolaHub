@@ -19,8 +19,15 @@ const KMANAGER = "(select id from public.staff_members where username = 'kmanage
 const devicesUrl = `${origin("admin")}/devices`;
 let page: Page;
 
-const row = (name: string) =>
-  page.getByRole("region", { name: "Devices" }).getByRole("listitem").filter({ hasText: name });
+const row = (name: string) => page.getByRole("table", { name: "Devices" }).getByRole("row").filter({ hasText: name });
+/** Each detail has a column of its own. */
+const shows = async (name: string, details: Record<string, string>) => {
+  await expect(row(name)).toBeVisible();
+  const heads = await page.getByRole("table", { name: "Devices" }).getByRole("columnheader").allTextContents();
+  for (const [column, text] of Object.entries(details)) {
+    await expect(row(name).getByRole("cell").nth(heads.indexOf(column))).toHaveText(text);
+  }
+};
 
 async function forgetAuthenticator() {
   await sql(
@@ -55,7 +62,7 @@ test.afterAll(async () => {
   await page?.close();
   await sql("delete from public.staff_permission_grants where reason = $1", [REASON]);
   await sql("delete from public.kds_screens where name = $1", [screen]);
-  await sql("delete from public.devices where name = any($1)", [[till, screen, `${till} b`]]);
+  await sql("delete from public.devices where name = any($1)", [[till, screen, `${till} b`, `${till} c`]]);
   await forgetAuthenticator();
 });
 
@@ -73,7 +80,13 @@ test("a Kitchen manager sees the Kitchen displays and no tills", async () => {
   const code = page.getByRole("dialog", { name: "Pairing code" });
   await expect(code).toContainText(`${origin("admin")}/kds/pair`);
   await code.getByRole("button", { name: "Done" }).click();
-  await expect(row(screen)).toContainText("Kitchen display · Interactive · Board");
+  await shows(screen, {
+    Type: "Kitchen display",
+    Mode: "Interactive",
+    Kiosk: "Off",
+    Status: "Waiting for code",
+    "Last seen": "—",
+  });
 });
 
 test("with every device to manage: tills and displays in one list, with a filter", async () => {
@@ -85,7 +98,8 @@ test("with every device to manage: tills and displays in one list, with a filter
   );
   await page.goto(`${origin("admin")}/location`);
   await expect(page).toHaveURL(devicesUrl);
-  await expect(row(till)).toContainText("POS till");
+  await shows(till, { Type: "POS till", Mode: "Order", Kiosk: "—" });
+  if (process.env.MAKOLA_SHOTS) await page.screenshot({ path: `${process.env.MAKOLA_SHOTS}/devices-list.png` });
   await expect(row(screen)).toBeVisible();
 
   const filter = page.getByRole("radiogroup", { name: "Type of device" });
@@ -108,13 +122,22 @@ test("a till is renamed, given a code and deleted from the panel", async () => {
   const panel = page.getByRole("complementary", { name: till });
   await expect(panel.getByRole("switch")).toHaveCount(0);
   await panel.getByLabel("Till name").fill(`${till} b`);
+  // The side it opens on (ADR-097): Order until someone chooses Checkout.
+  const opensOn = panel.getByRole("radiogroup", { name: "Opens on" });
+  await expect(opensOn.getByRole("radio", { name: "Order" })).toBeChecked();
+  await opensOn.getByRole("radio", { name: "Checkout" }).click();
+  if (process.env.MAKOLA_SHOTS) await page.screenshot({ path: `${process.env.MAKOLA_SHOTS}/admin-till.png` });
   await panel.getByRole("button", { name: "Save changes" }).click();
   await expect(row(`${till} b`)).toBeVisible();
+  await shows(`${till} b`, { Type: "POS till", Mode: "Checkout" });
+  expect((await sql("select opens_on from public.devices where name = $1", [`${till} b`])).rows).toEqual([
+    { opens_on: "checkout" },
+  ]);
 
   await page.getByRole("button", { name: `Actions for ${till} b` }).click();
   await page.getByRole("menuitem", { name: "Get a code" }).click();
   const code = page.getByRole("dialog", { name: "Pairing code" });
-  await expect(code).toContainText(`On the till for ${till} b, open`);
+  await expect(code).toContainText(`${till} b`);
   await expect(code).toContainText(`${origin("pos")}/pair`);
   await code.getByRole("button", { name: "Done" }).click();
 
@@ -128,4 +151,16 @@ test("a till is renamed, given a code and deleted from the panel", async () => {
     .getByRole("button", { name: "Delete till" })
     .click();
   await expect(row(`${till} b`)).toHaveCount(0);
+
+  // A new till can start on Checkout from the first day.
+  await page.getByRole("button", { name: "Add device" }).click();
+  await page.getByRole("menuitem", { name: "POS till" }).click();
+  const add = page.getByRole("complementary", { name: "Add a POS till" });
+  await add.getByLabel("Till name").fill(`${till} c`);
+  await expect(add.getByRole("radio", { name: "Order" })).toBeChecked();
+  await add.getByRole("radio", { name: "Checkout" }).click();
+  await add.getByRole("button", { name: "Add till and get code" }).click();
+  await page.getByRole("dialog", { name: "Pairing code" }).getByRole("button", { name: "Done" }).click();
+  await expect(row(`${till} c`)).toBeVisible();
+  await shows(`${till} c`, { Mode: "Checkout" });
 });

@@ -18,16 +18,25 @@ export function SidePanel({
   title,
   description,
   footer,
+  error,
   onClose,
   dismissOnBackdrop = true,
+  wide = false,
+  className,
   children,
 }: {
   title: ReactNode;
   description?: ReactNode;
   footer?: ReactNode;
+  /** Why the last save was refused: beside the buttons, so it is in view however far the body is scrolled. */
+  error?: string | null;
   onClose: () => void;
   /** False while a form has unsaved input. */
   dismissOnBackdrop?: boolean;
+  /** Room for a list with columns: the stock history, a delivery (ADR-112). */
+  wide?: boolean;
+  /** A page's own class on the panel, for type it scopes (the asset pages, ADR-108). */
+  className?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -75,7 +84,7 @@ export function SidePanel({
       />
       <aside
         ref={ref}
-        className={styles.panel}
+        className={[styles.panel, wide && styles.widePanel, className].filter(Boolean).join(" ")}
         role="dialog"
         aria-modal="true"
         tabIndex={-1}
@@ -100,10 +109,20 @@ export function SidePanel({
         <div className={styles.body} data-panel-body="">
           {children}
         </div>
-        {footer ? <footer className={styles.foot}>{footer}</footer> : null}
+        {footer || error ? (
+          <footer className={styles.foot}>
+            {error ? (
+              <p className={styles.error} role="alert">
+                {error}
+              </p>
+            ) : null}
+            {footer}
+          </footer>
+        ) : null}
       </aside>
     </div>,
-    document.body,
+    // Inside the frame, which carries the color the admin chose (ADR-118).
+    document.querySelector("[data-admin-color]") ?? document.body,
   );
 }
 

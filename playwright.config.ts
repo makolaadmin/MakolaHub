@@ -78,6 +78,15 @@ export default defineConfig({
       expect: { timeout: 15_000 },
     },
     {
+      // The tender window (ADR-109): its own till. It opens both outlets all day and lends the same
+      // two packs a barcode, so it never runs beside pos-checkout.
+      name: "pos-tender",
+      testMatch: /pos-tender\.spec\.ts/,
+      dependencies: ["pos-checkout"],
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1366, height: 768 } },
+      expect: { timeout: 15_000 },
+    },
+    {
       // The Store in Admin (M5.1): smanager enrols two-step sign-in, and no other spec uses it.
       name: "store-admin",
       testMatch: /admin-store\.spec\.ts/,
@@ -93,10 +102,26 @@ export default defineConfig({
       expect: { timeout: 15_000 },
     },
     {
+      // M5.6: a mixed phone order from the till on the Kitchen and Store displays, paid once.
+      // Opens both outlets all day, as pos does: never beside pos, pos-checkout or settings.
+      name: "till-mixed",
+      testMatch: /till-mixed\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
       // M5.5: the Store's packing display (ADR-095). smanager enrols two-step sign-in, as
       // store-admin does; with one worker the two never overlap. Revokes only its own screens.
       name: "store-display",
       testMatch: /store-display\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // M5.7: Store products from a spreadsheet (ADR-098). smanager enrols two-step sign-in
+      // (prices need it), as store-display does. Archives only its own products and category.
+      name: "admin-import",
+      testMatch: /admin-import\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
       expect: { timeout: 15_000 },
     },
@@ -165,6 +190,56 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       expect: { timeout: 15_000 },
     },
+    {
+      // Suppliers (ADR-110): kmanager enrols two-step sign-in, as the settings project does.
+      name: "suppliers",
+      testMatch: /admin-suppliers\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Purchase orders (ADR-115): kmanager enrols two-step sign-in, as the suppliers project does.
+      name: "purchasing",
+      testMatch: /admin-purchasing\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Transfers (ADR-119): smanager enrols two-step sign-in, as the store-admin project does.
+      name: "transfers",
+      testMatch: /admin-transfers\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Assets (ADR-108): kmanager, made an admin for the spec, enrols two-step sign-in, as the
+      // settings project does; the owner's admin and gmanager are never reset.
+      name: "assets",
+      testMatch: /admin-assets\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"], acceptDownloads: true },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Finance (ADR-113): an admin of the spec's own (e2e-finance) enrols two-step sign-in, so no
+      // seeded account's authenticator is touched.
+      name: "finance",
+      testMatch: /admin-finance\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // The Dashboard (ADR-125): an admin of the spec's own (e2e-dashboard) enrols two-step sign-in,
+      // so no seeded account's authenticator is touched; the spec only reads.
+      name: "dashboard",
+      testMatch: /admin-dashboard\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
     { name: "ui", testMatch: /ui-gallery\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
     // The enforced CSP and security headers (M3.8, ADR-077): no page may report a violation.
     { name: "security", testMatch: /security\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
@@ -188,6 +263,12 @@ export default defineConfig({
       use: { ...devices["Desktop Edge"], channel: "msedge" },
     },
     { name: "auth-cookies-firefox", testMatch: /auth-cookies\.spec\.ts/, use: { ...devices["Desktop Firefox"] } },
+    {
+      // The Ask button in Admin's sidebar (owner request, 2026-12-24): kstaff needs no two-step sign-in.
+      name: "ask",
+      testMatch: /admin-ask\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+    },
     {
       name: "behaviour",
       testMatch: /(landing-behaviour|reader|kitchen-register|kitchen-checkout|joint-checkout|store-site)\.spec\.ts/,

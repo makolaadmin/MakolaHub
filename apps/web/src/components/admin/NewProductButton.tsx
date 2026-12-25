@@ -1,11 +1,14 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Plus, ShoppingBasket, UtensilsCrossed } from "lucide-react";
+import { Plus, ShoppingBasket, Upload, UtensilsCrossed } from "lucide-react";
 import type { DivisionCode } from "@makola/config";
 import { Button, Menu } from "@makola/ui";
 import { DIVISION_WORDS, showOf } from "@/lib/admin/division";
 import { newProductPath } from "@/lib/admin/product-paths";
+import { useAdminFlash } from "./AdminFlash";
+import { ProductImport } from "./ProductImport";
 import styles from "./admin.module.css";
 
 const ICONS = { kitchen: <UtensilsCrossed size={18} />, store: <ShoppingBasket size={18} /> };
@@ -52,5 +55,31 @@ export function NewProductButton({
         onSelect: () => router.push(newProductPath(d, show)),
       }))}
     />
+  );
+}
+
+/** Import Store products from a spreadsheet, in a side panel (ADR-098); not while the list shows the Kitchen only. */
+export function ImportProductsButton({ divisions }: { divisions: readonly DivisionCode[] }) {
+  const show = showOf(useSearchParams().get("show"), divisions);
+  const [open, setOpen] = useState(false);
+  const { flash, region } = useAdminFlash();
+  return (
+    <>
+      {show === "kitchen" ? null : (
+        <Button icon={<Upload aria-hidden="true" />} onClick={() => setOpen(true)}>
+          Import
+        </Button>
+      )}
+      {open ? (
+        <ProductImport
+          onClose={() => setOpen(false)}
+          onDone={(message) => {
+            setOpen(false);
+            flash(message);
+          }}
+        />
+      ) : null}
+      {region}
+    </>
   );
 }

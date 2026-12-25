@@ -2,7 +2,7 @@
 -- customers of that type, as Admin labels them; an unknown type is refused.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(7);
+select plan(9);
 
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
@@ -73,6 +73,9 @@ select is(pg_temp.names('account'), 'Typefilter Account', 'Account: customers wh
 select is(pg_temp.names('guest'), 'Typefilter Guest, Typefilter Signup', 'Guest: online records with no account');
 select is(pg_temp.names('till'), 'Typefilter Till', 'Till: records the till made');
 select is(pg_temp.names('partner'), 'Typefilter Partner', 'Partner: records from an integration');
+select is((api.staff_customers('Typefilter') -> 'total')::int, 5, 'the total counts every match (0108)');
+select is((api.staff_customers('Typefilter', false, 50, 'guest') -> 'total')::int, 2,
+          'and follows the filters, also past the last page');
 select throws_ok($$ select api.staff_customers(null, false, 0, 'staff') $$, 'P0001',
                  'MAKOLA_INVALID_INPUT: unknown customer type', 'an unknown type is refused');
 reset role;

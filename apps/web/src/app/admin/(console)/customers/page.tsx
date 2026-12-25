@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { Eye } from "lucide-react";
 import { Notice } from "@makola/ui";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { CustomersTable } from "@/components/admin/customers/CustomersTable";
 import styles from "@/components/admin/admin.module.css";
-import { listPage, listQuery, listType } from "@/lib/admin/customers";
+import { CUSTOMERS_PER_PAGE, listHref, listQuery, listType } from "@/lib/admin/customers";
 import { listCustomers, staffTimeZone } from "@/lib/admin/customers-server";
+import { listPage, pastEnd } from "@/lib/admin/pages";
 import { requireWorkspace } from "@/lib/auth/staff";
 
 export const metadata: Metadata = { title: "Customers · Makola Admin" };
@@ -22,6 +24,9 @@ export default async function CustomersPage({ searchParams }: PageProps<"/admin/
     listCustomers(context.client, query, blocked, page, type),
     staffTimeZone(context.client, instances),
   ]);
+
+  const last = list ? pastEnd(page, CUSTOMERS_PER_PAGE, list.total) : null;
+  if (last) redirect(listHref(query, blocked, last, type));
 
   return (
     <AdminShell context={context} canvas>
@@ -45,7 +50,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/admin/
             blocked={blocked}
             type={type}
             page={page}
-            more={list.more}
+            total={list.total}
             timeZone={timeZone}
           />
         ) : (

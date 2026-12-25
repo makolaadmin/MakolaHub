@@ -1,3 +1,5 @@
+export type TillSide = "order" | "checkout";
+
 /** One device of a location, as `api.list_devices` returns it. */
 export interface DeviceRow {
   readonly id: string;
@@ -14,6 +16,8 @@ export interface DeviceRow {
   readonly pairing_expires_at: string | null;
   readonly rotate_requested_at: string | null;
   readonly created_at: string;
+  /** Tills only: the side it opens on after sign-in (ADR-097). */
+  readonly opens_on: TillSide | null;
   readonly screen: {
     readonly kiosk: boolean;
     readonly mode: "interactive" | "display";

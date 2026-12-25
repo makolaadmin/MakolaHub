@@ -6,12 +6,12 @@ export type AuditResult = { ok: true; log: AuditLog } | { ok: false; reason: "fo
 
 /**
  * api.audit_log: the database checks audit.view (the admin, with the authenticator code),
- * filters and pages. `before` is the last entry shown, to page back from.
+ * filters, counts and pages.
  */
 export async function loadAuditLog(
   client: StaffContext["client"],
   filters: AuditFilters,
-  before?: { at: string; id: string },
+  page: number,
 ): Promise<AuditResult> {
   const { data, error } = await client.rpc("audit_log", {
     p: {
@@ -19,7 +19,7 @@ export async function loadAuditLog(
       ...(filters.staffId ? { staff_id: filters.staffId } : {}),
       ...(filters.from ? { from: filters.from } : {}),
       ...(filters.to ? { to: filters.to } : {}),
-      ...(before ? { before_at: before.at, before_id: before.id } : {}),
+      page,
     },
   });
   if (error) return { ok: false, reason: error.message.includes("MAKOLA_FORBIDDEN") ? "forbidden" : "failed" };

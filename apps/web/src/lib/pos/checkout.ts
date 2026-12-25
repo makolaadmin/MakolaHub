@@ -10,18 +10,6 @@ export function toCents(raw: string): number | null {
   return Math.round(Number(clean) * 100);
 }
 
-/**
- * What a customer is likely to hand over, above the total itself: the next $5, $10, $20, $50 and
- * $100, then one $20 note more at a time. $67.30 gives $70, $80 and $100.
- */
-export function cashAmounts(totalCents: number, count = 3): number[] {
-  const found = new Set<number>();
-  for (const step of [500, 1000, 2000, 5000, 10000]) found.add((Math.floor(totalCents / step) + 1) * step);
-  const amounts = [...found].sort((a, b) => a - b);
-  while (amounts.length < count) amounts.push(amounts.at(-1)! + 2000);
-  return amounts.slice(0, count);
-}
-
 export type KeypadKind = "cash" | "count" | "weight";
 export type KeypadKey = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "." | "back";
 
@@ -56,20 +44,6 @@ export function findBarcode<Item extends PosItem>(items: readonly Item[], code: 
     if (variant) return { item, variant };
   }
   return null;
-}
-
-/**
- * The strip of quick items: what cannot be scanned, the Featured ones first (Admin → Products),
- * then in Admin's order.
- */
-export function quickItems<Item extends PosItem>(items: readonly Item[], count: number): Item[] {
-  return items
-    .filter((i) => i.variants.every((v) => !v.barcode) && i.variants.some((v) => v.is_available && v.stock !== 0))
-    .sort(
-      (a, b) =>
-        Number(b.is_featured) - Number(a.is_featured) || a.sort_order - b.sort_order || a.name.localeCompare(b.name),
-    )
-    .slice(0, count);
 }
 
 /** Sold by weight with nothing else to choose: the keypad asks for the weight. */

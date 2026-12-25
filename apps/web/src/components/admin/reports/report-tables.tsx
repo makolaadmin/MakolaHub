@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { DivisionCode } from "@makola/config";
 import { Money } from "@makola/ui";
 import { DIVISION_WORDS } from "@/lib/admin/division";
+import { hourWords } from "@/lib/admin/report-periods";
 import {
   CHANNEL_LABEL,
   METHOD_LABEL,
@@ -10,6 +11,8 @@ import {
   centsToDecimal,
   formatDuration,
   type CsvCell,
+  type ReportDay,
+  type ReportHour,
   type SalesReport,
 } from "@/lib/admin/reports";
 
@@ -101,32 +104,49 @@ export function reportTabs(report: SalesReport, both: boolean): TabTable[] {
   const tabs: TabTable<never>[] = [];
   const add = <Row,>(tab: TabTable<Row>) => tabs.push(tab as unknown as TabTable<never>);
 
-  add({
-    key: "by-day",
-    label: "By day",
-    rows: report.days,
-    empty: "No days in this range.",
-    note: both ? "An order with a Kitchen and a Store part counts once in All." : undefined,
-    columns: [
-      { label: "Day", width: 16, cell: (r) => dayLabel.format(new Date(`${r.date}T00:00:00Z`)), csv: (r) => r.date },
-      { label: "Orders", numeric: true, cell: (r) => r.orders, csv: (r) => r.orders },
-      { label: "Net sales", numeric: true, cell: (r) => m(r.net_cents), csv: (r) => d(r.net_cents) },
-      { label: "Tax", numeric: true, cell: (r) => m(r.tax_cents), csv: (r) => d(r.tax_cents) },
-      { label: "Total taken", numeric: true, cell: (r) => m(r.total_cents), csv: (r) => d(r.total_cents) },
-      {
-        label: "Average prep",
-        width: 20,
-        numeric: true,
-        cell: (r) => formatDuration(r.prep_avg_seconds),
-        csv: (r) => r.prep_avg_seconds,
-      },
-    ],
-  });
+  const figures: Column<Omit<ReportDay, "date">>[] = [
+    { label: "Orders", numeric: true, cell: (r) => r.orders, csv: (r) => r.orders },
+    { label: "Net sales", numeric: true, cell: (r) => m(r.net_cents), csv: (r) => d(r.net_cents) },
+    { label: "Tax", numeric: true, cell: (r) => m(r.tax_cents), csv: (r) => d(r.tax_cents) },
+    { label: "Total taken", numeric: true, cell: (r) => m(r.total_cents), csv: (r) => d(r.total_cents) },
+    {
+      label: "Average prep",
+      width: 20,
+      numeric: true,
+      cell: (r) => formatDuration(r.prep_avg_seconds),
+      csv: (r) => r.prep_avg_seconds,
+    },
+  ];
+  const counting = both ? "An order with a Kitchen and a Store part counts once in All." : undefined;
+  if (report.hours.length) {
+    // One day: its hours, in the shop's own time (ADR-120).
+    const words = hourWords(report.hours, tz);
+    add<ReportHour & { span: string }>({
+      key: "by-hour",
+      label: "By hour",
+      rows: report.hours.map((h, i) => ({ ...h, span: words[i]!.span })),
+      empty: "No hours in this day",
+      note: counting,
+      columns: [{ label: "Hour", width: 20, cell: (r) => r.span, csv: (r) => `${report.from} ${r.span}` }, ...figures],
+    });
+  } else {
+    add<ReportDay>({
+      key: "by-day",
+      label: "By day",
+      rows: report.days,
+      empty: "No days in this range",
+      note: counting,
+      columns: [
+        { label: "Day", width: 18, cell: (r) => dayLabel.format(new Date(`${r.date}T00:00:00Z`)), csv: (r) => r.date },
+        ...figures,
+      ],
+    });
+  }
   add({
     key: "by-item",
     label: "By item",
     rows: report.items,
-    empty: "Nothing was sold in this range.",
+    empty: "Nothing was sold in this range",
     note: "Discounts include each item's share of order discounts.",
     columns: [
       { label: "Item", width: 22, cell: (r) => r.name, csv: (r) => r.name },
@@ -149,7 +169,7 @@ export function reportTabs(report: SalesReport, both: boolean): TabTable[] {
     key: "by-channel",
     label: "By channel",
     rows: report.channels,
-    empty: "No sales in this range.",
+    empty: "No sales in this range",
     columns: [
       {
         label: "Channel",
@@ -165,7 +185,7 @@ export function reportTabs(report: SalesReport, both: boolean): TabTable[] {
     key: "payments",
     label: "Payments",
     rows: report.payments,
-    empty: "No sales in this range.",
+    empty: "No sales in this range",
     note: "How the sales in this range were paid. A payment for both parts of an order is split by order value.",
     columns: [
       {
@@ -181,7 +201,7 @@ export function reportTabs(report: SalesReport, both: boolean): TabTable[] {
     key: "refunds",
     label: "Refunds",
     rows: report.refunds.list,
-    empty: "No refunds settled in this range.",
+    empty: "No refunds settled in this range",
     note: report.refunds.truncated
       ? "The latest 200 refunds. Totals above count them all."
       : "Refunds settled in this range. A refund for both parts of an order is split by order value.",
@@ -212,7 +232,7 @@ export function reportTabs(report: SalesReport, both: boolean): TabTable[] {
     key: "cashiers",
     label: "Cashiers",
     rows: report.cashiers,
-    empty: "No till sales in this range.",
+    empty: "No till sales in this range",
     note: "Till sales by the staff member who rang them up.",
     columns: [
       { label: "Cashier", cell: (r) => r.name, csv: (r) => r.name },
@@ -235,7 +255,7 @@ export function reportTabs(report: SalesReport, both: boolean): TabTable[] {
           { label: "Longest", value: formatDuration(prep.max_seconds), seconds: prep.max_seconds },
         ]
       : [],
-    empty: "No orders were timed in this range.",
+    empty: "No orders were timed in this range",
     note: "From accepted to ready, for orders handed over in this range.",
     columns: [
       { label: "Measure", cell: (r) => r.label, csv: (r) => r.label },
@@ -248,7 +268,7 @@ export function reportTabs(report: SalesReport, both: boolean): TabTable[] {
     key: "cancellations",
     label: "Cancellations",
     rows: c.list,
-    empty: "Nothing was cancelled in this range.",
+    empty: "Nothing was cancelled in this range",
     note: [
       c.by_who.map((w) => `${WHO_LABEL[w.who] ?? w.who} ${w.count}`).join(" · "),
       c.truncated ? "The latest 200 are listed." : "",

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
+import { checkoutFromCart, expectInCart } from "./cart-helpers";
 
 /**
  * Online card payment in Stripe TEST mode (M3.6, ADR-074). Needs test keys in
@@ -58,8 +59,8 @@ async function orderPayNow(page: Page, first: string): Promise<string> {
     "true",
   );
   await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
-  await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: /^Checkout/ }).click();
+  await expectInCart(page, 1);
+  await checkoutFromCart(page);
   await expect(page.getByRole("heading", { name: "Checkout", level: 1 })).toBeVisible();
   await page.getByLabel("First name").fill(first);
   await page.getByLabel("Last name").fill("Payer");

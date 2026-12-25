@@ -1,0 +1,791 @@
+/* Assets (ADR-108): the products list's frame, the order page's two columns. */
+
+/* ── The list ─────────────────────────────────────────────────────────────── */
+/* The list's head stays one row on phones: two small actions fit beside the title.
+   Weightier than admin's `.headActions` phone rule (css-order.test.ts). */
+@media (max-width: 767px) {
+  .headActions.headActions {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+}
+.tabBar {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--a-border);
+}
+.tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tab {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 12px;
+  color: var(--a-muted);
+  font: 600 14px/20px var(--ui-font);
+  text-decoration: none;
+}
+.tab:hover,
+.tab[aria-current="page"],
+.tab[aria-selected="true"] {
+  color: var(--a-text);
+}
+button.tab {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.tab[aria-current="page"]::after,
+.tab[aria-selected="true"]::after {
+  position: absolute;
+  right: 12px;
+  bottom: -1px;
+  left: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--a-text);
+  content: "";
+}
+.tab:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--a-text);
+  outline-offset: -4px;
+}
+.tabCount {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--a-chip);
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 700;
+}
+.tabCount[data-alert] {
+  background: var(--a-warning-tint);
+  color: var(--a-warning);
+}
+
+/* The register has more filters than the products list: they wrap. Weightier than
+   `.productsCard .toolbar` rather than a second plain rule (css-order.test.ts). */
+.list div[role="search"] {
+  flex-wrap: wrap;
+}
+.search {
+  min-width: 220px;
+  max-width: 360px;
+}
+.chosen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 6px 0 12px;
+  border-radius: 999px;
+  background: var(--a-chip);
+  font-weight: 600;
+  font-size: 13px;
+}
+.chosen button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--a-muted);
+  cursor: pointer;
+}
+.chosen button:hover {
+  background: var(--a-chip-hover);
+  color: var(--a-text);
+}
+.chosen svg {
+  width: 14px;
+  height: 14px;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+.body[aria-busy="true"] {
+  opacity: 0.6;
+  transition: opacity 0.15s 0.1s;
+}
+.rows td {
+  height: 52px;
+}
+.colTag {
+  width: 92px;
+}
+.colCategory {
+  width: 18%;
+}
+.colPlace {
+  width: 15%;
+}
+.colAssigned {
+  width: 15%;
+}
+.colStatus {
+  width: 132px;
+}
+.colService {
+  width: 136px;
+}
+.tag {
+  color: var(--a-muted);
+  font:
+    600 13px/20px ui-monospace,
+    "SFMono-Regular",
+    Menlo,
+    Consolas,
+    monospace;
+  white-space: nowrap;
+}
+.rowLink {
+  color: var(--a-text);
+  font-weight: 500;
+  text-decoration: none;
+}
+.rowLink:hover {
+  color: var(--a-primary-hover);
+}
+.rowLink:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+.count {
+  margin-left: 6px;
+  color: var(--a-muted);
+  font-weight: 500;
+}
+.sub {
+  display: block;
+  overflow: hidden;
+  max-width: 320px;
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.late {
+  color: var(--a-danger);
+}
+.soon {
+  color: var(--a-warning);
+  font-weight: 500;
+}
+/* The tag before an asset's name in the Maintenance tables. */
+.inlineTag {
+  margin-right: 8px;
+  color: var(--a-muted);
+  font:
+    500 12px/20px ui-monospace,
+    "SFMono-Regular",
+    Menlo,
+    Consolas,
+    monospace;
+}
+.takenBack {
+  margin-left: 8px;
+  color: var(--a-muted);
+  font-size: 12px;
+}
+.sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.sort:hover {
+  background: var(--a-chip);
+  color: var(--a-text);
+}
+.sort:focus-visible {
+  outline: 2px solid var(--a-text);
+}
+.sort svg {
+  width: 14px;
+  height: 14px;
+}
+.sort[data-idle] svg {
+  opacity: 0;
+}
+.sort:hover svg {
+  opacity: 1;
+}
+
+/* Narrower windows drop columns rather than squeeze the names. */
+.phone {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .wide {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  .narrow {
+    display: none;
+  }
+  .phone {
+    display: block;
+  }
+}
+
+/* ── One asset ────────────────────────────────────────────────────────────── */
+/* An asset's page, its editor, its side panels and Setup (owner request, 2026-12-24): only true
+   headings are bold. Buttons, field labels, badges and values are medium here; weightier than
+   the shared components' rules. */
+.detail button,
+.detail label,
+.detail .badge {
+  font-weight: 500;
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.titleTag {
+  color: var(--a-muted);
+  font:
+    500 15px/22px ui-monospace,
+    "SFMono-Regular",
+    Menlo,
+    Consolas,
+    monospace;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  color: var(--a-muted);
+  font-weight: 500;
+  font-size: 13px;
+  text-decoration: none;
+}
+.back:hover {
+  color: var(--a-text);
+}
+.back svg {
+  width: 16px;
+  height: 16px;
+}
+.lead {
+  margin: 2px 0 0;
+  color: var(--a-muted);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 24px;
+  margin: 0;
+}
+.facts div {
+  min-width: 0;
+}
+.facts dt {
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.facts dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.facts .whole {
+  grid-column: 1 / -1;
+}
+.notes {
+  white-space: pre-wrap;
+}
+@media (max-width: 640px) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.money {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.money div {
+  min-width: 0;
+}
+.money dt {
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.money dd {
+  margin: 2px 0 0;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.money small {
+  display: block;
+  color: var(--a-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.gain {
+  color: var(--a-positive-ink);
+}
+.loss {
+  color: var(--a-danger);
+}
+.estimate {
+  margin: 10px 0 0;
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+@media (max-width: 640px) {
+  .money {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.where {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.where div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.where dt {
+  color: var(--a-muted);
+}
+.where dd {
+  margin: 0;
+  font-weight: 500;
+  text-align: right;
+}
+
+.photo {
+  aspect-ratio: 1;
+}
+.photoEmpty {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  background: var(--a-subtle);
+  color: var(--a-muted);
+}
+.photoEmpty svg {
+  width: 28px;
+  height: 28px;
+}
+.photoImage {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  object-fit: cover;
+}
+.photoActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.papers {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.papers li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--a-border);
+}
+.papers li:last-child {
+  border-bottom: 0;
+}
+.paperIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--a-chip);
+  color: var(--a-muted);
+}
+.paperIcon svg {
+  width: 16px;
+  height: 16px;
+}
+.paperText {
+  flex: 1;
+  min-width: 0;
+}
+.paperText a {
+  color: var(--a-text);
+  font-weight: 500;
+  text-decoration: none;
+}
+.paperText a:hover {
+  color: var(--a-primary-hover);
+  text-decoration: underline;
+}
+.paperText small {
+  display: block;
+  color: var(--a-muted);
+  font-size: 12px;
+}
+.cardEmpty {
+  margin: 0;
+  color: var(--a-muted);
+}
+
+.timeline {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.timeline > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 16px;
+}
+.timeline > li:not(:last-child)::before {
+  position: absolute;
+  top: 30px;
+  bottom: 2px;
+  left: 13px;
+  width: 2px;
+  background: var(--a-border);
+  content: "";
+}
+.dot {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--a-chip);
+  color: var(--a-muted);
+}
+.dot svg {
+  width: 14px;
+  height: 14px;
+}
+.dot[data-tone="bad"] {
+  background: var(--a-danger-tint);
+  color: var(--a-danger);
+}
+.dot[data-tone="good"] {
+  background: var(--a-positive-tint);
+  color: var(--a-positive-ink);
+}
+.eventText {
+  min-width: 0;
+  padding-top: 4px;
+}
+.eventText p {
+  margin: 0;
+}
+.eventText small {
+  display: block;
+  margin-top: 2px;
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.struck {
+  color: var(--a-muted);
+  text-decoration: line-through;
+}
+.changes {
+  margin: 4px 0 0;
+  padding: 0;
+  color: var(--a-muted);
+  font-size: 13px;
+  list-style: none;
+}
+
+.parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.part {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--a-chip);
+  color: var(--a-text);
+  font: 500 12px/18px var(--ui-font);
+  text-decoration: none;
+}
+.part:hover {
+  background: var(--a-chip-hover);
+}
+
+/* ── Panels ──────────────────────────────────────────────────────────────── */
+.fields {
+  display: grid;
+  gap: 16px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.selectWrap {
+  position: relative;
+}
+.selectWrap select {
+  width: 100%;
+  height: 40px;
+  padding: 0 34px 0 12px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 10px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font: 500 14px/20px var(--ui-font);
+  appearance: none;
+  cursor: pointer;
+}
+.selectWrap select:focus-visible {
+  border-color: var(--a-text);
+  outline: 0;
+  box-shadow: inset 0 0 0 1px var(--a-text);
+}
+.selectWrap select[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 2px var(--a-danger);
+}
+.selectWrap svg {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.note {
+  margin: 0;
+  color: var(--a-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+.split {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--a-info-tint);
+  color: var(--a-info);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.file {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px dashed var(--a-border-strong);
+  border-radius: 10px;
+  background: var(--a-subtle);
+  font: 500 14px/20px var(--ui-font);
+}
+.file:focus-within {
+  outline: 2px solid var(--a-text);
+}
+.footError {
+  flex: 1;
+  margin: 0;
+  color: var(--a-danger);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+/* ── Setup ───────────────────────────────────────────────────────────────── */
+.setupTable td {
+  height: 52px;
+}
+button.rowLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.off {
+  color: var(--a-muted);
+}
+
+/* Links inside text and tables: the text's colour, a quiet underline, red on hover. */
+.link {
+  color: var(--a-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--a-border-strong);
+  text-underline-offset: 3px;
+}
+.link:hover {
+  color: var(--a-primary-hover);
+  text-decoration-color: currentColor;
+}
+.link:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+/* ── Service (A2) ─────────────────────────────────────────────────────────────────────────── */
+.serviceHead {
+  margin: 18px 0 2px;
+  color: var(--a-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.serviceList {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.serviceList > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--a-border);
+}
+.serviceList > li:last-child {
+  border-bottom: 0;
+}
+.serviceText {
+  flex: 1;
+  min-width: 0;
+}
+.serviceText p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.serviceText small {
+  display: block;
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.serviceDue {
+  flex: none;
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+}
+.serviceDue small {
+  display: block;
+  color: var(--a-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.serviceDue.late small {
+  color: var(--a-danger);
+}
+.paused {
+  color: var(--a-muted);
+}
+.rowAction {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+}
+.cost {
+  text-align: right;
+  white-space: nowrap;
+}
+.srOnly {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  /* Phones: the search on its own line, the filters two to a row. */
+  .list div[role="search"] > label {
+    flex: 1 1 100%;
+  }
+  .list div[role="search"] > span {
+    flex: 1 1 calc(50% - 8px);
+    min-width: 0;
+  }
+  .list div[role="search"] > span select {
+    width: 100%;
+  }
+}
+
+/* Phones (owner request, 2026-12-24): tag, asset and status fit the screen; the asset's
+   place and category shorten under its name rather than push the status off. */
+@media (max-width: 640px) {
+  .rows {
+    table-layout: fixed;
+  }
+  .colTag {
+    width: 80px;
+  }
+  .colStatus {
+    width: 104px;
+  }
+  .rows .sub {
+    max-width: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

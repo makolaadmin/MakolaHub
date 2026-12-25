@@ -1,6 +1,6 @@
 import "server-only";
 import type { StaffContext } from "@/lib/auth/staff";
-import type { CustomerDetail, CustomerList, CustomerType } from "./customers";
+import { CUSTOMERS_PER_PAGE, type CustomerDetail, type CustomerList, type CustomerType } from "./customers";
 
 /**
  * Admin → Customers reads (M3.2, ADR-072). The database decides: customers.view at
@@ -17,7 +17,7 @@ export async function listCustomers(
   const { data, error } = await client.rpc("staff_customers", {
     p_query: query,
     p_blocked_only: blockedOnly,
-    p_offset: (page - 1) * 50,
+    p_offset: (page - 1) * CUSTOMERS_PER_PAGE,
     p_kind: type ?? undefined,
   });
   return error ? null : (data as unknown as CustomerList);

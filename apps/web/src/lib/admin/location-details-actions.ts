@@ -3,11 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { makolaErrorCode } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
-import { ADMIN_DIVISION_KEYS } from "./division-server";
 import type { DetailsPayload } from "./location-details";
 
 /**
- * Admin → Business (ADR-075). The database checks again: settings.edit at every
+ * Admin → Settings (ADR-075, ADR-107), the admin's page. The database checks again: settings.edit at every
  * outlet of the location, with two-step verification, and every field.
  */
 export async function saveLocationDetails(
@@ -15,7 +14,7 @@ export async function saveLocationDetails(
   d: DetailsPayload,
 ): Promise<{ ok: boolean; error?: string }> {
   if (!/^[0-9a-f-]{36}$/i.test(outletId)) return { ok: false, error: "Check the details." };
-  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
+  const { context } = await requireWorkspace("admin.platform");
   const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
   const { error } = await context.client.rpc("save_location_details", {
     p_division_location_id: outletId,

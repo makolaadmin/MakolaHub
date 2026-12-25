@@ -1,9 +1,7 @@
 import type { ComponentType } from "react";
 import {
   ArrowLeftRight,
-  BadgeCheck,
   BadgePercent,
-  Bell,
   BookOpen,
   Building2,
   Boxes,
@@ -14,7 +12,6 @@ import {
   Gift,
   HandCoins,
   HeartHandshake,
-  History,
   KeyRound,
   Landmark,
   LayoutDashboard,
@@ -25,6 +22,7 @@ import {
   ReceiptText,
   ScrollText,
   Settings,
+  SlidersHorizontal,
   Store,
   Tags,
   Truck,
@@ -58,6 +56,8 @@ export interface AdminModule {
   readonly icon: Icon;
   readonly href?: string;
   readonly workspace?: WorkspaceKey;
+  /** A divisions' page that this workspace opens too, with `opens` held anywhere (ADR-110). */
+  readonly alsoFrom?: WorkspaceKey;
   /** The page of this module for each division, with its permission; the division's workspace authorizes it. */
   readonly byDivision?: Partial<Record<DivisionCode, string>>;
   /** Never for the Store (dish options), so it is not "Soon" for its staff. */
@@ -86,7 +86,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   {
     group: null,
     modules: [
-      { label: "Dashboard", icon: LayoutDashboard, href: "/", soon: true },
+      { label: "Dashboard", icon: LayoutDashboard, href: "/" },
       {
         label: "Orders",
         icon: ReceiptText,
@@ -108,8 +108,8 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       {
         label: "Categories",
         icon: FolderTree,
-        byDivision: { kitchen: "/kitchen/categories", store: "/store/categories" },
-        permission: ["catalogue.view"],
+        href: "/categories",
+        opens: anywhere("catalogue.view"),
       },
       {
         label: "Options & extras",
@@ -135,33 +135,33 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   {
     group: { label: "Inventory", icon: Boxes },
     modules: [
-      // Simple stock for the items that track it (M3.7, ADR-080). Suppliers, purchase
-      // orders and transfers come later.
+      // What is on hand, with its history and Receive items on the page (ADR-080, ADR-112).
+      { label: "Stock", icon: Boxes, href: "/stock", opens: anywhere("inventory.view") },
+      // Everyone the business buys from, for its stock and its equipment (ADR-110): for those
+      // who work with stock, and those who keep the assets.
       {
-        label: "Stock levels",
-        icon: Boxes,
-        href: "/stock",
-        opens: anywhere("inventory.view"),
+        label: "Suppliers",
+        icon: Truck,
+        href: "/suppliers",
+        alsoFrom: "admin.assets",
+        opens: (permissions) =>
+          ["inventory.view", "inventory.receive", "assets.edit"].some((key) => anywhere(key)(permissions)),
       },
-      // What changed it: received, adjusted, counted, sold, as tabs of one page (ADR-092).
-      {
-        label: "Stock history",
-        icon: History,
-        href: "/stock/history",
-        opens: anywhere("inventory.view"),
-      },
-      { label: "Suppliers", icon: Truck, soon: true },
-      { label: "Purchase orders", icon: ClipboardList, soon: true },
-      { label: "Transfers", icon: ArrowLeftRight, soon: true },
+      // What was asked of a supplier, before it arrives; receiving works without one (ADR-115).
+      { label: "Purchase orders", icon: ClipboardList, href: "/purchase-orders", opens: anywhere("inventory.view") },
+      // Stock moved between the Kitchen and the Store without being sold (ADR-119).
+      { label: "Transfers", icon: ArrowLeftRight, href: "/transfers", opens: anywhere("inventory.view") },
     ],
   },
   {
     group: { label: "Finance", icon: Landmark },
     modules: [
-      { label: "Overview", icon: LineChart, soon: true },
-      { label: "Transactions", icon: ArrowLeftRight, soon: true },
-      { label: "Refunds", icon: Undo2, soon: true },
-      { label: "Payouts", icon: HandCoins, soon: true },
+      // Finance at a glance: each figure opens the page it comes from; the admin only (ADR-117).
+      { label: "Overview", icon: LineChart, href: "/finance", workspace: "admin.platform" },
+      { label: "Transactions", icon: ArrowLeftRight, href: "/transactions", workspace: "admin.platform" },
+      { label: "Refunds", icon: Undo2, href: "/refunds", workspace: "admin.platform" },
+      // Money into the bank, set against what the till took; the admin only (ADR-113).
+      { label: "Payouts", icon: HandCoins, href: "/payouts", workspace: "admin.platform" },
       // Sales for a range of local days; managers and admins (M3.4, ADR-078).
       {
         label: "Reports",
@@ -189,7 +189,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     modules: [
       // Each division's outlet settings (M3.1, ADR-066; the Store since M5.1).
       {
-        label: "Business",
+        label: "Opening hours",
         icon: Clock,
         byDivision: { kitchen: "/kitchen/hours", store: "/store/hours" },
         permission: ["settings.view", "orders.view"],
@@ -205,21 +205,24 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   {
     group: { label: "Facilities", icon: Building2 },
     modules: [
-      { label: "Assets", icon: Warehouse, soon: true },
-      { label: "Maintenance", icon: Wrench, soon: true },
+      // The equipment and property of the location, for everyone with assets.view there:
+      // the admin, managers, division staff and viewers (ADR-108).
+      { label: "Assets", icon: Warehouse, href: "/assets", workspace: "admin.assets" },
+      // Service due, assets in repair and the log of repairs and services (ADR-108 A2).
+      { label: "Maintenance", icon: Wrench, href: "/maintenance", workspace: "admin.assets" },
+      // Places and categories: what the register is organised by (ADR-108).
+      { label: "Setup", icon: SlidersHorizontal, href: "/assets/setup", workspace: "admin.assets" },
     ],
   },
   {
     group: { label: "Administration", icon: Settings },
     modules: [
-      { label: "Settings", icon: Settings, href: "/platform", workspace: "admin.platform", soon: true },
-      { label: "Notifications", icon: Bell, soon: true },
+      { label: "Settings", icon: Settings, href: "/platform", workspace: "admin.platform" },
       // People are not per division: one list for the location. The admin manages;
       // managers see their outlets' staff (M3.3, ADR-073).
       { label: "Staff", icon: UserCog, href: "/staff", opens: anywhere("staff.view") },
       // The admin's own roles (ADR-082).
       { label: "Roles and permissions", icon: KeyRound, href: "/roles", workspace: "admin.platform" },
-      { label: "Approvals", icon: BadgeCheck, soon: true },
       // Who changed what, for the admin only, with the authenticator code (M3.7, ADR-080).
       { label: "Audit log", icon: ScrollText, href: "/audit", workspace: "admin.platform" },
     ],
@@ -296,7 +299,8 @@ export function visibleSections(
     if (!href) return toCome(m);
     if (m.workspace && !allowed.includes(m.workspace)) return null;
     // Without a workspace of its own, a page is the divisions': only theirs count.
-    const counted = m.workspace ? permissions : Object.fromEntries(divisions.map((d) => [d, held(d)]));
+    const everywhere = m.workspace ?? (m.alsoFrom && allowed.includes(m.alsoFrom));
+    const counted = everywhere ? permissions : Object.fromEntries(divisions.map((d) => [d, held(d)]));
     if (m.opens && !m.opens(counted)) return null;
     return { label, icon, href, pages: [href], soon: m.soon === true };
   };
@@ -306,12 +310,13 @@ export function visibleSections(
   })).filter((section) => section.modules.length > 0);
 }
 
-/** The first module the caller may open (the brand mark leads there). */
+/** The first module the caller may open: the Dashboard since ADR-125 (the brand mark leads there). */
 export function adminHome(
   allowed: readonly string[],
   last: DivisionCode | null,
   permissions: DivisionPermissions,
 ): string {
+  if (allowed.length === 0) return "/workspaces";
   for (const section of visibleSections(allowed, last, permissions)) {
     for (const m of section.modules) if (m.href && !m.soon) return m.href;
   }

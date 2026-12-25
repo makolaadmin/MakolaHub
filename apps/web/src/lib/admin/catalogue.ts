@@ -43,15 +43,21 @@ export interface AdminProduct {
   readonly slug: string;
   readonly name: string;
   readonly description: string | null;
+  /** The maker's name on the pack (groceries); shared by every division that sells it. */
+  readonly brand: string | null;
   readonly status: OfferingStatus;
   readonly availableOnline: boolean;
   readonly availablePos: boolean;
   readonly isFeatured: boolean;
+  /** EBT SNAP may pay for it (ADR-109); groceries only. */
+  readonly snapEligible: boolean;
   /** Stock (ADR-080): untracked, sold out at zero, or keep selling and flag. */
   readonly inventoryMode: InventoryMode;
   readonly soldOut: boolean;
   readonly imageId: string | null;
   readonly imageUrl: string | null;
+  /** More photos for the product's page (0091), in their order. */
+  readonly photos: readonly { readonly id: string; readonly url: string }[];
   readonly categoryIds: string[];
   readonly taxCategoryId: string;
   readonly prepMinutes: number | null;
@@ -113,11 +119,11 @@ export function rangeContainsNow(range: string, now = Date.now()): boolean {
 }
 
 const OFFERING_SELECT = `
-  id, status, available_online, available_pos, is_featured, display_name, short_description,
+  id, status, available_online, available_pos, is_featured, snap_eligible, display_name, short_description,
   image_id, tax_category_id, updated_at, inventory_mode,
-  products!inner ( id, slug, name, description,
+  products!inner ( id, slug, name, description, brand,
     product_variants ( id, name, is_default, sort_order, sold_by, unit_of_measure, sku, barcode, archived_at ),
-    product_images ( id, storage_path, sort_order, variant_id, created_at ) ),
+    product_images ( id, storage_path, sort_order, variant_id, in_gallery, created_at ) ),
   category_assignments ( category_id ),
   offering_prices ( variant_id, price_cents, location_id, effective ),
   offering_locations ( division_location_id, is_listed ),
@@ -131,6 +137,7 @@ interface OfferingRow {
   available_online: boolean;
   available_pos: boolean;
   is_featured: boolean;
+  snap_eligible: boolean;
   inventory_mode: InventoryMode;
   display_name: string | null;
   short_description: string | null;
@@ -142,6 +149,7 @@ interface OfferingRow {
     slug: string;
     name: string;
     description: string | null;
+    brand: string | null;
     product_variants: {
       id: string;
       name: string;
@@ -158,6 +166,7 @@ interface OfferingRow {
       storage_path: string;
       sort_order: number;
       variant_id: string | null;
+      in_gallery: boolean;
       created_at: string;
     }[];
   };
@@ -220,10 +229,12 @@ function toProduct(row: OfferingRow): AdminProduct {
     slug: row.products.slug,
     name: row.display_name ?? row.products.name,
     description: row.short_description ?? row.products.description,
+    brand: row.products.brand,
     status: row.status,
     availableOnline: row.available_online,
     availablePos: row.available_pos,
     isFeatured: row.is_featured,
+    snapEligible: row.snap_eligible,
     inventoryMode: row.inventory_mode,
     soldOut:
       listed.length > 0 &&
@@ -238,6 +249,10 @@ function toProduct(row: OfferingRow): AdminProduct {
       ),
     imageId: row.image_id,
     imageUrl: image ? productImageUrl(image.storage_path) : null,
+    photos: productPhotos
+      .filter((i) => i.in_gallery && i.id !== row.image_id)
+      .sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at))
+      .map((i) => ({ id: i.id, url: productImageUrl(i.storage_path)! })),
     categoryIds: row.category_assignments.map((c) => c.category_id),
     taxCategoryId: row.tax_category_id,
     prepMinutes: kitchen?.prep_minutes ?? null,
@@ -291,6 +306,37 @@ export async function getProduct(
   return data ? toProduct(data as unknown as OfferingRow) : null;
 }
 
+/** The other division that sells the same product, with its own prices. */
+export interface OtherSide {
+  readonly offeringId: string;
+  readonly divisionId: string;
+  /** By size; a size without a price there is missing. */
+  readonly prices: Readonly<Record<string, number>>;
+}
+
+/** Who else sells this product, or null: a size added to it needs a price there too (ADR-100). */
+export async function getOtherSide(
+  client: ApiClient,
+  productId: string,
+  divisionId: string,
+): Promise<OtherSide | null> {
+  const { data, error } = await client
+    .schema("public")
+    .from("division_offerings")
+    .select("id, division_id, offering_prices ( variant_id, price_cents, location_id, effective )")
+    .eq("product_id", productId)
+    .neq("division_id", divisionId)
+    .neq("status", "archived")
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(`division_offerings: ${error.message}`);
+  if (!data) return null;
+  const prices = (data.offering_prices as unknown as OfferingRow["offering_prices"])
+    .filter((p) => p.location_id === null && rangeContainsNow(p.effective))
+    .map((p) => [p.variant_id, Number(p.price_cents)] as const);
+  return { offeringId: data.id, divisionId: data.division_id, prices: Object.fromEntries(prices) };
+}
+
 export async function listAdminCategories(client: ApiClient, divisionId: string): Promise<AdminCategory[]> {
   const { data, error } = await client
     .schema("public")
@@ -305,7 +351,13 @@ export async function listAdminCategories(client: ApiClient, divisionId: string)
 }
 
 export async function listTaxCategories(client: ApiClient): Promise<TaxCategory[]> {
-  const { data, error } = await client.schema("public").from("tax_categories").select("id, code, name").order("name");
+  const { data, error } = await client
+    .schema("public")
+    .from("tax_categories")
+    .select("id, code, name")
+    // A deleted category (0087) is kept for history, never offered again.
+    .is("archived_at", null)
+    .order("name");
   if (error) throw new Error(`tax_categories: ${error.message}`);
   return data ?? [];
 }

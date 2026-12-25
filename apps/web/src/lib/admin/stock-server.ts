@@ -3,11 +3,10 @@ import type { StaffContext } from "@/lib/auth/staff";
 import type { WorkspaceInstance } from "@makola/config";
 import { divisionOutlets } from "./reports-server";
 import {
-  mergeMovements,
   toMovements,
   toStockLevels,
   type ActivityKind,
-  type OutletMovement,
+  type MovementPage,
   type StockLevels,
   type StockMovement,
   type StockOutlet,
@@ -54,15 +53,31 @@ export async function loadStockActivity(
   return { ok: true, ...toMovements(data as Record<string, unknown>) };
 }
 
-/** The changes at several outlets as one list, a page at a time (ADR-093). */
+/** The changes at several outlets as one list, a page at a time, with how many there are (ADR-093). */
 export async function loadStockHistory(
   client: Client,
   outlets: readonly StockOutlet[],
-  filter: { kind?: ActivityKind; before?: string },
-): Promise<{ ok: true; rows: OutletMovement[]; more: boolean } | { ok: false }> {
-  const pages = await Promise.all(
-    outlets.map(async ({ id, division }) => ({ division, result: await loadStockActivity(client, id, filter) })),
-  );
-  const read = pages.flatMap(({ division, result }) => (result.ok ? [{ ...result, division }] : []));
-  return read.length === pages.length ? { ok: true, ...mergeMovements(read) } : { ok: false };
+  filter: { kind?: ActivityKind; page: number },
+): Promise<({ ok: true } & MovementPage) | { ok: false }> {
+  // Someone who sees no outlet's stock has no changes to read.
+  if (!outlets.length) return { ok: true, rows: [], total: 0 };
+  const { data, error } = await client.rpc("stock_activity", {
+    p: {
+      outlet_ids: outlets.map((o) => o.id),
+      page: filter.page,
+      ...(filter.kind ? { kind: filter.kind } : {}),
+    },
+  });
+  if (error) return { ok: false };
+  const raw = data as { rows?: { outlet_id?: string }[]; total?: number };
+  const divisionOf = new Map(outlets.map((o) => [o.id, o.division]));
+  const { rows } = toMovements(raw as Record<string, unknown>);
+  return {
+    ok: true,
+    total: Number(raw.total ?? 0),
+    rows: rows.map((row, i) => ({
+      ...row,
+      division: divisionOf.get(String(raw.rows?.[i]?.outlet_id)) ?? outlets[0]!.division,
+    })),
+  };
 }

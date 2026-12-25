@@ -145,6 +145,30 @@
   line-height: 22px;
   font-weight: 500;
 }
+/* Shown for a scheduled pickup only: it unfolds under "Ready in". */
+.pickupAt {
+  max-height: 96px;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  transition:
+    max-height var(--motion-fold) var(--motion-ease),
+    margin-top var(--motion-fold) var(--motion-ease),
+    opacity var(--motion-open) ease-out;
+}
+.pickupAt[data-leaving] {
+  max-height: 0;
+  margin-top: -14px;
+  opacity: 0;
+  transition-duration: var(--motion-close);
+  transition-timing-function: ease-out;
+}
+@starting-style {
+  .pickupAt {
+    max-height: 0;
+    margin-top: -14px;
+    opacity: 0;
+  }
+}
 .factNote {
   color: var(--sf-text-muted);
   font-size: 13px;
@@ -380,7 +404,8 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.item + .item {
+.item + .item,
+.rest .item:first-child {
   border-top: 1px solid var(--sf-border);
 }
 .itemText {
@@ -435,7 +460,7 @@
 .showAll svg {
   width: 16px;
   height: 16px;
-  transition: transform 150ms ease;
+  transition: transform var(--motion-fold) var(--motion-ease);
 }
 .showAll[aria-expanded="true"] svg {
   transform: rotate(180deg);
@@ -563,6 +588,10 @@
   display: flex;
   gap: 8px;
 }
+/* As tall as the button it replaces, so nothing under it moves. */
+.codeRow > * {
+  height: 48px;
+}
 .codeRow > :first-child {
   flex: 1;
   min-width: 0;
@@ -664,8 +693,49 @@
   font-size: 13px;
 }
 .extraNote {
+  max-height: 80px;
   margin: 0;
+  overflow: clip;
   font-size: 13px;
+}
+/* A saving and what is said about it unfold in the list, and fold away again. */
+.extraNote,
+.totals [data-kind="savings"] {
+  transition:
+    max-height var(--motion-fold) var(--motion-ease),
+    margin-top var(--motion-fold) var(--motion-ease),
+    opacity var(--motion-open) ease-out;
+}
+.extraNote[data-leaving],
+.totals [data-kind="savings"][data-leaving] {
+  max-height: 0;
+  margin-top: -10px;
+  opacity: 0;
+  transition-duration: var(--motion-close);
+  transition-timing-function: ease-out;
+}
+@starting-style {
+  .extraNote,
+  .totals [data-kind="savings"] {
+    max-height: 0;
+    margin-top: -10px;
+    opacity: 0;
+  }
+}
+/* The code's button, its box and its result take one another's place. */
+.coupon,
+.codeRow,
+.applied {
+  transition:
+    opacity var(--motion-open) ease-out,
+    background 150ms ease;
+}
+@starting-style {
+  .coupon,
+  .codeRow,
+  .applied {
+    opacity: 0;
+  }
 }
 .extraNote[data-tone="bad"] {
   color: var(--sf-danger);
@@ -690,6 +760,10 @@
   color: var(--sf-text);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.totals [data-kind="savings"] {
+  max-height: 44px;
+  overflow: clip;
 }
 .totals [data-kind="savings"] dd {
   color: var(--sf-positive-ink);
@@ -811,8 +885,8 @@
     background: var(--sf-bg);
     box-shadow: var(--sf-shadow-dock);
     transition:
-      transform 200ms ease,
-      visibility 200ms;
+      transform var(--motion-fold) var(--motion-ease),
+      visibility var(--motion-fold);
   }
   .dock[data-hidden] {
     visibility: hidden;

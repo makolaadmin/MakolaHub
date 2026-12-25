@@ -28,10 +28,16 @@ import {
   type CustomerActionResult,
 } from "@/lib/admin/customer-actions";
 import { CHANNEL, STATUS, type Status } from "../orders/order-status";
+import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import styles from "./customers.module.css";
+import { Pager } from "../Pager";
+import { usePages } from "../usePages";
 
 type Open = null | "block" | "unblock" | "contact" | { note: string };
+
+/** Few, so the staff notes under the orders stay near. */
+const ORDERS_PER_PAGE = 20;
 
 /** One customer (FR-M-10): contact, their orders here, shared staff notes, and the online-order block. */
 export function CustomerDetailView({
@@ -45,8 +51,10 @@ export function CustomerDetailView({
   points?: ReactNode;
 }) {
   const router = useRouter();
+  const { rows: orders, pager } = usePages(customer.orders, "", ORDERS_PER_PAGE);
   const [open, setOpen] = useState<Open>(null);
   const [error, setError] = useState<string | null>(null);
+  const { flash, region } = useAdminFlash();
   const [pending, startTransition] = useTransition();
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
@@ -70,7 +78,9 @@ export function CustomerDetailView({
   const run = (action: () => Promise<CustomerActionResult>, after?: () => void) =>
     startTransition(async () => {
       const outcome = await action();
+      // The contact window says it itself, beside the fields.
       setError(outcome.ok ? null : (outcome.error ?? null));
+      if (!outcome.ok && open !== "contact") flash(outcome.error ?? "That did not work. Try again.", "bad");
       if (outcome.ok) {
         setOpen(null);
         after?.();
@@ -79,17 +89,13 @@ export function CustomerDetailView({
     });
 
   return (
-    <div className={styles.detail}>
-      {error && open !== "contact" ? (
-        <p className={`${adminStyles.flash} ${adminStyles.flashError}`} role="alert">
-          {error}
-        </p>
-      ) : null}
+    <div className={`${styles.detail} ${styles.quiet}`}>
+      {region}
 
       <div className={styles.main}>
         <Panel className={adminStyles.card} title="Orders" headingLevel={2}>
           {customer.orders.length === 0 ? (
-            <p className={styles.empty}>No orders here yet.</p>
+            <p className={styles.empty}>No orders yet.</p>
           ) : (
             <div className={styles.ordersScroll}>
               <table className={styles.ordersMini} aria-label="Orders">
@@ -105,7 +111,7 @@ export function CustomerDetailView({
                   </tr>
                 </thead>
                 <tbody>
-                  {customer.orders.map((o) => {
+                  {orders.map((o) => {
                     const status = STATUS[o.status as Status];
                     return (
                       <tr key={o.group_id}>
@@ -115,7 +121,7 @@ export function CustomerDetailView({
                         <td className={`${styles.nowrap} ${styles.muted}`}>{dayTime.format(new Date(o.placed_at))}</td>
                         <td className={styles.muted}>{CHANNEL[o.channel] ?? o.channel}</td>
                         <td>
-                          <Badge tone={status?.tone ?? "neutral"}>
+                          <Badge tone={status?.tone ?? "neutral"} className={styles.badge}>
                             {o.cancel_reason === "Not collected" ? "Not collected" : (status?.label ?? o.status)}
                           </Badge>
                         </td>
@@ -127,13 +133,14 @@ export function CustomerDetailView({
                   })}
                 </tbody>
               </table>
+              <Pager {...pager} quiet />
             </div>
           )}
         </Panel>
 
         <Panel className={adminStyles.card} title="Staff notes" headingLevel={2}>
           {customer.notes.length === 0 ? (
-            <p className={styles.empty}>No notes. Customers never see them.</p>
+            <p className={styles.empty}>No notes yet.</p>
           ) : (
             <ul className={styles.notes}>
               {customer.notes.map((n) => (
@@ -169,9 +176,14 @@ export function CustomerDetailView({
                 );
               }}
             >
-              <Field label="Add a note" hint="Every division sees it, e.g. allergies or pickup habits.">
-                <Textarea value={note} maxLength={500} rows={2} onChange={(event) => setNote(event.target.value)} />
-              </Field>
+              <Textarea
+                aria-label="Add a note"
+                placeholder="Add a note"
+                value={note}
+                maxLength={500}
+                rows={2}
+                onChange={(event) => setNote(event.target.value)}
+              />
               <div>
                 <Button type="submit" size="sm" disabled={!note.trim()} pending={pending && open === null}>
                   Add note
@@ -206,8 +218,7 @@ export function CustomerDetailView({
               <p className={styles.fact}>
                 <Link2 aria-hidden="true" />
                 <span className={styles.factMuted}>
-                  {customer.guest_records} guest {customer.guest_records === 1 ? "checkout" : "checkouts"} joined this
-                  account
+                  {customer.guest_records} guest {customer.guest_records === 1 ? "checkout" : "checkouts"} joined
                 </span>
               </p>
             ) : null}
@@ -261,9 +272,6 @@ export function CustomerDetailView({
                     {customer.blocked_by ? ` by ${customer.blocked_by}` : ""}
                   </small>
                 </p>
-                <p className={styles.hint}>
-                  They cannot order online, as an account or as a guest. The till still serves them.
-                </p>
                 {customer.can_manage ? (
                   <Button size="sm" variant="default" onClick={() => setOpen("unblock")}>
                     Unblock
@@ -272,7 +280,7 @@ export function CustomerDetailView({
               </>
             ) : (
               <>
-                <p className={styles.hint}>Allowed. Blocking stops online orders only; the till still serves them.</p>
+                <p className={styles.hint}>Allowed.</p>
                 {customer.can_manage ? (
                   <Button
                     size="sm"
@@ -287,9 +295,7 @@ export function CustomerDetailView({
                 ) : null}
               </>
             )}
-            {!customer.can_manage ? (
-              <p className={styles.hint}>View only. A manager blocks customers and writes notes.</p>
-            ) : null}
+            {!customer.can_manage ? <p className={styles.hint}>View only.</p> : null}
           </div>
         </Panel>
       </div>
@@ -299,6 +305,7 @@ export function CustomerDetailView({
         onClose={() => setOpen(null)}
         title="Block online orders?"
         size="sm"
+        className={styles.quiet}
         footer={
           <>
             <Button size="sm" variant="ghost" onClick={() => setOpen(null)} disabled={pending}>
@@ -316,10 +323,7 @@ export function CustomerDetailView({
           </>
         }
       >
-        <Field
-          label="Reason"
-          hint="Staff see it on this page. The customer is told only that online orders are not available."
-        >
+        <Field label="Reason" hint="The customer is not told it. The till still serves them.">
           <Textarea value={reason} maxLength={300} rows={3} onChange={(event) => setReason(event.target.value)} />
         </Field>
       </Dialog>
@@ -329,6 +333,7 @@ export function CustomerDetailView({
         onClose={() => setOpen(null)}
         title="Edit contact"
         size="sm"
+        className={styles.quiet}
         footer={
           <>
             <Button size="sm" variant="ghost" onClick={() => setOpen(null)} disabled={pending}>
@@ -369,12 +374,7 @@ export function CustomerDetailView({
               onChange={(e) => setContact((c) => ({ ...c, phone: e.target.value }))}
             />
           </Field>
-          <Field
-            label="Email"
-            hint={
-              customer.has_account ? "Their sign-in address. Only they can change it, in their account." : undefined
-            }
-          >
+          <Field label="Email" hint={customer.has_account ? "Only they can change it." : undefined}>
             <Input
               type="email"
               value={contact.email}
@@ -390,7 +390,7 @@ export function CustomerDetailView({
       <ConfirmDialog
         open={open === "unblock"}
         title="Unblock this customer?"
-        body="They can order online again straight away."
+        body="They can order online again."
         confirmLabel="Unblock"
         tone="primary"
         pending={pending}

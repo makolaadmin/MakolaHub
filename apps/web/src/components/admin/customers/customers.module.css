@@ -50,18 +50,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--a-border);
-}
-.pager a[aria-disabled="true"] {
-  pointer-events: none;
-  opacity: 0.45;
-}
 
 /* The customer page */
 .detail {
@@ -77,6 +65,7 @@
 .main,
 .side {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   min-width: 0;
 }
@@ -85,13 +74,15 @@
   gap: 10px;
   margin: 0;
 }
+.facts + div {
+  margin-top: 14px;
+}
 .fact {
   display: flex;
   align-items: center;
   gap: 10px;
   margin: 0;
   min-width: 0;
-  font-weight: 600;
 }
 .fact svg {
   width: 18px;
@@ -125,10 +116,16 @@
   margin: 0;
   font-size: 20px;
   line-height: 26px;
-  font-weight: 800;
+  font-weight: 500;
 }
 .stats dd[data-warn] {
   color: var(--a-danger);
+}
+/* One customer and its dialogs: only headings are bold. */
+.quiet button,
+.quiet label,
+.quiet .badge {
+  font-weight: 500;
 }
 .blockState {
   display: grid;
@@ -175,10 +172,17 @@
 .ordersMini th:last-child,
 .ordersMini td:last-child {
   padding-right: 0;
+  text-align: right;
+}
+/* On a phone the channel gives way, so the total stays in view. */
+@media (max-width: 640px) {
+  .ordersMini :is(th, td):nth-child(3) {
+    display: none;
+  }
 }
 .ordersMini a {
   color: var(--a-text);
-  font-weight: 700;
+  font-weight: 500;
   text-decoration: none;
 }
 .ordersMini a:hover {
@@ -249,7 +253,7 @@
 }
 .pointsBalance strong {
   font-size: 24px;
-  font-weight: 800;
+  font-weight: 500;
 }
 .pointsBalance small {
   color: var(--a-muted);
@@ -276,9 +280,28 @@
   font-size: 12.5px;
 }
 .pointsList [data-sign] {
-  font-weight: 700;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .pointsList [data-sign="plus"] {
   color: var(--a-positive-ink);
+}
+
+/* Phones (owner request, 2026-12-24): the two selects share a row with room for their
+   words, Clear goes under them; the list keeps the name, the orders and Blocked. */
+@media (max-width: 767px) {
+  .list div[role="search"] > span {
+    flex: 1 1 calc(50% - 6px);
+  }
+  .list div[role="search"] > button {
+    flex: 1 1 100%;
+  }
+}
+@media (max-width: 640px) {
+  .customersTable {
+    min-width: 0;
+  }
+  .customersTable :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(4), :nth-child(6)) {
+    display: none;
+  }
 }

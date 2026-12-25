@@ -237,14 +237,16 @@ select throws_ok(
   'a product keeps exactly one default variant');
 set constraints all deferred;
 
--- FR-M-03: the Store offers the existing jollof product with its own price
+-- FR-M-03: the Store offers the existing jollof product with its own price (every size it
+-- has now: sizes may have been added in Admin)
 select pg_temp.as_user('smgr', 'aal2');
 select lives_ok(
   $$ select api.save_offering(jsonb_build_object(
        'division_id', pg_temp.id('store'), 'product_id', pg_temp.id('jollof'),
        'tax_category_id', (select id from public.tax_categories where code = 'prepared_food'),
-       'prices', jsonb_build_array(jsonb_build_object('variant_name', 'Regular', 'price_cents', 1100),
-                                   jsonb_build_object('variant_name', 'Large', 'price_cents', 1400)),
+       'prices', (select jsonb_agg(jsonb_build_object('variant_name', v.name, 'price_cents', 1100))
+                  from public.product_variants v
+                  where v.product_id = pg_temp.id('jollof') and v.archived_at is null),
        'status', 'active')) $$,
   'the Store offers an existing product with its own prices');
 select throws_ok(

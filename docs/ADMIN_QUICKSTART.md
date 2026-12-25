@@ -25,7 +25,7 @@ Open **http://admin.localtest.me:3000**.
 
 First sign-in as `kmanager`: **Set up authenticator app**, scan the QR code with any authenticator app (Google Authenticator, Microsoft Authenticator, 1Password), enter the 6-digit code. Prices need this step.
 
-You land on **Products**. The menu on the left lists every Admin area; the ones marked **Soon** are coming.
+You land on **Products**. The menu on the left lists every Admin area; the ones marked **Soon** are coming. **Dashboard**, at the top of the menu (or the Makola mark), shows the day at a glance: whether the shops are open, sales today, this week and this month, today's orders, what needs attention and the orders next due. Each figure opens the page it comes from, and each person sees only what they may.
 
 ## 3. Add a product
 
@@ -34,7 +34,11 @@ You land on **Products**. The menu on the left lists every Admin area; the ones 
 3. Pick a **Category**.
 4. **Create product**. You return to the Products table, which confirms the product by name.
 
-**In the Store** (signed in as `smanager`) the same form has **Packs** instead of sizes: a name ("5 lb bag"), a price, and an optional barcode and SKU for each. With a USB scanner, click the Barcode box and scan. New Store products track stock, so receive some under **Inventory → Stock levels** (open the item, then **Receive**) before they can be sold. Only fixed packs can be added; loose weighed items stay in the shop. The Products search also finds a scanned barcode.
+**In the Store** (signed in as `smanager`) the same form has **Packs** instead of sizes: a name ("5 lb bag"), a price, and an optional barcode and SKU for each. With a USB scanner, click the Barcode box and scan. New Store products track stock, so receive some with **Inventory → Stock → Receive items** before they can be sold. Only fixed packs can be added; loose weighed items stay in the shop. The Products search also finds a scanned barcode.
+
+**Many Store products at once** (ADR-098): **Products → Import**. Download the template and fill it in, one row per pack (rows with the same name are one product's packs), then save it as CSV. Choose **Drafts** or **On sale**, then the file: it is checked at once, and the list shows the rows to fix first, then the new products and those the Store already sells (left out). Nothing is imported while a row needs fixing. Then press **Import**. Tax is a tax category's name; empty means Grocery (exempt). A category the file names that the Store does not have is added. A pack without a Stock count has none on hand until you receive some. Format the Barcode column as text in the spreadsheet, or long barcodes are spoiled. **Brand** is optional, one per product ("Mama Gold"); the Store's filters list it. Photos are added on each product's page.
+
+**Store photos and brands** (ADR-101): a Store product has a **Brand** field, and under **Photos** up to 8 more photos besides the main one, shown on its page in the shop (add them, or press × on one to take it off, then save). Under **Categories**, open a Store category to give it a **Photo** for its tile in the shop; without one, the tile shows its first product's photo.
 
 To sell loose meat, fish or produce, set **Per** to **lb** beside its price: "8.99 per lb". It sells at the till only, where the cashier types the weight, and its stock is received and counted in lb. **Per** cannot change once saved; remove the row and add another.
 
@@ -44,8 +48,8 @@ It is on the Kitchen menu right away: **http://kitchen.localtest.me:3000**.
 |---|---|
 | Keep it off the menu while you work | Status **Draft** |
 | Hide it for now | Status **Hidden** |
-| Stop online or POS sales only | Switch off **Online menu** or **POS** |
-| Show it under Popular | Switch on **Popular** |
+| Stop online or POS sales only | Switch off **Online** or **POS** |
+| Show it under Popular | Switch on **Featured** |
 | Mark it sold out | **⋯** on its row › **Mark sold out** |
 | Remove it | **⋯** › **Archive** (restore from the **Archived** tab) |
 
@@ -62,7 +66,7 @@ Admin never shows the board itself. Use **Manage** on a display to change its se
 
 ## 5. Set up a till and sell
 
-1. Signed in as **gmanager**, open **Devices** and choose **Add device** → **POS till**. Name it (for example "Front till").
+1. Signed in as **gmanager**, open **Devices** and choose **Add device** → **POS till**. Name it (for example "Front till") and choose what it **Opens on**: Order (a menu to tap) or Checkout (scan and take payment). Cashiers can still switch; the next sign-in starts on your choice again. To change it later, open the till in the list.
 2. On the computer or tablet that will be the till, open http://pos.localtest.me:3000/pair and type the code.
 3. Sign in there as a cashier:
 
@@ -74,7 +78,9 @@ Admin never shows the board itself. Use **Manage** on a display to change its se
 
 Managers can sell too (`kmanager` the Kitchen, `smanager` the Store, `gmanager` both), with their authenticator code (ADR-087).
 
-Tap dishes to fill the cart, then **Submit**. A note goes beside the totals; promo codes and points are under **Extras**. Take payment on the next card, or later from **Orders → Unpaid**. To add to an order the kitchen has not finished, open it in **Orders** and choose **Add items**: the extra items go as their own ticket, "Add-on to 1042", paid on their own. After 10 idle minutes the register locks; the cashier's password opens it again. To disconnect a till, use **Revoke** on its row in Devices.
+**The customer's screen (ADR-111):** plug a second monitor into the till and set the computer to extend its desktop. On the till, open the menu under your initials and choose **Customer screen** (allow pop-ups if the browser asks), move the new window to that monitor, press the button in its corner to fill it, then click once on the till so the scanner types there.
+
+Choose **Walk-in** or **Call-in** above the menu; a call-in order needs the customer's name and phone number. Tap dishes to fill the cart, then **Submit**. A note goes beside the totals; promo codes and points are under **Extras**. Take payment on the next card, or later from **Orders → Unpaid**. To add to an order the kitchen has not finished, open it in **Orders** and choose **Add items**: the extra items go as their own ticket, "Add-on to 1042", paid on their own. After 10 idle minutes the register locks; the cashier's password opens it again. To disconnect a till, use **Revoke** on its row in Devices.
 
 **To check a customer out**, choose **Checkout** beside Order. Scan each item, or type its name. Tap a quantity or a weight to type it on the keypad. For cash, type what the customer gave you and tap **Cash**; the change shows at once (**Cash** alone means the exact amount). For a card, charge the card machine first, then tap **Card**. **+** keeps a sale waiting while you serve someone else. An order made earlier is paid from **Orders**. The items at the bottom are those without a barcode; turn on **Featured** for a product in Admin → Products to put it first.
 
@@ -82,11 +88,13 @@ For something sold by weight (Goat Meat in the demo), weigh it on your scale, ta
 
 ## 6. Opening hours and ordering
 
-Signed in as **kmanager** (with the authenticator code), open **Location → Business** to set the week under **Opening hours** or add a holiday under **Special days**, and **Location → Ordering** to pause online orders in a rush (the till keeps selling), turn guest checkout off, change the prep estimate, or choose under **Accepting orders** whether online and till orders skip Pending. Checkout follows at once. **Registered tills only** (under Payment and handover) is shared with the Store, so only someone who manages both (a location manager or the admin) can change it. `kstaff` sees both pages read-only, but can pause and reopen online orders.
+Signed in as **kmanager** (with the authenticator code), open **Location → Opening hours** to set the week under **Weekly hours** or add a holiday under **Special days**, and **Location → Ordering** to pause online orders in a rush (the till keeps selling), turn guest checkout off, change the prep estimate, or choose under **Accept automatically** whether online and till orders skip Pending. For the Kitchen, **Automatic status** moves orders along by themselves (ADR-103): accepted at once, Preparing 5 minutes later, Ready 30 minutes before pickup. Paying at the till marks an order collected; an order nobody marks collected an hour after pickup shows on **Orders** under **Not marked collected**, where a manager presses **Collected** or **Did not come**. Turn it on when few orders are open: it moves every open order at once. Checkout follows at once. `kstaff` sees both pages read-only, but can pause and reopen online orders.
 
-**Sales tax** is a card on the same **Location → Business** page that only the **admin** sees (with the authenticator code). It lists each tax category with the rate charged now, since when, and whether it is **Confirmed**, **Not confirmed** or **Not set** (orders for items in a category with no rate are refused). **Edit** a category to enter the rate as a percent (8.25), tick **Confirmed by our accountant** and add a note. A new rate applies to orders placed from then on; past orders keep the rate they were charged, and the history is kept. Tax is never changed with SQL.
+**Administration → Settings** holds what the Kitchen and the Store share, for the **admin** only (with the authenticator code): the phone, email and address, sales tax, the time zone, the **Zelle code** customers scan at the till (a picture of the square code alone), and **Registered tills only**. A new phone number, address or opening hour shows on the customer sites at once (ADR-107).
 
-**Card payment** (on the same page) turns on **Pay now** at checkout once Stripe test keys are in `.env.local` and `pnpm payments:dev` has run (restart `pnpm dev`, and keep `pnpm stripe:forward` running). Pay with the test card 4242 4242 4242 4242, any future date and any CVC; 4000 0000 0000 0002 is declined. The order reaches the kitchen screens once paid. On the order page, **Refund** (with a reason and the authenticator code) returns what remains.
+**Sales tax** is a card on that page. It lists each tax category with how many products use it, the rate charged now and whether it is **Confirmed**, **Not confirmed** or **Not set** (orders for items in a category with no rate are refused). **Edit** a category to enter the rate as a percent (8.25), tick **Confirmed by accountant** and add a note. A new rate applies to orders placed from then on; past orders keep the rate they were charged, and the history is kept. Tax is never changed with SQL. **Add category** adds one with its rate (for example "Soft drinks and candy", 8.25%); **Edit** also renames one, and **Delete** removes one: if products use it, choose the category they move to. Orders already placed keep the tax they were charged. Then set each product's tax category on its page (or in the import file's Tax column).
+
+**Card payment** (on the same page) turns on **Pay now** at checkout once Stripe test keys are in `.env.local` and `pnpm payments:dev` has run (restart `pnpm dev`, and keep `pnpm stripe:forward` running). Pay with the test card 4242 4242 4242 4242, any future date and any CVC; 4000 0000 0000 0002 is declined. The order reaches the kitchen screens once paid. On the order page, **Refund** (with a reason and the authenticator code) returns what remains. As **admin**, **Administration → Settings → Online payments** shows whether Stripe is connected and what is missing.
 
 ## 7. Customers
 
@@ -116,15 +124,24 @@ To start points, open **Marketing → Rewards**, turn **Rewards on** and choose 
 
 ## 11. Stock
 
-Most dishes are made to order and need no stock. For a bottled drink, open the product under **Catalogue → Products** and set **Stock** to *Track · sold out at zero* (it disappears from the menu and the till when none are left) or *Track · keep selling at zero*.
+Most dishes are made to order and need no stock. For a bottled drink, open the product under **Catalogue → Products** and set **Stock** to *Sold out at zero* (it disappears from the menu and the till when none are left) or *Keep selling at zero*.
 
-Signed in as **kmanager** (with the authenticator code), open **Inventory → Stock levels** and choose an item:
-- **Receive** when a delivery arrives (how many, and the cost if you want it recorded).
-- **Adjust** for waste or a correction, always with a reason.
-- **Count** with the number on the shelf: the difference is recorded for you.
-- **Low-stock line:** the item shows as Low at or under it.
+Signed in as **kmanager** (with the authenticator code), open **Inventory → Stock**.
 
-Sales take stock away by themselves. **Stock history** lists every change, with tabs for Received, Adjustments, Counts and Sales.
+**When a delivery arrives**, press **Receive items**: choose the supplier, scan the invoice (hold it on something darker, or choose a photo or a PDF), list what arrived and **Submit**. Type a name or scan a barcode to add an item; something that is not in the stock list can be added by its name.
+
+For one item, choose it in the list:
+- **Waste** for what was broken or thrown away, always with a reason.
+- **Count** with the number on the shelf: the difference is recorded for you. Use it to put a wrong number right too.
+- **Show as low at:** the item shows as Low at or under this number.
+
+**Save** keeps all of it and closes the panel.
+
+**Inventory → Suppliers** lists everyone you buy from, for stock and for equipment. Choose one to see its deliveries, its items with the last cost and how to reach it. Switch off one you no longer use: it keeps its history.
+
+**To pay a supplier**, choose **To pay** in the list, open the supplier and the delivery. **Invoice details** takes the number, the total and the costs, with the scan in view. **Record payment** writes down what you paid; it moves no money. A delivery recorded by mistake is taken back there too, and its stock comes off again.
+
+Sales take stock away by themselves. **History** on the Stock page lists every change.
 
 ## 12. Audit log
 

@@ -1,10 +1,10 @@
 import { CustomerPasswordPage } from "@/components/customer-auth/pages";
-import { KitchenShell } from "@/components/kitchen/KitchenShell";
+import { KitchenFrame } from "@/components/kitchen/KitchenFrame";
 
 export default function Page() {
   return (
-    <KitchenShell selected="account">
+    <KitchenFrame account>
       <CustomerPasswordPage />
-    </KitchenShell>
+    </KitchenFrame>
   );
 }

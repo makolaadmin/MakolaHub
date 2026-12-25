@@ -1,0 +1,224 @@
+/* Admin's date and time fields (owner request, 2026-12-23): the calendar of the Orders date
+   filter under an ordinary field. */
+.wrap {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.wrap input {
+  padding-right: 34px;
+  text-overflow: ellipsis;
+}
+.wrap[data-filter] {
+  width: 150px;
+
+  --ui-field-h: 38px;
+  --ui-field-radius: 10px;
+  --ui-field-border: var(--a-border-strong);
+  --ui-field-font: 500 14px/20px var(--ui-font);
+}
+.icon {
+  position: absolute;
+  top: calc(50% - 8px);
+  right: 11px;
+  width: 16px;
+  height: 16px;
+  color: var(--a-muted);
+  pointer-events: none;
+}
+.clear {
+  position: absolute;
+  top: calc(50% - 12px);
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--a-muted);
+  cursor: pointer;
+}
+.clear:hover {
+  background: var(--a-chip);
+  color: var(--a-text);
+}
+.clear svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* In the top layer, so no card or panel cuts it off; placed by the component. */
+.calendar,
+.times {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+  box-shadow: var(--a-shadow-pop);
+  color: var(--a-text);
+  transform-origin: top;
+  transition:
+    opacity var(--motion-open) var(--motion-ease),
+    translate var(--motion-open) var(--motion-ease),
+    scale var(--motion-open) var(--motion-ease);
+}
+.calendar[data-leaving],
+.times[data-leaving] {
+  opacity: 0;
+  translate: 0 -8px;
+  scale: 0.98;
+  transition-duration: var(--motion-close);
+  transition-timing-function: ease-out;
+}
+@starting-style {
+  .calendar,
+  .times {
+    opacity: 0;
+    translate: 0 -8px;
+    scale: 0.98;
+  }
+}
+.calendar {
+  width: 284px;
+  padding: 12px;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.month {
+  flex: 1;
+  padding-left: 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.lists {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+}
+.lists span {
+  position: relative;
+}
+.lists svg {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  width: 14px;
+  height: 14px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.lists select {
+  appearance: none;
+  height: 32px;
+  padding: 0 24px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--a-chip);
+  color: var(--a-text);
+  font: 500 14px/20px var(--ui-font);
+  cursor: pointer;
+}
+.nav {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--a-text);
+  cursor: pointer;
+}
+.nav svg {
+  width: 18px;
+  height: 18px;
+}
+.nav:hover:not(:disabled) {
+  background: var(--a-chip);
+}
+.nav:disabled {
+  color: var(--a-faint);
+  cursor: default;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.weekday {
+  padding: 4px 0 6px;
+  color: var(--a-muted);
+  font-size: 12px;
+  text-align: center;
+}
+.day,
+.blank {
+  height: 34px;
+}
+.day {
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--a-text);
+  font: 400 14px/1 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.day:hover:not(:disabled) {
+  background: var(--a-chip);
+}
+.day[data-today] {
+  box-shadow: inset 0 0 0 1px var(--a-border-strong);
+}
+.day[aria-pressed="true"],
+.day[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--a-text);
+  color: var(--a-bg);
+  box-shadow: none;
+}
+.day:disabled {
+  color: var(--a-faint);
+  cursor: default;
+}
+.day:focus-visible,
+.nav:focus-visible,
+.clear:focus-visible,
+.lists select:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 1px;
+}
+
+.times {
+  width: 128px;
+  max-height: 236px;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.times li {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.times li:hover,
+.times li[data-active] {
+  background: var(--a-chip);
+}
+.times li[aria-selected="true"] {
+  background: var(--a-text);
+  color: var(--a-bg);
+}

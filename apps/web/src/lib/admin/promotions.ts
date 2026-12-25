@@ -213,7 +213,7 @@ export function datesText(startsAt: string | null, endsAt: string | null, timeZo
   return `${day.format(new Date(startsAt!))} – ${day.format(new Date(endsAt!))}`;
 }
 
-/** An ISO time as the value of an <input type="datetime-local"> in the browser's time zone. */
+/** An ISO time as the panel's date and time fields hold it, "2026-12-24T09:00", in the browser's time zone. */
 export function toLocalInput(iso: string | null): string {
   if (!iso) return "";
   const date = new Date(iso);
@@ -224,7 +224,7 @@ export function toLocalInput(iso: string | null): string {
   )}`;
 }
 
-/** A datetime-local value (browser time) as ISO, or null when empty or not a time. */
+/** Such a value (browser time) as ISO, or null when empty or not a time. */
 export function fromLocalInput(value: string): string | null {
   if (!value) return null;
   const date = new Date(value);

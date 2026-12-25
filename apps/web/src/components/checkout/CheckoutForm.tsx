@@ -14,7 +14,7 @@ import {
   TicketPercent,
   Wallet,
 } from "lucide-react";
-import { ConfirmDialog, Field, Input, Notice, Textarea } from "@makola/ui";
+import { ConfirmDialog, Field, Input, Notice, Reveal, Textarea, useKept, usePresence } from "@makola/ui";
 import { placeOrder, requoteOrder, type CheckoutState } from "@/lib/checkout/actions";
 import type { CheckoutRewards, JointPickup, PickupLocation, Quote, SavingChoice } from "@/lib/checkout/checkout";
 import { SignInLink } from "@/components/customer-auth/SignIn";
@@ -93,15 +93,25 @@ export function CheckoutForm({
   rewards,
 }: Props) {
   const [state, action, pending] = useActionState<CheckoutState, FormData>(placeOrder, { status: "idle" });
-  const [mode, setMode] = useState<"asap" | "later">(initialWhen === "asap" ? "asap" : "later");
+  // Set on the first render only when the form was sent before the page was ready: start from what was entered.
+  const entered = state.entered;
+  const startWhen = entered?.later
+    ? times.slots.includes(entered.when)
+      ? entered.when
+      : (times.slots[0] ?? initialWhen)
+    : initialWhen;
+  const [mode, setMode] = useState<"asap" | "later">(startWhen === "asap" ? "asap" : "later");
   const days = useMemo(() => groupSlots(times.slots, times.timezone), [times]);
   const [day, setDay] = useState(() =>
-    initialWhen === "asap" ? (days[0]?.key ?? "") : (days.find((d) => d.slots.includes(initialWhen))?.key ?? ""),
+    startWhen === "asap" ? (days[0]?.key ?? "") : (days.find((d) => d.slots.includes(startWhen))?.key ?? ""),
   );
-  const [slot, setSlot] = useState(initialWhen === "asap" ? (times.slots[0] ?? "") : initialWhen);
+  const [slot, setSlot] = useState(startWhen === "asap" ? (times.slots[0] ?? "") : startWhen);
   // The date and time picker is shown only when wanted: choosing Schedule, or clicking it again.
   const [showAllLines, setShowAllLines] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Both fade and fold away before they leave the page (UI_UX §2.8).
+  const picker = usePresence(pickerOpen && mode === "later");
+  const pickupAt = usePresence(mode === "later");
   const scheduleRef = useRef<HTMLLabelElement>(null);
   const scheduleInputRef = useRef<HTMLInputElement>(null);
   const closePicker = (refocus: boolean) => {
@@ -145,11 +155,14 @@ export function CheckoutForm({
   // On narrow screens the order button is docked at the bottom until the summary's own button is in view.
   const [placeInView, setPlaceInView] = useState(false);
   // Pay at pickup stays the default (owner decision, ADR-074).
-  const [payment, setPayment] = useState<"pay_at_pickup" | "card">("pay_at_pickup");
+  const [payment, setPayment] = useState<"pay_at_pickup" | "card">(entered?.payNow ? "card" : "pay_at_pickup");
   const payNow = payment === "card" && Boolean(card?.available);
 
   // Controlled, so a refused submit keeps what was typed (React resets uncontrolled fields after an action).
   const [contact, setContact] = useState(() => {
+    if (entered) {
+      return { firstName: entered.firstName, lastName: entered.lastName, phone: entered.phone, email: entered.email };
+    }
     // A signed-in customer's display name, split at the first space.
     const [first = "", ...rest] = (signedIn?.name ?? "").trim().split(/\s+/);
     return { firstName: first, lastName: rest.join(" "), phone: "", email: signedIn?.email ?? "" };
@@ -165,7 +178,11 @@ export function CheckoutForm({
       }
       return typed;
     });
-    if (early.get("pickupMode") === "later") setMode("later");
+    if (early.get("pickupMode") === "later") {
+      setMode("later");
+      // Pressed, not only remembered by the browser: open the picker, as the press would have.
+      if (document.activeElement === scheduleInputRef.current) setPickerOpen(true);
+    }
     if (early.get("paymentChoice") === "card") setPayment("card");
   }, []);
   // A field's error clears once it is edited; the next refused submit shows them again.
@@ -210,15 +227,37 @@ export function CheckoutForm({
   const numbered = lines.map((line, index) => ({ line, index }));
   const parts = [...new Set(lines.map((l) => l.division))].map((division) => {
     const own = numbered.filter(({ line }) => line.division === division);
-    return { division, lines: showAllLines ? own : own.slice(0, LINES_SHOWN) };
+    return { division, lines: own.slice(0, LINES_SHOWN), rest: own.slice(LINES_SHOWN) };
   });
-  const folded = parts.some(
-    ({ division, lines: some }) => some.length < lines.filter((l) => l.division === division).length,
-  );
   /** Prices follow the latest quote: a code can replace the offers. */
   const lineCents = (index: number) => {
     const priced = shown.lines[index];
     return priced ? priced.lineSubtotalCents - priced.lineDiscountCents : (lines[index]?.cents ?? 0);
+  };
+
+  /** One line of "Your order": quantity, name and options, price. */
+  const renderLine = ({ line, index }: { line: CheckoutLine; index: number }) => {
+    const options = [line.variant, ...line.options].filter(Boolean).join(" · ");
+    const priced = shown.lines[index];
+    const offer = priced && priced.lineDiscountCents > 0 ? priced : null;
+    return (
+      <li key={index} className={styles.item}>
+        <span className={styles.itemQty}>
+          {line.quantity}
+          <span aria-hidden="true">×</span>
+          <span className="sr-only"> of</span>
+        </span>
+        <span className={styles.itemText}>
+          <span className={styles.itemName}>{line.name}</span>
+          {options ? <span className={styles.itemOptions}>{options}</span> : null}
+          {offer?.offerLabel ? <span className={styles.itemOffer}>{offer.offerLabel}</span> : null}
+        </span>
+        <span className={styles.itemPrice}>
+          {money(lineCents(index))}
+          {offer ? <s className={styles.itemWas}>{money(offer.lineSubtotalCents)}</s> : null}
+        </span>
+      </li>
+    );
   };
 
   /** Asks the server for the total with this code or points (or neither). One at a time. */
@@ -248,6 +287,10 @@ export function CheckoutForm({
   };
   const codeApplied = shown.code?.applied ? shown.code : null;
   const extraSavings = shown.discountCents - shown.offersCents;
+  const savedAs = codeApplied ? `Code ${codeApplied.code}` : shown.reward ? `${shown.reward.points} points` : "Savings";
+  const savedCents = useKept(extraSavings > 0 ? extraSavings : null);
+  const savedLabel = useKept(extraSavings > 0 ? savedAs : null);
+  const noteOnSaving = useKept(savingNote);
   const canRedeem = Boolean(rewards && rewards.balance >= rewards.rewardPoints);
 
   // After a refused submit, take the customer to the first thing to fix.
@@ -360,13 +403,14 @@ export function CheckoutForm({
             You have {rewards.balance} points. {rewards.rewardPoints} points take {money(rewards.rewardValueCents)} off.
           </p>
         ) : null}
-        {savingNote ? (
+        {noteOnSaving.shown && noteOnSaving.value ? (
           <p
+            {...noteOnSaving.leaving}
             className={styles.extraNote}
-            data-tone={savingNote.tone}
-            role={savingNote.tone === "bad" ? "alert" : "status"}
+            data-tone={noteOnSaving.value.tone}
+            role={noteOnSaving.value.tone === "bad" ? "alert" : "status"}
           >
-            {savingNote.text}
+            {noteOnSaving.value.text}
           </p>
         ) : null}
       </div>
@@ -375,12 +419,10 @@ export function CheckoutForm({
           <dt>Subtotal</dt>
           <dd>{money(shown.subtotalCents - shown.offersCents)}</dd>
         </div>
-        {extraSavings > 0 ? (
-          <div data-kind="savings">
-            <dt>
-              {codeApplied ? `Code ${codeApplied.code}` : shown.reward ? `${shown.reward.points} points` : "Savings"}
-            </dt>
-            <dd>−{money(extraSavings)}</dd>
+        {savedCents.shown ? (
+          <div {...savedCents.leaving} data-kind="savings">
+            <dt>{savedLabel.value}</dt>
+            <dd>−{money(savedCents.value ?? 0)}</dd>
           </div>
         ) : null}
         {shown.feeCents ? (
@@ -462,8 +504,8 @@ export function CheckoutForm({
                     <span className={styles.factNote}>{parts.length > 1 ? "Everything together" : "Approximate"}</span>
                   </dd>
                 </div>
-                {mode === "later" ? (
-                  <div className={styles.fact}>
+                {pickupAt.shown ? (
+                  <div {...pickupAt.leaving} className={`${styles.fact} ${styles.pickupAt}`}>
                     <dt>Pickup at</dt>
                     <dd>
                       {slotLabel ? `${slotDay}, ${slotTime}` : "Choose a time"}
@@ -523,8 +565,9 @@ export function CheckoutForm({
                     Schedule
                   </label>
                 </div>
-                {pickerOpen && mode === "later" ? (
+                {picker.shown ? (
                   <PickupPopover
+                    leaving={picker.leaving}
                     anchorRef={scheduleRef}
                     onClose={closePicker}
                     days={days}
@@ -662,34 +705,15 @@ export function CheckoutForm({
                       </span>
                     </h3>
                   ) : null}
-                  <ul className={styles.items}>
-                    {part.lines.map(({ line, index }) => {
-                      const options = [line.variant, ...line.options].filter(Boolean).join(" · ");
-                      const priced = shown.lines[index];
-                      const offer = priced && priced.lineDiscountCents > 0 ? priced : null;
-                      return (
-                        <li key={index} className={styles.item}>
-                          <span className={styles.itemQty}>
-                            {line.quantity}
-                            <span aria-hidden="true">×</span>
-                            <span className="sr-only"> of</span>
-                          </span>
-                          <span className={styles.itemText}>
-                            <span className={styles.itemName}>{line.name}</span>
-                            {options ? <span className={styles.itemOptions}>{options}</span> : null}
-                            {offer?.offerLabel ? <span className={styles.itemOffer}>{offer.offerLabel}</span> : null}
-                          </span>
-                          <span className={styles.itemPrice}>
-                            {money(lineCents(index))}
-                            {offer ? <s className={styles.itemWas}>{money(offer.lineSubtotalCents)}</s> : null}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  <ul className={styles.items}>{part.lines.map(renderLine)}</ul>
+                  {part.rest.length > 0 ? (
+                    <Reveal open={showAllLines}>
+                      <ul className={`${styles.items} ${styles.rest}`}>{part.rest.map(renderLine)}</ul>
+                    </Reveal>
+                  ) : null}
                 </div>
               ))}
-              {folded || showAllLines ? (
+              {parts.some((part) => part.rest.length > 0) ? (
                 <button
                   type="button"
                   className={styles.showAll}
@@ -700,36 +724,39 @@ export function CheckoutForm({
                   <ChevronDown aria-hidden="true" />
                 </button>
               ) : null}
-              {noteOpen ? (
-                <Field label="Note for your order" optional>
-                  <Textarea
-                    ref={noteRef}
-                    name="note"
-                    form={FORM_ID}
-                    rows={3}
-                    maxLength={500}
-                    value={note}
-                    onChange={(event) => setNote(event.target.value)}
-                    placeholder={
-                      parts.some((p) => p.division === "kitchen")
-                        ? "Allergies, sauce on the side…"
-                        : "Anything we should know…"
-                    }
-                  />
-                </Field>
-              ) : (
-                <button
-                  type="button"
-                  className={styles.addNote}
-                  onClick={() => {
-                    setNoteOpen(true);
-                    requestAnimationFrame(() => noteRef.current?.focus());
-                  }}
-                >
-                  <MessageSquarePlus aria-hidden="true" />
-                  Add a note
-                </button>
-              )}
+              <div>
+                <Reveal open={!noteOpen}>
+                  <button
+                    type="button"
+                    className={styles.addNote}
+                    onClick={() => {
+                      setNoteOpen(true);
+                      requestAnimationFrame(() => noteRef.current?.focus());
+                    }}
+                  >
+                    <MessageSquarePlus aria-hidden="true" />
+                    Add a note
+                  </button>
+                </Reveal>
+                <Reveal open={noteOpen}>
+                  <Field label="Note for your order" optional>
+                    <Textarea
+                      ref={noteRef}
+                      name="note"
+                      form={FORM_ID}
+                      rows={3}
+                      maxLength={500}
+                      value={note}
+                      onChange={(event) => setNote(event.target.value)}
+                      placeholder={
+                        parts.some((p) => p.division === "kitchen")
+                          ? "Allergies, sauce on the side…"
+                          : "Anything we should know…"
+                      }
+                    />
+                  </Field>
+                </Reveal>
+              </div>
               {heldBack.length > 0 ? (
                 <p className={styles.storeNote}>
                   <Store aria-hidden="true" />

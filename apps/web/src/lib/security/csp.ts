@@ -30,7 +30,7 @@ export interface CspInput {
   readonly turnstile: boolean;
   /** Continue with Google is on (customer hosts only): the sign-in form posts on to Supabase, then Google. */
   readonly googleSignIn: boolean;
-  /** The main site, whose address links open Google's map in a window (LocationMap). */
+  /** Customer sites, whose address links open Google's map in a window (LocationMap, ADR-106). */
   readonly maps: boolean;
   /** Origins of the staff applications: the workspace handoff posts a form to the other staff host. */
   readonly staffOrigins: readonly string[];

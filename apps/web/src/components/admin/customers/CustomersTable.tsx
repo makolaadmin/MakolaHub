@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, Search, Users } from "lucide-react";
 import { Badge } from "@makola/ui";
 import {
+  CUSTOMERS_PER_PAGE,
   customerKind,
   customerName,
   customerTypes,
@@ -15,6 +16,8 @@ import {
   type CustomerRow,
   type CustomerType,
 } from "@/lib/admin/customers";
+import { EmptyList } from "../EmptyList";
+import { Pager } from "../Pager";
 import adminStyles from "../admin.module.css";
 import styles from "./customers.module.css";
 
@@ -24,12 +27,12 @@ interface Props {
   blocked: boolean;
   type: CustomerType | null;
   page: number;
-  more: boolean;
+  total: number;
   timeZone: string;
 }
 
 /** Every customer (FR-M-10): search by name, email or phone; Type and Blocked filters; 50 a page. */
-export function CustomersTable({ rows, query, blocked, type, page, more, timeZone }: Props) {
+export function CustomersTable({ rows, query, blocked, type, page, total, timeZone }: Props) {
   const router = useRouter();
   const [text, setText] = useState(query);
   const sent = useRef(query);
@@ -49,7 +52,7 @@ export function CustomersTable({ rows, query, blocked, type, page, more, timeZon
   const filtered = Boolean(query) || blocked || type !== null;
 
   return (
-    <section className={adminStyles.productsCard} aria-label="Customer list">
+    <section className={`${adminStyles.productsCard} ${styles.list}`} aria-label="Customer list">
       <div className={adminStyles.toolbar} role="search" aria-label="Filter customers">
         <label className={adminStyles.filterSearch}>
           <Search aria-hidden="true" />
@@ -103,12 +106,7 @@ export function CustomersTable({ rows, query, blocked, type, page, more, timeZon
       </div>
 
       {rows.length === 0 ? (
-        <div className={adminStyles.empty}>
-          <span className={adminStyles.emptyIcon} aria-hidden="true">
-            <Users />
-          </span>
-          <h2 className={adminStyles.emptyTitle}>{filtered ? "No customers match" : "No customers yet"}</h2>
-        </div>
+        <EmptyList icon={<Users />}>{filtered ? "No customers match" : "No customers yet"}</EmptyList>
       ) : (
         <div className={styles.tableScroll}>
           <table className={`${adminStyles.table} ${styles.customersTable}`} aria-label="Customers">
@@ -158,27 +156,12 @@ export function CustomersTable({ rows, query, blocked, type, page, more, timeZon
               })}
             </tbody>
           </table>
-          {page > 1 || more ? (
-            <nav className={styles.pager} aria-label="Pages">
-              <Link
-                className={adminStyles.filterButton}
-                href={listHref(query, blocked, page - 1, type)}
-                aria-disabled={page <= 1}
-                tabIndex={page <= 1 ? -1 : undefined}
-              >
-                Previous
-              </Link>
-              <span className={styles.muted}>Page {page}</span>
-              <Link
-                className={adminStyles.filterButton}
-                href={listHref(query, blocked, page + 1, type)}
-                aria-disabled={!more}
-                tabIndex={!more ? -1 : undefined}
-              >
-                Next
-              </Link>
-            </nav>
-          ) : null}
+          <Pager
+            page={page}
+            size={CUSTOMERS_PER_PAGE}
+            total={total}
+            hrefFor={(to) => listHref(query, blocked, to, type)}
+          />
         </div>
       )}
     </section>

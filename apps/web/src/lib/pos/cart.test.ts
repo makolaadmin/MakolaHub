@@ -98,6 +98,7 @@ const outlets: PosOutlet[] = [
     can_override_cutoff: false,
     can_record_payment: true,
     can_void: false,
+    ebt_snap: false,
     slots: [],
   },
   {
@@ -113,6 +114,7 @@ const outlets: PosOutlet[] = [
     can_override_cutoff: false,
     can_record_payment: true,
     can_void: false,
+    ebt_snap: false,
     slots: [],
   },
 ];

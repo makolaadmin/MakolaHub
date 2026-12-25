@@ -1,10 +1,10 @@
--- Sales reports (0052, 0082; roadmap M3.4; FR-M-12; ADR-078, ADR-093): who may read them, which orders count
+-- Sales reports (0052, 0082, 0129; roadmap M3.4; FR-M-12; ADR-078, ADR-093, ADR-120): who may read them, which orders count
 -- (handed over, on the local day of handover), and every table reconciling to the cent with the
 -- stored order figures, including allocated discounts, tax, split payments and shared refunds.
 -- The fixture sits on 7 and 8 March 2026 in America/Chicago, across the change to summer time.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(76);
+select plan(87);
 
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
@@ -452,6 +452,49 @@ select is((select a -> 'prep' from t_b where range = 'april'),
           'prep times are worked out over every part, not from two results');
 select is((select jsonb_build_array(a #>> '{outlet,division}', a #> '{outlet,id}', a #>> '{outlet,timezone}') from t_b where range = 'april'),
           '["Makola Kitchen and Makola Store", null, "America/Chicago"]'::jsonb, 'the report names both divisions');
+
+-- ── The hours of a day (0129) ────────────────────────────────────────────────
+select pg_temp.as_staff('both');
+create temp table t_h as
+select d.day, r.who, r.outlets, api.sales_hours_together(r.outlets, d.day) as h,
+       api.sales_report_together(r.outlets, d.day, d.day) -> 'days' -> 0 as whole
+from (values ('2026-03-07'::date), ('2026-03-08'::date)) d(day)
+cross join (values ('all', array[pg_temp.id('a0c1'), pg_temp.id('a0c2')]), ('kitchen', array[pg_temp.id('a0c1')]),
+                   ('store', array[pg_temp.id('a0c2')])) r(who, outlets);
+select is((select array_agg(jsonb_array_length(h) order by day) from t_h where who = 'all'), array[24, 23],
+          'every hour of the day is there, and the day summer time starts has 23');
+select is((select h -> 0 ->> 'starts_at' from t_h where who = 'all' and day = '2026-03-08')::timestamptz,
+          '2026-03-08T06:00:00Z'::timestamptz, 'the first hour starts at local midnight');
+select is((select (h -> 22 ->> 'starts_at')::timestamptz from t_h where who = 'all' and day = '2026-03-08'),
+          '2026-03-09T04:00:00Z'::timestamptz, 'and the last one ends at the next');
+select is((select jsonb_agg(jsonb_build_array(t.who, t.day, x.orders, x.net, x.tax, x.total) order by t.who, t.day)
+           from t_h t cross join lateral (
+             select sum((e ->> 'orders')::int) as orders, sum((e ->> 'net_cents')::bigint) as net,
+                    sum((e ->> 'tax_cents')::bigint) as tax, sum((e ->> 'total_cents')::bigint) as total
+             from jsonb_array_elements(t.h) e) x),
+          (select jsonb_agg(jsonb_build_array(who, day, whole -> 'orders', whole -> 'net_cents', whole -> 'tax_cents',
+                                              whole -> 'total_cents') order by who, day) from t_h),
+          'the hours add up to their day, for both divisions and for each: orders, net, tax and total');
+select is((select jsonb_agg(jsonb_build_array(e -> 'orders', e -> 'net_cents') order by n)
+           from t_h, jsonb_array_elements(h) with ordinality x(e, n) where who = 'all' and day = '2026-03-08' and n <= 3),
+          '[[1, 1500], [0, 1000], [0, 0]]'::jsonb,
+          'an order handed over in two hours counts once, in the first; an hour without sales is zero');
+select is((select jsonb_build_array(h -> 1 -> 'orders', h -> 1 -> 'net_cents') from t_h where who = 'store' and day = '2026-03-08'),
+          '[1, 1000]'::jsonb, 'on its own, the Store counts its part in its own hour');
+select is((select h -> 23 ->> 'net_cents' from t_h where who = 'kitchen' and day = '2026-03-07'), '2000',
+          'a sale one second before midnight is in the last hour');
+select throws_like($$select api.sales_hours_together(array['00000000-0000-4000-8000-00000000a0c1']::uuid[], null)$$,
+                   '%MAKOLA_INVALID_INPUT%', 'a day is needed');
+select pg_temp.as_staff('kmgr');
+select throws_like($$select api.sales_hours_together(array['00000000-0000-4000-8000-00000000a0c1',
+                                                           '00000000-0000-4000-8000-00000000a0c2']::uuid[], '2026-03-08')$$,
+                   '%MAKOLA_FORBIDDEN%', 'a Kitchen manager cannot read the Store''s hours');
+select pg_temp.as_staff('kstaff');
+select throws_like($$select api.sales_hours_together(array['00000000-0000-4000-8000-00000000a0c1']::uuid[], '2026-03-08')$$,
+                   '%MAKOLA_FORBIDDEN%', 'Kitchen staff cannot read them at all');
+select is((select array_agg(grantee::text order by grantee::text) from information_schema.routine_privileges
+           where routine_schema = 'api' and routine_name = 'sales_hours_together' and grantee in ('anon', 'authenticated', 'PUBLIC')),
+          array['authenticated'], 'only signed-in users can call it');
 
 -- ── Grants and indexes ───────────────────────────────────────────────────────
 select is((select array_agg(grantee::text order by grantee::text) from information_schema.routine_privileges

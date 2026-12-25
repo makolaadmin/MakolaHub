@@ -20,12 +20,16 @@ import type { OrderRow } from "@/lib/admin/orders";
 import { DIVISION_WORDS, showOf, type Show } from "@/lib/admin/division";
 import { hideTicket, restoreTicket } from "@/lib/admin/device-actions";
 import { moveGroup, startGroupNow } from "@/lib/admin/order-actions";
+import { useAdminFlash } from "../AdminFlash";
+import { EmptyList } from "../EmptyList";
 import { DateFilter } from "./DateFilter";
-import { CHANNEL, STATUS, TABS, itemSummary, nextStep, type Tab } from "./order-status";
+import { CHANNEL, STATUS, TABS, UNKNOWN, itemSummary, nextStep, type Tab } from "./order-status";
 import adminStyles from "../admin.module.css";
 import { DivisionFilter } from "../DivisionFilter";
 import { ordersPath } from "./orders-view";
 import styles from "./orders.module.css";
+import { Pager } from "../Pager";
+import { usePages } from "../usePages";
 
 interface Props {
   rows: OrderRow[];
@@ -39,8 +43,6 @@ interface Props {
 }
 
 const SOUND_KEY = "makola.orders.sound";
-/** Rows shown at first, and added by Show more. */
-const PAGE = 50;
 
 // The sound preference is a UI setting only, kept in this browser.
 const soundListeners = new Set<() => void>();
@@ -80,13 +82,18 @@ function chime() {
 export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }: Props) {
   const router = useRouter();
   // Kept in the address, so a refresh, Back and the day picker keep it.
-  const show = showOf(useSearchParams().get("show"), divisions);
+  const search = useSearchParams();
+  const show = showOf(search.get("show"), divisions);
   const both = divisions.length > 1;
-  const [tab, setTab] = useState<Tab>(() => (rows.some((r) => r.status === "pending") ? "new" : "active"));
+  // A tab asked for in the address (the Dashboard links to one, ADR-125), else New when there are new orders.
+  const [tab, setTab] = useState<Tab>(() => {
+    const asked = search.get("tab");
+    if (TABS.some((t) => t.key === asked)) return asked as Tab;
+    return rows.some((r) => r.status === "pending") ? "new" : "active";
+  });
   const [channel, setChannel] = useState("all");
   const [query, setQuery] = useState("");
-  const [shown, setShown] = useState(PAGE);
-  const [error, setError] = useState<string | null>(null);
+  const { flash, region } = useAdminFlash();
   const [busy, setBusy] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const sound = useSyncExternalStore(soundStore.subscribe, soundStore.get, () => false);
@@ -115,6 +122,7 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
 
   const day = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "numeric", minute: "2-digit" });
   const inTab = (r: OrderRow, t: Tab) => {
+    if (t === "unknown") return r.status === "ready" && Boolean(r.unknown_at);
     const statuses = TABS.find((x) => x.key === t)?.statuses;
     return !statuses || statuses.includes(r.status);
   };
@@ -129,8 +137,8 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
       (r.contact_name ?? "").toLowerCase().includes(term));
   const visible = rows.filter((r) => inTab(r, tab) && matches(r));
   const filtered = Boolean(term) || channel !== "all" || tab !== "all" || show !== "all" || date !== today;
+  const { rows: onPage, pager, toFirst } = usePages(visible, [show, tab, channel, term, date].join("|"));
   const choose = (value: Show) => {
-    setShown(PAGE);
     window.history.replaceState(null, "", ordersPath(value, date === today ? null : date));
   };
   /** Clear: both divisions, every status, every channel, no search, today. */
@@ -138,7 +146,6 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
     setQuery("");
     setChannel("all");
     setTab("all");
-    setShown(PAGE);
     if (date !== today) router.push(ordersPath("all"));
     else if (show !== "all") choose("all");
   };
@@ -148,7 +155,7 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
     setBusy(row.id);
     startTransition(async () => {
       const result = hide ? await hideTicket(row.id) : await restoreTicket(row.id);
-      setError(result.ok ? null : (result.error ?? null));
+      if (!result.ok) flash(result.error ?? "That did not work. Try again.", "bad");
       setBusy(null);
       router.refresh();
     });
@@ -163,7 +170,7 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
         step.kind === "release"
           ? await startGroupNow(row.id, row.version)
           : await moveGroup(row.id, step.to, row.version);
-      setError(result.ok ? null : (result.error ?? null));
+      if (!result.ok) flash(result.error ?? "That did not work. Try again.", "bad");
       setBusy(null);
       router.refresh();
     });
@@ -184,7 +191,7 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
             onClick={() => {
               setBaseline(new Set(pendingNow.map((r) => r.id)));
               setTab("new");
-              setShown(PAGE);
+              toFirst();
               // A new order of the division filtered out must show too.
               if (show !== "all" && freshRows.some((r) => r.division_code !== show)) choose("all");
             }}
@@ -193,16 +200,11 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
           </button>
         </div>
       ) : null}
-      {error ? (
-        <p className={`${adminStyles.flash} ${adminStyles.flashError}`} role="alert">
-          {error}
-        </p>
-      ) : null}
+      {region}
       {/* The products table's card, filter bar and table (owner request, 2026-12-21):
           one fact per column, as little text as possible. */}
       <section className={`${adminStyles.productsCard} ${styles.ordersCard}`} aria-label="Order list">
         <div className={`${adminStyles.toolbar} ${styles.ordersToolbar}`} role="search" aria-label="Filter orders">
-          <DivisionFilter divisions={divisions} value={show} onChange={choose} />
           <label className={adminStyles.filterSearch}>
             <Search aria-hidden="true" />
             <input
@@ -213,15 +215,9 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
               aria-label="Search orders"
             />
           </label>
+          <DivisionFilter divisions={divisions} all="All orders" value={show} onChange={choose} />
           <span className={adminStyles.filterSelect}>
-            <select
-              value={tab}
-              aria-label="Status"
-              onChange={(event) => {
-                setTab(event.target.value as Tab);
-                setShown(PAGE);
-              }}
-            >
+            <select value={tab} aria-label="Status" onChange={(event) => setTab(event.target.value as Tab)}>
               {TABS.map((t) => (
                 <option key={t.key} value={t.key}>
                   {t.key === "all" ? "All statuses" : t.label} (
@@ -264,51 +260,61 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
         </div>
 
         {visible.length === 0 ? (
-          <div className={adminStyles.empty}>
-            <span className={adminStyles.emptyIcon} aria-hidden="true">
-              <ClipboardList />
-            </span>
-            <h2 className={adminStyles.emptyTitle}>
-              {rows.length ? "No orders here" : date === today ? "No orders yet today" : "No orders that day"}
-            </h2>
-          </div>
+          <EmptyList icon={<ClipboardList />}>
+            {rows.length ? "No orders here" : date === today ? "No orders yet today" : "No orders that day"}
+          </EmptyList>
         ) : (
           <div className={styles.tableScroll}>
             <table className={`${adminStyles.table} ${styles.ordersTable}`} aria-label="Orders">
               {/* Set widths: choosing a filter changes the rows and moves no column. */}
               <colgroup>
                 <col className={styles.colOrder} />
-                {both ? <col className={styles.colSoldBy} /> : null}
-                <col className={styles.colCustomer} />
-                <col />
-                <col className={styles.colPickup} />
-                <col className={styles.colChannel} />
+                {both ? <col className={`${styles.colSoldBy} ${styles.narrow}`} /> : null}
+                <col className={`${styles.colCustomer} ${styles.narrow}`} />
+                <col className={styles.narrow} />
+                <col className={`${styles.colPickup} ${styles.narrow}`} />
+                <col className={`${styles.colChannel} ${styles.narrow}`} />
                 <col className={styles.colTotal} />
-                <col className={styles.colPayment} />
+                <col className={`${styles.colPayment} ${styles.narrow}`} />
                 <col className={styles.colStatus} />
-                <col className={styles.colActions} />
+                <col className={`${styles.colActions} ${styles.narrow}`} />
               </colgroup>
               <thead>
                 <tr>
                   <th scope="col">Order</th>
-                  {both ? <th scope="col">Sold by</th> : null}
-                  <th scope="col">Customer</th>
-                  <th scope="col">Items</th>
-                  <th scope="col">Pickup</th>
-                  <th scope="col">Channel</th>
+                  {both ? (
+                    <th scope="col" className={styles.narrow}>
+                      Sold by
+                    </th>
+                  ) : null}
+                  <th scope="col" className={styles.narrow}>
+                    Customer
+                  </th>
+                  <th scope="col" className={styles.narrow}>
+                    Items
+                  </th>
+                  <th scope="col" className={styles.narrow}>
+                    Pickup
+                  </th>
+                  <th scope="col" className={styles.narrow}>
+                    Channel
+                  </th>
                   <th scope="col" className={styles.num}>
                     Total
                   </th>
-                  <th scope="col">Payment</th>
+                  <th scope="col" className={styles.narrow}>
+                    Payment
+                  </th>
                   <th scope="col">Status</th>
-                  <th scope="col" className={styles.actionHead}>
+                  <th scope="col" className={`${styles.actionHead} ${styles.narrow}`}>
                     Actions
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {visible.slice(0, shown).map((row) => {
-                  const step = nextStep(row.status, row.method);
+                {onPage.map((row) => {
+                  // Not marked collected: a manager settles it on the order page (ADR-103).
+                  const step = row.unknown_at ? null : nextStep(row.status, row.method);
                   const href = `/orders/${row.id}`;
                   const items = itemSummary(row.items);
                   return (
@@ -330,9 +336,12 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
                             Mixed
                           </span>
                         ) : null}
+                        <span className={`${styles.sub} ${styles.phoneName}`}>{row.contact_name ?? "Walk-in"}</span>
                       </td>
-                      {both ? <td className={styles.muted}>{DIVISION_WORDS[row.division_code].name}</td> : null}
-                      <td>
+                      {both ? (
+                        <td className={`${styles.muted} ${styles.narrow}`}>{DIVISION_WORDS[row.division_code].name}</td>
+                      ) : null}
+                      <td className={styles.narrow}>
                         <span className={styles.customer}>
                           <span className={styles.customerName} title={row.contact_name ?? undefined}>
                             {row.contact_name ?? "Walk-in"}
@@ -345,19 +354,19 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
                           ) : null}
                         </span>
                       </td>
-                      <td>
+                      <td className={styles.narrow}>
                         <span className={styles.itemsCell} title={items}>
                           {items}
                         </span>
                       </td>
-                      <td className={styles.nowrap}>
+                      <td className={`${styles.nowrap} ${styles.narrow}`}>
                         {row.scheduled_for ? day.format(new Date(row.scheduled_for)) : "ASAP"}
                       </td>
-                      <td className={styles.muted}>{CHANNEL[row.channel] ?? row.channel}</td>
+                      <td className={`${styles.muted} ${styles.narrow}`}>{CHANNEL[row.channel] ?? row.channel}</td>
                       <td className={styles.num}>
                         <Money cents={row.total_cents} />
                       </td>
-                      <td>
+                      <td className={styles.narrow}>
                         {row.status === "cancelled" ? (
                           <span className={styles.muted}>—</span>
                         ) : (
@@ -368,7 +377,11 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
                       </td>
                       <td>
                         <span className={styles.statusCell}>
-                          <Badge tone={STATUS[row.status].tone}>{STATUS[row.status].label}</Badge>
+                          {row.status === "ready" && row.unknown_at ? (
+                            <Badge tone={UNKNOWN.tone}>{UNKNOWN.label}</Badge>
+                          ) : (
+                            <Badge tone={STATUS[row.status].tone}>{STATUS[row.status].label}</Badge>
+                          )}
                           {screens[row.id]?.hidden ? (
                             <span className={styles.hiddenMark} title="Hidden from kitchen screens">
                               <EyeOff aria-hidden="true" />
@@ -377,7 +390,10 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
                           ) : null}
                         </span>
                       </td>
-                      <td className={styles.actionCell} onClick={(event) => event.stopPropagation()}>
+                      <td
+                        className={`${styles.actionCell} ${styles.narrow}`}
+                        onClick={(event) => event.stopPropagation()}
+                      >
                         <Menu
                           label={`Actions for order ${row.label}`}
                           iconOnly
@@ -406,18 +422,9 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens }:
                 })}
               </tbody>
             </table>
-            {visible.length > shown ? (
-              <div className={styles.more}>
-                <span className={styles.muted}>
-                  {shown} of {visible.length}
-                </span>
-                <button type="button" className={adminStyles.filterButton} onClick={() => setShown((n) => n + PAGE)}>
-                  Show more
-                </button>
-              </div>
-            ) : null}
           </div>
         )}
+        <Pager {...pager} />
       </section>
     </>
   );

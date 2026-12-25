@@ -1,4 +1,4 @@
--- Checkout on the till (0084; ADR-096): a sale and its payment in one transaction, retried
+-- Checkout on the till (0084, 0101; ADR-096, ADR-109): a sale and its payment in one transaction, retried
 -- safely, refused whole; and barcodes in the till's catalogue.
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -78,6 +78,11 @@ create function pg_temp.sale(p_key uuid, p_total bigint, p_with jsonb default '{
       jsonb_build_object('division_id', pg_temp.id('d2'), 'offering_id', pg_temp.id('d0003'),
                          'variant_id', pg_temp.id('c0021'), 'quantity', 1))) || p_with;
 $$;
+-- One tender, as the till's window sends it (0101).
+create function pg_temp.one(p_method text, p_amount bigint, p_received bigint default null) returns jsonb language sql as $$
+  select jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('method', p_method, 'amount_cents', p_amount,
+                                                                'received_cents', p_received)));
+$$;
 create temp table t_dev (token text);
 create temp table t_n (name text primary key, n bigint, j jsonb);
 grant select on t_users to authenticated;
@@ -98,26 +103,26 @@ insert into t_n (name, n) select 'stock', sum(on_hand) from public.inventory_lev
 -- ── Who may, and what is refused ─────────────────────────────────────────────
 select pg_temp.as_user('both');
 set local role authenticated;
-select throws_ok($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), 1), 'cash', 5000) $$, 'P0001',
+select throws_ok($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), 1), pg_temp.one('cash', 1, 5000)) $$, 'P0001',
                  'MAKOLA_DEVICE_UNAUTHORIZED: this location takes orders only from a registered POS terminal',
                  'a sale is taken only on a till');
 select pg_temp.as_user('both', (select token from t_dev));
 insert into t_n (name, n) select 'total',
   (api.quote_cart(pg_temp.sale(null, null) - 'idempotency_key' - 'expected_total_cents') ->> 'total_cents')::bigint;
 select ok((select n > 0 from t_n where name = 'total'), 'the sale has a total');
-select throws_like($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), 1), 'cash', 5000) $$,
+select throws_like($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), 1), pg_temp.one('cash', 1, 5000)) $$,
                    'MAKOLA_PRICE_CHANGED%', 'a stale total is refused');
-select throws_ok($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), 1) - 'expected_total_cents', 'cash', 5000) $$,
+select throws_ok($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), 1) - 'expected_total_cents', pg_temp.one('cash', 1, 5000)) $$,
                  'P0001', 'MAKOLA_INVALID_INPUT: expected_total_cents is required', 'the till says the total it showed');
 select throws_ok($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), (select n from t_n where name = 'total')),
-                                               'cash', (select n - 1 from t_n where name = 'total')) $$,
+                                               pg_temp.one('cash', (select n from t_n where name = 'total'), (select n - 1 from t_n where name = 'total'))) $$,
                  'P0001', 'MAKOLA_INVALID_INPUT: cash received must cover the amount', 'too little cash is refused');
 select throws_ok($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), (select n from t_n where name = 'total')),
-                                               'card_present', 5000) $$,
+                                               pg_temp.one('card_present', (select n from t_n where name = 'total'), 5000)) $$,
                  'P0001', 'MAKOLA_INVALID_INPUT: only cash has an amount received', 'a card has no cash received');
-select throws_ok($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), 1), 'card_online') $$, 'P0001',
-                 'MAKOLA_INVALID_INPUT: counter payments are cash or card_present', 'online card is not a counter payment');
-select throws_ok($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), 1, '{"channel":"phone"}'), 'cash', 5000) $$,
+select throws_ok($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), 1), pg_temp.one('card_online', 1)) $$, 'P0001',
+                 'MAKOLA_INVALID_INPUT: that is not a payment taken at the counter', 'online card is not a counter payment');
+select throws_ok($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), 1, '{"channel":"phone"}'), pg_temp.one('cash', 1, 5000)) $$,
                  'P0001', 'MAKOLA_INVALID_INPUT: only a walk-in sale is paid as it is made',
                  'a phone order is paid when it is collected');
 reset role;
@@ -129,7 +134,7 @@ select is((select sum(on_hand)::bigint from public.inventory_levels where varian
 select pg_temp.as_user('kcash', (select token from t_dev));
 set local role authenticated;
 select throws_like($$ select api.sell_at_counter(pg_temp.sale(gen_random_uuid(), (select n from t_n where name = 'total')),
-                                                 'cash', 5000) $$,
+                                                 pg_temp.one('cash', (select n from t_n where name = 'total'), 5000)) $$,
                    'MAKOLA_%', 'a Kitchen cashier cannot sell Store items');
 reset role;
 
@@ -137,11 +142,14 @@ reset role;
 select pg_temp.as_user('both', (select token from t_dev));
 set local role authenticated;
 insert into t_n (name, j) select 'sold', api.sell_at_counter(
-  pg_temp.sale(pg_temp.id('5a1e'), (select n from t_n where name = 'total')), 'cash', 5000);
+  pg_temp.sale(pg_temp.id('5a1e'), (select n from t_n where name = 'total')),
+  pg_temp.one('cash', (select n from t_n where name = 'total'), 5000));
 insert into t_n (name, j) select 'again', api.sell_at_counter(
-  pg_temp.sale(pg_temp.id('5a1e'), (select n from t_n where name = 'total')), 'cash', 5000);
+  pg_temp.sale(pg_temp.id('5a1e'), (select n from t_n where name = 'total')),
+  pg_temp.one('cash', (select n from t_n where name = 'total'), 5000));
 insert into t_n (name, j) select 'other way', api.sell_at_counter(
-  pg_temp.sale(pg_temp.id('5a1e'), (select n from t_n where name = 'total')), 'card_present');
+  pg_temp.sale(pg_temp.id('5a1e'), (select n from t_n where name = 'total')),
+  pg_temp.one('card_present', (select n from t_n where name = 'total')));
 select is((select j ->> 'payment_status' from t_n where name = 'sold'), 'paid', 'the sale is paid as it is made');
 select is((select (j ->> 'due_cents')::int from t_n where name = 'sold'), 0, 'and owes nothing');
 select is((select (j #>> '{payments,0,change_cents}')::bigint from t_n where name = 'sold'),
@@ -153,7 +161,7 @@ select is((select j ->> 'id' from t_n where name = 'again'), (select j ->> 'id' 
           'a retry answers with the same sale');
 select is((select jsonb_array_length(j -> 'payments') from t_n where name = 'other way'), 1,
           'and never records a second payment, whatever it asks for');
-select throws_like($$ select api.sell_at_counter(pg_temp.sale(pg_temp.id('5a1e'), 1), 'cash', 5000) $$,
+select throws_like($$ select api.sell_at_counter(pg_temp.sale(pg_temp.id('5a1e'), 1), pg_temp.one('cash', 1, 5000)) $$,
                    'MAKOLA_IDEMPOTENCY_CONFLICT%', 'one key is one sale');
 reset role;
 select is((select count(*) from public.orders), (select n + 1 from t_n where name = 'orders'), 'one order was made');
@@ -163,7 +171,8 @@ select ok((select count(*) = 1 and bool_and(collected_on_device_id is not null a
 
 -- ── Card ─────────────────────────────────────────────────────────────────────
 set local role authenticated;
-select is(api.sell_at_counter(pg_temp.sale(gen_random_uuid(), (select n from t_n where name = 'total')), 'card_present')
+select is(api.sell_at_counter(pg_temp.sale(gen_random_uuid(), (select n from t_n where name = 'total')),
+                              pg_temp.one('card_present', (select n from t_n where name = 'total')))
             #>> '{payments,0,method}', 'card_present', 'a card sale records the card');
 reset role;
 
@@ -177,7 +186,7 @@ select is((select v ->> 'barcode' from jsonb_array_elements(api.pos_catalogue(pg
 select ok((select bool_and(v ? 'barcode') from jsonb_array_elements(api.pos_catalogue(pg_temp.id('1')) -> 'items') i,
                   jsonb_array_elements(i -> 'variants') v), 'and says when there is none');
 reset role;
-select ok(not has_function_privilege('anon', 'api.sell_at_counter(jsonb, public.payment_method, bigint)', 'execute'),
+select ok(not has_function_privilege('anon', 'api.sell_at_counter(jsonb, jsonb)', 'execute'),
           'nobody sells without signing in');
 
 select * from finish();

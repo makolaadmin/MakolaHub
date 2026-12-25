@@ -1,0 +1,203 @@
+import { getAppUrl, type DivisionCode } from "@makola/config";
+import { googleSignInEnabled } from "@/lib/auth/google-callback";
+import { turnstileSiteKey } from "@/lib/security/turnstile";
+import { MapLink } from "@/components/location/LocationMap";
+import { CartButton } from "@/components/storefront/CartButton";
+import { localNow, openStatus } from "@/lib/shop/hours";
+import { shopHours, shopSchedule } from "@/lib/shop/shop";
+import { getShop } from "@/lib/shop/shop-server";
+import { browseMenu, business, footer, navItems, pickupNote } from "../content";
+import { CurrentYear } from "./CurrentYear";
+import { SearchForm } from "./HeaderControls";
+import { AccountMenu, BrowseMenu } from "./HeaderMenus";
+import { PhoneIcon, PinIcon } from "./icons";
+import { MainNav } from "./MainNav";
+import { OpenStatus } from "./OpenStatus";
+import { StickyHeader } from "./StickyHeader";
+import styles from "../landing.module.css";
+
+/**
+ * The marketplace's header and footer (ADR-104). The landing page, the Store
+ * and the Kitchen show the same ones, so the brand, the search and the menus never
+ * change on the way from one to the other. On the landing page (`away` false) every link is
+ * written as before; anywhere else the marketplace's own links (the logo, Home,
+ * the #anchors, the legal pages) go back to the landing page.
+ * The address opens the map window (ADR-106), so every frame sits inside a
+ * <LocationMapProvider>: MapLink throws without one.
+ */
+function marketLink(href: string, away: boolean): string {
+  if (!away) return href;
+  if (href === "#" || href === "/") return getAppUrl("landing");
+  if (href.startsWith("#")) return `${getAppUrl("landing")}${href}`;
+  if (href.startsWith("/")) return getAppUrl("landing", href);
+  return href;
+}
+
+function Logo({ away }: { away: boolean }) {
+  // No aria-label: the visible name is the accessible name (WCAG 2.5.3).
+  return (
+    <a className={styles.logo} href={marketLink("#", away)}>
+      <span className={styles.logoMark} aria-hidden="true">
+        M
+      </span>
+      <span className={styles.logoName}>
+        {business.name}
+        <small>{business.tagline}</small>
+      </span>
+    </a>
+  );
+}
+
+const appUrl = (href: string | { app: "kitchen" | "store" }, away: boolean) =>
+  typeof href === "string" ? marketLink(href, away) : getAppUrl(href.app);
+
+/** `division` on its own site: the hours are that division's; on the main site, both. */
+interface ChromeProps {
+  away?: boolean;
+  division?: DivisionCode;
+  /** Where signing in from the header comes back to (the order pages, ADR-122). */
+  next?: string;
+}
+
+export async function MarketHeader({ away = false, division, next }: ChromeProps) {
+  const shop = await getShop();
+  const schedule = shopSchedule(shop, division);
+  const status = openStatus(schedule, localNow(new Date(), schedule.timeZone));
+  const restaurantUrl = getAppUrl("kitchen");
+  const browseItems = browseMenu.items.map((item) => ({
+    label: item.label,
+    icon: item.icon,
+    href: appUrl(item.href, away),
+  }));
+  const links = navItems.map((item) => ({ label: item.label, href: appUrl(item.href, away) }));
+
+  return (
+    <>
+      <div className={styles.topline}>
+        <div className={`${styles.wide} ${styles.toplineInner}`}>
+          {shop.phone ? (
+            <a href={shop.phone.href}>
+              <PhoneIcon />
+              <span>
+                Call us <span className={styles.toplineNumber}>{shop.phone.display}</span>
+              </span>
+            </a>
+          ) : (
+            <span />
+          )}
+          <OpenStatus initial={status} schedule={schedule} />
+        </div>
+      </div>
+
+      <StickyHeader>
+        <header className={styles.header}>
+          <div className={styles.headRow}>
+            <div className={`${styles.wide} ${styles.head}`}>
+              <Logo away={away} />
+              <SearchForm menuUrl={restaurantUrl} />
+              <div className={styles.headActions}>
+                <AccountMenu
+                  google={googleSignInEnabled()}
+                  turnstileSiteKey={turnstileSiteKey()}
+                  marketUrl={marketLink("/", away)}
+                  next={next}
+                />
+                <CartButton className={styles.cart} rich />
+              </div>
+            </div>
+          </div>
+          <div className={styles.navRow}>
+            <div className={`${styles.wide} ${styles.navInner}`}>
+              <BrowseMenu label={browseMenu.label} items={browseItems} />
+              <MainNav links={links} />
+              <MapLink className={styles.pickup}>
+                <PinIcon />
+                <span>
+                  <strong>{pickupNote.lead}</strong> · {shop.addressLines[0]}
+                </span>
+              </MapLink>
+            </div>
+          </div>
+        </header>
+      </StickyHeader>
+    </>
+  );
+}
+
+export async function MarketFooter({ away = false, division }: ChromeProps) {
+  const shop = await getShop();
+  return (
+    <footer className={styles.footer} id="footer">
+      <div className={styles.container}>
+        <div className={styles.footerMain} id="visit" data-reveal="up">
+          <div className={styles.footerBrand}>
+            <Logo away={away} />
+            <p>{business.footerTagline}</p>
+          </div>
+          <div className={styles.footerCol}>
+            <h3>{footer.visitTitle}</h3>
+            <ul className={styles.footerList}>
+              <li>
+                <MapLink>
+                  <PinIcon />
+                  <span>
+                    {shop.addressLines[0]}
+                    <br />
+                    {shop.addressLines[1]}
+                  </span>
+                </MapLink>
+              </li>
+              {shop.phone ? (
+                <li>
+                  <a href={shop.phone.href}>
+                    <PhoneIcon />
+                    <span>{shop.phone.display}</span>
+                  </a>
+                </li>
+              ) : null}
+            </ul>
+          </div>
+          <div className={styles.footerCol}>
+            <h3>{footer.hoursTitle}</h3>
+            {shopHours(shop, division).map((group) => (
+              <dl key={group.name} className={styles.hours} aria-label={group.name ?? undefined}>
+                {group.rows.map((row) => (
+                  <div key={row.days}>
+                    <dt>
+                      {group.name ? `${group.name}, ` : null}
+                      {row.days}
+                    </dt>
+                    <dd>{row.hours}</dd>
+                  </div>
+                ))}
+              </dl>
+            ))}
+          </div>
+          <div className={styles.footerCol}>
+            <h3>{footer.exploreTitle}</h3>
+            <div className={styles.footerLinks}>
+              <a href={getAppUrl("kitchen")}>Makola Kitchen</a>
+              <a href={getAppUrl("store")}>Makola Store</a>
+              {footer.explore.map((link) => (
+                <a key={link.label} href={marketLink(link.href, away)}>
+                  {link.label}
+                </a>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className={styles.copyright}>
+          <span>
+            &copy; <CurrentYear initial={new Date().getFullYear()} /> {business.name}
+          </span>
+          <span className={styles.legal}>
+            <a href={marketLink("/faq", away)}>FAQ</a>
+            <a href={marketLink("/privacy", away)}>Privacy notice</a>
+            <a href={marketLink("/terms", away)}>Terms of service</a>
+          </span>
+          <span>{footer.madeWith}</span>
+        </div>
+      </div>
+    </footer>
+  );
+}

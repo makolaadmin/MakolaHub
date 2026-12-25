@@ -17,6 +17,7 @@ import {
 } from "@/lib/admin/promotions";
 import { DIVISION_WORDS } from "@/lib/admin/division";
 import { saveBanner, saveOffer, savePromoCode } from "@/lib/admin/promotion-actions";
+import { DateField, TimeField } from "../DateField";
 import { PanelSection, SidePanel } from "../SidePanel";
 import styles from "./promotions.module.css";
 
@@ -151,7 +152,7 @@ const savingProblem = (saving: ReturnType<typeof useSaving>) =>
   !saving.valid && (saving.savingKind === "percent" ? "From 1 to 90" : "Up to $1,000, like 5.00");
 
 function useDates(startsAt: string | null | undefined, endsAt: string | null | undefined) {
-  // datetime-local inputs work in the browser's time; the server gets ISO. The panel
+  // The fields work in the browser's time; the server gets ISO. The panel
   // only opens in the browser, so the browser's time zone is known here.
   const [starts, setStarts] = useState(() => toLocalInput(startsAt ?? null));
   const [ends, setEnds] = useState(() => toLocalInput(endsAt ?? null));
@@ -165,22 +166,56 @@ function DateFields({ dates, readOnly }: { dates: ReturnType<typeof useDates>; r
   return (
     <div className={styles.dateRow}>
       <Field label="Starts" optional>
-        <Input
-          type="datetime-local"
-          value={dates.starts}
-          readOnly={readOnly}
-          onChange={(e) => dates.setStarts(e.target.value)}
-        />
+        <DateAndTime value={dates.starts} onChange={dates.setStarts} readOnly={readOnly} time="00:00" name="Start" />
       </Field>
       <Field label="Ends" optional error={dates.problem ?? undefined}>
-        <Input
-          type="datetime-local"
+        <DateAndTime
           value={dates.ends}
+          onChange={dates.setEnds}
           readOnly={readOnly}
-          onChange={(e) => dates.setEnds(e.target.value)}
+          time="23:59"
+          name="End"
+          min={dates.starts.slice(0, 10) || undefined}
         />
       </Field>
     </div>
+  );
+}
+
+/** A day and a time of it, as one "2026-12-24T09:00" value; a new day starts with `time`. */
+function DateAndTime({
+  value,
+  onChange,
+  readOnly,
+  time,
+  name,
+  min,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  readOnly: boolean;
+  time: string;
+  name: string;
+  min?: string;
+}) {
+  const [day = "", at = ""] = value.split("T");
+  return (
+    <span className={styles.dayTime}>
+      <DateField
+        value={day}
+        min={min}
+        readOnly={readOnly}
+        onChange={(next) => onChange(next ? `${next}T${at || time}` : "")}
+      />
+      <TimeField
+        aria-label={`${name} time`}
+        value={at}
+        required
+        readOnly={readOnly}
+        disabled={!day}
+        onChange={(next) => onChange(`${day}T${next}`)}
+      />
+    </span>
   );
 }
 

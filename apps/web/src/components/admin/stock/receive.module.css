@@ -1,0 +1,291 @@
+/* Receive items and its scanner (ADR-112). Nothing here grows when a value is missing: the red
+   text sits in the gap below its control. */
+.panel button,
+.panel label {
+  font-weight: 500;
+}
+
+.supplier {
+  position: relative;
+}
+
+/* Back to the list of suppliers, on the label's own line. */
+.swap {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--a-muted);
+  font: 500 13px/20px var(--ui-font);
+  cursor: pointer;
+}
+
+.swap:hover {
+  color: var(--a-text);
+}
+
+/* The invoice */
+.pages {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.page,
+.scan {
+  position: relative;
+  width: 96px;
+  height: 120px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 10px;
+  background: var(--a-subtle);
+}
+
+.page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: contain;
+}
+
+.pdf,
+.scan {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.pdf {
+  height: 100%;
+  color: var(--a-muted);
+}
+
+.scan {
+  padding: 8px;
+  color: var(--a-text);
+  font: 500 13px/18px var(--ui-font);
+  cursor: pointer;
+}
+
+.scan:hover:not(:disabled) {
+  background: var(--a-chip);
+}
+
+.scan:disabled {
+  color: var(--a-faint);
+  cursor: default;
+}
+
+.scan[data-invalid] {
+  border-color: var(--a-danger);
+}
+
+.scan:focus-visible,
+.swap:focus-visible,
+.removePage:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+.scan svg,
+.pdf svg {
+  width: 24px;
+  height: 24px;
+}
+
+.removePage {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 50%;
+  background: var(--a-bg);
+  color: var(--a-text);
+  cursor: pointer;
+}
+
+.removePage svg {
+  width: 16px;
+  height: 16px;
+}
+
+.below {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin: 2px 0 0;
+  color: var(--a-danger);
+  font: 500 12px/16px var(--ui-font);
+  white-space: nowrap;
+}
+
+/* What arrived */
+.finder {
+  position: relative;
+}
+
+.found {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  z-index: 2;
+  overflow: hidden;
+  border: 1px solid var(--a-border);
+  border-radius: 10px;
+  background: var(--a-bg);
+  box-shadow: var(--a-shadow-pop);
+}
+
+.found ul {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+
+.found li,
+.found p {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.found li {
+  cursor: pointer;
+}
+
+.found li[aria-selected="true"] {
+  background: var(--a-chip);
+}
+
+.found small,
+.lineName small {
+  color: var(--a-muted);
+  font-size: 13px;
+}
+
+.lines {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lines:empty {
+  display: none;
+}
+
+.lines li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 24px 36px;
+  align-items: center;
+  gap: 8px;
+  min-height: 72px;
+  border-bottom: 1px solid var(--a-border);
+}
+
+.lineName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.quantity {
+  position: relative;
+}
+
+.quantity .below {
+  margin: 0;
+}
+
+.unit {
+  color: var(--a-muted);
+  font-size: 13px;
+}
+
+/* The scanner, in the panel's own place: all the room there is, for the camera and the page alike. */
+.panel [data-panel-body]:has(> .stage) {
+  grid-template-rows: minmax(200px, 1fr) 36px;
+  align-content: stretch;
+  gap: 12px;
+}
+
+.back {
+  margin-right: auto;
+}
+
+.stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--a-text);
+}
+
+.stage video,
+.stage svg,
+.stage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.stage polygon {
+  fill: var(--a-overlay);
+  fill-opacity: 0.2;
+  stroke: var(--a-primary);
+  stroke-linejoin: round;
+}
+
+.blocked {
+  max-width: 320px;
+  margin: 0;
+  padding: 16px;
+  color: var(--a-bg);
+  text-align: center;
+}
+
+.working {
+  position: relative;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--a-bg);
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.problem {
+  margin: 0;
+  color: var(--a-danger);
+  font-size: 14px;
+}

@@ -506,16 +506,32 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   min-height: 60px;
   padding: 0 12px 0 16px;
   border-bottom: 1px solid var(--line-soft);
 }
 
 .cartTitle {
+  flex: none;
   margin: 0;
   font-size: 17px;
   font-weight: 600;
+}
+
+.cartAbout {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cartHead .cartClear {
+  flex: none;
+  margin-left: auto;
+  padding: 0 8px;
 }
 
 .cartBody {
@@ -641,6 +657,125 @@ button.lineName:focus-visible {
   color: var(--muted);
 }
 
+/* The till's line: the photo, then the name over the price and the quantity. */
+.photoLine {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 6px 10px 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.linePhoto {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--photo-bg);
+  color: var(--photo-icon);
+  place-items: center;
+}
+
+.linePhoto :where(img) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.linePhoto :where(svg) {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.6;
+}
+
+/* A name that does need two lines breaks evenly, never with one word left over. */
+.photoLine .lineName {
+  align-self: flex-start;
+  font-weight: 500;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* Choices and a note are read out to the kitchen, so they are never cut. */
+.photoLine .lineMeta,
+.photoLine .lineNote {
+  line-height: 18px;
+  text-wrap: pretty;
+  white-space: normal;
+}
+
+.lineFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  margin-top: 2px;
+}
+
+/* Two lines fit the stepper's height, so "each" comes and goes without moving anything. */
+.lineSum {
+  display: grid;
+  min-width: 0;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.photoLine .linePrice {
+  display: block;
+  font-weight: 500;
+}
+
+.lineEach {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The stepper's place and size: a bin, then the weight. */
+.lineWeigh {
+  display: flex;
+  flex: none;
+  height: 34px;
+  border: 1px solid var(--ui-control-border);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-chip-bg);
+}
+
+.lineWeigh button {
+  display: grid;
+  min-width: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: none;
+  color: var(--text);
+  font: 600 13px/1 var(--ui-font);
+  white-space: nowrap;
+  cursor: pointer;
+  place-items: center;
+}
+
+.lineWeigh button:last-child {
+  min-width: 62px;
+  padding: 0 8px 0 4px;
+}
+
+.lineWeigh button:hover {
+  background: var(--ui-chip-hover);
+}
+
+.lineWeigh button:focus-visible {
+  outline: 2px solid var(--sel);
+  outline-offset: -2px;
+}
+
+.lineWeigh svg {
+  width: 16px;
+  height: 16px;
+}
+
 /* A read-only line (checkout): quantity, name, price. */
 .lineFixed {
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -698,6 +833,16 @@ button.lineName:focus-visible {
   background: var(--gray-2);
 }
 
+.totalsPlain {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+}
+
+.totalsPlain .totalsRow {
+  min-height: 24px;
+}
+
 .totalsRow {
   display: flex;
   align-items: center;
@@ -733,6 +878,10 @@ button.lineName:focus-visible {
   padding: 0 20px;
   font-size: 17px;
   font-weight: 600;
+}
+
+.actionButton.actionSpread {
+  justify-content: space-between;
 }
 
 .actionTotal {

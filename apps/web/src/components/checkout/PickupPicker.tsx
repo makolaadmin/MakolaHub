@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useHoldPageScroll } from "@makola/ui";
+import { useHoldPageScroll, type usePresence } from "@makola/ui";
 import styles from "./pickup-picker.module.css";
 
 /** The pickup slots of one local day (the Kitchen's time zone). */
@@ -192,22 +192,26 @@ function PickupPicker({ days, day, slot, timeZone, onDay, onSlot }: Props) {
  */
 export function PickupPopover({
   anchorRef,
+  leaving,
   onClose,
   ...picker
 }: Props & {
   /** The Schedule tile: clicks on it toggle the popover, so they are not "outside". */
   anchorRef: RefObject<HTMLElement | null>;
+  /** Set while it fades away. */
+  leaving: ReturnType<typeof usePresence>["leaving"];
   /** `refocus`: give focus back to the Schedule tile (keyboard closes). */
   onClose: (refocus: boolean) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useEffectEvent((refocus: boolean) => onClose(refocus));
   // On phones it is a sheet over the dimmed page; wider, a popover that scrolls with it.
-  useHoldPageScroll(true, "(max-width: 760px)");
+  const closing = leaving !== null;
+  useHoldPageScroll(!closing, "(max-width: 760px)");
 
   useEffect(() => {
     const popover = ref.current;
-    if (!popover) return;
+    if (!popover || closing) return;
     const date =
       popover.querySelector<HTMLElement>("[data-date][aria-pressed='true']") ??
       popover.querySelector<HTMLElement>("[data-date]:not(:disabled)");
@@ -237,12 +241,12 @@ export function PickupPopover({
       document.removeEventListener("keydown", onKeyDown);
       popover.removeEventListener("focusout", onFocusOut);
     };
-  }, [anchorRef]);
+  }, [anchorRef, closing]);
 
   return (
     <>
-      <div className={styles.scrim} aria-hidden="true" />
-      <div ref={ref} className={styles.popover} role="dialog" aria-label="Schedule pickup">
+      <div className={styles.scrim} data-leaving={closing ? "" : undefined} aria-hidden="true" />
+      <div {...leaving} ref={ref} className={styles.popover} role="dialog" aria-label="Schedule pickup">
         <div className={styles.sheetHead}>
           <span>Schedule pickup</span>
           <button type="button" className={styles.nav} aria-label="Close" onClick={() => onClose(true)}>

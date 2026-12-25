@@ -88,6 +88,8 @@ export interface KdsBoard {
     readonly location: string;
     readonly timezone: string;
     readonly require_payment_before_handover: boolean;
+    /** Kitchen orders move along by themselves (ADR-103): the cards say Paid. */
+    readonly auto_progress?: boolean;
   };
   readonly screen: {
     readonly name: string;
@@ -113,6 +115,7 @@ export interface KdsBoard {
     readonly can_act: boolean;
     readonly can_complete: boolean;
     readonly mode: "interactive" | "display";
+    /** No longer used by the display: the List view was removed (ADR-103). */
     readonly layout: "board" | "list";
     readonly orientation: "auto" | "landscape" | "portrait";
     readonly start_fullscreen: boolean;

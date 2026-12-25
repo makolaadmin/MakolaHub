@@ -1,7 +1,7 @@
 import type { DivisionCode } from "@makola/config";
 import { Notice } from "@makola/ui";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { DivisionTabs } from "@/components/admin/DivisionTabs";
+import { DivisionSelect } from "@/components/admin/DivisionSelect";
 import styles from "@/components/admin/admin.module.css";
 import { OrderingSettings } from "@/components/admin/settings/OrderingSettings";
 import { divisionOutletSettings } from "@/lib/admin/outlet-settings-server";
@@ -26,7 +26,10 @@ export async function OrderingPage({ division }: { division: DivisionCode }) {
         <OrderingSettings divisions={divisions} settings={settings} stripe={stripe} />
       ) : (
         <div className={styles.productsPage}>
-          <DivisionTabs divisions={divisions} page="ordering" />
+          <header className={styles.productsHead}>
+            <h1 className={styles.productsTitle}>Ordering</h1>
+            <DivisionSelect divisions={divisions} page="ordering" />
+          </header>
           <Notice tone="warn">
             The {DIVISION_WORDS[division].name}&apos;s ordering settings are not available to you.
           </Notice>

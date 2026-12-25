@@ -121,7 +121,7 @@ test("a manager adds a Kitchen display and the screen pairs with its code", asyn
   expect(cookie?.sameSite).toBe("Strict");
   // The list shows it online; the code cannot be used twice.
   await manager.reload();
-  await expect(manager.getByRole("listitem").filter({ hasText: `Pass ${stamp}` })).toContainText("Online");
+  await expect(manager.getByRole("row").filter({ hasText: `Pass ${stamp}` })).toContainText("Online");
   const other = await browser.newPage();
   await other.goto(`${origin("admin")}/kds/pair`);
   await other.getByLabel("Pairing code").fill(code);
@@ -135,13 +135,12 @@ test("a mixed order shows only its Kitchen items, with a note for the other divi
   const card = ticket(screenA.page, number, name);
   await expect(card).toBeVisible({ timeout: 20_000 });
   // Kitchen names on the screen (SOBOLO), not the menu name.
-  await expect(card).toContainText("2× SOBOLO");
+  await expect(card).toContainText(/SOBOLO\s*2/);
   await expect(card).not.toContainText("Tom Brown");
-  await expect(card).toContainText("Also in this order: Makola Store (1)");
+  await expect(card).toContainText("Store part: 1 item");
   await expect(card).toContainText("Mixed");
   await expect(card).not.toContainText("5550199");
-  await expect(card).toContainText("Online · Pickup");
-  await expect(card).toContainText("Unpaid");
+  await expect(card).not.toContainText("Unpaid");
 });
 
 test("a storm of 100 duplicate signals produces no duplicate ticket", async () => {
@@ -180,9 +179,11 @@ test("two screens on one order: the first move wins, the other sees Already upda
   await expect(start).toBeHidden();
   await screenA.page.unrouteAll({ behavior: "wait" });
   // After the refetch, screen A accepts with the current version.
+  // One button per card (ADR-103): the order is a drink with nothing to cook, so its next step is Ready.
   await ticket(screenA.page, number, name).getByRole("button", { name: "Accept" }).click();
-  await expect(ticket(screenA.page, number, name).getByRole("button", { name: "Start" })).toBeVisible();
-  await expect(ticket(screenB.page, number, name).getByRole("button", { name: "Start" })).toBeVisible({
+  await expect(ticket(screenA.page, number, name).getByRole("button", { name: "Ready" })).toBeVisible();
+  await expect(ticket(screenA.page, number, name).getByRole("button")).toHaveCount(1);
+  await expect(ticket(screenB.page, number, name).getByRole("button", { name: "Ready" })).toBeVisible({
     timeout: 20_000,
   });
   const { rows } = await sql(
@@ -269,7 +270,7 @@ test("Admin only sets screens up: the old board address opens Devices, not a boa
   await kitchen.close();
 });
 
-test("Kitchen displays: add a display-only list screen; kiosk; Orders hides a ready ticket from the screens", async ({
+test("Kitchen displays: add a display-only screen; kiosk; Orders hides a ready ticket from the screens", async ({
   browser,
 }) => {
   await manager.goto(`${origin("admin")}/devices`);
@@ -278,23 +279,20 @@ test("Kitchen displays: add a display-only list screen; kiosk; Orders hides a re
   const add = manager.getByRole("complementary", { name: "Add a display" });
   await add.getByLabel("Display name").fill(`TV ${stamp}`);
   await add.getByRole("radio", { name: "Display only" }).click();
-  // Layout waits under More options (ADR-063).
-  await add.getByText("More options").click();
-  await add.getByRole("radio", { name: "List" }).click();
   await add.getByRole("button", { name: "Add display and get code" }).click();
   const codeDialog = manager.getByRole("dialog", { name: "Pairing code" });
   const code = (await codeDialog.getByText(/^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/).textContent())!.trim();
   await codeDialog.getByRole("button", { name: "Done" }).click();
-  const listed = manager.getByRole("listitem").filter({ hasText: `TV ${stamp}` });
-  await expect(listed).toContainText("Display only · List");
+  const listed = manager.getByRole("row").filter({ hasText: `TV ${stamp}` });
+  await expect(listed.getByRole("cell", { name: "Display only" })).toBeVisible();
 
-  // The screen opens in the list layout and has no buttons.
+  // The screen shows the board (there is no List view since ADR-103) and has no buttons.
   const tv = await pairScreen(browser, code);
   const { group, number, name } = await releasedOrder(`Wall ${stamp}`, false);
   const [first, last] = name.split(" ");
-  const row = tv.page.getByRole("row", { name: `Order ${number}, ${first} ${last![0]!.toUpperCase()}.` });
-  await expect(row).toBeVisible({ timeout: 20_000 });
-  await expect(row.getByRole("button")).toHaveCount(0);
+  const card = tv.page.getByRole("article", { name: `Order ${number}, ${first} ${last![0]!.toUpperCase()}.` });
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  await expect(card.getByRole("button")).toHaveCount(0);
 
   // Kiosk mode reaches the screen.
   await manager.getByRole("button", { name: `Manage TV ${stamp}` }).click();
@@ -303,7 +301,7 @@ test("Kitchen displays: add a display-only list screen; kiosk; Orders hides a re
   await expect(manage.getByRole("switch", { name: /Kiosk mode/ })).toBeChecked();
   await manage.getByRole("button", { name: "Save changes" }).click();
   await expect(manage).toBeHidden();
-  await expect(listed).toContainText("Kiosk on");
+  await expect(listed.getByRole("cell", { name: "On", exact: true })).toBeVisible();
 
   // Ready and never served: hidden from the screens, then restored. The order is unchanged.
   await sql(
@@ -322,13 +320,13 @@ test("Kitchen displays: add a display-only list screen; kiosk; Orders hides a re
   await ordered.getByRole("button", { name: /^Actions for order/ }).click();
   await manager.getByRole("menuitem", { name: "Hide from kitchen screens" }).click();
   await expect(ordered).toContainText("Hidden from kitchen screens");
-  await expect(row).toHaveCount(0, { timeout: 20_000 });
+  await expect(card).toHaveCount(0, { timeout: 20_000 });
   const { rows } = await sql("select status from public.fulfillment_groups where id = $1", [group]);
   expect(rows[0].status).toBe("ready");
   await ordered.getByRole("button", { name: /^Actions for order/ }).click();
   await manager.getByRole("menuitem", { name: "Show on kitchen screens" }).click();
   await expect(ordered).not.toContainText("Hidden from kitchen screens");
-  await expect(row).toBeVisible({ timeout: 20_000 });
+  await expect(card).toBeVisible({ timeout: 20_000 });
   await tv.context.close();
   await manager.goto(`${origin("admin")}/devices`);
 
@@ -374,8 +372,8 @@ test("a manager adds a POS till: no outlet, and its code pairs on the pos host",
   await panel.getByLabel("Till name").fill(`Till ${stamp}`);
   await panel.getByRole("button", { name: "Add till and get code" }).click();
   const code = manager.getByRole("dialog", { name: "Pairing code" });
-  await expect(code).toContainText(`On the till for Till ${stamp}, open`);
+  await expect(code).toContainText(`Till ${stamp}`);
   await expect(code).toContainText(`${origin("pos")}/pair`);
   await code.getByRole("button", { name: "Done" }).click();
-  await expect(manager.getByRole("listitem").filter({ hasText: `Till ${stamp}` })).toContainText("POS till");
+  await expect(manager.getByRole("row").filter({ hasText: `Till ${stamp}` })).toContainText("POS till");
 });

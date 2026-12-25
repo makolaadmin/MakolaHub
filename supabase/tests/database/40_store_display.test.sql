@@ -5,7 +5,7 @@
 -- far the Kitchen part is, and changes when it moves.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(28);
+select plan(30);
 
 update public.staff_members s set username = 'seed-' || s.username
   from auth.users u where u.id = s.auth_user_id and u.email like '%@staff-login.%';
@@ -201,6 +201,16 @@ select throws_like($$ select api.kds_pick(pg_temp.item('chin-chin'), true) $$, '
 select is((select count(*)::int from public.notification_outbox
            where order_id = (select order_id from t_order) and kind = 'order_ready'), 0,
           'the groceries are packed, but the customer is not told "ready" while the food is cooking');
+
+-- ── Paid at the counter: the boards change though no part moves (0085) ─────────────────
+update t_before set board = pg_temp.board_version('packing');
+insert into public.payments (order_id, method, status, amount_cents, succeeded_at, collected_by_staff_id)
+select id, 'cash', 'succeeded', total_cents, now(), (select staff_id from t_users where name = 'smgr')
+from public.orders where id = (select order_id from t_order);
+select private.refresh_payment_status((select order_id from t_order));
+select isnt(pg_temp.board_version('packing'), (select board from t_before),
+            'a payment changes the Store board, so a packed ticket stops saying Unpaid');
+select is(pg_temp.ticket('packing', (pg_temp.g('d2')).id) -> 'payment' ->> 'status', 'paid', 'and the ticket says Paid');
 
 select * from finish();
 rollback;

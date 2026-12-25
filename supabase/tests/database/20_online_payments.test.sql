@@ -5,7 +5,7 @@
 -- made at Stripe, then a staff refund of the rest), chargebacks, and the switch.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(78);
+select plan(81);
 
 update public.staff_members s set username = 'seed-' || s.username
   from auth.users u where u.id = s.auth_user_id and u.email like '%@staff-login.%';
@@ -108,12 +108,12 @@ create function pg_temp.attach(p_name text) returns jsonb language sql volatile 
                                    pg_temp.total(p_name), 'usd');
 $$;
 -- Payments cannot change expires_at; the test moves time instead.
-create function pg_temp.expire(p_name text) returns void language plpgsql as $$
+create function pg_temp.expire(p_name text, p_minutes integer default 1) returns void language plpgsql as $$
 begin
   set local session_replication_role = replica;
-  update public.payments set expires_at = now() - interval '1 minute' where id = (pg_temp.pay(p_name)).id;
+  update public.payments set expires_at = now() - make_interval(mins => p_minutes) where id = (pg_temp.pay(p_name)).id;
   set local session_replication_role = origin;
-  update private.card_payment_checks set next_check_at = now() - interval '1 minute'
+  update private.card_payment_checks set next_check_at = now() - make_interval(mins => p_minutes)
   where payment_id = (pg_temp.pay(p_name)).id;
 end $$;
 
@@ -234,6 +234,10 @@ select ok(not private.payment_work_due(), 'nothing is due while there is time to
 select pg_temp.expire('b');
 select pg_temp.expire('c');
 select ok(private.payment_work_due(), 'an abandoned payment makes work due');
+select ok(not private.payment_work_late(), 'due for a minute: the job may still come');
+select pg_temp.expire('c', 6);
+select ok(private.payment_work_late(), 'due for six minutes: the job has stopped (0130)');
+select pg_temp.expire('c');
 
 create temp table t_work as select api.claim_payment_work(20) as w;
 select ok((select w -> 'payments' @> jsonb_build_array(jsonb_build_object('payment_id', (pg_temp.pay('b')).id,
@@ -362,7 +366,9 @@ select is(api.save_card_payments(pg_temp.id('a0c1'), true, 20) ->> 'card_payment
           'with it, a manager turns card payment on');
 select is((select count(*)::int from public.audit_logs where action = 'outlet.card_payments_saved' and occurred_at >= now()),
           1, 'audited');
-select is(api.payments_attention(pg_temp.id('a0c1')) ->> 'job_stalled', 'false', 'the job ran recently');
+select is(api.payments_attention(pg_temp.id('a0c1')) ->> 'job_stalled', 'false', 'nothing waits for the job');
+update private.payments_sweep_state set last_run_at = now() - interval '1 day';
+select is(api.payments_attention(pg_temp.id('a0c1')) ->> 'job_stalled', 'false', 'nor does a quiet day raise an alarm (0130)');
 select pg_temp.as_server();
 insert into t_orders values ('e', (pg_temp.place('card') ->> 'order_id')::uuid);
 select pg_temp.expire('e');

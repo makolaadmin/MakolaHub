@@ -32,6 +32,11 @@ export interface ReportDay {
   prep_avg_seconds: number | null;
 }
 
+/** One hour of a day, by the moment it starts (api.sales_hours_together, ADR-120). */
+export interface ReportHour extends Omit<ReportDay, "date"> {
+  starts_at: string;
+}
+
 export interface ReportItem {
   /** Which division sold it (ADR-093). */
   division: DivisionCode;
@@ -104,6 +109,8 @@ export interface SalesReport {
   generated_at: string;
   summary: ReportSummary;
   days: ReportDay[];
+  /** The hours of the day, empty ones included, when the report is about one day; else none. */
+  hours: ReportHour[];
   items: ReportItem[];
   channels: ReportChannel[];
   payments: ReportPayment[];
@@ -146,7 +153,14 @@ export const RANGE_PRESETS = [
   { key: "custom", label: "Custom" },
 ] as const;
 
-export type RangeKey = (typeof RANGE_PRESETS)[number]["key"];
+/** Reports looks further back too: twelve months, a bar each (ADR-120). */
+export const REPORT_PRESETS = [
+  ...RANGE_PRESETS.slice(0, -1),
+  { key: "12m", label: "Last 12 months" },
+  { key: "custom", label: "Custom" },
+] as const;
+
+export type RangeKey = (typeof RANGE_PRESETS)[number]["key"] | "12m";
 
 /** The database's limit: a report covers at most 367 local days. */
 export const MAX_RANGE_DAYS = 367;
@@ -204,6 +218,12 @@ export function resolveRange(
         const end = addDays(`${month}-01`, -1);
         return { key: k, from: `${end.slice(0, 7)}-01`, to: end, problem: null };
       }
+      case "12m": {
+        // This month and the eleven before it.
+        const start = new Date(`${month}-01T00:00:00Z`);
+        start.setUTCMonth(start.getUTCMonth() - 11);
+        return { key: k, from: start.toISOString().slice(0, 10), to: today, problem: null };
+      }
       default:
         return { key: "7d", from: addDays(today, -6), to: today, problem: null };
     }
@@ -218,15 +238,18 @@ export function resolveRange(
     }
     return { key: "custom", from, to, problem: null };
   }
-  const known = RANGE_PRESETS.some((p) => p.key === key && key !== "custom");
+  const known = REPORT_PRESETS.some((p) => p.key === key && key !== "custom");
   return preset(known ? (key as RangeKey) : DEFAULT_RANGE);
 }
 
-/** The page for a choice of division and range; `range` is its query as `resolveRange` reads it. */
+/**
+ * The page for a choice of division and range; `range` is its query as `resolveRange` reads it,
+ * and `open` the bar opened in the chart (report-periods.ts).
+ */
 export function reportsPath(show: Show, range: Record<string, string | undefined> = {}): string {
   const query = new URLSearchParams();
   if (show !== "all") query.set("show", show);
-  for (const key of ["range", "from", "to"]) if (range[key]) query.set(key, range[key]);
+  for (const key of ["range", "from", "to", "open"]) if (range[key]) query.set(key, range[key]);
   return query.size ? `/reports?${query}` : "/reports";
 }
 
@@ -253,6 +276,9 @@ export const METHOD_LABEL: Record<string, string> = {
   card_online: "Card online",
   card_present: "Card at the till",
   cash: "Cash",
+  check: "Check",
+  direct_pay: "Direct pay",
+  ebt_snap: "EBT SNAP",
   other: "Other",
   unpaid: "Not paid",
 };

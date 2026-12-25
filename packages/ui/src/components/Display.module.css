@@ -205,6 +205,29 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The till's cart lines: made for a finger. */
+.stepperMd {
+  height: 34px;
+}
+
+.stepperMd .stepButton {
+  width: 36px;
+}
+
+.stepperMd .stepButton::after {
+  inset: -5px -4px;
+}
+
+.stepperMd .stepButton :where(svg) {
+  width: 16px;
+  height: 16px;
+}
+
+.stepperMd .count {
+  min-width: 26px;
+  font-size: 14px;
+}
+
 .stepperLg {
   height: 52px;
 }

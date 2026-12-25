@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { BusinessPage } from "../../_division/business";
+import { HoursPage } from "../../_division/hours";
 
-export const metadata: Metadata = { title: "Business · Makola Admin" };
+export const metadata: Metadata = { title: "Opening hours · Makola Admin" };
 
 export default function Page() {
-  return BusinessPage({ division: "store" });
+  return HoursPage({ division: "store" });
 }

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { origin } from "./env";
+import { checkoutFromCart, checkoutReady, expectInCart } from "./cart-helpers";
 
 /**
  * Checkout of a Kitchen order, on the main site (roadmap M2.4 and M5.3): guest and signed-in pickup orders, the
@@ -15,12 +16,11 @@ async function addSoboloAndCheckout(page: Page) {
     "true",
   );
   await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
-  await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: /^Checkout/ }).click();
+  await expectInCart(page, 1);
+  await checkoutFromCart(page);
   await expect(page).toHaveURL(`${origin(null)}/checkout`);
   await expect(page.getByRole("heading", { name: "Checkout", level: 1 })).toBeVisible();
-  // The cart in the bar is read in the browser, so its count says the page listens to taps.
-  await expect(page.getByTestId("cart-button")).toHaveAccessibleName(/\d items?$/);
+  await checkoutReady(page);
 }
 
 const place = (page: Page) => page.getByRole("button", { name: /^Place Order/ });
@@ -81,6 +81,63 @@ test("the pickup picker opens from Schedule and closes once a time is chosen", a
   // The pickup facts show the chosen time in place of "Ready in".
   await expect(page.locator("dl").filter({ hasText: "Pickup at" })).toContainText(label);
   await expect(page.getByRole("heading", { name: "Pickup (complete)" })).toBeVisible();
+});
+
+test("Schedule pressed while the page is still loading opens the picker, and a second press closes it", async ({
+  page,
+}) => {
+  await addSoboloAndCheckout(page);
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      [...document.querySelectorAll("label")].find((l) => l.textContent?.trim() === "Schedule")?.click();
+    });
+  });
+  await page.reload();
+  const picker = page.getByRole("dialog", { name: "Schedule pickup" });
+  await expect(picker).toBeVisible();
+  await page.getByText("Schedule", { exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await page.getByText("Schedule", { exact: true }).click();
+  await expect(picker).toBeVisible();
+});
+
+test("an order sent before the page is ready comes back with everything that was entered", async ({
+  page,
+  browser,
+}) => {
+  await addSoboloAndCheckout(page);
+  // Without scripts the form is the plain page post that a press before the page is ready makes.
+  const early = await browser.newContext({
+    javaScriptEnabled: false,
+    storageState: await page.context().storageState(),
+  });
+  const plain = await early.newPage();
+  await plain.goto(`${origin(null)}/checkout`);
+  await plain.getByLabel("First name").fill("Ama");
+  await plain.getByLabel("Last name").fill("Mensah");
+  await plain.getByLabel("Phone").fill("713 555 01");
+  await plain.getByLabel("Email").fill("ama.early@example.test");
+  await place(plain).click();
+  await expect(plain.getByText("Enter a valid phone number.")).toBeVisible();
+  await expect(plain.getByLabel("First name")).toHaveValue("Ama");
+  await expect(plain.getByLabel("Last name")).toHaveValue("Mensah");
+  await expect(plain.getByLabel("Phone")).toHaveValue("713 555 01");
+  await expect(plain.getByLabel("Email")).toHaveValue("ama.early@example.test");
+
+  if (await plain.getByRole("radio", { name: "ASAP" }).isEnabled()) {
+    // Schedule without a time asks for one; it never goes out as ASAP.
+    await plain.getByLabel("Phone").fill("(713) 555-0146");
+    await plain.getByRole("radio", { name: "Schedule" }).check();
+    await place(plain).click();
+    await expect(plain.getByText("Choose a pickup time.")).toBeVisible();
+    await expect(plain.getByRole("radio", { name: "Schedule" })).toBeChecked();
+    await expect(plain.getByLabel("Phone")).toHaveValue("(713) 555-0146");
+  } else {
+    // Near closing time and after it ASAP is not offered: the first open time is already chosen.
+    await expect(plain.getByRole("radio", { name: "Schedule" })).toBeChecked();
+    await expect(plain.locator('input[name="when"]')).not.toHaveValue("asap");
+  }
+  await early.close();
 });
 
 test("another browser cannot open a guest's order page", async ({ page, browser }) => {

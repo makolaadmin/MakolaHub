@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customerKind, customerName, displayPhone, listHref, listPage, listQuery, listType } from "./customers";
+import { customerKind, customerName, displayPhone, listHref, listQuery, listType } from "./customers";
 
 describe("customers", () => {
   it("formats US phones and keeps others in E.164", () => {
@@ -22,12 +22,7 @@ describe("customers", () => {
     expect(customerName({ name: null, email: null, phone: null })).toBe("No name");
   });
 
-  it("reads the page and query safely", () => {
-    expect(listPage("3")).toBe(3);
-    expect(listPage("0")).toBe(1);
-    expect(listPage("-2")).toBe(1);
-    expect(listPage(["2"])).toBe(1);
-    expect(listPage(undefined)).toBe(1);
+  it("reads the query safely", () => {
     expect(listQuery("  ama ")).toBe("ama");
     expect(listQuery("x".repeat(100))).toHaveLength(80);
     expect(listQuery(["a"])).toBe("");

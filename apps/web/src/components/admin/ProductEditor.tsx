@@ -1,17 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Plus, X } from "lucide-react";
 import { Button, Field, IconButton, Input, Notice, Panel, Select, Switch, Textarea } from "@makola/ui";
 import type { DivisionCode } from "@makola/config";
 import { DIVISION_WORDS, type Show } from "@/lib/admin/division";
 import { productsPath } from "@/lib/admin/product-paths";
-import { ruleLabel } from "@/lib/admin/option-rules";
 import type { AdminOptionGroup } from "@/lib/admin/options";
 import type { AdminAccess, AdminCategory, AdminProduct, InventoryMode, TaxCategory } from "@/lib/admin/catalogue";
 import { saveProduct, type ProductFormState } from "@/lib/admin/catalogue-actions";
+import { useAdminFlash } from "./AdminFlash";
+import { MorePhotos } from "./MorePhotos";
 import { PageHeader } from "./PageHeader";
 import styles from "./admin.module.css";
 
@@ -22,6 +23,8 @@ interface SizeRow {
   id: string;
   name: string;
   price: string;
+  /** Its price in the other division, when that one sells it too (ADR-100). */
+  otherPrice: string;
   /** The size's own photo: stored, or a local preview of a new file (0034). */
   photo: string | null;
   /** Store packs only (M5.1). */
@@ -31,7 +34,7 @@ interface SizeRow {
   per: string;
 }
 
-const NEW_SIZE = { id: "", name: "", price: "", photo: null, sku: "", barcode: "", per: "pack" };
+const NEW_SIZE = { id: "", name: "", price: "", otherPrice: "", photo: null, sku: "", barcode: "", per: "pack" };
 
 const toPrice = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
 
@@ -45,6 +48,7 @@ export function ProductEditor({
   divisions,
   show,
   product,
+  alsoIn = null,
   categories,
   taxCategories,
   defaultTaxId,
@@ -59,6 +63,8 @@ export function ProductEditor({
   /** The list's Kitchen / Store choice, to go back to. */
   show: Show;
   product: AdminProduct | null;
+  /** The other division when it sells this too and the person prices both: a new size needs its price there. */
+  alsoIn?: { division: DivisionCode; prices: Readonly<Record<string, number>> } | null;
   categories: AdminCategory[];
   taxCategories: TaxCategory[];
   defaultTaxId: string;
@@ -80,6 +86,7 @@ export function ProductEditor({
           id: v.id,
           name: v.name,
           price: toPrice(v.priceCents),
+          otherPrice: toPrice(alsoIn?.prices[v.id] ?? null),
           photo: v.imageUrl,
           sku: v.sku ?? "",
           barcode: v.barcode ?? "",
@@ -95,8 +102,35 @@ export function ProductEditor({
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [groupIds, setGroupIds] = useState<string[]>(attachedGroupIds);
 
+  // A refused save pops up where the person is looking, and goes to the field it is about.
+  const { flash, region } = useAdminFlash();
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const field = (["name", "sizes", "photo"] as const).find((key) => state.fields?.[key]);
+    const message = state.error ?? (field && state.fields?.[field]);
+    if (!message) return;
+    flash(message, "bad");
+    if (!field) return;
+    const sizeInput = /barcode/i.test(message)
+      ? "sizeBarcode"
+      : /SKU/.test(message)
+        ? "sizeSku"
+        : /(Kitchen|Store) price/.test(message)
+          ? "sizeOtherPrice"
+          : "sizePrice";
+    const input = field === "sizes" ? (/name/i.test(message) ? "sizeName" : sizeInput) : field;
+    const boxes = [...(form.current?.querySelectorAll<HTMLInputElement>(`input[name="${input}"]`) ?? [])];
+    // A code may stay empty; a name or a price is what is missing.
+    const empty = /Barcode|Sku/.test(input) ? undefined : boxes.find((box) => !box.value.trim());
+    (empty ?? boxes[0])?.focus();
+  }, [state, flash]);
+
   const readOnly = !access.canEdit;
   const multiple = sizes.length > 1;
+  const otherName = alsoIn && sizes.some((s) => !s.id) ? DIVISION_WORDS[alsoIn.division].name : null;
+  const byWeight = sizes.some((s) => s.per !== "pack");
+  // Nothing has been counted yet, so a tracked product is sold out until it is.
+  const uncounted = inventoryMode === "tracked" && (product?.inventoryMode ?? "untracked") === "untracked";
   const nextKey = () => Math.max(...sizes.map((s) => s.key)) + 1;
   const title = product ? product.name : "New product";
   const setSize = (key: number, change: Partial<SizeRow>) =>
@@ -108,6 +142,7 @@ export function ProductEditor({
 
   return (
     <form
+      ref={form}
       className={styles.editorPage}
       action={action}
       noValidate
@@ -116,6 +151,12 @@ export function ProductEditor({
         // typed whenever the save is refused (a barcode already in use, a missing price).
         event.preventDefault();
         const data = new FormData(event.currentTarget);
+        // Server Actions take 4.5 MB: say so here rather than fail on the way.
+        const bytes = [...data.values()].reduce((sum, v) => sum + (v instanceof File ? v.size : 0), 0);
+        if (bytes > 4.3 * 1024 * 1024) {
+          flash("These photos are too large to save at once. Save, then add the rest.", "bad");
+          return;
+        }
         startTransition(() => action(data));
       }}
     >
@@ -140,13 +181,9 @@ export function ProductEditor({
         ) : null}
       </PageHeader>
 
-      {state.error ? (
-        <p className={`${styles.flash} ${styles.flashError}`} role="alert">
-          {state.error}
-        </p>
-      ) : null}
+      {region}
       {!access.canPrice && !readOnly ? (
-        <Notice tone="warn">Prices need two-step verification. Sign in again to set them.</Notice>
+        <Notice tone="warn">Sign in with two-step verification to set prices.</Notice>
       ) : null}
 
       {product ? <input type="hidden" name="offeringId" value={product.offeringId} /> : null}
@@ -162,7 +199,12 @@ export function ProductEditor({
                 <Field label="Name" required error={state.fields?.name}>
                   <Input name="name" defaultValue={product?.name ?? ""} maxLength={120} autoComplete="off" required />
                 </Field>
-                <Field label="Description" optional>
+                {store ? (
+                  <Field label="Brand">
+                    <Input name="brand" defaultValue={product?.brand ?? ""} maxLength={80} autoComplete="off" />
+                  </Field>
+                ) : null}
+                <Field label="Description">
                   <Textarea name="description" defaultValue={product?.description ?? ""} maxLength={500} rows={3} />
                 </Field>
               </div>
@@ -172,29 +214,40 @@ export function ProductEditor({
               className={styles.card}
               title={store ? "Packs" : "Price"}
               actions={
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  icon={<Plus aria-hidden="true" />}
-                  onClick={() =>
-                    setSizes((rows) => [
-                      ...rows.map((r) => (rows.length === 1 && r.name === "Regular" ? { ...r, name: "" } : r)),
-                      { ...NEW_SIZE, key: nextKey() },
-                    ])
-                  }
-                >
-                  Add {words.size}
-                </Button>
+                <>
+                  {byWeight ? (
+                    <span id="weight-note" className={styles.cardNote}>
+                      By weight: till only
+                    </span>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    icon={<Plus aria-hidden="true" />}
+                    onClick={() =>
+                      setSizes((rows) => [
+                        // A dish keeps "Regular" beside its new size; a pack needs a name of its own.
+                        ...rows.map((r) =>
+                          store && rows.length === 1 && r.name === "Regular" ? { ...r, name: "" } : r,
+                        ),
+                        { ...NEW_SIZE, key: nextKey() },
+                      ])
+                    }
+                  >
+                    Add {words.size}
+                  </Button>
+                </>
               }
             >
-              <div className={styles.sizes} data-packs={store || undefined}>
+              <div className={styles.sizes} data-packs={store || undefined} data-both={otherName ? "" : undefined}>
                 {sizes.map((size, index) => (
                   <div
                     key={size.key}
                     className={styles.sizeRow}
                     data-single={!multiple || undefined}
                     data-pack={store || undefined}
+                    data-other={otherName ? "" : undefined}
                   >
                     <input type="hidden" name="sizeId" value={size.id} />
                     {multiple ? (
@@ -202,7 +255,7 @@ export function ProductEditor({
                       <label
                         className={styles.sizePhoto}
                         data-has-image={size.photo ? true : undefined}
-                        title={size.photo ? `Replace this ${words.size}'s photo` : `Add a photo for this ${words.size}`}
+                        title={size.photo ? "Replace photo" : "Add a photo"}
                       >
                         {size.photo ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -232,15 +285,13 @@ export function ProductEditor({
                     ) : null}
                     {named ? (
                       <Field
-                        className={store ? styles.packName : undefined}
+                        className={store || otherName ? styles.packName : undefined}
                         label={label(index, store ? "Pack" : "Size")}
                       >
                         <Input
                           name="sizeName"
                           value={!multiple && size.name === "Regular" ? "" : size.name}
-                          placeholder={
-                            store ? (index === 0 ? "5 lb bag" : "10 lb bag") : index === 0 ? "Regular" : "Large"
-                          }
+                          placeholder={store && index === 0 ? "5 lb bag" : undefined}
                           maxLength={80}
                           onChange={(e) => setSize(size.key, { name: e.target.value })}
                         />
@@ -248,7 +299,10 @@ export function ProductEditor({
                     ) : (
                       <input type="hidden" name="sizeName" value={size.name || "Regular"} />
                     )}
-                    <Field className={store ? styles.packPrice : undefined} label={label(named ? index : 1, "Price")}>
+                    <Field
+                      className={store || otherName ? styles.packPrice : undefined}
+                      label={label(named ? index : 1, otherName ? `${words.name} price` : "Price")}
+                    >
                       <Input
                         name="sizePrice"
                         prefix="$"
@@ -259,6 +313,18 @@ export function ProductEditor({
                         onChange={(e) => setSize(size.key, { price: e.target.value })}
                       />
                     </Field>
+                    {otherName ? (
+                      <Field className={styles.packOther} label={label(index, `${otherName} price`)}>
+                        <Input
+                          name="sizeOtherPrice"
+                          prefix="$"
+                          inputMode="decimal"
+                          placeholder="0.00"
+                          value={size.otherPrice}
+                          onChange={(e) => setSize(size.key, { otherPrice: e.target.value })}
+                        />
+                      </Field>
+                    ) : null}
                     {store ? (
                       <>
                         <input type="hidden" name="sizePer" value={size.per} />
@@ -267,11 +333,8 @@ export function ProductEditor({
                             value={size.per}
                             // Its stock is counted in this, so it stays once saved: remove the row and add another.
                             disabled={Boolean(size.id)}
-                            title={
-                              size.id
-                                ? "Set when it was created. To change it, remove it and add a new one."
-                                : undefined
-                            }
+                            title={size.id ? "To change this, remove the pack and add a new one." : undefined}
+                            aria-describedby={size.per === "pack" ? undefined : "weight-note"}
                             onChange={(e) => {
                               const per = e.target.value;
                               const unnamed = !size.name || size.name === "Regular" || size.name === "Per lb";
@@ -325,11 +388,6 @@ export function ProductEditor({
                     {state.fields.sizes}
                   </p>
                 ) : null}
-                {sizes.some((s) => s.per !== "pack") ? (
-                  <p className={styles.stockHint}>
-                    Sold by weight at the till only: the cashier types the weight. Online needs a fixed pack.
-                  </p>
-                ) : null}
               </div>
             </Panel>
 
@@ -346,7 +404,7 @@ export function ProductEditor({
                   </Select>
                 </Field>
                 {store ? null : (
-                  <Field label="Prep time (min)" optional>
+                  <Field label="Prep time (min)">
                     <Input
                       name="prepMinutes"
                       inputMode="numeric"
@@ -383,9 +441,7 @@ export function ProductEditor({
                   <input key={id} type="hidden" name="optionGroupId" value={id} />
                 ))}
                 {optionGroups.length === 0 ? (
-                  <p className={styles.optionEmpty}>
-                    No option groups yet. Create Protein, Extras or Sauces under Manage groups, then tick them here.
-                  </p>
+                  <p className={styles.optionEmpty}>No groups yet</p>
                 ) : (
                   <ul className={styles.optionPick}>
                     {[
@@ -406,9 +462,7 @@ export function ProductEditor({
                             />
                             <span className={styles.optionPickText}>
                               <span className={styles.optionPickName}>{g.name}</span>
-                              <span className={styles.optionPickMeta}>
-                                {ruleLabel(g.minSelect, g.maxSelect)} · {g.options.map((o) => o.name).join(", ")}
-                              </span>
+                              <span className={styles.optionPickMeta}>{g.options.map((o) => o.name).join(", ")}</span>
                             </span>
                           </label>
                         </li>
@@ -421,7 +475,7 @@ export function ProductEditor({
           </div>
 
           <div className={styles.column}>
-            <Panel className={styles.card} title="Photo">
+            <Panel className={styles.card} title={store ? "Photos" : "Photo"}>
               <label
                 className={styles.photo}
                 data-has-image={preview ? true : undefined}
@@ -436,7 +490,7 @@ export function ProductEditor({
                     <img src={preview} alt="" />
                     <span className={styles.photoChange}>
                       <ImagePlus aria-hidden="true" />
-                      Replace photo
+                      Replace
                     </span>
                   </>
                 ) : (
@@ -445,7 +499,7 @@ export function ProductEditor({
                       <ImagePlus aria-hidden="true" />
                     </span>
                     <span className={styles.photoTitle}>Add a photo</span>
-                    <span className={styles.photoHint}>Drop it here or click · JPG, PNG, WebP · 4 MB</span>
+                    <span className={styles.photoHint}>JPG, PNG or WebP, up to 4 MB</span>
                   </span>
                 )}
                 <input
@@ -467,6 +521,8 @@ export function ProductEditor({
                   }}
                 />
               </label>
+              {/* The Store's product pages show more photos (ADR-101). */}
+              {store ? <MorePhotos photos={product?.photos ?? []} onProblem={setPhotoError} /> : null}
               {photoError || state.fields?.photo ? (
                 <p className={styles.fieldError} role="alert">
                   {photoError ?? state.fields?.photo}
@@ -488,40 +544,40 @@ export function ProductEditor({
               </Select>
             </Panel>
 
-            <Panel className={styles.card} title="Stock">
+            <Panel
+              className={styles.card}
+              title="Stock"
+              actions={
+                uncounted ? (
+                  <span id="stock-note" className={styles.cardNote}>
+                    Sold out until counted
+                  </span>
+                ) : null
+              }
+            >
               {/* Stock (M3.7, ADR-080): most dishes are made to order and untracked. */}
               <Select
                 className={styles.plainSelect}
                 name="inventoryMode"
                 aria-label="Stock"
-                aria-describedby="stock-hint"
+                aria-describedby={uncounted ? "stock-note" : undefined}
                 value={inventoryMode}
                 onChange={(event) => setInventoryMode(event.target.value as InventoryMode)}
               >
-                <option value="untracked">Don&apos;t track stock</option>
-                <option value="tracked">Track · sold out at zero</option>
-                <option value="tracked_allow_negative">Track · keep selling at zero</option>
+                <option value="untracked">Don&apos;t track</option>
+                <option value="tracked">Sold out at zero</option>
+                <option value="tracked_allow_negative">Keep selling at zero</option>
               </Select>
-              <p id="stock-hint" className={styles.stockHint}>
-                {inventoryMode === "untracked"
-                  ? store
-                    ? "Always shows as available."
-                    : "For dishes made to order."
-                  : inventoryMode === "tracked"
-                    ? "Shows Sold out online and at the till when none are left. Count it in Inventory → Stock levels."
-                    : "Keeps selling when the count reaches zero and flags it in Stock levels."}
-              </p>
             </Panel>
 
             <Panel className={styles.card} title="Sold on">
               <div className={`${styles.switches} ${styles.plainSwitches}`}>
-                <Switch
-                  name="online"
-                  label={store ? "Online store" : "Online menu"}
-                  defaultChecked={product?.availableOnline ?? true}
-                />
+                <Switch name="online" label="Online" defaultChecked={product?.availableOnline ?? true} />
                 <Switch name="pos" label="POS" defaultChecked={product?.availablePos ?? true} />
                 <Switch name="featured" label="Featured" defaultChecked={product?.isFeatured ?? false} />
+                {store ? (
+                  <Switch name="snapEligible" label="EBT eligible" defaultChecked={product?.snapEligible ?? false} />
+                ) : null}
               </div>
             </Panel>
           </div>

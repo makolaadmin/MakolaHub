@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Eye } from "lucide-react";
 import { FlashOnce } from "@/components/admin/AdminFlash";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { NewProductButton } from "@/components/admin/NewProductButton";
+import { ImportProductsButton, NewProductButton } from "@/components/admin/NewProductButton";
 import { ProductsTable } from "@/components/admin/ProductsTable";
 import { getAccess, listAdminCategories, listProducts } from "@/lib/admin/catalogue";
 import { DIVISION_WORDS } from "@/lib/admin/division";
@@ -31,7 +31,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
       return { code, products, categories, access };
     }),
   );
-  const { q, saved, created } = await searchParams;
+  const { q, saved, created, photo } = await searchParams;
   // The editor returns here after a save; confirm it by name.
   const savedId = [created, saved].find((id) => typeof id === "string" && UUID.test(id));
   const savedName = savedId ? sides.flatMap((s) => s.products).find((p) => p.offeringId === savedId)?.name : undefined;
@@ -51,7 +51,10 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
             <p className={styles.productsCount}>{counted.join(", ")}</p>
           </div>
           {editable.length ? (
-            <NewProductButton editable={editable} divisions={sides.map((s) => s.code)} />
+            <div className={styles.headActions}>
+              {editable.includes("store") ? <ImportProductsButton divisions={sides.map((s) => s.code)} /> : null}
+              <NewProductButton editable={editable} divisions={sides.map((s) => s.code)} />
+            </div>
           ) : (
             // Staff without catalogue.edit see why there is no New product button.
             <span className={styles.viewOnly} title="Only a manager can add or edit products.">
@@ -61,7 +64,14 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
           )}
         </header>
         {savedName ? (
-          <FlashOnce message={created ? `“${savedName}” was created.` : `“${savedName}” was saved.`} />
+          photo === "failed" ? (
+            <FlashOnce
+              message={`“${savedName}” was saved, but not its photo. Open it and add the photo again.`}
+              tone="bad"
+            />
+          ) : (
+            <FlashOnce message={created ? `“${savedName}” was created.` : `“${savedName}” was saved.`} />
+          )
         ) : null}
         <ProductsTable sides={sides} initialQuery={typeof q === "string" ? q.slice(0, 80) : ""} />
       </div>

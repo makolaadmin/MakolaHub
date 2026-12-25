@@ -1,0 +1,190 @@
+/* Transfers (ADR-119). Only headings are bold; nothing grows when a value is refused: the red
+   text sits in the gap below its box. */
+.panel button,
+.panel label {
+  font-weight: 500;
+}
+
+.lines,
+.moved {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lines li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 36px;
+  align-items: center;
+  gap: 8px;
+  /* Room under the box for what is wrong with it. */
+  min-height: 72px;
+  border-bottom: 1px solid var(--a-border);
+}
+
+.name {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.name small {
+  display: block;
+  color: var(--a-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.box {
+  position: relative;
+}
+
+.below {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  color: var(--a-danger);
+  font: 500 12px/14px var(--ui-font);
+  white-space: nowrap;
+}
+
+.moved li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--a-border);
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.moved li:last-child {
+  border-bottom: 0;
+}
+
+.moved .name {
+  flex: 1;
+}
+
+.cost {
+  width: 88px;
+  color: var(--a-muted);
+  text-align: right;
+}
+
+.sum {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--a-border);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sum span:first-child {
+  color: var(--a-muted);
+}
+
+.quiet,
+.note,
+.ask {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.quiet {
+  color: var(--a-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.note {
+  font-size: 14px;
+  line-height: 20px;
+  white-space: pre-wrap;
+}
+
+.ask {
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.first {
+  margin-right: auto;
+}
+
+/* The list */
+.colRoute {
+  width: 170px;
+}
+
+.colWho {
+  width: 170px;
+}
+
+.colDay {
+  width: 140px;
+}
+
+.colCost {
+  width: 120px;
+}
+
+.items {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.open {
+  overflow: hidden;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--a-text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.open:hover {
+  color: var(--a-primary-hover);
+}
+
+.open:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+@media (width <= 640px) {
+  .colRoute {
+    width: 136px;
+  }
+}
+
+/* While a transfer's items load: grey lines in their place, so the panel keeps its shape. */
+.ghost li {
+  align-items: center;
+}
+.ghost li span {
+  display: block;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--a-subtle);
+}
+.ghost li span:first-child {
+  flex: 0 1 60%;
+}
+.ghost li span:last-child {
+  flex: 0 0 48px;
+}

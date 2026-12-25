@@ -93,6 +93,19 @@ export default function config(phase: string): NextConfig {
             ? [...securityHeaders, { key: "Strict-Transport-Security", value: "max-age=63072000" }]
             : securityHeaders,
         },
+        // Admin only: the invoice scanner uses the camera (ADR-112), on any page, because the
+        // policy of the page first opened stays while people move around.
+        ...(rootHost
+          ? [
+              {
+                source: "/:path*",
+                has: [{ type: "host" as const, value: `admin\\.${rootHost.replaceAll(".", "\\.")}` }],
+                headers: [
+                  { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=()" },
+                ],
+              },
+            ]
+          : []),
         // The Pay page only: Apple Pay and Google Pay use the Payment Request API from
         // Stripe's frame (SECURITY §7). The later entry wins for the same header.
         {

@@ -35,3 +35,136 @@
   --photo-scrim-mid: rgb(17 19 24 / 45%);
   --photo-scrim-soft: rgb(17 19 24 / 5%);
 }
+
+/* One motion for every dropdown and folding part (owner request, 2026-12-23; UI_UX §2.8): quick to
+   answer, then a long soft landing. Closing is shorter than opening. */
+:where(:root) {
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-open: 280ms;
+  --motion-close: 180ms;
+  --motion-fold: 360ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(:root) {
+    --motion-open: 0s;
+    --motion-close: 0s;
+    --motion-fold: 0s;
+  }
+}
+
+/* The browser's own folding part. */
+:where(details) {
+  interpolate-size: allow-keywords;
+}
+
+:where(details)::details-content {
+  block-size: 0;
+  overflow: clip;
+  opacity: 0;
+  transition:
+    block-size var(--motion-fold) var(--motion-ease),
+    opacity var(--motion-fold) ease-out,
+    content-visibility var(--motion-fold) allow-discrete;
+}
+
+:where(details[open])::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+
+/* The browser's own list, once SmoothSelects has readied it. */
+select[data-smooth][data-smooth],
+select[data-smooth]::picker(select) {
+  appearance: base-select;
+}
+
+/* Its words stay in the middle, where the browser's own box has them. */
+select[data-smooth][data-smooth] {
+  align-content: center;
+  align-items: center;
+}
+
+/* The same thin arrow as the boxes that bring their own. */
+select[data-smooth]::picker-icon {
+  align-self: center;
+  box-sizing: border-box;
+  inline-size: 7px;
+  block-size: 7px;
+  margin-block-start: -3px;
+  margin-inline: auto 3px;
+  border: solid currentcolor;
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  rotate: 45deg;
+}
+
+select[data-smooth]:has(+ svg)::picker-icon {
+  display: none;
+}
+
+select[data-smooth]::picker(select) {
+  /* Under its box wherever it fits; one side always has this much room. */
+  max-block-size: min(360px, 42vh);
+  position-try-order: normal;
+  margin-block: 6px;
+  padding: 6px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-pop);
+  color: var(--ui-text);
+  opacity: 0;
+  translate: 0 -8px;
+  scale: 0.98;
+  transform-origin: top;
+  transition:
+    opacity var(--motion-close) ease-out,
+    translate var(--motion-close) ease-out,
+    scale var(--motion-close) ease-out,
+    overlay var(--motion-close) allow-discrete,
+    display var(--motion-close) allow-discrete;
+}
+
+select[data-smooth]:open::picker(select) {
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  transition-duration: var(--motion-open);
+  transition-timing-function: var(--motion-ease);
+}
+
+@starting-style {
+  select[data-smooth]:open::picker(select) {
+    opacity: 0;
+    translate: 0 -8px;
+    scale: 0.98;
+  }
+}
+
+select[data-smooth] option {
+  min-block-size: 38px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+select[data-smooth] option:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--ui-surface-subtle);
+}
+
+select[data-smooth] option:disabled {
+  color: var(--ui-text-muted);
+  cursor: not-allowed;
+}
+
+/* The tick of the chosen one stands at the right, so every name starts at the same place. */
+select[data-smooth] option::checkmark {
+  order: 1;
+  margin-inline-start: auto;
+  padding-inline-start: 16px;
+}

@@ -1,6 +1,8 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { adminDivision, refreshDivisions } from "./division-server";
+import { ImageRejected, processProductImage } from "./image";
 
 /**
  * Category writes (ADR-068). The database checks the permissions (catalogue.edit;
@@ -10,6 +12,8 @@ import { adminDivision, refreshDivisions } from "./division-server";
 export interface CategoryActionResult {
   readonly ok: boolean;
   readonly error?: string;
+  /** The saved category (save_category). */
+  readonly id?: string;
 }
 
 function friendly(message: string): string {
@@ -36,11 +40,11 @@ async function run(
 ): Promise<CategoryActionResult> {
   const scope = await adminDivision(division);
   if ("error" in scope) return { ok: false, error: scope.error };
-  const { error } = await scope.client.rpc(fn as never, args(scope.divisionId) as never);
+  const { data, error } = await scope.client.rpc(fn as never, args(scope.divisionId) as never);
   if (error) return { ok: false, error: friendly(error.message) };
   // The menu's sidebar, the landing page's tiles and Admin read the categories.
   refreshDivisions();
-  return { ok: true };
+  return typeof data === "string" ? { ok: true, id: data } : { ok: true };
 }
 
 export async function saveCategory(
@@ -66,4 +70,47 @@ export async function reorderCategories(division: string, ids: readonly string[]
 
 export async function archiveCategory(division: string, id: string): Promise<CategoryActionResult> {
   return run(division, "archive_category", () => ({ p_category_id: id }));
+}
+
+/**
+ * A Store category's photo (ADR-101), from its form: `categoryId`, and a new
+ * `photo` or `removePhoto`. The photo is processed here (re-encoded, metadata
+ * stripped) and stored in the division's categories folder, which only staff with
+ * catalogue.edit there may write (storage policy, 0091). The old file is deleted.
+ */
+export async function setCategoryPhoto(division: string, form: FormData): Promise<CategoryActionResult> {
+  const scope = await adminDivision(division);
+  if ("error" in scope) return { ok: false, error: scope.error };
+  const categoryId = String(form.get("categoryId") ?? "");
+  if (!/^[0-9a-f-]{36}$/.test(categoryId)) return { ok: false, error: "This category no longer exists." };
+  const photo = form.get("photo");
+  let uploaded: string | null = null;
+  if (photo instanceof File && photo.size > 0) {
+    try {
+      const image = await processProductImage(photo);
+      uploaded = `categories/${scope.divisionId}/${randomUUID()}.webp`;
+      const { error } = await scope.client.storage
+        .from("product-images")
+        .upload(uploaded, image.data, { contentType: "image/webp", upsert: false });
+      if (error) return { ok: false, error: "The photo could not be saved. Please try again." };
+    } catch (error) {
+      if (error instanceof ImageRejected) return { ok: false, error: error.message };
+      throw error;
+    }
+  } else if (form.get("removePhoto") !== "1") {
+    return { ok: true };
+  }
+  const { data, error } = await scope.client.rpc("set_category_image", {
+    p_category_id: categoryId,
+    // Generated types do not allow null here, though the function takes it to remove the photo.
+    p_storage_path: uploaded as string,
+  });
+  if (error) {
+    // A photo nobody uses does not stay behind.
+    if (uploaded) await scope.client.storage.from("product-images").remove([uploaded]);
+    return { ok: false, error: friendly(error.message) };
+  }
+  if (typeof data === "string" && data) await scope.client.storage.from("product-images").remove([data]);
+  refreshDivisions();
+  return { ok: true };
 }

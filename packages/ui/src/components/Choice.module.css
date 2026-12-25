@@ -122,7 +122,7 @@
 }
 
 .tileLabel {
-  font-weight: 500;
+  font-weight: var(--ui-tile-label-weight, 500);
 }
 
 .description {
@@ -199,33 +199,49 @@
   opacity: 0.5;
 }
 
-/* Segmented control */
+/* Segmented control: choices on a grey track with a raised thumb, unless the theme sets the
+   --ui-seg-* tokens (Admin: outlined tiles, the chosen one tinted red). */
 .segmented {
   display: inline-flex;
-  gap: 4px;
-  padding: 4px;
+  flex-wrap: wrap;
+  gap: var(--ui-seg-gap, 4px);
+  padding: var(--ui-seg-pad, 4px);
   border-radius: var(--ui-control-radius);
-  background: var(--ui-neutral-soft);
+  background: var(--ui-seg-track, var(--ui-neutral-soft));
 }
 
 .segment {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  min-height: var(--ui-control-h-sm);
-  padding: 0 14px;
-  border: 0;
-  border-radius: var(--ui-control-radius);
-  background: transparent;
+  min-height: var(--ui-seg-h, var(--ui-control-h-sm));
+  padding: 0 var(--ui-seg-pad-x, 14px);
+  border: var(--ui-seg-line, 0);
+  border-radius: var(--ui-seg-radius, var(--ui-control-radius));
+  background: var(--ui-seg-bg, transparent);
   color: var(--ui-text);
-  font: var(--ui-control-font);
+  font: var(--ui-seg-font, var(--ui-control-font));
   letter-spacing: inherit;
   cursor: pointer;
 }
 
+.segment:hover {
+  background: var(--ui-seg-hover, var(--ui-seg-bg, transparent));
+}
+
 .segment[aria-checked="true"] {
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-segment);
+  border-color: var(--ui-seg-on-line, currentcolor);
+  background: var(--ui-seg-on-bg, var(--ui-surface));
+  box-shadow: var(--ui-seg-on-shadow, var(--ui-shadow-segment));
+  color: var(--ui-seg-on-fg, var(--ui-text));
+}
+
+@media (forced-colors: active) {
+  .segment[aria-checked="true"] {
+    outline: 2px solid;
+    outline-offset: -2px;
+  }
 }
 
 .segment:focus-visible {

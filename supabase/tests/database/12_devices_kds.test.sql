@@ -205,18 +205,22 @@ select is(api.kds_board((select b ->> 'board_version' from t_board)) ->> 'not_mo
           'an unchanged board answers not_modified');
 reset role;
 
--- Upcoming shows scheduled groups releasing within 4 hours only (0019).
-create temp table t_release as select release_at from public.fulfillment_groups where id = pg_temp.kgroup();
-update public.fulfillment_groups set status = 'held', hold_reason = 'scheduled', release_at = now() + interval '6 hours'
+-- Scheduled groups show for today and the next three days, the screen's day tabs (0093, ADR-103;
+-- until then, only those releasing within 4 hours, 0019).
+create temp table t_release as select release_at, scheduled_for from public.fulfillment_groups where id = pg_temp.kgroup();
+update public.fulfillment_groups set status = 'held', hold_reason = 'scheduled',
+  scheduled_for = now() + interval '6 days', release_at = now() + interval '6 days' - interval '1 hour'
 where id = pg_temp.kgroup();
 select ok(not private.kds_board(pg_temp.id('a0c1'), null, null) -> 'groups'
               @> jsonb_build_array(jsonb_build_object('id', pg_temp.kgroup())),
-          'a group releasing in 6 hours is not in Upcoming yet');
-update public.fulfillment_groups set release_at = now() + interval '1 hour' where id = pg_temp.kgroup();
+          'a group due in 6 days is not on the board yet');
+update public.fulfillment_groups set scheduled_for = now() + interval '6 hours', release_at = now() + interval '5 hours'
+where id = pg_temp.kgroup();
 select ok(private.kds_board(pg_temp.id('a0c1'), null, null) -> 'groups'
           @> jsonb_build_array(jsonb_build_object('id', pg_temp.kgroup())),
-          'one releasing within the hour is');
-update public.fulfillment_groups set status = 'pending', hold_reason = null, release_at = (select release_at from t_release)
+          'one due in 6 hours is, for its day');
+update public.fulfillment_groups set status = 'pending', hold_reason = null,
+  release_at = (select release_at from t_release), scheduled_for = (select scheduled_for from t_release)
 where id = pg_temp.kgroup();
 set local role anon;
 

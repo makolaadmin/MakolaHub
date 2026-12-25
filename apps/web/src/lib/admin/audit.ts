@@ -25,7 +25,8 @@ export interface AuditPerson {
 
 export interface AuditLog {
   entries: AuditEntry[];
-  more: boolean;
+  /** How many match the filters, on every page. */
+  total: number;
   timeZone: string;
   people: AuditPerson[];
 }
@@ -43,6 +44,7 @@ export const AUDIT_AREAS: ReadonlyArray<{ key: string; label: string }> = [
   { key: "payment", label: "Payments" },
   { key: "catalogue", label: "Catalogue" },
   { key: "inventory", label: "Stock" },
+  { key: "supplier", label: "Suppliers" },
   { key: "promotion", label: "Promotions" },
   { key: "rewards", label: "Rewards" },
   { key: "customer", label: "Customers" },
@@ -68,6 +70,7 @@ const ACTION_LABEL: Record<string, string> = {
   "catalogue.offering_created": "Product added",
   "catalogue.offering_updated": "Product saved",
   "catalogue.option_availability": "Option availability changed",
+  "catalogue.snap_marked": "Groceries marked for EBT",
   "catalogue.option_group_archived": "Option group archived",
   "catalogue.option_group_created": "Option group added",
   "catalogue.option_group_saved": "Option group saved",
@@ -85,14 +88,32 @@ const ACTION_LABEL: Record<string, string> = {
   "device.paired": "Device paired",
   "device.pairing_code_issued": "Pairing code issued",
   "device.renamed": "Device renamed",
+  "device.till_side_changed": "Till's starting side changed",
   "device.revoked": "Device revoked",
   "device.rotation_requested": "Device key rotation requested",
   "device.screen_saved": "Screen saved",
   "device.token_rotated": "Device key rotated",
+  "finance.deposit_recorded": "Deposit recorded",
+  "finance.deposit_voided": "Deposit voided",
+  "finance.refund_recorded": "Refund given at the counter",
+  "finance.refund_settled": "Refused refund given back at the counter",
+  "finance.refund_retried": "Refund tried again",
   "inventory.adjusted": "Stock adjusted",
   "inventory.counted": "Stock counted",
+  "inventory.delivery_cancelled": "Delivery taken back",
+  "inventory.delivery_checked": "Invoice details entered",
+  "inventory.delivery_paid": "Supplier paid",
+  "inventory.delivery_received": "Delivery received",
   "inventory.low_stock_set": "Low-stock line set",
+  "inventory.order_cancelled": "Purchase order cancelled",
+  "inventory.order_changed": "Purchase order changed",
+  "inventory.order_closed": "Purchase order closed",
+  "inventory.order_placed": "Purchase order placed",
+  "inventory.order_reopened": "Purchase order opened again",
+  "inventory.payment_removed": "Supplier payment removed",
   "inventory.received": "Stock received",
+  "inventory.transfer_undone": "Transfer undone",
+  "inventory.transferred": "Stock transferred",
   "kds.ticket_hidden": "Ticket hidden",
   "kds.ticket_restored": "Ticket restored",
   "kds_group.created": "Display group added",
@@ -100,15 +121,21 @@ const ACTION_LABEL: Record<string, string> = {
   "kds_group.renamed": "Display group renamed",
   "kds_group.screens_moved": "Screens moved",
   "location.details_saved": "Location details saved",
+  "location.pay_code_removed": "Payment code removed",
+  "location.pay_code_saved": "Payment code saved",
+  "platform.color_changed": "Admin color changed",
   "location.till_registration_saved": "Till registration saved",
   "order.contact_phone_changed": "Order phone number changed",
   "order.item_removed": "Item taken out",
   "order.not_collected": "Marked not collected",
+  "order.collected_later": "Marked collected later",
   "order.payment_not_completed": "Payment not completed",
   "order.pickup_time_changed": "Pickup time changed",
   "order.voided": "Order voided",
   "outlet.auto_accept_saved": "Auto-accept saved",
+  "outlet.auto_progress_saved": "Automatic status saved",
   "outlet.card_payments_saved": "Card payments saved",
+  "outlet.ebt_snap_saved": "EBT SNAP saved",
   "outlet.delivery_saved": "Delivery saved",
   "outlet.hours_saved": "Opening hours saved",
   "outlet.kitchen_settings_saved": "Kitchen settings saved",
@@ -144,6 +171,7 @@ const ACTION_LABEL: Record<string, string> = {
   "staff.suspended": "Staff member suspended",
   "staff.deactivated": "Staff member deactivated",
   "staff.workspace_handoff": "Opened another workspace",
+  "supplier.saved": "Supplier saved",
   "tax.rate_changed": "Tax rate changed",
   "tax.rate_confirmed": "Tax rate confirmation or note saved",
 };
@@ -263,8 +291,23 @@ export function toAuditLog(raw: Json): AuditLog {
       before: e.before ?? null,
       after: e.after ?? null,
     })),
-    more: raw.more === true,
+    total: Number(raw.total ?? 0),
     timeZone: text(raw.timezone) ?? "UTC",
     people: people.map((p) => ({ id: String(p.id), name: String(p.name) })),
   };
+}
+
+/** Entries a page, as api.audit_log returns them. */
+export const AUDIT_PER_PAGE = 50;
+
+/** The log's address for its filters and page; what is not chosen is left out. */
+export function auditHref(filters: AuditFilters, page = 1): string {
+  const params = new URLSearchParams();
+  if (filters.area) params.set("area", filters.area);
+  if (filters.staffId) params.set("staff", filters.staffId);
+  if (filters.from) params.set("from", filters.from);
+  if (filters.to) params.set("to", filters.to);
+  if (page > 1) params.set("page", String(page));
+  const query = params.toString();
+  return query ? `/audit?${query}` : "/audit";
 }

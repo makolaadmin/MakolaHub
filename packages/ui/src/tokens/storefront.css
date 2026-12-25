@@ -151,6 +151,22 @@
   --ui-field-focus-ring: initial;
   --ui-toast-icon: initial;
 
+  /* Admin's own look for a choice, reset so a theme shown inside Admin keeps its own. */
+  --ui-seg-gap: initial;
+  --ui-seg-pad: initial;
+  --ui-seg-pad-x: initial;
+  --ui-seg-track: initial;
+  --ui-seg-h: initial;
+  --ui-seg-radius: initial;
+  --ui-seg-font: initial;
+  --ui-seg-line: initial;
+  --ui-seg-bg: initial;
+  --ui-seg-hover: initial;
+  --ui-seg-on-line: initial;
+  --ui-seg-on-bg: initial;
+  --ui-seg-on-fg: initial;
+  --ui-seg-on-shadow: initial;
+
   color-scheme: light;
   font-family: var(--ui-font);
   letter-spacing: var(--ui-letter-spacing);

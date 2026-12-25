@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
+import { returnSold } from "./receive-helpers";
 
 /**
  * The Store's packing display (M5.5; ADR-083 §3, ADR-095). The Store manager (`smanager`,
@@ -30,21 +31,6 @@ async function forgetAuthenticator() {
     "delete from auth.mfa_factors where user_id = (select auth_user_id from public.staff_members where username = 'smanager')",
   );
 }
-
-/** Gives back the stock this run's order took (the groceries are tracked), as till-helpers does for the till. */
-const returnStock = (address: string) =>
-  sql(`
-    set local session_replication_role = replica;
-    with sold as (
-      delete from public.inventory_movements m
-      using public.order_items i, public.fulfillment_groups g, public.orders o
-      where m.order_item_id = i.id and i.fulfillment_group_id = g.id and g.order_id = o.id
-        and o.contact_email = '${address}'
-      returning m.inventory_location_id, m.variant_id, m.quantity),
-    net as (select inventory_location_id, variant_id, sum(quantity) as quantity from sold group by 1, 2)
-    update public.inventory_levels l set on_hand = l.on_hand - n.quantity
-    from net n where l.inventory_location_id = n.inventory_location_id and l.variant_id = n.variant_id;
-  `);
 
 async function pairScreen(browser: Browser, code: string) {
   const context = await browser.newContext();
@@ -91,7 +77,7 @@ test.afterAll(async () => {
      where name = any($1) and status <> 'revoked'`,
     [[bench, pass]],
   );
-  await returnStock(email);
+  await returnSold(customer);
   await forgetAuthenticator();
 });
 
@@ -109,9 +95,10 @@ test("a Store manager adds a Store display, and it pairs as a packing screen", a
   const dialog = manager.getByRole("dialog", { name: "Pairing code" });
   const code = (await dialog.getByText(/^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/).textContent())!.trim();
   await dialog.getByRole("button", { name: "Done" }).click();
-  await expect(
-    manager.getByRole("region", { name: "Devices" }).getByRole("listitem").filter({ hasText: bench }),
-  ).toContainText("Store display · Interactive · Board");
+  const added = manager.getByRole("table", { name: "Devices" }).getByRole("row").filter({ hasText: bench });
+  for (const detail of ["Store display", "Interactive"]) {
+    await expect(added.getByRole("cell", { name: detail, exact: true })).toBeVisible();
+  }
 
   store = await pairScreen(browser, code);
   await expect(store.page.getByRole("heading", { name: `Makola Store · ${bench}` })).toBeVisible();
@@ -189,7 +176,7 @@ test("a mixed order: groceries only on the Store screen, the dish only on the Ki
   await expect(dish).toBeVisible({ timeout: 10_000 });
   await expect(dish).not.toContainText("Chin Chin");
   await expect(dish).not.toContainText("Bottled Water");
-  await expect(dish).toContainText("Also in this order: Makola Store (2), handled separately");
+  await expect(dish).toContainText("Store part: 2 items");
 
   // The pick list follows the shop's categories: Drinks before Snacks.
   await expect(packing.getByText(/^(Drinks|Snacks)$/)).toHaveText(["Drinks", "Snacks"]);

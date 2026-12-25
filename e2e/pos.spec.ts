@@ -31,12 +31,13 @@ async function signOut(page: Page, name: string) {
 /** From the cart to Checkout, paid in cash with the exact amount, and back; the order's number. */
 async function payAtCheckout(page: Page): Promise<string> {
   await page.getByRole("button", { name: /^Checkout \$/ }).click();
-  await expect(page.getByRole("button", { name: "Exact", exact: true })).toBeEnabled();
-  await page.getByRole("button", { name: "Cash", exact: true }).click();
+  await page.getByRole("button", { name: /^Tender \$/ }).click();
+  await page.getByRole("button", { name: "Exact", exact: true }).click();
+  await page.getByRole("button", { name: /^Accept/ }).click();
   const paid = page.getByRole("region", { name: "Sale paid" });
   const number = (await paid.getByRole("heading").textContent())!.replace("Sale ", "").trim();
   await page.getByRole("button", { name: "Next customer" }).click();
-  await page.getByRole("group", { name: "Till side" }).getByRole("button", { name: "Order" }).click();
+  await page.getByRole("radiogroup", { name: "Till side" }).getByRole("radio", { name: "Order" }).click();
   await expect(page.getByRole("heading", { name: "All items" })).toBeVisible();
   return number;
 }
@@ -118,9 +119,9 @@ test("a device that is not a till cannot sell; a till pairs with its own code on
   await page.getByRole("radio", { name: "Kitchen" }).click();
   await expect(categories).toHaveCount(6);
   await expect(rail.getByRole("button", { name: "Soups" })).toHaveCount(0);
-  await page.getByLabel("Search the menu").fill("soups");
+  await page.getByLabel("Scan or search an item").fill("soups");
   await expect(page.getByRole("button", { name: /Goat Light Soup/ })).toBeVisible();
-  await page.getByLabel("Search the menu").fill("");
+  await page.getByLabel("Scan or search an item").fill("");
   await page.getByRole("radio", { name: "All", exact: true }).click();
   // A product is not marked as Kitchen or Store, in the view that shows both.
   await expect(page.locator("[data-division=store]").first()).toBeVisible();
@@ -132,6 +133,60 @@ test("a device that is not a till cannot sell; a till pairs with its own code on
 });
 
 let mixed: { id: string; number: string };
+
+test("an item with choices opens one window: size, options, a note and the quantity", async () => {
+  const page = till.page;
+  await page.getByRole("button", { name: /Jollof Rice.*from/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Jollof Rice" });
+  const box = await dialog.boundingBox();
+  // The usual choices are made already, so one tap adds the usual dish.
+  // Sizes and prices are read from the window: the menu is the owner's to change in Admin.
+  const cents = async (choice: RegExp) =>
+    Math.round(
+      Number(/\$([\d.]+)/.exec(await dialog.locator("label").filter({ hasText: choice }).innerText())![1]) * 100,
+    );
+  const dollars = (value: number) => `$${(value / 100).toFixed(2)}`;
+  await expect(
+    dialog.getByRole("button", { name: `Add to Order · ${dollars(await cents(/^Regular/))}` }),
+  ).toBeEnabled();
+  // The first two sizes stand beside each other, and a row of them fills the window.
+  const sizes = await Promise.all(
+    (await dialog.getByRole("group", { name: "Size" }).locator("label").all()).map((label) => label.boundingBox()),
+  );
+  const row = sizes.filter((size) => size!.y === sizes[0]!.y);
+  expect(row.length).toBeGreaterThan(1);
+  expect(row.reduce((sum, size) => sum + size!.width, 0)).toBeGreaterThan(box!.width * 0.85);
+
+  const total = dollars(2 * ((await cents(/^Large/)) + (await cents(/^Fish/))));
+  await dialog.getByRole("radio", { name: /^Large/ }).check();
+  await dialog.getByRole("radio", { name: /^Fish/ }).check();
+  await dialog.getByRole("button", { name: "Increase" }).click();
+  const note = dialog.getByRole("textbox", { name: "Special instructions" });
+  await note.fill("No onions");
+  await expect(dialog.getByRole("button", { name: `Add to Order · ${total}` })).toBeEnabled();
+  // Nothing chosen changes the window's size.
+  expect(await dialog.boundingBox()).toEqual(box);
+  const axe = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .include("dialog[open]")
+    .analyze();
+  expect(axe.violations).toEqual([]);
+  await note.press("Enter");
+  await expect(dialog).toBeHidden();
+
+  // From the cart the same window opens as it was left, and can take the item out.
+  const cart = page.getByRole("region", { name: "Order Cart (2)" });
+  await expect(cart).toContainText("Large, Fish");
+  await expect(cart).toContainText("No onions");
+  await cart.getByRole("button", { name: "Jollof Rice", exact: true }).click();
+  await expect(dialog.getByRole("radio", { name: /^Large/ })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: /^Fish/ })).toBeChecked();
+  await expect(note).toHaveValue("No onions");
+  await expect(dialog.getByRole("button", { name: `Update Order · ${total}` })).toBeVisible();
+  await dialog.getByRole("button", { name: "Remove Jollof Rice" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("region", { name: "Order Cart (0)" })).toBeVisible();
+});
 
 test("goat meat is sold by weight: the weight is typed, priced per lb and taken off the stock", async () => {
   const page = till.page;
@@ -180,7 +235,7 @@ test("goat meat is sold by weight: the weight is typed, priced per lb and taken 
   // Orders says the weight, not a count. It takes the menu's place exactly; the rest of the till stays.
   const menu = page.getByRole("region", { name: "All items" });
   const place = await menu.boundingBox();
-  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  await page.getByRole("button", { name: /^Orders(,|$)/ }).click();
   await expect(menu).toBeHidden();
   expect(await page.getByRole("region", { name: "Orders", exact: true }).boundingBox()).toEqual(place);
   await expect(page.getByRole("region", { name: "Order details" })).toBeVisible();
@@ -207,7 +262,7 @@ test("one mixed order: one number, a Kitchen and a Store group, and the Kitchen 
     .getByRole("button", { name: /Bottled Water/ })
     .first()
     .click();
-  await expect(cart).toContainText("Makola Kitchen · 1");
+  await expect(cart.getByText("Kitchen", { exact: true })).toBeVisible();
   try {
     await expect(cart).toContainText("Working out the total…");
   } finally {
@@ -215,9 +270,9 @@ test("one mixed order: one number, a Kitchen and a Store group, and the Kitchen 
     await page.unrouteAll({ behavior: "wait" });
   }
   await page.getByRole("button", { name: /Goya Sweet Plantain/ }).click();
-  await expect(cart).toContainText("Makola Kitchen · 1");
-  await expect(cart).toContainText("Makola Store · 1");
-  await expect(cart).toContainText("Handed over now");
+  // The two parts leave in different ways, so each says its own.
+  await expect(cart.getByText("Kitchen · Pickup", { exact: true })).toBeVisible();
+  await expect(cart.getByText("Store · Handed over now", { exact: true })).toBeVisible();
   await page.getByLabel("Order note").fill("Extra napkins");
   // It has groceries, so it is paid for before it leaves; the food goes to the kitchen then.
   const number = await payAtCheckout(page);
@@ -260,10 +315,11 @@ test("cash payment with change; the order leaves the unpaid list", async () => {
     .textContent())!.trim();
   await expect(page.getByText("Unpaid · Pay at counter")).toBeVisible();
   await page.getByRole("button", { name: /^Take payment/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Take payment" });
-  await dialog.getByLabel("Cash received").fill("20");
-  await expect(dialog.getByRole("status")).toContainText("Change");
-  await dialog.getByRole("button", { name: "Record cash payment" }).click();
+  const dialog = page.getByRole("region", { name: "Take payment" });
+  await dialog.getByRole("button", { name: "$20", exact: true }).click();
+  await expect(dialog).toContainText(/Change due\$1\d\.\d\d/);
+  if (process.env.MAKOLA_SHOTS) await page.screenshot({ path: `${process.env.MAKOLA_SHOTS}/tender-order-side.png` });
+  await dialog.getByRole("button", { name: /^Accept/ }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Paid", { exact: true })).toBeVisible();
   const { rows } = await sql(
@@ -273,7 +329,7 @@ test("cash payment with change; the order leaves the unpaid list", async () => {
     [number],
   );
   expect(rows).toEqual([{ payment_status: "paid", on_till: true }]);
-  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  await page.getByRole("button", { name: /^Orders(,|$)/ }).click();
   await page.getByRole("radio", { name: "Unpaid" }).click();
   await expect(page.getByRole("list", { name: "Orders" })).not.toContainText(number);
   await page.getByRole("button", { name: "Close orders" }).click();
@@ -282,7 +338,7 @@ test("cash payment with change; the order leaves the unpaid list", async () => {
 test("items added to an open order go as an add-on: its own ticket, marked on the KDS", async () => {
   // M3.7, ADR-080: the mixed order's Kitchen part is still open, so it takes an add-on.
   const page = till.page;
-  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  await page.getByRole("button", { name: /^Orders(,|$)/ }).click();
   await page
     .getByRole("list", { name: "Orders" })
     .getByRole("button", { name: new RegExp(`^${mixed.number}\\b`) })
@@ -320,8 +376,17 @@ test("customer, pickup and order type are typed above the menu; a returning numb
   const row = page.getByRole("region", { name: "Order details" });
   const name = row.getByLabel("Customer name");
   const phoneBox = row.getByRole("combobox", { name: "Phone" });
-  const search = page.getByLabel("Search the menu");
-  await expect(row.getByRole("button", { name: "Pickup time: not chosen" })).toHaveText("Time");
+  const search = page.getByLabel("Scan or search an item");
+  await expect(row.getByRole("button", { name: "Pickup time: not chosen" })).toHaveText("Pickup time");
+  // The search takes the cursor back after a click, never from a field or from the keyboard.
+  await row.getByRole("radio", { name: "Call-in" }).click();
+  await expect(search).toBeFocused();
+  await row.getByRole("radio", { name: "Walk-in" }).click();
+  await expect(search).toBeFocused();
+  await row.getByRole("radio", { name: "Walk-in" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(row.getByRole("radio", { name: "Call-in" })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
 
   // The keyboard alone: name, phone, then the item; Enter moves on, and adds the first match.
   await name.click();
@@ -336,10 +401,10 @@ test("customer, pickup and order type are typed above the menu; a returning numb
   await search.press("Enter");
   await expect(search).toHaveValue("");
   await expect(page.getByRole("region", { name: "Order Cart (1)" })).toContainText("Bottled Water");
-  await row.getByRole("radio", { name: "Phone" }).click();
+  await row.getByRole("radio", { name: "Call-in" }).click();
 
   // A pickup more than two days ahead, as catering orders need.
-  await row.getByRole("button", { name: /^Pickup date/ }).click();
+  await row.getByRole("button", { name: /^Pickup time/ }).click();
   const picker = page.getByRole("dialog", { name: "Pickup" });
   const use = picker.getByRole("button", { name: "Use time" });
   const box = await picker.boundingBox();
@@ -358,7 +423,7 @@ test("customer, pickup and order type are typed above the menu; a returning numb
   await picker.getByRole("group", { name: "Pickup time" }).getByRole("button").first().click();
   await use.click();
   await expect(picker).toBeHidden();
-  await expect(row.getByRole("button", { name: /^Pickup time: \d/ })).toBeVisible();
+  await expect(row.getByRole("button", { name: /^Pickup time: \w{3}, \w{3} \d+, \d+:\d\d [AP]M$/ })).toBeVisible();
 
   const axe = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
@@ -370,7 +435,8 @@ test("customer, pickup and order type are typed above the menu; a returning numb
   const cart = page.getByRole("region", { name: /Order Cart/ });
   const plantain = page.getByRole("button", { name: /Goya Sweet Plantain/ });
   await plantain.click();
-  await expect(cart).toContainText("Makola Store · 1");
+  await expect(cart.getByText("Store", { exact: true })).toBeVisible();
+  await expect(cart.getByText("Pickup", { exact: true })).toBeVisible();
   await expect(cart).not.toContainText("Handed over now");
 
   // A refused code says so under its field, and stays out of the cart afterwards.
@@ -390,10 +456,14 @@ test("customer, pickup and order type are typed above the menu; a returning numb
   await expect(page.getByText("This code is not valid.")).toHaveCount(0);
 
   // A phone order without a name is not sent: Submit says why, and the field is marked.
-  await name.fill("");
+  // The window that just closed hands the keyboard back a moment later, which can take the deletion.
+  await expect(async () => {
+    await name.fill("");
+    await expect(name).toHaveValue("", { timeout: 500 });
+  }).toPass();
   const submit = page.getByRole("button", { name: /^Submit/ });
   await submit.click();
-  await expect(page.getByText("A phone order needs the customer's name and phone number.")).toBeVisible();
+  await expect(page.getByText("A call-in order needs the customer's name and phone number.")).toBeVisible();
   await expect(name).toHaveAttribute("aria-invalid", "true");
   expect(await customers()).toHaveLength(0);
   await name.fill("Till Caller");
@@ -423,7 +493,7 @@ test("customer, pickup and order type are typed above the menu; a returning numb
   await expect(row.getByRole("img", { name: "Saved customer" })).toBeVisible();
   await search.fill("bottled w");
   await search.press("Enter");
-  await row.getByRole("radio", { name: "Phone" }).click();
+  await row.getByRole("radio", { name: "Call-in" }).click();
   await plantain.click();
   await submit.click();
   await expect(page.getByRole("heading", { name: /^Order sent/ })).toBeVisible();
@@ -436,7 +506,7 @@ test("customer, pickup and order type are typed above the menu; a returning numb
   );
   const ticket = kds.page.getByRole("article", { name: `Order ${rows[0].number}, Till C.` });
   await expect(ticket).toContainText("WATER", { timeout: 2_000 });
-  await expect(ticket).toContainText("Also in this order: Makola Store (1)");
+  await expect(ticket).toContainText("Store part: 1 item");
   await expect(ticket).not.toContainText("Plantain");
 });
 
@@ -537,7 +607,7 @@ test("past the last-order time a manager approves the order first, or a supervis
 
 test("a supervisor voids the unpaid order; its Kitchen part is cancelled", async () => {
   const page = till.page;
-  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  await page.getByRole("button", { name: /^Orders(,|$)/ }).click();
   await page.getByRole("radio", { name: "Unpaid" }).click();
   await page
     .getByRole("list", { name: "Orders" })

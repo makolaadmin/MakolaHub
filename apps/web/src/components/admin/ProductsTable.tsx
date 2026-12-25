@@ -15,8 +15,12 @@ import {
 } from "@/lib/admin/catalogue-actions";
 import { DIVISION_WORDS, showOf, type Show } from "@/lib/admin/division";
 import { productPath, productsPath } from "@/lib/admin/product-paths";
+import { EmptyList } from "./EmptyList";
 import { DivisionFilter } from "./DivisionFilter";
+import { useAdminFlash } from "./AdminFlash";
 import styles from "./admin.module.css";
+import { Pager } from "./Pager";
+import { usePages } from "./usePages";
 
 type StatusFilter = "listed" | OfferingStatus;
 const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
@@ -66,7 +70,7 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
   const [status, setStatus] = useState<StatusFilter>("listed");
   const [category, setCategory] = useState("");
   const [query, setQuery] = useState(initialQuery);
-  const [error, setError] = useState<string | null>(null);
+  const { flash, region } = useAdminFlash();
   const [pending, startTransition] = useTransition();
   // Row changes show at once and save in the background; only that row waits, and a
   // failed save puts it back (owner request, 2026-12-21).
@@ -97,10 +101,9 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
         delete next[id];
         return next;
       });
-      setError(result.error);
+      flash(result.error, "bad");
       return;
     }
-    setError(null);
     router.refresh();
   };
   const categoryName = new Map(sides.flatMap((s) => s.categories).map((c) => [c.id, c.name]));
@@ -125,13 +128,16 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
         p.variants.some((v) => v.barcode === term || v.sku?.toLowerCase().includes(term))),
   );
   const filtered = Boolean(term) || Boolean(category) || status !== "listed";
+  const { rows: onPage, pager } = usePages(rows, [show, status, category, term].join("|"));
   // Row selection for the bulk bar; only rows still shown count.
   const selectable = sides.some((s) => s.access.canEdit);
   const pickable = rows.filter((p) => accessTo(p).canEdit);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const chosenRows = pickable.filter((p) => picked.has(p.offeringId));
   const chosen = new Set(chosenRows.map((p) => p.offeringId));
-  const allChosen = pickable.length > 0 && chosen.size === pickable.length;
+  // The box in the head picks the page's rows; what was picked on another page stays picked.
+  const pickableHere = onPage.filter((p) => accessTo(p).canEdit).map((p) => p.offeringId);
+  const allChosen = pickableHere.length > 0 && pickableHere.every((id) => chosen.has(id));
   const someChosen = chosen.size > 0;
   const setChosen = (next: ReadonlySet<string>) => setPicked(next);
   const toggle = (id: string) =>
@@ -155,7 +161,7 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
   const run = (action: () => Promise<{ error?: string }>) =>
     startTransition(async () => {
       const result = await action();
-      setError(result.error ?? null);
+      if (result.error) flash(result.error, "bad");
       router.refresh();
     });
 
@@ -190,18 +196,13 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
 
   return (
     <>
-      {error ? (
-        <p className={`${styles.flash} ${styles.flashError}`} role="alert">
-          {error}
-        </p>
-      ) : null}
+      {region}
       <section className={styles.productsCard} aria-label="Product list">
         {/* The filter bar and the selection bar share one slot: the selection bar
             fades in over the filters, so picking a row never moves the table
             (owner request, 2026-12-21). */}
         <div className={styles.barSlot}>
           <div className={styles.toolbar} role="search" aria-label="Filter products" inert={someChosen || undefined}>
-            <DivisionFilter divisions={divisions} value={show} onChange={choose} />
             <label className={styles.filterSearch}>
               <Search aria-hidden="true" />
               <input
@@ -212,6 +213,7 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
                 aria-label="Search products"
               />
             </label>
+            <DivisionFilter divisions={divisions} all="All products" value={show} onChange={choose} />
             <span className={`${styles.filterSelect} ${styles.setSelect}`}>
               <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
                 <option value="">All categories</option>
@@ -304,17 +306,7 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
         </div>
 
         {rows.length === 0 ? (
-          <div className={styles.empty}>
-            <span className={styles.emptyIcon} aria-hidden="true">
-              <Package />
-            </span>
-            <h2 className={styles.emptyTitle}>{products.length ? "No matches" : "No products yet"}</h2>
-            {filtered ? (
-              <button type="button" className={styles.filterClear} onClick={clear}>
-                Clear filters
-              </button>
-            ) : null}
-          </div>
+          <EmptyList icon={<Package />}>{products.length ? "No matches" : "No products yet"}</EmptyList>
         ) : (
           <div style={{ overflowX: "auto" }} aria-busy={pending || undefined}>
             <table className={`${styles.table} ${styles.productRows}`} data-both={both || undefined}>
@@ -346,7 +338,15 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
                         ref={(el) => {
                           if (el) el.indeterminate = someChosen && !allChosen;
                         }}
-                        onChange={() => setChosen(allChosen ? new Set() : new Set(pickable.map((p) => p.offeringId)))}
+                        onChange={() =>
+                          setChosen(
+                            new Set(
+                              allChosen
+                                ? [...chosen].filter((id) => !pickableHere.includes(id))
+                                : [...chosen, ...pickableHere],
+                            ),
+                          )
+                        }
                       />
                     </th>
                   ) : null}
@@ -382,7 +382,7 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
                 </tr>
               </thead>
               <tbody>
-                {rows.map((p) => {
+                {onPage.map((p) => {
                   const href = productPath(p.offeringId, show);
                   const access = accessTo(p);
                   const words = DIVISION_WORDS[p.division];
@@ -521,14 +521,9 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
                 })}
               </tbody>
             </table>
-            <p className={styles.tableFoot}>
-              <span>
-                Showing {rows.length} of {products.length} products
-              </span>
-              <span>Changes appear on the storefront immediately.</span>
-            </p>
           </div>
         )}
+        <Pager {...pager} />
       </section>
     </>
   );

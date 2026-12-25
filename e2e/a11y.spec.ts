@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff } from "./auth-helpers";
 import { origin } from "./env";
+import { expectInCart } from "./cart-helpers";
 
 /**
  * Accessibility audit of the real screens (M3.8, ADR-077): axe (WCAG 2.2 A/AA) on
@@ -40,11 +41,12 @@ test("customer pages pass axe", async ({ page }) => {
   );
   await page.goto(`${origin("kitchen")}/`);
   await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
-  await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
+  await expectInCart(page, 1);
   // Dishes and groceries together: the checkout with both parts.
   await page.goto(`${origin("store")}/products/chin-chin`);
-  await page.getByRole("dialog", { name: "Peace Chin Chin" }).getByRole("button", { name: /^Add/ }).click();
-  await expect(page.getByText("Order Cart (2)")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("banner").getByTestId("cart-button")).toHaveAccessibleName(/, 1 item$/);
+  await page.getByRole("button", { name: "Add to cart", exact: true }).click();
+  await expect(page.getByText("1 in your cart")).toBeVisible({ timeout: 15_000 });
   await audit(page, `${origin(null)}/checkout`, (p) =>
     expect(p.getByRole("heading", { name: "Checkout", level: 1 })).toBeVisible(),
   );
@@ -52,8 +54,12 @@ test("customer pages pass axe", async ({ page }) => {
   await audit(page, `${origin("kitchen")}/sign-up`, (p) => expect(p.getByLabel("First name")).toBeVisible());
   await audit(page, `${origin("kitchen")}/forgot-password`, (p) => expect(p.getByLabel("Email")).toBeVisible());
   await audit(page, `${origin("store")}/`, h1);
+  await audit(page, `${origin("store")}/category/snacks`, (p) =>
+    expect(p.getByRole("list", { name: "Products" })).toBeVisible(),
+  );
+  await audit(page, `${origin("store")}/search?q=rice`, h1);
   await audit(page, `${origin("store")}/products/chin-chin`, (p) =>
-    expect(p.getByRole("dialog", { name: "Peace Chin Chin" })).toBeVisible(),
+    expect(p.getByRole("heading", { name: "Peace Chin Chin", level: 1 })).toBeVisible(),
   );
   await audit(page, `${origin("store")}/sign-in`, (p) => expect(p.getByLabel("Email")).toBeVisible());
 });
@@ -69,7 +75,7 @@ test("the landing page's open search and cart panels pass axe", async ({ page })
   });
   await page.goto(`${origin("kitchen")}/`);
   await page.getByRole("region", { name: "Dishes" }).getByRole("button", { name: "Add Chilled Sobolo" }).click();
-  await expect(page.getByText("Order Cart (1)")).toBeVisible({ timeout: 15_000 });
+  await expectInCart(page, 1);
   await audit(page, `${origin(null)}/`, async (p) => {
     await expect(p.getByTestId("cart-button")).toHaveAccessibleName(/1 item$/);
     await p.getByTestId("cart-button").click();

@@ -84,7 +84,8 @@ function contentSecurityPolicy(app: AppId, pathname: string, https: boolean): st
     sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN || null,
     turnstile: Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && process.env.TURNSTILE_SECRET_KEY),
     googleSignIn: process.env.MAKOLA_GOOGLE_SIGN_IN === "true",
-    maps: app === "landing",
+    // Every customer site has the marketplace's header and footer, with the address (ADR-106).
+    maps: audience === "customer",
     staffOrigins: audience === "staff" ? [getAppOrigin("admin"), getAppOrigin("pos")] : [],
   });
 }

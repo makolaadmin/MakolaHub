@@ -396,10 +396,15 @@
 .answer {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.22s ease;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--motion-fold) var(--motion-ease),
+    opacity var(--motion-close) ease-out;
 }
 .question[data-open] .answer {
   grid-template-rows: 1fr;
+  opacity: 1;
+  transition-duration: var(--motion-fold);
 }
 .answer p {
   max-width: 74ch;

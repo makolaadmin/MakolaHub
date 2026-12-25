@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { openAllDay, resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
+import { receiveItems, removeDeliveries } from "./receive-helpers";
 
 /**
  * Stock and the audit log (M3.7, FR-M-14, FR-M-15, ADR-080). The Kitchen manager, with the
@@ -17,6 +18,7 @@ test.describe.configure({ mode: "serial" });
 const OUTLET = "00000000-0000-4000-8000-00000000a0c1";
 const ITEM = "Chilled Sobolo";
 const NOTE = `E2E spill ${Date.now().toString(36)}`;
+const SUPPLIER = `Test supplier ${Date.now().toString(36)}`;
 let manager: Page;
 let restore: (() => Promise<void>) | undefined;
 let offeringId = "";
@@ -82,6 +84,7 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   await manager?.context().close();
+  await removeDeliveries(SUPPLIER, "keep");
   if (/^[0-9a-f-]{36}$/.test(offeringId)) {
     await sql(`update public.division_offerings set inventory_mode = $2::public.inventory_mode where id = $1`, [
       offeringId,
@@ -133,17 +136,15 @@ test("the manager makes a drink track stock, and the menu shows it sold out", as
 
 test("receiving 12 puts it back on the menu", async ({ page }) => {
   await manager.goto(`${origin("admin")}/stock`);
-  await expect(manager.getByRole("heading", { level: 1, name: "Stock levels" })).toBeVisible();
+  await expect(manager.getByRole("heading", { level: 1, name: "Stock", exact: true })).toBeVisible();
   const row = manager.getByRole("row").filter({ hasText: ITEM });
   await expect(row).toContainText("Sold out");
-  await row.getByRole("button", { name: ITEM }).click();
+  await receiveItems(manager, { supplier: SUPPLIER, items: [{ name: ITEM, quantity: "12" }] });
+  // Its own panel lists the change.
   const panel = manager.getByRole("dialog", { name: ITEM });
-  await panel.getByLabel("Quantity received").fill("12");
-  await panel.getByLabel("Cost of one").fill("1.25");
-  await panel.getByRole("button", { name: "Receive", exact: true }).last().click();
-  await expect(manager.getByText(`12 ${ITEM} received.`)).toBeVisible();
   await expect(row).toContainText("In stock");
-  await expect(panel.getByText("Received").first()).toBeVisible();
+  await row.getByRole("button", { name: ITEM }).click();
+  await expect(panel.getByRole("region", { name: "Latest changes" })).toContainText("Received+12");
 
   // With reduced motion nothing is mid-animation when axe reads the colours (as a11y.spec).
   await manager.emulateMedia({ reducedMotion: "reduce" });
@@ -156,25 +157,44 @@ test("receiving 12 puts it back on the menu", async ({ page }) => {
 
 test("waste needs a reason, a count sets the figure, and Adjustments lists the waste", async () => {
   const panel = manager.getByRole("dialog", { name: ITEM });
-  await panel.getByRole("radio", { name: "Adjust" }).click();
-  await panel.getByLabel("How many to take away").fill("2");
-  await panel.getByRole("button", { name: "Save adjustment" }).click();
-  await expect(panel.getByText("Give a reason, for example Broken bottle.")).toBeVisible();
+  const save = panel.getByRole("button", { name: "Save" });
+  const row = manager.getByRole("row").filter({ hasText: ITEM });
+  // Choosing another action moves nothing below it.
+  const low = panel.getByLabel("Show as low at");
+  const at = await low.boundingBox();
+  await panel.getByRole("radio", { name: "Waste" }).click();
+  await panel.getByLabel("Quantity").fill("13");
+  await save.click();
+  await expect(panel.getByText("Only 12")).toBeVisible();
+  await panel.getByLabel("Quantity").fill("2");
+  await save.click();
+  await expect(panel.getByText("Say what happened")).toBeVisible();
+  expect(await low.boundingBox()).toEqual(at);
   await panel.getByLabel("Reason").fill(NOTE);
-  await panel.getByRole("button", { name: "Save adjustment" }).click();
-  await expect(manager.getByText(`${ITEM}: −2 saved.`)).toBeVisible();
+  await save.click();
+  await expect(manager.getByText(`2 ${ITEM} wasted.`)).toBeVisible();
+  await expect(row).toContainText("10");
 
+  // One Save for the count and the low-stock line.
+  await row.getByRole("button", { name: ITEM }).click();
   await panel.getByRole("radio", { name: "Count" }).click();
-  await panel.getByLabel("Counted on the shelf").fill("9");
-  await expect(panel.getByText("1 fewer than on hand.")).toBeVisible();
-  await panel.getByRole("button", { name: "Save count" }).click();
+  await panel.getByLabel("On the shelf").fill("9");
+  await low.fill("9");
+  await save.click();
   await expect(manager.getByText(`${ITEM} counted: 9.`)).toBeVisible();
-  await expect(manager.getByRole("row").filter({ hasText: ITEM })).toContainText("9");
-  await panel.getByRole("button", { name: "Cancel" }).click();
+  await expect(row).toContainText("Low");
+  await expect(row).toContainText("9");
 
-  await manager.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Stock history" }).click();
-  await manager.getByRole("navigation", { name: "Kind of change" }).getByRole("link", { name: "Adjustments" }).click();
-  await expect(manager).toHaveURL(/kind=adjustments/);
+  // The low-stock line alone, without a quantity.
+  await row.getByRole("button", { name: ITEM }).click();
+  await low.fill("");
+  await save.click();
+  await expect(manager.getByText(`${ITEM} was saved.`)).toBeVisible();
+  await expect(row).toContainText("In stock");
+
+  await manager.getByRole("button", { name: "History" }).click();
+  await manager.getByRole("combobox", { name: "Kind of change" }).selectOption("adjustments");
+  await expect(manager).toHaveURL(/history=adjustments/);
   await expect(manager.getByRole("row").filter({ hasText: NOTE })).toContainText("−2");
 });
 
@@ -188,11 +208,10 @@ test("the audit log is the admin's: it shows the receipt; the manager cannot ope
   await expect(admin.getByRole("heading", { level: 1, name: "Audit log" })).toBeVisible();
   await admin.getByRole("combobox", { name: "Area" }).selectOption("inventory");
   await expect(admin).toHaveURL(/area=inventory/);
-  const received = admin.getByRole("row").filter({ hasText: "Stock received" }).first();
+  const received = admin.getByRole("row").filter({ hasText: "Delivery received" }).first();
   await expect(received).toBeVisible();
-  await received.getByRole("button", { name: "Stock received" }).click();
-  const panel = admin.getByRole("dialog", { name: "Stock received" });
-  await expect(panel.getByRole("region", { name: "What changed" })).toContainText("On hand");
+  await received.getByRole("button", { name: "Delivery received" }).click();
+  await expect(admin.getByRole("dialog", { name: "Delivery received" })).toContainText(SUPPLIER);
 
   // With reduced motion nothing is mid-animation when axe reads the colours (as a11y.spec).
   await admin.emulateMedia({ reducedMotion: "reduce" });

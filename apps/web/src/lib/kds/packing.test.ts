@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { displayWords, otherPartLine, pickOrder, pickedCount } from "./packing";
-import type { KdsItem, KdsOtherPart } from "./types";
+import { displayWords, otherPartLine, pickOrder, pickedCount, withPicks } from "./packing";
+import type { KdsBoard, KdsItem, KdsOtherPart } from "./types";
 
 const item = (id: string, category: string | null, sort: number | null, picked = false): KdsItem => ({
   id,
@@ -74,5 +74,22 @@ describe("otherPartLine", () => {
       "Kitchen part: Ready since 12:35",
     );
     expect(otherPartLine(part({ status: "completed" }), clock)).toBe("Kitchen part: Handed over");
+  });
+});
+
+describe("withPicks", () => {
+  const board = (items: KdsItem[]) => ({ groups: [{ id: "g", items }] }) as unknown as KdsBoard;
+
+  it("keeps a tick that an older board has not seen yet", () => {
+    const next = withPicks(board([item("a", null, null), item("b", null, null)]), new Map([["a", true]]));
+    expect(next.groups[0]!.items.map((i) => i.picked)).toEqual([true, false]);
+  });
+
+  it("keeps an untick too, and leaves a board with nothing pending as it is", () => {
+    expect(withPicks(board([item("a", null, null, true)]), new Map([["a", false]])).groups[0]!.items[0]!.picked).toBe(
+      false,
+    );
+    const same = board([item("a", null, null)]);
+    expect(withPicks(same, new Map())).toBe(same);
   });
 });

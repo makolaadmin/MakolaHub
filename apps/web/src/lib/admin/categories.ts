@@ -1,5 +1,6 @@
 import "server-only";
 import type { ApiClient } from "@makola/auth/server";
+import { productImageUrl } from "@/lib/catalogue/catalogue";
 
 /** A Kitchen menu category as Admin shows it (ADR-068). */
 export interface AdminCategoryRow {
@@ -7,6 +8,8 @@ export interface AdminCategoryRow {
   readonly name: string;
   readonly slug: string;
   readonly icon: string | null;
+  /** The Store's tile photo (0091). */
+  readonly imageUrl: string | null;
   readonly isVisible: boolean;
   /** Products in it, archived ones left out. */
   readonly productCount: number;
@@ -17,7 +20,7 @@ export async function listCategoryRows(client: ApiClient, divisionId: string): P
   const db = client.schema("public");
   const { data, error } = await db
     .from("categories")
-    .select("id, name, slug, icon, is_visible, sort_order")
+    .select("id, name, slug, icon, image_path, is_visible, sort_order")
     .eq("division_id", divisionId)
     .is("archived_at", null)
     .order("sort_order")
@@ -38,6 +41,7 @@ export async function listCategoryRows(client: ApiClient, divisionId: string): P
     name: c.name,
     slug: c.slug,
     icon: c.icon,
+    imageUrl: productImageUrl(c.image_path),
     isVisible: c.is_visible,
     productCount: (links ?? []).filter((l) => l.category_id === c.id).length,
   }));

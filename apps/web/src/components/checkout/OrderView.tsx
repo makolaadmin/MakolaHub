@@ -18,6 +18,7 @@ import { cancelOrder } from "@/lib/checkout/actions";
 import type { DivisionCode } from "@/lib/catalogue/paths";
 import { PART_NAME } from "@/lib/catalogue/shop";
 import { AutoRefresh } from "./AutoRefresh";
+import { ShowAll } from "./ShowAll";
 import styles from "./order.module.css";
 
 /** Lines shown, of each part, before "Show all" in Your order. */
@@ -447,12 +448,11 @@ export function OrderView({ order, cancelBy, placed, cancelResult, collectionMin
                   {g.items.slice(0, LINES_SHOWN).map((item, index) => renderItem(g.label, item, index))}
                 </ul>
                 {g.items.length > LINES_SHOWN ? (
-                  <details className={styles.more}>
-                    <summary>Show all {g.items.length} items</summary>
-                    <ul className={styles.items}>
+                  <ShowAll count={g.items.length}>
+                    <ul className={`${styles.items} ${styles.rest}`}>
                       {g.items.slice(LINES_SHOWN).map((item, index) => renderItem(g.label, item, index))}
                     </ul>
-                  </details>
+                  </ShowAll>
                 ) : null}
               </div>
             ))}

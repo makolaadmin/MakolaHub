@@ -140,22 +140,22 @@ select is(pg_temp.ws(), array['pos.register:kitchen'], 'Kitchen cashier: only th
 select pg_temp.as_user('unified');
 select is(pg_temp.ws(), array['pos.register:kitchen', 'pos.register:store'], 'unified cashier: both registers');
 select pg_temp.as_user('kstaff');
-select is(pg_temp.ws(), array['admin.kitchen:kitchen'],
-  'Kitchen staff: Kitchen management only; the board runs on paired screens (ADR-059)');
+select is(pg_temp.ws(), array['admin.kitchen:kitchen', 'admin.assets'],
+  'Kitchen staff: Kitchen management and assets; the board runs on paired screens (ADR-059)');
 select pg_temp.as_user('sstaff');
-select is(pg_temp.ws(), array['admin.store:store'], 'Store staff: Store management only');
+select is(pg_temp.ws(), array['admin.store:store', 'admin.assets'], 'Store staff: Store management and assets');
 select pg_temp.as_user('kmgr');
-select is(pg_temp.ws(), array['pos.register:kitchen', 'admin.kitchen:kitchen', 'admin.location'],
-  'Kitchen manager: the Kitchen''s till (ADR-087), Kitchen and devices; no Store, dashboard or platform');
+select is(pg_temp.ws(), array['pos.register:kitchen', 'admin.kitchen:kitchen', 'admin.location', 'admin.assets'],
+  'Kitchen manager: the Kitchen''s till (ADR-087), Kitchen, devices and assets; no Store, dashboard or platform');
 select pg_temp.as_user('locmgr');
-select is(pg_temp.ws(), array['admin.dashboard', 'admin.kitchen:kitchen', 'admin.store:store', 'admin.location'],
-  'location manager: dashboard, both divisions, devices');
+select is(pg_temp.ws(), array['admin.dashboard', 'admin.kitchen:kitchen', 'admin.store:store', 'admin.location', 'admin.assets'],
+  'location manager: dashboard, both divisions, devices, assets');
 select pg_temp.as_user('admin');
 select ok(not ('admin.platform' = any (pg_temp.ws())), 'platform admin at aal1: no platform workspace (MFA)');
 select pg_temp.as_user('admin', 'aal2');
 select is(pg_temp.ws(),
   array['pos.register:kitchen', 'pos.register:store', 'admin.dashboard', 'admin.kitchen:kitchen',
-        'admin.store:store', 'admin.location', 'admin.platform'],
+        'admin.store:store', 'admin.location', 'admin.assets', 'admin.platform'],
   'platform admin at aal2: every workspace');
 select pg_temp.as_user('nobody');
 select is(pg_temp.ws(), '{}'::text[], 'no roles: no workspaces');

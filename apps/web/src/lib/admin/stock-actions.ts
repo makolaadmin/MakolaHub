@@ -3,13 +3,13 @@
 import { requireWorkspace } from "@/lib/auth/staff";
 import { ADMIN_DIVISION_KEYS, refreshDivisions } from "./division-server";
 import { isDivision } from "./division";
-import type { ActivityKind, OutletMovement, StockMovement, StockOutlet } from "./stock";
+import type { ActivityKind, MovementPage, StockMovement, StockOutlet } from "./stock";
 import { loadStockActivity, loadStockHistory } from "./stock-server";
 
 /**
- * Stock writes (M3.7, ADR-080). The database checks inventory.receive or inventory.adjust
- * (the second with the authenticator code) at the outlet, and every quantity; these only
- * shape the request and turn its answer into a sentence.
+ * Stock writes (M3.7, ADR-080): waste, counts and the low-stock line; deliveries have their own
+ * (ADR-112). The database checks inventory.adjust, with the authenticator code, at the outlet,
+ * and every quantity; these only shape the request and turn its answer into a sentence.
  */
 
 export interface StockActionResult {
@@ -41,7 +41,7 @@ async function call(fn: string, p: Record<string, unknown>): Promise<StockAction
     return { ok: false, error: "Reload the page and try again." };
   }
   const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
-  const { data, error } = await context.client.rpc(fn as "receive_stock", { p: p as never });
+  const { data, error } = await context.client.rpc(fn as "adjust_stock", { p: p as never });
   if (error) return { ok: false, error: friendly(error.message) };
   // A sold-out item comes back on the menu, the Store and the till, or goes off them.
   refreshDivisions();
@@ -49,33 +49,17 @@ async function call(fn: string, p: Record<string, unknown>): Promise<StockAction
   return { ok: true, ...(onHand !== undefined ? { onHand: Number(onHand) } : {}) };
 }
 
-export async function receiveStock(input: {
+/** What was thrown away or broken, with the reason. A wrong number is put right with a count. */
+export async function wasteStock(input: {
   outletId: string;
   variantId: string;
-  quantity: number;
-  unitCostCents: number | null;
-  note: string;
-}): Promise<StockActionResult> {
-  return call("receive_stock", {
-    outlet_id: input.outletId,
-    variant_id: input.variantId,
-    quantity: input.quantity,
-    ...(input.unitCostCents !== null ? { unit_cost_cents: input.unitCostCents } : {}),
-    ...(input.note.trim() ? { note: input.note.trim().slice(0, 500) } : {}),
-  });
-}
-
-export async function adjustStock(input: {
-  outletId: string;
-  variantId: string;
-  kind: "waste" | "correction";
   quantity: number;
   note: string;
 }): Promise<StockActionResult> {
   return call("adjust_stock", {
     outlet_id: input.outletId,
     variant_id: input.variantId,
-    kind: input.kind === "waste" ? "waste" : "correction",
+    kind: "waste",
     quantity: input.quantity,
     note: input.note.trim().slice(0, 500),
   });
@@ -115,21 +99,23 @@ export async function stockActivity(input: {
   return result.ok ? result : { ok: false, error: "The history could not be loaded." };
 }
 
-/** The next page of Stock history. The database checks inventory.view at every outlet. */
+/** A page of stock changes, for the history. The database checks inventory.view at every outlet. */
 export async function stockHistory(input: {
   outlets: readonly StockOutlet[];
   kind?: ActivityKind;
-  before: string;
-}): Promise<{ ok: true; rows: OutletMovement[]; more: boolean } | { ok: false; error: string }> {
+  page: number;
+}): Promise<({ ok: true } & MovementPage) | { ok: false; error: string }> {
   const outlets = Array.isArray(input.outlets) ? input.outlets.slice(0, 10) : [];
   if (
     !outlets.length ||
     !outlets.every((o) => UUID.test(String(o?.id)) && isDivision(o.division)) ||
-    Number.isNaN(Date.parse(input.before))
+    !Number.isInteger(input.page) ||
+    input.page < 1 ||
+    input.page > 9999
   ) {
     return { ok: false, error: "Reload the page." };
   }
   const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
-  const result = await loadStockHistory(context.client, outlets, { kind: input.kind, before: input.before });
+  const result = await loadStockHistory(context.client, outlets, { kind: input.kind, page: input.page });
   return result.ok ? result : { ok: false, error: "The history could not be loaded." };
 }

@@ -3,13 +3,11 @@ import {
   formatChange,
   formatQuantity,
   historyTab,
-  mergeMovements,
   parseQuantity,
   stockHistoryPath,
   stockPath,
   stockState,
   toStockLevels,
-  type StockMovement,
 } from "./stock";
 
 describe("stock (ADR-080)", () => {
@@ -55,56 +53,17 @@ describe("stock (ADR-080)", () => {
     expect(levels.canAdjust).toBe(false);
   });
 
-  it("opens Stock history on the tab asked for, else on All (ADR-092)", () => {
+  it("opens the history on the kind asked for, else on every change (ADR-092)", () => {
     expect(historyTab("sold").kind).toBe("sale");
     expect(historyTab(undefined).kind).toBeNull();
-    expect(historyTab("bogus").label).toBe("All");
+    expect(historyTab("bogus").label).toBe("All changes");
   });
 
-  it("keeps the division and the tab in the address, without the defaults (ADR-093)", () => {
+  it("keeps the division and the open history in the address (ADR-093, ADR-112)", () => {
     expect(stockPath("all")).toBe("/stock");
     expect(stockPath("store")).toBe("/stock?show=store");
-    expect(stockHistoryPath("all", "all")).toBe("/stock/history");
-    expect(stockHistoryPath("kitchen", "sold")).toBe("/stock/history?show=kitchen&kind=sold");
-    expect(stockHistoryPath("all", "bogus")).toBe("/stock/history");
-  });
-
-  describe("both divisions' changes as one list (ADR-093)", () => {
-    // Changes at seconds of one minute, newest first, read three at a time as the database reads 50.
-    const at = (s: number) => `2026-12-22T10:00:${String(s).padStart(2, "0")}.5+00:00`;
-    const outlet = (name: string, seconds: number[]) =>
-      seconds.map((s, i) => ({ id: `${name}${i}@${s}`, at: at(s) }) as StockMovement);
-    const page = (rows: StockMovement[], before?: string) => {
-      const left = rows.filter((m) => !before || m.at < before);
-      return { rows: left.slice(0, 3), more: left.length >= 3 };
-    };
-    const readAll = (kitchen: StockMovement[], store: StockMovement[]) => {
-      const seen: string[] = [];
-      for (let before: string | undefined, more = true, n = 0; more && n < 30; n++) {
-        const list = mergeMovements([
-          { division: "kitchen", ...page(kitchen, before) },
-          { division: "store", ...page(store, before) },
-        ]);
-        seen.push(...list.rows.map((m) => m.id));
-        before = list.rows.at(-1)?.at ?? before;
-        more = list.more;
-      }
-      return seen;
-    };
-
-    it("lists every change once, newest first, however the pages fall", () => {
-      const kitchen = outlet("k", [59, 58, 50, 49, 48, 20, 10, 9]);
-      const store = outlet("s", [57, 40, 39, 38, 37, 36, 35, 5]);
-      const seen = readAll(kitchen, store);
-      expect(new Set(seen).size).toBe(16);
-      expect(seen).toHaveLength(16);
-      const seconds = seen.map((id) => Number(id.split("@")[1]));
-      expect(seconds).toEqual([...seconds].sort((a, b) => b - a));
-    });
-
-    it("skips nothing when one order's items fall across a page's end", () => {
-      const seen = readAll(outlet("k", [59, 58, 57, 57, 30]), outlet("s", [57, 12]));
-      expect([...seen].sort()).toEqual(["k0@59", "k1@58", "k2@57", "k3@57", "k4@30", "s0@57", "s1@12"]);
-    });
+    expect(stockHistoryPath("all", "all")).toBe("/stock?history=all");
+    expect(stockHistoryPath("kitchen", "sold")).toBe("/stock?show=kitchen&history=sold");
+    expect(stockHistoryPath("all", "bogus")).toBe("/stock?history=all");
   });
 });

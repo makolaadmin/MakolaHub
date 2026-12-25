@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AtSign, Clock, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
-import { Button, ConfirmDialog, Dialog, Field, IconButton, Input, Panel, Select, Textarea } from "@makola/ui";
+import { Button, ConfirmDialog, Dialog, Field, IconButton, Panel, Select, Textarea } from "@makola/ui";
 import { permissionGroups } from "@/lib/admin/permissions";
 import { scopeLabel, type StaffDetail, type StaffOptions } from "@/lib/admin/staff";
 import {
@@ -19,6 +19,9 @@ import {
   type RoleInput,
   type StaffActionResult,
 } from "@/lib/admin/staff-actions";
+import { localToday } from "@/lib/admin/dates";
+import { useAdminFlash } from "../AdminFlash";
+import { DateField } from "../DateField";
 import { AccessPanel } from "./AccessPanel";
 import { RoleFields } from "./RoleFields";
 import { StaffDetails } from "./StaffDetails";
@@ -28,6 +31,13 @@ import styles from "./team.module.css";
 
 type Confirm =
   null | "reset" | "reset-mfa" | "suspend" | "reactivate" | "deactivate" | { role: string } | { grant: string };
+
+/** Said only when the status changes what the buttons do; the header shows it too. */
+const STATUS_NOTE: Partial<Record<StaffDetail["status"], string>> = {
+  suspended: "They cannot sign in.",
+  deactivated: "They left. Their history is kept.",
+  invited: "No password chosen yet.",
+};
 
 const choiceId = (w: { key: string; division_id: string | null; location_id: string | null }) =>
   `${w.key}|${w.division_id ?? ""}|${w.location_id ?? ""}`;
@@ -44,7 +54,7 @@ export function StaffDetailView({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const { flash, region } = useAdminFlash();
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [password, setPassword] = useState<string | null>(null);
   const [role, setRole] = useState<RoleInput>({ role_key: "", division_id: null, location_id: null });
@@ -75,7 +85,7 @@ export function StaffDetailView({
   const run = (action: () => Promise<StaffActionResult>, after?: (r: StaffActionResult) => void) =>
     startTransition(async () => {
       const result = await action();
-      setError(result.ok ? null : (result.error ?? null));
+      if (!result.ok) flash(result.error ?? "That did not work. Try again.", "bad");
       if (result.ok) {
         setConfirm(null);
         after?.(result);
@@ -104,21 +114,13 @@ export function StaffDetailView({
   const comesAlong = needs?.for === choice ? needs.labels : null;
 
   return (
-    <div className={styles.detail}>
-      {error ? (
-        <p className={`${adminStyles.flash} ${adminStyles.flashError}`} role="alert">
-          {error}
-        </p>
-      ) : null}
+    <div className={`${styles.detail} ${styles.quiet}`}>
+      {region}
 
       <div className={styles.main}>
         <Panel className={adminStyles.card} title="Roles" headingLevel={2}>
           {member.roles.length === 0 ? (
-            <p className={styles.empty}>
-              {member.status === "deactivated"
-                ? "No roles: deactivating ended them."
-                : "No role: they can sign in but open nothing."}
-            </p>
+            <p className={styles.empty}>No roles.</p>
           ) : (
             <ul className={styles.list}>
               {member.roles.map((r) => (
@@ -177,7 +179,7 @@ export function StaffDetailView({
           }
         >
           {member.grants.length === 0 ? (
-            <p className={styles.empty}>None. Use these for one person and a reason, e.g. covering a shift.</p>
+            <p className={styles.empty}>None.</p>
           ) : (
             <ul className={styles.list}>
               {member.grants.map((g) => (
@@ -249,16 +251,14 @@ export function StaffDetailView({
         {member.workspaces && manage ? (
           <Panel className={adminStyles.card} title="Opens after sign-in" headingLevel={2}>
             <div className={styles.stack}>
-              <Field label="App" hint="Only an admin sets this; the employee can still switch apps.">
-                <Select value={defaultApp} onChange={(event) => setDefaultAppValue(event.target.value)}>
-                  <option value="">The first app they may use</option>
-                  {member.workspaces.map((w) => (
-                    <option key={choiceId(w)} value={choiceId(w)}>
-                      {[w.label, w.division, w.location].filter(Boolean).join(" · ")}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+              <Select aria-label="App" value={defaultApp} onChange={(event) => setDefaultAppValue(event.target.value)}>
+                <option value="">First app they can open</option>
+                {member.workspaces.map((w) => (
+                  <option key={choiceId(w)} value={choiceId(w)}>
+                    {[w.label, w.division, w.location].filter(Boolean).join(" · ")}
+                  </option>
+                ))}
+              </Select>
               <div>
                 <Button
                   size="sm"
@@ -277,15 +277,7 @@ export function StaffDetailView({
 
         <Panel className={adminStyles.card} title="Access" headingLevel={2}>
           <div className={styles.stack}>
-            <p className={styles.hint}>
-              {member.status === "suspended"
-                ? "Suspended: they cannot sign in. Reactivate to let them back."
-                : member.status === "deactivated"
-                  ? "Deactivated: they left. The username stays reserved and their history is kept."
-                  : member.status === "invited"
-                    ? "Invited: they have not chosen their password yet."
-                    : "Active."}
-            </p>
+            {STATUS_NOTE[member.status] ? <p className={styles.hint}>{STATUS_NOTE[member.status]}</p> : null}
             {manage ? (
               <div className={styles.buttons}>
                 {member.status !== "suspended" ? (
@@ -317,11 +309,9 @@ export function StaffDetailView({
                 </Button>
               </div>
             ) : null}
-            {manage && member.is_last_admin ? (
-              <p className={styles.hint}>The last admin cannot be suspended or deactivated.</p>
-            ) : null}
-            {member.is_me ? <p className={styles.hint}>This is you. Another admin changes your access.</p> : null}
-            {!member.can_manage ? <p className={styles.hint}>View only. The admin manages staff.</p> : null}
+            {manage && member.is_last_admin ? <p className={styles.hint}>The last admin stays active.</p> : null}
+            {member.is_me ? <p className={styles.hint}>Another admin changes your access.</p> : null}
+            {!member.can_manage ? <p className={styles.hint}>View only.</p> : null}
           </div>
         </Panel>
       </div>
@@ -329,7 +319,7 @@ export function StaffDetailView({
       <ConfirmDialog
         open={confirm === "reset"}
         title={`Reset ${member.display_name}'s password?`}
-        body="They are signed out everywhere now. You get a temporary password to give them; they choose their own at next sign-in."
+        body="They are signed out everywhere and get a temporary password."
         confirmLabel="Reset password"
         tone="primary"
         pending={pending}
@@ -344,7 +334,7 @@ export function StaffDetailView({
       <ConfirmDialog
         open={confirm === "reset-mfa"}
         title={`Reset ${member.display_name}'s two-step sign-in?`}
-        body="For a lost or replaced phone. They are signed out everywhere now and their authenticator app stops working; they set one up again at next sign-in. Their password stays the same."
+        body="For a lost phone. They are signed out and set up an authenticator again. Their password stays."
         confirmLabel="Reset two-step sign-in"
         tone="primary"
         pending={pending}
@@ -354,7 +344,7 @@ export function StaffDetailView({
       <ConfirmDialog
         open={confirm === "suspend"}
         title={`Suspend ${member.display_name}?`}
-        body="They are signed out everywhere and cannot sign in until reactivated. Nothing is deleted."
+        body="They are signed out and cannot sign in until reactivated."
         confirmLabel="Suspend"
         pending={pending}
         onConfirm={() => run(() => setStaffStatus(member.id, "suspended"))}
@@ -363,7 +353,7 @@ export function StaffDetailView({
       <ConfirmDialog
         open={confirm === "reactivate"}
         title={`Reactivate ${member.display_name}?`}
-        body="They can sign in again with their password and the roles they had."
+        body="They sign in again with the roles they had."
         confirmLabel="Reactivate"
         tone="primary"
         pending={pending}
@@ -373,7 +363,7 @@ export function StaffDetailView({
       <ConfirmDialog
         open={confirm === "deactivate"}
         title={`Deactivate ${member.display_name}?`}
-        body="For someone who has left. They are signed out, every role and permission ends, and this cannot be undone. Their username stays reserved and their history is kept."
+        body="For someone who left. Every role and permission ends. This cannot be undone; their history is kept."
         confirmLabel="Deactivate"
         pending={pending}
         onConfirm={() => run(() => setStaffStatus(member.id, "deactivated"))}
@@ -386,8 +376,8 @@ export function StaffDetailView({
         }
         body={
           confirm && typeof confirm === "object" && "grant" in confirm
-            ? "It stops counting at once, and what came with it goes too."
-            : "It stops counting at once, on every Makola app."
+            ? "It ends now, with what came with it."
+            : "It ends now, on every Makola app."
         }
         confirmLabel="Remove"
         pending={pending}
@@ -407,6 +397,7 @@ export function StaffDetailView({
           onClose={() => setGrantOpen(false)}
           title="Add a permission"
           size="sm"
+          className={styles.quiet}
           footer={
             <>
               <Button size="sm" variant="ghost" onClick={() => setGrantOpen(false)} disabled={pending}>
@@ -503,12 +494,8 @@ export function StaffDetailView({
                 onChange={(event) => setGrant({ ...grant, reason: event.target.value })}
               />
             </Field>
-            <Field label="Until" optional hint="Leave empty to keep it until you remove it.">
-              <Input
-                type="date"
-                value={grant.until}
-                onChange={(event) => setGrant({ ...grant, until: event.target.value })}
-              />
+            <Field label="Until" optional>
+              <DateField value={grant.until} min={localToday()} onChange={(until) => setGrant({ ...grant, until })} />
             </Field>
           </div>
         </Dialog>

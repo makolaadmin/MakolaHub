@@ -94,14 +94,25 @@ export async function addKitchenDisplay(locationId: string, outletId: string, na
 }
 
 /** A POS till (M2.7, ADR-031): bound to the location, not to an outlet; it sells what its cashier may sell. */
-export async function addPosTerminal(locationId: string, name: string) {
+export async function addPosTerminal(locationId: string, name: string, opensOn: "order" | "checkout" = "order") {
   const { data, error } = await rpc("create_device", {
     p_kind: "pos_terminal",
     p_location_id: locationId,
     p_division_location_id: null,
     p_name: name.trim().slice(0, 60),
   });
-  return error ? friendly(error.message) : withCode(data);
+  if (error) return friendly(error.message);
+  const deviceId = (data as { device_id?: string } | null)?.device_id;
+  if (opensOn === "order" || !deviceId) return withCode(data);
+  const side = await setTillSide(deviceId, opensOn);
+  // The till exists now, with its code; it opens on Order until this is saved.
+  return side.ok ? withCode(data) : { ...withCode(data), error: "The till was added, but it opens on Order." };
+}
+
+/** Which side a till opens on after sign-in (ADR-097). */
+export async function setTillSide(deviceId: string, opensOn: "order" | "checkout"): Promise<DeviceActionResult> {
+  const { error } = await rpc("set_till_side", { p_device_id: deviceId, p_opens_on: opensOn });
+  return error ? friendly(error.message) : { ok: true };
 }
 
 export async function newPairingCode(deviceId: string) {

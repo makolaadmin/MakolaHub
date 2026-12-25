@@ -1,0 +1,1535 @@
+/* The Store's own shop (ADR-101) inside the landing page's frame (landing.module.css).
+   Storefront tokens only, no colour literals. Calm white cards, one red action,
+   weight 500 for text and 600 for titles and prices (UI_UX §5.6). */
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.main {
+  overflow: visible clip;
+  background: var(--sf-bg);
+  min-height: 60vh;
+}
+/* 90% of the window (owner request, 2026-12-24), so the shop does not sit in a
+   narrow column on a wide screen. Never narrower than before on a laptop
+   (1320px, or the window less 64px), and no wider than 1920px. */
+.page {
+  width: min(1920px, max(90%, min(1320px, calc(100% - 64px))));
+  margin-inline: auto;
+  padding: 20px 0 72px;
+}
+
+/* Buttons */
+.primaryButton,
+.secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.2s;
+}
+.primaryButton {
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+}
+.primaryButton:hover {
+  background: var(--sf-brand-hover);
+}
+.secondaryButton {
+  background: var(--sf-chip);
+  color: var(--sf-text);
+}
+.secondaryButton:hover:not(:disabled) {
+  background: var(--sf-chip-hover);
+}
+.secondaryButton:disabled {
+  color: var(--sf-text-subtle);
+  cursor: default;
+}
+.iconButton {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sf-chip);
+  color: var(--sf-text);
+}
+.iconButton:hover {
+  background: var(--sf-chip-hover);
+}
+.iconButton svg {
+  width: 18px;
+  height: 18px;
+}
+:is(.primaryButton, .secondaryButton, .iconButton, .addButton, .viewAll, .tile, .filterButton):focus-visible,
+.stepper button:focus-visible,
+.quantity button:focus-visible,
+.thumbs button:focus-visible,
+.addToCart:focus-visible {
+  outline: 2px solid var(--sf-text);
+  outline-offset: 2px;
+}
+
+/* Breadcrumbs and page titles */
+.crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  color: var(--sf-text-subdued);
+}
+.crumbs li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.crumbs svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--sf-text-subtle);
+}
+.crumbs a:hover {
+  color: var(--sf-text);
+  text-decoration: underline;
+}
+.crumbs [aria-current] {
+  color: var(--sf-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 40ch;
+}
+.pageHead {
+  margin-bottom: 20px;
+}
+.pageHead h1 {
+  font-size: clamp(1.6rem, 2.6vw, 2.1rem);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--sf-text);
+}
+
+/* Product card (owner's choice I1, 2026-12-24): the thin outline and hover
+   shadow, a tall photo, every line on the photo's left edge at a fixed height,
+   and a full-width pill button, so names, prices and buttons line up across a row. */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 10px;
+  border: 1px solid var(--sf-border);
+  border-radius: 14px;
+  background: var(--sf-bg);
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.card:hover {
+  border-color: var(--sf-border-strong);
+  box-shadow: var(--sf-shadow-pop);
+}
+.cardMedia {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--sf-bg-subtle);
+}
+.cardMedia img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* The photos are shot on white: the white takes the tile's grey. */
+  mix-blend-mode: multiply;
+  transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.card:hover .cardMedia img {
+  transform: scale(1.04);
+}
+.cardInitial {
+  font-size: 42px;
+  font-weight: 600;
+  color: var(--sf-text-subtle);
+}
+.offerBadge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  max-width: calc(100% - 16px);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 10px 0 0;
+}
+.cardBody p {
+  margin: 0;
+}
+.cardBrand {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--sf-text-subdued);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cardName {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0;
+  color: var(--sf-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* The name's link covers the card; the action sits above it. */
+.cardName a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+}
+.cardName a:focus-visible {
+  outline: none;
+}
+.cardName a:focus-visible::after {
+  outline: 2px solid var(--sf-text);
+  outline-offset: 2px;
+}
+.cardPack {
+  margin-top: 2px !important;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--sf-text-subdued);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cardPrice {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  /* The price and the button keep to the foot, level across a row. */
+  margin-top: auto !important;
+  padding-top: 8px;
+}
+.cardPrice > span {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--sf-text);
+}
+.cardPrice small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sf-text-subdued);
+}
+.cardPrice s,
+.productPrice s {
+  font-size: 14px;
+  color: var(--sf-text-subtle);
+}
+.cardLow {
+  margin-left: auto;
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1.4;
+  color: var(--sf-warning);
+}
+.cardAction {
+  position: relative;
+  z-index: 1;
+  margin-top: 8px;
+}
+/* One width and height for every state, so nothing moves when it changes. */
+.addButton,
+.cardNote,
+.stepper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 36px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.addButton {
+  border: 1.5px solid var(--sf-brand);
+  background: var(--sf-bg);
+  color: var(--sf-brand);
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+.addButton:hover:not(:disabled) {
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+}
+/* Choose a pack is a step, not the red action. */
+.packButton {
+  border-color: var(--sf-text);
+  color: var(--sf-text);
+}
+.packButton:hover:not(:disabled) {
+  background: var(--sf-text);
+  color: var(--sf-bg);
+}
+.addButton:disabled {
+  cursor: progress;
+}
+.cardNote {
+  background: var(--sf-bg-subtle);
+  color: var(--sf-text-subdued);
+  font-size: 14px;
+}
+.stepper {
+  justify-content: space-between;
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+}
+.stepper {
+  padding: 0 2px;
+}
+.stepper span {
+  font-size: 14px;
+  white-space: nowrap;
+}
+/* The typable number and "in cart" beside it (the words focus it). */
+.stepperCount {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 14px;
+  cursor: text;
+}
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+}
+.stepper button:hover:not(:disabled) {
+  background: var(--sf-brand-hover);
+}
+.stepper button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.stepper svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* Shelves on the home page and under a product */
+.shelfRow,
+.tilesSection {
+  margin-top: 48px;
+  scroll-margin-top: 140px;
+}
+.rowHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.rowHead h2 {
+  font-size: clamp(1.3rem, 2vw, 1.6rem);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--sf-text);
+}
+.viewAll {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-chip);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--sf-text);
+  transition: background 0.2s;
+}
+.viewAll:hover {
+  background: var(--sf-chip-hover);
+}
+.row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 4 * 16px) / 5);
+  gap: 16px;
+  margin: 0;
+  padding: 2px 2px 10px;
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+}
+.row > li {
+  scroll-snap-align: start;
+}
+
+/* Hero (no banners) and banners */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 340px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--lp-section-warm);
+}
+.heroCopy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 40px clamp(24px, 4vw, 56px);
+}
+.heroCopy h1 {
+  text-wrap: balance;
+  font-size: clamp(1.8rem, 3.2vw, 2.6rem);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--sf-text);
+}
+.heroCopy p {
+  margin: 0 0 6px;
+  font-size: 17px;
+  color: var(--sf-text-subdued);
+}
+.heroPhoto {
+  position: relative;
+  min-height: 240px;
+}
+.heroPhoto img {
+  object-fit: cover;
+}
+.banners {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.banners:not(:has(.bannerSide)) {
+  grid-template-columns: 1fr;
+}
+.bannerLead,
+.bannerSmall {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--lp-hero-bg);
+  color: var(--lp-hero-text);
+}
+.bannerLead {
+  min-height: 340px;
+}
+.bannerSide {
+  display: grid;
+  gap: 16px;
+}
+.bannerSmall {
+  min-height: 162px;
+}
+.bannerLead img,
+.bannerSmall img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bannerLead::after,
+.bannerSmall::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, var(--lp-scrim-strong) 0%, var(--lp-scrim-mid) 55%, var(--lp-scrim-soft) 100%);
+}
+.bannerCopy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 28px clamp(20px, 3vw, 40px);
+}
+.bannerCopy h2 {
+  font-size: clamp(1.4rem, 2.6vw, 2.2rem);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+  color: inherit;
+}
+.bannerSmall .bannerCopy {
+  padding: 20px 22px;
+}
+.bannerSmall .bannerCopy h2 {
+  font-size: 1.25rem;
+}
+.bannerCopy p {
+  margin: 0 0 6px;
+  max-width: 34em;
+  color: var(--lp-hero-muted);
+}
+.bannerLink {
+  font-weight: 500;
+  text-decoration: underline !important;
+  text-underline-offset: 3px;
+}
+
+/* Category tiles */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 10px 10px 14px;
+  border: 1px solid var(--sf-border);
+  border-radius: 14px;
+  background: var(--sf-bg);
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.tile:hover {
+  border-color: var(--sf-border-strong);
+  box-shadow: var(--sf-shadow-pop);
+}
+.tilePhoto {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--lp-section-warm);
+  font-size: 36px;
+  font-weight: 600;
+  color: var(--sf-primary-text);
+}
+.tilePhoto img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.tile:hover .tilePhoto img {
+  transform: scale(1.05);
+}
+.tileName {
+  margin-top: 10px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--sf-text);
+}
+.tileCount {
+  font-size: 13px;
+  color: var(--sf-text-subdued);
+}
+
+/* The All categories panel in the header */
+.menuPanel {
+  left: 0;
+  width: 300px;
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  padding: 6px;
+}
+.menuList {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.menuList a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--sf-text);
+}
+.menuList a:hover,
+.menuList a:focus-visible {
+  background: var(--sf-bg-subtle);
+}
+.menuList a > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.menuList small {
+  font-size: 13px;
+  color: var(--sf-text-subdued);
+}
+.menuThumb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--lp-section-warm);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sf-primary-text);
+}
+.menuThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* A shelf with filters: category, all groceries, search */
+.shelf {
+  display: grid;
+  /* Room for the whole filter list beside a short shelf; never the header's height, or the page
+     would grow and shrink with it. */
+  min-height: calc(100dvh - 64px);
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+.filters {
+  position: sticky;
+  /* Just under the header at every height it has (StickyHeader), until the page ends, where the
+     footer slides over it (.main clips it): the margin lets it reach past the products instead of
+     being dragged up with them. */
+  top: calc(var(--header-edge) + 16px);
+  /* Taller than the window (many brands): it scrolls inside, so its end is in reach. */
+  margin-bottom: -300dvh;
+  max-height: calc(100dvh - var(--header-edge) - 32px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  display: grid;
+  gap: 12px;
+}
+.filterGroup {
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--sf-border);
+  border-radius: 14px;
+}
+.filterGroup h2,
+.filterGroup legend {
+  margin: 0 0 6px;
+  /* Level with the text of the rows below. */
+  padding: 0 4px;
+  font-size: 15px;
+  /* Bold (owner request, 2026-12-24): the card's title, the rows plain. */
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--sf-text);
+}
+/* A legend floated so the fieldset's border does not run through it. */
+.filterGroup legend {
+  float: left;
+  width: 100%;
+}
+.filterGroup legend + * {
+  clear: both;
+}
+.filterLinks {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Rows as on the Kitchen's sidebar (owner request, 2026-12-24): 15px/500 on
+   42px rows, the chosen one in red on the red tint. */
+.filterLinks a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 12px;
+  margin-inline: -8px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--sf-text);
+}
+.filterLinks a:hover {
+  background: var(--sf-bg-subtle);
+}
+.filterLinks a[aria-current="page"] {
+  background: var(--sf-primary-tint);
+  color: var(--sf-primary-text);
+}
+.filterLinks small,
+.check small {
+  font-size: 13px;
+  color: var(--sf-text-subdued);
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 0 4px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--sf-text);
+  cursor: pointer;
+}
+/* A short window: shorter rows, as on the Kitchen's sidebar. */
+@media (max-height: 700px) and (min-width: 761px) {
+  .filterLinks a,
+  .check {
+    min-height: 36px;
+  }
+}
+.check span {
+  flex: 1;
+  min-width: 0;
+}
+.check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--sf-brand);
+}
+.moreLink,
+.clearLink {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--sf-primary-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.shelfMain {
+  min-width: 0;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  margin-bottom: 16px;
+}
+.count {
+  margin: 0;
+  font-size: 15px;
+  color: var(--sf-text-subdued);
+}
+.toolbarEnd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--sf-text-subdued);
+}
+.sortBox {
+  position: relative;
+}
+.sortBox svg {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 16px;
+  height: 16px;
+  color: var(--sf-text);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.sort select {
+  appearance: none;
+  height: 40px;
+  padding: 0 34px 0 12px;
+  border: 1px solid var(--sf-border-strong);
+  border-radius: var(--ui-control-radius);
+  background-color: var(--sf-bg);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--sf-text);
+  cursor: pointer;
+}
+.filterButton {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--sf-border-strong);
+  border-radius: var(--ui-control-radius);
+  background: var(--sf-bg);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--sf-text);
+}
+.filterButton svg {
+  width: 16px;
+  height: 16px;
+}
+/* At least 190px a card, and never more than five a row (owner request,
+   2026-12-24: six "looks tiny"), so a wide window gets larger cards. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(190px, calc((100% - 4 * 16px) / 5)), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.emptyShelf {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 56px 16px;
+  border: 1px dashed var(--sf-border-strong);
+  border-radius: 14px;
+  text-align: center;
+  color: var(--sf-text-subdued);
+}
+.emptyShelf p {
+  margin: 0;
+}
+.showMore {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-top: 28px;
+}
+.showMore p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--sf-text-subdued);
+}
+
+/* Filters sheet (phones and tablets) */
+.sheet {
+  width: min(420px, 100%);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  box-shadow: var(--sf-shadow-dialog);
+}
+.sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+.sheet::backdrop {
+  background: var(--sf-overlay);
+}
+.sheetHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--sf-border);
+}
+.sheetHead h2 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.sheetBody {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  overflow-y: auto;
+  padding: 16px 20px;
+}
+.sheetFoot {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--sf-border);
+}
+
+/* A product's page: one centred column the checkout's width (owner, 2026-12-24; checkout.module.css
+   .page: 1180px less its 32px sides, 760px under 1180px), so the crumbs, the product and More from line
+   up, and the suggestions come out smaller than on a shelf. */
+.productPage {
+  width: min(100%, 1116px);
+  margin-inline: auto;
+}
+@media (max-width: 1179px) {
+  .productPage {
+    width: min(100%, 760px);
+  }
+}
+.productPage .shelfRow {
+  margin-top: 40px;
+}
+.productPage .rowHead {
+  margin-bottom: 12px;
+}
+.productPage .rowHead h2 {
+  font-size: 20px;
+  line-height: 26px;
+}
+.productPage .row {
+  gap: 12px;
+  grid-auto-columns: calc((100% - 4 * 12px) / 5);
+}
+.productPage .card {
+  padding: 8px;
+}
+.productPage .cardName {
+  font-size: 14px;
+}
+.productPage .cardPrice > span {
+  font-size: 15px;
+}
+
+.product {
+  display: grid;
+  /* The photo stops at 480px; the buy side takes the rest and keeps 340px, so in the
+     760px column the photo gives way. */
+  grid-template-columns: minmax(0, 480px) minmax(340px, 1fr);
+  gap: clamp(28px, 4vw, 56px);
+  align-items: start;
+}
+.gallery {
+  display: grid;
+  gap: 12px;
+}
+.galleryMain {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--sf-border);
+  border-radius: 14px;
+  background: var(--sf-bg-subtle);
+}
+.galleryMain img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Click to zoom with a round magnifier (Z2 + Z3, owner's pick 2026-12-24): nothing moves on hover
+   but the small magnifier sign; a click, tap or Enter puts a round magnifier (2.5x) where it was
+   pressed, which follows the pointer (a finger drags it; arrow keys move it), and a second click,
+   leaving the photo or Escape takes it away. The photo itself never moves. */
+.zoom {
+  position: relative;
+  align-self: stretch;
+  justify-self: stretch;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: zoom-in;
+}
+.zoom[aria-pressed="true"] {
+  /* The magnifier is the pointer; a finger drags it instead of scrolling the page. */
+  cursor: none;
+  touch-action: none;
+}
+.loupe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 180px;
+  height: 180px;
+  border: 3px solid var(--sf-bg);
+  border-radius: 50%;
+  background-color: var(--sf-bg);
+  background-repeat: no-repeat;
+  box-shadow: var(--sf-shadow-pop);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.15s ease,
+    visibility 0.15s;
+}
+.zoom[aria-pressed="true"] .loupe {
+  opacity: 1;
+  visibility: visible;
+}
+.zoom:focus-visible {
+  outline: 2px solid var(--sf-text);
+  outline-offset: -4px;
+}
+.zoomHint {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--sf-bg);
+  box-shadow: var(--sf-thumb-shadow);
+  color: var(--sf-text);
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.zoomHint svg {
+  width: 17px;
+  height: 17px;
+}
+/* With a mouse the magnifier shows only on hover; on a touch screen it stays, as the only sign. */
+@media (hover: hover) {
+  .zoomHint {
+    opacity: 0;
+  }
+  .zoom:hover .zoomHint,
+  .zoom:focus-visible .zoomHint {
+    opacity: 1;
+  }
+}
+.zoom[aria-pressed="true"] .zoomHint {
+  opacity: 0;
+}
+.galleryMain .offerBadge {
+  pointer-events: none;
+  top: 14px;
+  left: 14px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+.galleryMain .cardInitial {
+  font-size: 96px;
+}
+.thumbs {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 2px;
+  list-style: none;
+  overflow-x: auto;
+}
+.thumbs button {
+  display: block;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--sf-border);
+  border-radius: 10px;
+  background: var(--sf-bg-subtle);
+}
+.thumbs button[aria-pressed="true"] {
+  border-color: var(--sf-text);
+  box-shadow: inset 0 0 0 1px var(--sf-text);
+}
+.thumbs img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.buy {
+  position: sticky;
+  top: calc(var(--header-edge) + 16px);
+  display: flex;
+  flex-direction: column;
+}
+.productBrand {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--sf-text-subdued);
+}
+.productName {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 30px;
+  letter-spacing: -0.015em;
+  color: var(--sf-text);
+}
+.productPrice {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+}
+.productPrice > span:first-child {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--sf-text);
+}
+.productPrice small {
+  font-size: 14px;
+  color: var(--sf-text-subdued);
+}
+.productPrice s {
+  font-size: 16px;
+}
+.offerNote {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--sf-primary-tint);
+  color: var(--sf-primary-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.packOne {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--sf-text-subdued);
+}
+/* The description, as one quiet line under the price: no heading, no divider. */
+.productAbout {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--sf-text-subdued);
+  white-space: pre-line;
+}
+
+/* The buy card (P1): Pack, How many, then the total and Add to cart, one segment each. */
+.buyCard {
+  margin-top: 16px;
+  overflow: hidden;
+  border: 1px solid var(--sf-border);
+  border-radius: 16px;
+  background: var(--sf-bg);
+}
+.buyStep {
+  margin: 0;
+  padding: 14px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--sf-border);
+  min-width: 0;
+}
+.buyStep:last-child {
+  border-bottom: 0;
+}
+.stepTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sf-text-subdued);
+}
+/* A legend sits on a fieldset's border unless it floats; floating keeps it inside like the other titles. */
+legend.stepTitle {
+  float: left;
+  width: 100%;
+}
+legend.stepTitle + * {
+  clear: both;
+}
+.stepNumber {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--sf-chip);
+  border-radius: 50%;
+  background: var(--sf-chip);
+  color: var(--sf-text-subtle);
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.stepNumber[data-done] {
+  border-color: var(--sf-selected);
+  background: var(--sf-selected);
+  color: var(--sf-on-selected);
+}
+.stepNumber svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+.packList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.pack {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 46px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--sf-border);
+  border-radius: 10px;
+  background: var(--sf-bg);
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+.pack input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.pack span {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--sf-text);
+}
+.pack small {
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sf-text);
+}
+.pack:hover {
+  border-color: var(--sf-text-subtle);
+}
+.pack:has(input:checked) {
+  border-color: var(--sf-text);
+}
+.pack:has(input:focus-visible) {
+  outline: 2px solid var(--sf-text);
+  outline-offset: 2px;
+}
+.pack[data-out] {
+  cursor: default;
+  background: var(--sf-bg-subtle);
+}
+.pack[data-out] span,
+.pack[data-out] small {
+  font-weight: 500;
+  color: var(--sf-text-subtle);
+}
+.howMany {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.stockNote {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--sf-text-subdued);
+}
+.stockNote button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--sf-primary-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.quantity {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 42px;
+  border: 1px solid var(--sf-border-strong);
+  border-radius: 10px;
+  background: var(--sf-bg);
+}
+.quantityCount {
+  margin: 0 2px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.quantity button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--sf-text);
+}
+.quantity button:hover:not(:disabled) {
+  background: var(--sf-bg-subtle);
+}
+.quantity button:disabled {
+  color: var(--sf-text-subtle);
+  cursor: default;
+}
+.quantity svg {
+  width: 16px;
+  height: 16px;
+}
+.total {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 0 auto;
+  font-size: 13px;
+  color: var(--sf-text-subdued);
+}
+.total strong {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--sf-text);
+}
+.addToCart {
+  width: 100%;
+  height: 46px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--sf-brand);
+  color: var(--sf-on-brand);
+  font-size: 15px;
+  font-weight: 600;
+  transition: background 0.2s;
+}
+.addToCart:hover:not(:disabled) {
+  background: var(--sf-brand-hover);
+}
+.addToCart:disabled {
+  background: var(--sf-chip);
+  color: var(--sf-text-subdued);
+  cursor: default;
+}
+.counterNote {
+  margin: 0 0 4px;
+  font-size: 14px;
+  color: var(--sf-text);
+}
+
+/* Account pages */
+.accountBody {
+  display: grid;
+  justify-items: center;
+  width: min(560px, calc(100% - 32px));
+  margin-inline: auto;
+  padding: 48px 0 80px;
+}
+.accountBody > * {
+  width: 100%;
+}
+/* The account card's own page (customer-auth) fills the screen on its own; here it sits under the header. */
+.accountBody > main {
+  min-height: 0;
+  padding: 0;
+  background: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card:hover .cardMedia img,
+  .tile:hover .tilePhoto img {
+    transform: none;
+  }
+  .loupe,
+  .zoomHint,
+  .stepNumber {
+    transition: none;
+  }
+}
+
+/* Tablet */
+@media (max-width: 1000px) {
+  .page {
+    width: calc(100% - 48px);
+  }
+  .shelf {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .filters {
+    display: none;
+  }
+  .filterButton {
+    display: inline-flex;
+  }
+  .row {
+    grid-auto-columns: calc((100% - 2 * 16px) / 3);
+  }
+  .productPage {
+    width: min(100%, 560px);
+  }
+  .productPage .row {
+    grid-auto-columns: calc((100% - 2 * 12px) / 3);
+  }
+  .product {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .buy {
+    position: static;
+  }
+  .banners,
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bannerSide {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .heroPhoto {
+    grid-row: 1;
+  }
+}
+
+/* Phone */
+@media (max-width: 560px) {
+  .loupe {
+    width: 140px;
+    height: 140px;
+  }
+  .page {
+    width: calc(100% - 32px);
+    padding-top: 14px;
+  }
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .row {
+    grid-auto-columns: calc((100% - 10px) / 2.2);
+    gap: 10px;
+    margin-inline: -16px;
+    padding-inline: 16px;
+    scroll-padding-inline: 16px;
+  }
+  .card {
+    padding: 8px;
+  }
+  .productPage .row {
+    grid-auto-columns: calc((100% - 10px) / 2.2);
+    gap: 10px;
+  }
+  /* Two packs a row on a phone: the name over its price, so neither wraps. */
+  .packList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pack {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+  }
+  .buyStep {
+    padding: 14px;
+  }
+  .cardName {
+    font-size: 14px;
+  }
+  .cardPrice > span {
+    font-size: 16px;
+  }
+  .stepper span {
+    font-size: 13px;
+  }
+  .stepper button {
+    width: 36px;
+  }
+  .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .tile {
+    padding: 6px 6px 10px;
+  }
+  .tileName {
+    font-size: 13px;
+  }
+  .tileCount {
+    display: none;
+  }
+  .toolbar {
+    flex-wrap: wrap;
+  }
+  .sort span {
+    display: none;
+  }
+  .bannerSide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bannerLead {
+    min-height: 260px;
+  }
+  .shelfRow,
+  .tilesSection {
+    margin-top: 36px;
+  }
+}

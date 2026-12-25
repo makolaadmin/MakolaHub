@@ -1,105 +1,58 @@
-/* Stock in Admin (M3.7, ADR-080): the products page's card, tabs like Promotions, a plain
-   table with the quantity first, and one side panel per item. */
-
-.tabBar {
-  display: flex;
-  /* When both do not fit, the Kitchen / Store filter goes above and the tabs stay on the line. */
-  flex-wrap: wrap-reverse;
-  align-items: center;
-  column-gap: 12px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--a-border);
-}
-
-.tabBar > [role="radiogroup"] {
-  margin: 8px;
-}
-
-.tabs {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.tab {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  height: 48px;
-  padding: 0 12px;
-  border: 0;
-  background: none;
-  color: var(--a-muted);
-  font: 600 14px/20px var(--ui-font);
-  text-decoration: none;
-  cursor: pointer;
-}
-
-/* Beside the filter the tabs are as tall as its row, so the line under them meets the card's. */
-.tabBar:has(> [role="radiogroup"]) .tab {
-  height: 56px;
-}
-
-.tab:hover {
-  color: var(--a-text);
-}
-
-.tab[aria-selected="true"],
-.tab[aria-current="page"] {
-  color: var(--a-text); /* the same weight, so choosing a tab moves none of the others */
-}
-
-.tab[aria-selected="true"]::after,
-.tab[aria-current="page"]::after {
-  position: absolute;
-  right: 12px;
-  bottom: -1px;
-  left: 12px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--a-text);
-  content: "";
-}
-
-.tab:focus-visible {
-  border-radius: 8px;
-  outline: 2px solid var(--a-text);
-  outline-offset: -4px;
-}
-
-.tabCount {
-  min-width: 24px; /* one or two figures take the same room */
-  padding: 1px 7px;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  border-radius: 999px;
-  background: var(--a-chip);
-  color: var(--a-muted);
-  font-size: 12px;
-  font-weight: 700;
-}
+/* Stock in Admin (M3.7, ADR-080): the products page's card and filter bar, a plain table, one
+   side panel per item, and the history's (ADR-112). */
 
 .scroll {
   overflow-x: auto;
 }
 
+/* Every row the height of the other lists' rows. */
 .scroll table td {
+  height: 52px;
   vertical-align: middle;
 }
 
-.rows,
-.changes {
+/* The last column is text here, not a menu: it starts under its heading like the rest. */
+.scroll table :is(th, td):last-child {
+  padding-right: 16px;
+  text-align: left;
+}
+
+.rows {
   min-width: 860px;
   table-layout: fixed;
 }
 
+/* The history, in its panel: as wide as the panel. */
+.historyFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .changes {
-  min-width: 1000px;
+  table-layout: fixed;
+}
+
+.changes tbody tr {
+  cursor: default;
+}
+
+.changes :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.changes :is(th, td):last-child {
+  padding-right: 0;
+  text-align: right;
+}
+
+.changes .name,
+.changes .qty {
+  font-weight: 500;
+}
+
+.changes .sub {
+  overflow-wrap: anywhere;
 }
 
 .colSoldBy {
@@ -122,20 +75,12 @@
   width: 150px;
 }
 
-.colWhen {
-  width: 160px;
-}
-
 .colChange {
   width: 110px;
 }
 
 .colKind {
-  width: 150px;
-}
-
-.colBy {
-  width: 160px;
+  width: 120px;
 }
 
 .rows tbody tr {
@@ -143,8 +88,12 @@
 }
 
 .name {
-  display: block;
   font-weight: 700;
+}
+
+.size {
+  margin-left: 8px;
+  color: var(--a-muted);
 }
 
 .sub {
@@ -154,15 +103,8 @@
 }
 
 .qty {
-  font-size: 18px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.num {
-  font-variant-numeric: tabular-nums;
-  text-align: right;
   white-space: nowrap;
 }
 
@@ -170,52 +112,54 @@
   color: var(--a-positive-ink);
 }
 
-.emptyBody {
-  max-width: 52ch;
-  margin: 0;
-  color: var(--a-muted);
-}
-
-.more {
-  display: flex;
-  justify-content: center;
-  padding: 16px;
-  border-top: 1px solid var(--a-border);
-}
-
 /* Panel */
-.onHand {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
+.change {
+  display: grid;
+  gap: 20px;
 }
 
-.onHand strong {
-  font-size: 32px;
-  line-height: 1;
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* Two rows in every choice, filled or not, so changing it moves nothing below. */
+.twoRows {
+  grid-template-rows: repeat(2, minmax(66px, auto));
+}
+
+.reason {
+  grid-column: 1 / -1;
+}
+
+.total {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 0;
+  color: var(--a-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.total span {
+  color: var(--a-text);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.onHand span {
-  color: var(--a-muted);
-  font-size: 14px;
-}
-
-.difference {
+.footError {
+  flex: 1;
+  align-self: center;
   margin: 0;
-  color: var(--a-muted);
-  font-size: 13px;
-}
-
-.row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 10px;
-  align-items: end;
+  color: var(--a-danger);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .history {
   display: grid;
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -223,21 +167,19 @@
 
 .history li {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 12px;
-  padding: 10px 0;
-  border-top: 1px solid var(--a-border);
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
   font-size: 14px;
-}
-
-.history li:first-child {
-  border-top: 0;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
 }
 
 .history small {
-  grid-column: 1 / -1;
+  overflow: hidden;
   color: var(--a-muted);
-  font-size: 12px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .historyEmpty {
@@ -267,21 +209,13 @@
   white-space: nowrap;
 }
 
-.inlineLink {
-  color: var(--a-text);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
 /* Phones: secondary columns fold under the item's name. */
 .phone {
   display: none;
 }
 
 @media (width <= 640px) {
-  .rows,
-  .changes {
+  .rows {
     min-width: 0;
   }
 
@@ -290,12 +224,9 @@
     width: 104px;
   }
 
-  .colWhen {
-    width: 104px;
-  }
-
-  .changes .nowrap {
-    white-space: normal;
+  .colKind,
+  .colChange {
+    width: 92px;
   }
 
   .wide {

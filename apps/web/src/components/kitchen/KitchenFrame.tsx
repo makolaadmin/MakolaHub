@@ -1,69 +1,28 @@
-"use client";
-
 import type { ReactNode } from "react";
-import type { CatalogueCategory } from "@/lib/catalogue/catalogue";
-import { SignInProvider } from "@/components/customer-auth/SignIn";
-import { useFlash } from "./AddedFlash";
-import { KitchenCart, useKitchenCart } from "./KitchenCart";
-import { KitchenSidebar, type KitchenSelection } from "./KitchenSidebar";
-import { KitchenTabBar } from "./KitchenTabBar";
-import { KitchenTopBar, type KitchenLinks } from "./KitchenTopBar";
+import { MarketFooter, MarketHeader } from "@/app/landing/_components/MarketChrome";
+import { LocationMapProvider } from "@/components/location/LocationMap";
+import { shopSchedule } from "@/lib/shop/shop";
+import { getShop } from "@/lib/shop/shop-server";
 import styles from "./kitchen.module.css";
 
-interface Props {
-  categories: Pick<CatalogueCategory, "id" | "slug" | "name" | "icon">[];
-  links: KitchenLinks;
-  selected: KitchenSelection;
-  children: ReactNode;
-  /** Replaces the Order Cart column; false leaves it out (checkout shows its own summary). */
-  aside?: ReactNode | false;
-  /** The centre panel's theme: storefront (sign-in, account) or the register's own (checkout, orders). */
-  panel?: "storefront" | "register";
-}
-
 /**
- * The menu's frame around the other Kitchen and Store pages (sign-in, account): sidebar,
- * top bar and cart stay; the page sits in the centre panel (ADR-049).
+ * The Kitchen's frame: the marketplace's own header, cart and footer, as on the Store
+ * (ADR-104, ADR-105). The Kitchen's navigation, its dish categories, is inside the menu.
+ * `account` is for the pages that bring their own <main> (sign-in, account).
  */
-export function KitchenFrame({ categories, links, selected, children, aside, panel = "storefront" }: Props) {
-  const cart = useKitchenCart();
-  const { flash, region } = useFlash();
+export async function KitchenFrame({ children, account = false }: { children: ReactNode; account?: boolean }) {
+  const shop = await getShop();
   return (
-    <SignInProvider google={links.googleSignIn} turnstileSiteKey={links.turnstileSiteKey} marketUrl={links.marketplace}>
-      <div className={styles.page}>
-        <KitchenSidebar division={links.division} categories={categories} selected={selected} />
-        <div className={`theme-pos ${styles.register} ${aside === false ? styles.registerSolo : ""}`}>
-          {/* The top bar runs the full width, over the page and the cart (ADR-049 §7). */}
-          <KitchenTopBar links={links} />
-          <div className={styles.main}>
-            {/* The account pages use the storefront theme inside the register frame. */}
-            <div
-              className={
-                panel === "register"
-                  ? `${styles.contentPanel} ${styles.registerPanel}`
-                  : `theme-storefront ${styles.contentPanel}`
-              }
-            >
-              {children}
-            </div>
-          </div>
-          {aside === false
-            ? null
-            : (aside ?? (
-                <KitchenCart
-                  division={links.division}
-                  cart={cart}
-                  className={styles.frameCart}
-                  onProblem={(message) => flash({ kind: "problem", message })}
-                />
-              ))}
-        </div>
-        <KitchenTabBar
-          active={selected === "account" || selected === "orders" ? "account" : null}
-          count={cart?.count ?? 0}
-        />
-        {region}
-      </div>
-    </SignInProvider>
+    <LocationMapProvider shop={shop} schedule={shopSchedule(shop, "kitchen")}>
+      <MarketHeader away division="kitchen" />
+      {account ? (
+        <div className={styles.account}>{children}</div>
+      ) : (
+        <main className={styles.site} id="main">
+          {children}
+        </main>
+      )}
+      <MarketFooter away division="kitchen" />
+    </LocationMapProvider>
   );
 }

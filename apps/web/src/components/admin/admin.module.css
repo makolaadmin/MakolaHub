@@ -51,7 +51,7 @@
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: var(--a-primary);
+  background: var(--a-brand);
   color: var(--a-on-primary);
   font-size: 20px;
   font-weight: 800;
@@ -64,7 +64,7 @@
   line-height: 22px;
   font-weight: 800;
   letter-spacing: -0.4px;
-  color: var(--a-primary);
+  color: var(--a-brand);
 }
 .brandCaps {
   font-size: 11px;
@@ -73,65 +73,7 @@
   letter-spacing: 1.2px;
   text-transform: uppercase;
 }
-.search {
-  position: relative;
-  flex: 1;
-  max-width: 640px;
-}
-.search svg {
-  position: absolute;
-  top: 10px;
-  left: 14px;
-  width: 20px;
-  height: 20px;
-  color: var(--a-muted);
-}
-.search input {
-  width: 100%;
-  height: 40px;
-  padding: 0 14px 0 42px;
-  border: 1px solid var(--a-border-strong);
-  border-radius: 10px;
-  background: var(--a-bg);
-  color: var(--a-text);
-  font: 500 14px/20px var(--ui-font);
-}
-.search input:hover {
-  border-color: var(--a-primary);
-}
-.search input:focus-visible {
-  border-color: var(--a-primary);
-  outline: 0;
-  box-shadow: inset 0 0 0 1px var(--a-primary);
-}
 /* App switcher and account menu, at the right end. */
-/* Kitchen and Store tabs (ADR-093): links, drawn like the All / Kitchen / Store filter. */
-.divisionTabs {
-  display: flex;
-  justify-self: start;
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--ui-control-radius);
-  background: var(--ui-neutral-soft);
-}
-.divisionTabs a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--ui-control-h-sm);
-  padding: 0 14px;
-  border-radius: var(--ui-control-radius);
-  color: var(--ui-text);
-  font: var(--ui-control-font);
-  text-decoration: none;
-}
-.divisionTabs a[aria-current] {
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-segment);
-}
-.divisionTabs a:focus-visible {
-  outline: 2px solid var(--a-text);
-  outline-offset: 2px;
-}
 .topEnd {
   display: flex;
   align-items: center;
@@ -172,6 +114,49 @@
 .accountMenu > button:focus-visible {
   outline: 2px solid var(--a-text);
   outline-offset: 2px;
+}
+
+/* What the bell opens: under it, in the browser's top layer. */
+.bellPanel {
+  inset: 60px 62px auto auto;
+  width: 280px;
+  max-width: calc(100vw - 78px);
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow-pop);
+  opacity: 0;
+  translate: 0 -8px;
+  transition:
+    opacity var(--motion-close) ease-out,
+    translate var(--motion-close) ease-out,
+    overlay var(--motion-close) allow-discrete,
+    display var(--motion-close) allow-discrete;
+}
+.bellPanel:popover-open {
+  opacity: 1;
+  translate: 0 0;
+  transition-duration: var(--motion-open);
+  transition-timing-function: var(--motion-ease);
+}
+@starting-style {
+  .bellPanel:popover-open {
+    opacity: 0;
+    translate: 0 -8px;
+  }
+}
+.bellPanel h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.bellPanel p {
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: 14px;
 }
 
 /* Rail */
@@ -257,7 +242,7 @@
   width: 16px !important;
   height: 16px !important;
   color: var(--a-muted);
-  transition: transform 0.15s;
+  transition: transform var(--motion-fold) var(--motion-ease);
 }
 .railItem[aria-expanded="false"] .chevron {
   transform: rotate(-90deg);
@@ -281,6 +266,22 @@
 }
 .railFoot .railItem {
   color: var(--a-muted);
+}
+/* Sign out, as wide as its words, and the Ask button at the right end, with clean space
+   between them (owner request, 2026-12-24). */
+.railFootRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.railFootRow > form {
+  flex: none;
+  min-width: 0;
+}
+.railFootRow .railItem {
+  width: auto;
+  padding-right: 14px;
 }
 .railFoot .railItem > svg {
   width: 20px;
@@ -322,6 +323,22 @@
   justify-content: space-between;
   gap: 12px 16px;
 }
+/* Kitchen or Store, then the page's main button. */
+.headActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.headActions .filterSelect select {
+  height: 40px;
+  min-width: 130px;
+}
+@media (max-width: 767px) {
+  .headActions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+}
 .productsTitle {
   margin: 0;
   font-size: 22px;
@@ -361,7 +378,6 @@
   gap: 10px;
   padding: 14px 16px;
 }
-.productsCard .search:focus-within svg,
 .filterSearch:focus-within svg {
   color: var(--a-primary);
 }
@@ -378,9 +394,6 @@
   flex: 1;
   width: auto;
   margin-left: 0;
-}
-.divisionFilter {
-  flex: none;
 }
 .filterSelect {
   position: relative;
@@ -464,18 +477,6 @@
 .filterButton:disabled {
   color: var(--a-faint);
   cursor: default;
-}
-.tableFoot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 16px;
-  margin: 0;
-  padding: 10px 16px;
-  border-top: 1px solid var(--a-border);
-  color: var(--a-muted);
-  font-size: 12px;
-  line-height: 18px;
 }
 
 /* Table cells */
@@ -726,6 +727,7 @@
 }
 .pageActions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -996,35 +998,12 @@
   width: 20px;
   height: 20px;
 }
-.emptyTitle {
+.emptyText {
   margin: 0;
-  font-size: 16px;
-  font-weight: 700;
+  color: var(--a-muted);
+  font-size: 14px;
+  line-height: 20px;
 }
-.flash {
-  margin: 0 0 14px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: var(--a-positive-tint);
-  color: var(--a-positive-ink);
-  font-weight: 700;
-}
-.flash svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-}
-.productsPage .flash {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-}
-.flashError {
-  background: var(--a-danger-tint);
-  color: var(--a-danger);
-}
-
 /* Product editor */
 /* Product editor, in the products list's style (owner request, 2026-12-21): the
    grey canvas, white r12 cards, white outlined fields with brand red on hover. */
@@ -1177,6 +1156,12 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* Under a label that shows, the code boxes stay empty; elsewhere they name themselves. */
+@container (min-width: 720px) {
+  .sizeRow:is(:not([data-other]), :first-child) :is(.packBarcode, .packSku) input::placeholder {
+    color: transparent;
+  }
+}
 @container (max-width: 719px) {
   .sizeRow[data-pack] {
     grid-template:
@@ -1215,6 +1200,57 @@
       "price per"
       "barcode barcode"
       "sku sku" / minmax(0, 1fr) 104px;
+  }
+}
+/* Sold by both divisions, with a new size: a price for each (ADR-100). A pack's codes go under it. */
+.sizes[data-both] {
+  container-type: inline-size;
+}
+.packOther {
+  grid-area: other;
+}
+.sizeRow[data-other] {
+  grid-template: "photo name price other remove" / 38px minmax(0, 1fr) 120px 120px 40px;
+}
+.sizeRow[data-other][data-single] {
+  grid-template: "price other" / 200px 200px;
+}
+.sizeRow[data-pack][data-other] {
+  grid-template:
+    "photo name price other per remove"
+    ". barcode barcode sku sku ." / 38px minmax(0, 1fr) 112px 112px 88px 40px;
+  padding-bottom: 10px;
+}
+.sizeRow[data-pack][data-other][data-single] {
+  grid-template:
+    "name price other per"
+    "barcode barcode sku sku" / minmax(0, 1fr) 112px 112px 88px;
+}
+@container (max-width: 559px) {
+  .sizeRow[data-other] {
+    grid-template:
+      "photo name name remove"
+      ". price other ." / 38px minmax(0, 1fr) minmax(0, 1fr) 40px;
+    padding-bottom: 10px;
+  }
+  .sizeRow[data-other][data-single] {
+    grid-template: "price other" / minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .sizeRow[data-pack][data-other] {
+    grid-template:
+      "photo name name remove"
+      ". price other ."
+      ". per per ."
+      ". barcode barcode ."
+      ". sku sku ." / 38px minmax(0, 1fr) minmax(0, 1fr) 40px;
+  }
+  .sizeRow[data-pack][data-other][data-single] {
+    grid-template:
+      "name name"
+      "price other"
+      "per per"
+      "barcode barcode"
+      "sku sku" / minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 /* Photo: a square tile at the top of the side column (owner request, 2026-12-21),
@@ -1372,6 +1408,18 @@
     justify-content: center;
     padding: 0;
   }
+  /* In the icon rail, Ask sits under Sign out. */
+  .railFootRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .railFootRow .railItem {
+    width: 100%;
+    padding: 0;
+  }
+  .railFootRow > button {
+    align-self: center;
+  }
   .railNested .railItem > svg {
     display: block;
     width: 20px;
@@ -1426,9 +1474,6 @@
   }
   .menuButton {
     display: grid;
-  }
-  .search {
-    display: none;
   }
   .rail {
     position: fixed;
@@ -1493,13 +1538,19 @@
   }
 }
 
-/* Between: the filter and the search on the first line, the selects on the next. */
-@media (min-width: 768px) and (max-width: 1240px) {
-  .productsCard .toolbar:has(> [role="radiogroup"]) {
+/* With the Kitchen or Store filter a list has one select more: the search has its own line. */
+@media (max-width: 1240px) {
+  .productsCard .toolbar:has(> .divisionFilter) {
     flex-wrap: wrap;
   }
-  .productsCard .toolbar > [role="radiogroup"] + .filterSearch {
-    flex-basis: calc(100% - 260px);
+  .productsCard .toolbar:has(> .divisionFilter) > .filterSearch {
+    flex: 1 1 100%;
+  }
+}
+@media (max-width: 767px) {
+  .toolbar:has(> .divisionFilter) > .filterSelect,
+  .toolbar:has(> .divisionFilter) > .filterButton {
+    flex: 1 1 calc(50% - 8px);
   }
 }
 
@@ -1587,13 +1638,22 @@
    card at the bottom centre that rises in and fades out. */
 .flashRegion {
   position: fixed;
-  left: 50%;
-  bottom: 24px;
+  inset: auto auto 24px 50%;
   z-index: 90;
-  display: grid;
   width: min(380px, calc(100vw - 32px));
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
   transform: translateX(-50%);
   pointer-events: none;
+}
+.flashRegion:popover-open {
+  display: grid;
+}
+.flashLive {
+  display: contents;
 }
 .flashCard {
   grid-area: 1 / 1;
@@ -1694,6 +1754,20 @@
   color: var(--a-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Phones (owner request, 2026-12-24): the group and its options, wrapped to two lines;
+   the rule and the dishes are in the group's panel. */
+@media (max-width: 640px) {
+  .optionTable :is(th, td):is(:nth-child(3), :nth-child(4)) {
+    display: none;
+  }
+  .optionTable .optionSummary {
+    display: -webkit-box;
+    max-width: none;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
 }
 .optionForm {
   /* White fields and a neutral focus ring, as in the product editor; no red. */
@@ -1875,6 +1949,17 @@
   width: 16px;
   height: 16px;
 }
+/* Phones: the product count gives way, so the switch and the menu stay in view. */
+@media (max-width: 560px) {
+  .categoriesTable.categoriesTable :is(th, td) {
+    padding-inline: 6px;
+    white-space: normal;
+  }
+  .categoriesTable.categoriesTable .orderCell {
+    padding-left: 8px;
+    white-space: nowrap;
+  }
+}
 .categoryCell {
   display: inline-flex;
   align-items: center;
@@ -1952,10 +2037,97 @@
   font-weight: 500;
 }
 
-/* The Stock card's one-line explanation (M3.7, ADR-080). */
-.stockHint {
-  margin: 8px 0 0;
+/* A few words in a card's title row, so the fields under it never move when it comes or goes. */
+.cardNote {
+  align-self: center;
   color: var(--a-muted);
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 22px;
+}
+
+/* A Store product's extra photos (ADR-101), under the main photo. */
+.morePhotos {
+  margin-top: 8px;
+}
+.morePhotoList {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.morePhoto {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border: 1px solid var(--a-border);
+  border-radius: 10px;
+  background: var(--a-subtle);
+}
+.morePhoto[data-new] {
+  border-style: dashed;
+  border-color: var(--a-border-strong);
+}
+.morePhoto img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.morePhotoRemove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--a-bg);
+  color: var(--a-text);
+  box-shadow: var(--a-shadow-pop);
+  cursor: pointer;
+}
+.morePhotoRemove svg {
+  width: 14px;
+  height: 14px;
+}
+.morePhotoRemove:focus-visible,
+.morePhotoAdd:focus-within {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+.morePhotoAdd {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1 / 1;
+  border: 1.5px dashed var(--a-border-strong);
+  border-radius: 10px;
+  background: var(--a-subtle);
+  color: var(--a-muted);
+  cursor: pointer;
+}
+.morePhotoAdd:hover {
+  background: var(--a-chip);
+  color: var(--a-text);
+}
+.morePhotoAdd svg {
+  width: 20px;
+  height: 20px;
+}
+.morePhotoAdd input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* A Store category's tile photo (ADR-101), the tile's own shape. */
+.categoryPhoto {
+  aspect-ratio: 4 / 3;
+  max-width: 280px;
+  margin-bottom: 8px;
 }

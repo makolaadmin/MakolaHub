@@ -54,6 +54,8 @@ export interface OrderRow {
   readonly other_groups: number;
   /** The order's, kept apart from the group's status (pending, authorized, paid, …). */
   readonly payment_status: string;
+  /** Ready and not marked collected an hour after pickup, where orders move by themselves (ADR-103): a manager decides. */
+  readonly unknown_at?: string | null;
 }
 
 /** One group in full (api.outlet_order). */
@@ -81,6 +83,8 @@ export interface OrderDetail extends OrderRow {
   readonly collect_by: string | null;
   readonly amount_due_cents: number | null;
   readonly require_payment_before_handover: boolean;
+  /** The outlet moves orders along by itself (ADR-103): no Collect-by deadline, see unknown_at. */
+  readonly auto_progress?: boolean;
   readonly can: { readonly fulfill: boolean; readonly cancel: boolean; readonly cancel_after_accept: boolean };
   readonly events: ReadonlyArray<{
     at: string;
@@ -113,6 +117,10 @@ export interface OrderPayments {
     readonly livemode: boolean | null;
     readonly expires_at: string | null;
     readonly failure_message: string | null;
+    readonly reference: string | null;
+    readonly sent_with: string | null;
+    readonly receipt_number: string | null;
+    readonly payer_phone: string | null;
     readonly created_at: string;
     readonly succeeded_at: string | null;
     readonly collected_by: string | null;

@@ -1,31 +1,34 @@
 "use client";
 
 import { useState } from "react";
-import { LayoutGrid, Minus, Plus, ScanBarcode, TicketPercent, Trash2, UserPlus } from "lucide-react";
-import { Button, Dialog, Field, IconButton, Input, Money } from "@makola/ui";
+import { Minus, Plus, ScanBarcode, TicketPercent, Trash2, UserPlus } from "lucide-react";
+import { Button, Dialog, Field, Input, Money } from "@makola/ui";
 import { formatCents } from "@/lib/catalogue/paths";
 import {
   formatWeight,
   lineCents,
   lineFor,
   MAX_LINE_QUANTITY,
-  methodFor,
   parseWeight,
+  variantNowCents,
   type PosCartLine,
 } from "@/lib/pos/cart";
-import { onlyWeighed, quickItems } from "@/lib/pos/checkout";
+import { onlyWeighed } from "@/lib/pos/checkout";
 import type { Sale } from "@/lib/pos/sales";
+import type { Tender } from "@/lib/pos/tender";
 import type { PosCategory, PosOrder, PosRegisterInfo } from "@/lib/pos/types";
 import type { PosFailure } from "@/lib/pos/actions";
 import { CategoryIcon } from "@/components/kitchen/CategoryIcon";
 import { addsDirectly } from "./catalogue";
+import { useCustomerPart } from "./customer-feed";
 import { PayPad, type KeypadEntry, type PadMessage } from "./PayPad";
 import type { PosTileItem } from "./PosMenuGrid";
 import { PosOrderDetails, type DetailField } from "./PosOrderDetails";
-import { useOrder, type Payment } from "./useOrder";
+import { TenderWindow } from "./TenderWindow";
+import { useOrder } from "./useOrder";
 import styles from "./checkout.module.css";
 
-/** What the keypad types when it is not the cash: a line's number, or the weight of a new piece. */
+/** What the keypad types: a line's number, or the weight of a new piece. */
 export type Entry =
   { readonly kind: "line"; readonly key: string } | { readonly kind: "new"; readonly item: PosTileItem };
 
@@ -44,24 +47,21 @@ interface Props {
   readonly unavailable: (line: PosCartLine) => string | undefined;
   readonly onEntry: (entry: Entry | null) => void;
   readonly onAdd: (line: PosCartLine) => void;
-  readonly onChoose: (item: PosTileItem) => void;
   readonly onQuantity: (key: string, quantity: number) => void;
   readonly onOptions: (item: PosTileItem, line: PosCartLine) => void;
-  readonly onMenu: () => void;
   readonly onDetails: Parameters<typeof useOrder>[0]["onDetails"];
   readonly onNewKey: () => void;
   readonly onSending: (sending: boolean) => void;
   readonly onPaid: (order: PosOrder) => void;
+  /** Holds this sale and starts another; null when no more can wait. */
+  readonly onHold: (() => void) | null;
   readonly onStopAddon: () => void;
   readonly onFailure: (failure: PosFailure) => void;
 }
 
-const QUICK = 6;
-
 /**
- * The sale on the screen (ADR-096, design D): what was scanned last, large, then the other lines,
- * newest first; the quick items; and the payment beside them. Mounted per sale (`key`), so another
- * sale never shows this one's total or cash.
+ * The sale on the screen (ADR-096): its lines, the one touched last at the top, and the payment
+ * beside them. Mounted per sale (`key`), so another sale never shows this one's total or money.
  */
 export function CheckoutSale({
   info,
@@ -78,20 +78,23 @@ export function CheckoutSale({
   unavailable,
   onEntry,
   onAdd,
-  onChoose,
   onQuantity,
   onOptions,
-  onMenu,
   onDetails,
   onNewKey,
   onSending,
   onPaid,
+  onHold,
   onStopAddon,
   onFailure,
 }: Props) {
   const { lines, details, addon } = sale;
   const [wrong, setWrong] = useState<readonly DetailField[]>([]);
   const [customer, setCustomer] = useState(false);
+  /** The tender window (ADR-109): what was taken in it, and what EBT SNAP pays of the sale. */
+  const [tendering, setTendering] = useState(false);
+  const [tenders, setTenders] = useState<readonly Tender[]>([]);
+  const [snapCents, setSnapCents] = useState(0);
   const order = useOrder({
     info,
     lines,
@@ -101,6 +104,8 @@ export function CheckoutSale({
     locked,
     addon,
     requestKey: sale.key,
+    snapCents,
+    onReady: () => setTendering(true),
     onNewKey,
     onSending,
     onPlaced: onPaid,
@@ -115,23 +120,15 @@ export function CheckoutSale({
   const blocked = lines.some((l) => unavailable(l));
   const newest = [...lines].reverse();
 
-  /** Under the name: the pack or the choices, and that food is only cooked once it is paid for. */
-  const about = (line: PosCartLine, large: boolean): { text: string; bad: boolean } => {
+  /** Under the name: what is wrong with it, or the pack, the choices and the note. */
+  const about = (line: PosCartLine): { text: string; bad: boolean } => {
     const problem = unavailable(line);
     if (problem) return { text: problem, bad: true };
     const item = itemOf(line);
     const only = item?.variants.length === 1 && item.variants[0]!.name !== "Regular" ? item.variants[0]!.name : null;
-    const outlet = info.outlets.find((o) => o.division_id === line.divisionId);
-    const cooked = line.divisionCode === "kitchen" && outlet && methodFor(outlet, "pos") !== "counter_handover";
     return {
       bad: false,
-      text: [
-        line.unit ? null : (line.variantName ?? only),
-        ...line.modifierNames,
-        line.note ? `“${line.note}”` : null,
-        line.unit ? `${formatCents(line.unitCents)} / ${line.unit}` : large ? formatCents(line.unitCents) : null,
-        cooked ? "Goes to the kitchen when paid" : null,
-      ]
+      text: [line.unit ? null : (line.variantName ?? only), ...line.modifierNames, line.note ? `“${line.note}”` : null]
         .filter(Boolean)
         .join(" · "),
     };
@@ -153,6 +150,7 @@ export function CheckoutSale({
           kind: "weight",
           current: "0.00",
           unit: entry.item.variants[0]!.unit,
+          unitCents: variantNowCents(entry.item.variants[0]!),
           check: weight(entry.item.variants[0]!.stock, entry.item.variants[0]!.unit),
           onCancel: () => onEntry(null),
           onDone: (text) => {
@@ -170,6 +168,7 @@ export function CheckoutSale({
             kind: entryLine.unit ? "weight" : "count",
             current: entryLine.unit ? entryLine.quantity.toFixed(2) : String(entryLine.quantity),
             unit: entryLine.unit,
+            unitCents: entryLine.unitCents,
             check: entryLine.unit
               ? weight(
                   weighing?.variants.find((v) => v.variant_id === entryLine.variantId)?.stock ?? null,
@@ -186,7 +185,7 @@ export function CheckoutSale({
           }
         : null;
 
-  // ── The one line under the keypad ─────────────────────────────────────────
+  // ── The one line over the button ─────────────────────────────────────────
   const phoneOrder = details.orderType === "phone" && !addon;
   const message: PadMessage | null = offline
     ? { tone: "bad", text: "No connection. Use the paper fallback until it is back." }
@@ -197,7 +196,7 @@ export function CheckoutSale({
         : !lines.length
           ? null
           : phoneOrder
-            ? { tone: "warn", text: "A phone order is paid when it is collected. Submit it on the Order side." }
+            ? { tone: "warn", text: "A call-in order is paid when it is collected. Submit it on the Order side." }
             : order.problems[0]
               ? { tone: "warn", text: order.problems[0] }
               : cannotPay.length
@@ -212,10 +211,22 @@ export function CheckoutSale({
   const stopped = offline || !lines.length || phoneOrder || cannotPay.length > 0 || blocked;
   const named = details.name.trim() || details.phone.trim();
 
-  const pay = (payment: Payment) => {
-    onEntry(null);
-    order.submit(payment);
-  };
+  const eligible = order.quote?.snap_eligible_cents;
+  const ebt = !info.outlets.some((o) => o.ebt_snap)
+    ? null
+    : eligible === undefined
+      ? { why: "The total is not ready yet." }
+      : eligible
+        ? { cents: eligible }
+        : { why: "Nothing in this sale can be paid with EBT." };
+  const rows = order.totals.length
+    ? order.totals.filter((row) => row.kind !== "total")
+    : [
+        { label: "Subtotal", cents: lines.reduce((sum, line) => sum + lineCents(line), 0) },
+        { label: "Tax", cents: lines.length ? null : 0 },
+      ];
+  const totalCents = lines.length ? (order.quote?.total_cents ?? null) : 0;
+  useCustomerPart("totals", { rows, totalCents });
 
   return (
     <>
@@ -253,23 +264,22 @@ export function CheckoutSale({
         {newest.length ? (
           <ul className={styles.lines} aria-label="Items">
             {newest.map((line, index) => {
-              const large = index === 0;
               const item = itemOf(line);
-              const { text, bad } = about(line, large);
+              const { text, bad } = about(line);
               const editing = entry?.kind === "line" && entry.key === line.key;
               const photo = item?.image_url;
               const words = (
                 <>
                   <strong>{line.name}</strong>
-                  <small data-bad={bad ? "" : undefined}>{text}</small>
+                  {text ? <small data-bad={bad ? "" : undefined}>{text}</small> : null}
                 </>
               );
               return (
-                <li key={line.key} data-large={large ? "" : undefined}>
+                <li key={line.key} data-last={index === 0 ? "" : undefined}>
                   {photo ? (
                     // Storage images are already sized (900px WebP).
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={photo} alt="" width={84} height={84} />
+                    <img src={photo} alt="" width={48} height={48} />
                   ) : (
                     <span className={styles.noPhoto} aria-hidden="true">
                       <CategoryIcon name={iconOf(item)} />
@@ -288,24 +298,29 @@ export function CheckoutSale({
                     <div className={styles.words}>{words}</div>
                   )}
                   {line.unit ? (
-                    <button
-                      type="button"
-                      className={styles.weight}
-                      aria-label={`Weight of ${line.name}, ${formatWeight(line.quantity, line.unit)}`}
-                      aria-pressed={editing}
-                      onClick={() => onEntry(editing ? null : { kind: "line", key: line.key })}
-                    >
-                      {formatWeight(line.quantity, line.unit)}
-                    </button>
-                  ) : (
-                    <div className={styles.stepper} role="group" aria-label={`Quantity of ${line.name}`}>
+                    <div className={styles.stepper} data-weight="">
+                      <button type="button" aria-label={`Remove ${line.name}`} onClick={() => onQuantity(line.key, 0)}>
+                        <Trash2 aria-hidden="true" />
+                      </button>
                       <button
                         type="button"
-                        aria-label={`One less ${line.name}`}
-                        disabled={line.quantity <= 1}
+                        className={styles.count}
+                        aria-label={`Weight of ${line.name}, ${formatWeight(line.quantity, line.unit)}`}
+                        aria-pressed={editing}
+                        onClick={() => onEntry(editing ? null : { kind: "line", key: line.key })}
+                      >
+                        {formatWeight(line.quantity, line.unit)}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className={styles.stepper} role="group" aria-label={`Quantity of ${line.name}`}>
+                      {/* The last one goes with a bin, as in the Order side's cart. */}
+                      <button
+                        type="button"
+                        aria-label={line.quantity > 1 ? `One less ${line.name}` : `Remove ${line.name}`}
                         onClick={() => onQuantity(line.key, line.quantity - 1)}
                       >
-                        <Minus aria-hidden="true" />
+                        {line.quantity > 1 ? <Minus aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
                       </button>
                       <button
                         type="button"
@@ -326,13 +341,14 @@ export function CheckoutSale({
                       </button>
                     </div>
                   )}
-                  <Money cents={lineCents(line)} className={styles.price} />
-                  <IconButton
-                    className={styles.remove}
-                    label={`Remove ${line.name}`}
-                    icon={<Trash2 />}
-                    onClick={() => onQuantity(line.key, 0)}
-                  />
+                  <span className={styles.price}>
+                    <Money cents={lineCents(line)} />
+                    {line.unit || line.quantity > 1 ? (
+                      <small>
+                        {formatCents(line.unitCents)} {line.unit ? `/ ${line.unit}` : "each"}
+                      </small>
+                    ) : null}
+                  </span>
                 </li>
               );
             })}
@@ -343,46 +359,47 @@ export function CheckoutSale({
             <p>Scan the first item</p>
           </div>
         )}
-
-        <div className={styles.quick} role="group" aria-label="Quick items">
-          {quickItems(items, QUICK).map((item) => (
-            <button key={item.offering_id} type="button" onClick={() => onChoose(item)}>
-              {item.image_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={item.image_url} alt="" width={170} height={108} />
-              ) : (
-                <span className={styles.noPhoto} aria-hidden="true">
-                  <CategoryIcon name={iconOf(item)} />
-                </span>
-              )}
-              <span>{item.name}</span>
-            </button>
-          ))}
-          <button type="button" className={styles.all} onClick={onMenu}>
-            <LayoutGrid aria-hidden="true" />
-            <span>All</span>
-          </button>
-        </div>
       </section>
 
       <PayPad
-        rows={
-          order.totals.length
-            ? order.totals.filter((row) => row.kind !== "total")
-            : [
-                { label: "Subtotal", cents: lines.reduce((sum, line) => sum + lineCents(line), 0) },
-                { label: "Tax", cents: lines.length ? null : 0 },
-              ]
-        }
-        totalCents={lines.length ? (order.quote?.total_cents ?? null) : 0}
+        rows={rows}
+        totalCents={totalCents}
         message={message}
         entry={keypad}
         disabled={stopped}
         pending={order.placing}
         settling={order.settling}
         onApproval={lines.length && order.needsApproval && !stopped ? () => order.submit() : null}
-        onPay={pay}
+        onTender={() => {
+          order.clearError();
+          order.begin();
+        }}
+      />
+      <TenderWindow
+        open={tendering}
+        about={[`Sale ${sale.number}`, addon ? addon.customer : named].filter(Boolean).join(" · ")}
+        rows={rows}
+        totalCents={totalCents}
+        settling={order.settling}
+        pending={order.placing}
+        offline={offline}
+        error={
+          order.error ??
+          order.quoteError ??
+          (order.needsApproval ? order.lateText : blocked ? "An item is sold out. Return and take it out." : null)
+        }
+        tenders={tenders}
+        onTenders={setTenders}
+        ebt={ebt}
+        onSnap={setSnapCents}
+        phone={addon ? null : details.phone}
         onTouch={order.clearError}
+        onAccept={order.submit}
+        onReturn={() => {
+          order.clearError();
+          setTendering(false);
+        }}
+        sale={{ onCustomer: addon ? null : () => setCustomer(true), onDiscount: order.openExtras, onHold }}
       />
       {order.dialogs}
 
@@ -408,9 +425,7 @@ export function CheckoutSale({
             openNow={openNow}
             wrong={wrong}
             addon={addon}
-            tools={null}
             walkIn
-            status={null}
             onDone={() => setCustomer(false)}
             onFailure={onFailure}
           />

@@ -5,7 +5,9 @@
 
 .kds {
   position: relative;
-  min-height: 100dvh;
+  height: 100dvh;
+  /* A screen, not a page: only the columns scroll, so a tap never moves the whole display. */
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--rail);
@@ -41,7 +43,7 @@
 .topBar {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 8px 16px;
   min-height: 60px;
   padding: 8px 16px;
   background: var(--panel);
@@ -52,43 +54,63 @@
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
+  flex: 1;
   min-width: 0;
-  margin-right: auto;
-}
-
-.mark {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  font-size: 16px;
-  font-weight: 800;
-  border-radius: 8px;
-  background: var(--sel);
-  color: var(--on-sel);
-}
-
-.title {
   margin: 0;
-  font-size: 18px;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+/* The name in red with the division in green under it (ADR-102). */
+.wordmark {
+  display: grid;
+  gap: 4px;
+  font-size: 19px;
   font-weight: 700;
-  white-space: nowrap;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bad);
+}
+
+.wordmark > span:first-child {
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.division {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  color: var(--good);
+}
+
+.screenName {
+  min-width: 0;
+  padding: 4px 0 4px 14px;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--rail-muted);
+  border-left: 1px solid var(--line);
 }
 
-.viewSwitch {
+/* The day tabs (ADR-103): Today, Tomorrow and two more, each with its open orders. */
+.days {
   display: inline-flex;
+  flex-wrap: wrap;
   padding: 3px;
   border-radius: 8px;
   background: var(--field);
   border: 1px solid var(--line);
 }
 
-.viewSwitch button {
+.days button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-height: 36px;
-  padding: 0 16px;
+  padding: 0 12px 0 16px;
   font: inherit;
   font-size: 14px;
   font-weight: 600;
@@ -97,35 +119,57 @@
   border: 0;
   border-radius: 6px;
   cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
-.viewSwitch button[aria-pressed="true"] {
+.days button[aria-checked="true"] {
   background: var(--sel);
   color: var(--on-sel);
 }
 
+.dayCount {
+  min-width: 22px;
+  padding: 1px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.days button[aria-checked="true"] .dayCount {
+  background: var(--on-sel);
+  color: var(--sel);
+}
+
 .tools {
+  flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
-.sync,
-.tool {
-  min-height: 40px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text);
-  border-radius: 8px;
-}
-
+/* Fixed columns: the seconds can grow without moving anything beside them. */
 .sync {
+  display: grid;
+  grid-template-columns: 8px 50px 46px;
+  align-items: center;
+  gap: 7px;
+  margin-right: 6px;
+  font-size: 14px;
   color: var(--good);
+}
+
+.sync::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentcolor;
 }
 
 .sync[data-state="degraded"] {
@@ -136,31 +180,75 @@
   color: var(--bad);
 }
 
-.tool {
-  background: var(--panel);
-  border: 1px solid var(--btn-line);
-  cursor: pointer;
-}
-
-.tool[aria-pressed="true"] {
-  background: var(--field);
+.syncAge {
+  text-align: right;
+  white-space: nowrap;
   color: var(--muted);
 }
 
-.clock {
-  padding-left: 8px;
+.tool {
+  min-width: 40px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  color: var(--ink-2);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.tool:hover:not(:disabled) {
+  background: var(--gray-1);
+}
+
+.tool:disabled {
+  color: var(--dim);
+  cursor: default;
+}
+
+.tool[aria-pressed="true"] {
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.textSize {
+  display: inline-flex;
+}
+
+.textSize .tool {
+  gap: 1px;
+}
+
+.textSize .tool:last-child {
   font-size: 18px;
+}
+
+.textSize sup {
+  font-size: 12px;
+}
+
+.clock {
+  min-width: 100px;
+  text-align: right;
+  font-size: 20px;
   font-weight: 700;
   white-space: nowrap;
 }
 
-.viewSwitch button:focus-visible,
+.days button:focus-visible,
 .tool:focus-visible,
 .action:focus-visible,
+.undoLink:focus-visible,
 .tab:focus-visible,
 .startButton:focus-visible,
-.iconButton:focus-visible,
-.scheduled summary:focus-visible {
+.iconButton:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -196,6 +284,20 @@
   display: none;
 }
 
+.body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.board {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .lanes {
   flex: 1;
   display: grid;
@@ -209,6 +311,7 @@
 .lanes[data-stacked] {
   grid-template-columns: 1fr;
   grid-auto-rows: max-content;
+  overflow-y: auto;
 }
 
 .lane {
@@ -227,8 +330,6 @@
   margin: 0 0 12px;
   font-size: 15px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--text);
 }
 
@@ -245,31 +346,31 @@
   border: 1px solid var(--line);
 }
 
-.lane[data-lane="preparing"] .count {
-  background: var(--warn-soft);
-  color: var(--warn);
-  border-color: var(--warn-line);
-}
-
-.lane[data-lane="ready"] .count {
-  background: var(--good-soft);
-  color: var(--good);
-  border-color: var(--good-line);
-}
-
 .laneList {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+}
+
+/* Scaled by A− and A+. */
+.cards {
   display: grid;
   align-content: start;
   grid-auto-rows: max-content;
   gap: 12px;
-  max-height: calc(100dvh - 150px);
+  /* A new day tab fades in from the top of each column (the column is drawn afresh). */
+  animation: dayIn 180ms ease-out;
 }
 
-.lanes[data-stacked] .laneList {
+@keyframes dayIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.lanes[data-stacked] .cards {
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  max-height: none;
 }
 
 .empty {
@@ -280,9 +381,14 @@
 }
 
 /* ── Tickets ─────────────────────────────────────────────────────────────── */
+/* A column, so a card stretched to its row keeps its parts and its buttons sit at the foot. */
 .ticket {
-  display: grid;
-  gap: 8px;
+  /* The card holds its hidden screen-reader words, so a long column does not stretch the page. */
+  position: relative;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   padding: 14px;
   background: var(--panel);
   border: 1px solid var(--panel-line);
@@ -298,8 +404,7 @@
   border-color: var(--bad-line);
 }
 
-.ticket[data-fresh],
-.row[data-fresh] {
+.ticket[data-fresh] {
   animation: pulse 2s ease-out 1;
 }
 
@@ -314,58 +419,109 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ticket[data-fresh],
-  .row[data-fresh] {
+  .ticket[data-fresh] {
     animation: none;
     outline: 3px solid var(--sel);
+  }
+
+  .cards {
+    animation: none;
+  }
+
+  .days button {
+    transition: none;
   }
 }
 
 .ticketHead {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 3px 12px;
 }
 
-.label {
-  font-size: 20px;
-  font-weight: 800;
-  line-height: 1.1;
+.due {
+  flex: none;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 28px;
+  white-space: nowrap;
+}
+
+.half {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.due[data-state="warn"] {
+  color: var(--warn);
+}
+
+.due[data-state="late"],
+.due[data-state="cancelled"] {
+  color: var(--bad);
+}
+
+.due[data-state="ready"] {
+  color: var(--good);
+}
+
+.who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.customer {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+}
+
+.number {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* A narrow card: the name and number take a line of their own, so names are not cut. */
+@container (max-width: 400px) {
+  .ticketHead {
+    flex-wrap: wrap;
+  }
+
+  .ticketHead .ago {
+    margin-left: auto;
+  }
+
+  .ticketHead .who {
+    order: 1;
+    flex: 0 0 100%;
+    justify-content: space-between;
+  }
 }
 
 .ago {
-  padding: 3px 10px;
-  font-size: 13px;
-  font-weight: 700;
+  padding: 4px 11px;
+  font-size: 14px;
+  font-weight: 600;
   white-space: nowrap;
   border-radius: 999px;
-  background: var(--field);
-  color: var(--muted);
-  border: 1px solid var(--line);
+  background: var(--gray-1);
+  color: var(--rail-muted);
 }
 
 .ago[data-state="warn"] {
   background: var(--warn-soft);
   color: var(--warn);
-  border-color: var(--warn-line);
 }
 
 .ago[data-state="late"],
 .ago[data-state="cancelled"] {
-  background: var(--bad-soft);
+  background: var(--bad-hover);
   color: var(--bad);
-  border-color: var(--bad-line);
-}
-
-.orderLine {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.customer {
-  font-weight: 600;
 }
 
 .meta {
@@ -374,26 +530,15 @@
   color: var(--muted);
 }
 
-.pay {
-  font-weight: 700;
-  color: var(--warn);
-}
-
-.pay[data-paid] {
-  color: var(--good);
-}
-
 .itemsBox {
   display: grid;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 9px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--field);
 }
 
-.itemsBox[data-struck],
-.rowItems[data-struck] {
+.itemsBox[data-struck] {
   text-decoration: line-through;
   color: var(--struck);
 }
@@ -402,8 +547,6 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 6px;
 }
 
 .items li {
@@ -411,9 +554,28 @@
   gap: 2px;
 }
 
+.items li + li {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line-soft);
+}
+
 .itemLine {
-  font-size: 17px;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 18px;
   font-weight: 600;
+  line-height: 24px;
+}
+
+.amount {
+  flex: none;
+  max-width: 55%;
+  text-align: right;
 }
 
 /* Packing display (ADR-095): a tick per line, lines grouped by the shop's categories. */
@@ -464,6 +626,10 @@
   color: var(--muted);
 }
 
+.confirm .action {
+  flex: none;
+}
+
 .confirm {
   display: flex;
   align-items: center;
@@ -486,25 +652,25 @@
 }
 
 .modifier {
-  padding-left: 18px;
   font-size: 15px;
-  color: var(--muted);
+  color: var(--rail-muted);
 }
 
 .note {
   display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 0;
+  align-items: center;
+  gap: 7px;
+  margin: 4px 0 0;
+  padding: 6px 9px;
   font-size: 15px;
-  font-weight: 600;
+  border-radius: 6px;
+  background: var(--warn-soft);
   color: var(--warn);
 }
 
 .other {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -520,7 +686,7 @@
 
 /* An add-on (ADR-080): made with the order it joins. */
 .addonBand {
-  justify-self: start;
+  align-self: flex-start;
   margin: 0;
   padding: 3px 10px;
   font-size: 14px;
@@ -540,18 +706,52 @@
   color: var(--on-action);
 }
 
+/* One wide button, and under it, while it lasts, the Undo link. */
 .actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.undoLink {
+  align-self: center;
+  min-height: 40px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.undoLink:hover {
+  background: var(--gray-1);
+}
+
+.undoLink[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ticket > .actions {
+  margin-top: auto;
 }
 
 .action {
-  min-height: 44px;
+  flex: 1;
+  min-height: 46px;
   padding: 0 18px;
   font: inherit;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
   border-radius: 8px;
   border: 1px solid var(--sel);
   background: var(--sel);
@@ -566,9 +766,9 @@
 }
 
 .action[data-tone="plain"] {
-  background: var(--panel);
-  border-color: var(--btn-line);
-  color: var(--text);
+  background: var(--gray-1);
+  border-color: var(--gray-1);
+  color: var(--ink-2);
 }
 
 .action[aria-disabled="true"] {
@@ -576,114 +776,75 @@
   cursor: not-allowed;
 }
 
-/* Scheduled orders wait, folded, at the bottom of Pending. */
-.scheduled {
+/* Orders for later on the chosen day wait under Pending, as cards without buttons. */
+.laterHead {
+  margin: 8px 0 0;
+  padding: 0 4px;
   font-size: 14px;
+  font-weight: 700;
   color: var(--rail-muted);
 }
 
-.scheduled summary {
-  padding: 8px 4px;
+/* "Paid" where orders move by themselves (ADR-103). */
+.paid {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 8px;
   font-weight: 700;
-  cursor: pointer;
+  border-radius: 999px;
+  background: var(--good-soft);
+  color: var(--good);
+  border: 1px solid var(--good-line);
 }
 
-.scheduled ul {
+/* ── To make ─────────────────────────────────────────────────────────────── */
+.totals {
+  padding: 4px 20px 20px;
+}
+
+.totalsNote {
+  margin: 0;
+  padding: 6px 0 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Only on paper. */
+.printHead {
+  display: none;
+}
+
+.totals ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 6px;
 }
 
-.scheduled li {
-  display: flex;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-}
-
-/* ── List view ───────────────────────────────────────────────────────────── */
-.list {
-  flex: 1;
-  padding: 14px;
-  overflow: auto;
-}
-
-.list table {
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  background: var(--panel);
-  border: 1px solid var(--panel-line);
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.list th {
-  padding: 10px 14px;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: left;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-  background: var(--field);
-  border-bottom: 1px solid var(--line);
-}
-
-.row td {
-  padding: 12px 14px;
-  vertical-align: middle;
+.totals li {
+  padding: 12px 0;
   border-bottom: 1px solid var(--line-soft);
 }
 
-.row td:first-child {
-  display: grid;
-  gap: 2px;
+.totals li:last-child {
+  border-bottom: 0;
 }
 
-.row[data-state="warn"] td:first-child {
-  box-shadow: inset 4px 0 0 var(--warn);
+.total,
+.totalSize {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.row[data-state="late"] td:first-child,
-.row[data-state="cancelled"] td:first-child {
-  box-shadow: inset 4px 0 0 var(--bad);
+.total {
+  font-size: 17px;
 }
 
-.rowItems {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.status {
-  padding: 3px 10px;
-  font-size: 13px;
-  font-weight: 700;
-  border-radius: 999px;
-  background: var(--field);
-  border: 1px solid var(--line);
-}
-
-.status[data-status="preparing"] {
-  background: var(--warn-soft);
-  color: var(--warn);
-  border-color: var(--warn-line);
-}
-
-.status[data-status="ready"] {
-  background: var(--good-soft);
-  color: var(--good);
-  border-color: var(--good-line);
-}
-
-.status[data-status="cancelled"] {
-  background: var(--bad-soft);
-  color: var(--bad);
-  border-color: var(--bad-line);
+.totalSize {
+  padding: 3px 0 0 12px;
+  font-size: 14px;
+  color: var(--muted);
 }
 
 /* ── Start, pairing and disconnected screens ─────────────────────────────── */
@@ -784,36 +945,9 @@
 
 /* ── Served history, toast ───────────────────────────────────────────────── */
 .history {
-  position: absolute;
-  top: 68px;
-  right: 16px;
-  z-index: 10;
-  width: min(460px, calc(100% - 32px));
-  max-height: calc(100% - 84px);
-  overflow-y: auto;
-  background: var(--panel);
-  border: 1px solid var(--panel-line);
-  border-radius: var(--ui-radius-lg);
-  box-shadow: var(--dialog-shadow);
-}
-
-.history header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.history h2 {
-  margin: 0;
-  font-size: 18px;
-}
-
-.history ul {
   list-style: none;
   margin: 0;
-  padding: 8px 16px 16px;
+  padding: 8px 20px 20px;
   display: grid;
   gap: 10px;
 }
@@ -826,9 +960,198 @@
   font-size: 15px;
 }
 
+/* ── Dialogs: History and To make ────────────────────────────────────────── */
+.dialogLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  animation: scrimIn 160ms ease-out;
+}
+
+.dialog {
+  position: relative;
+  width: min(460px, 100%);
+  max-height: min(720px, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--ui-radius-lg);
+  box-shadow: var(--dialog-shadow);
+  animation: dialogIn 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* To make: on the right under the top bar, as Admin's side panel (owner request). */
+.dialogLayer[data-side] {
+  display: block;
+  padding: 0;
+}
+
+.dialog[data-side] {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  bottom: 24px;
+  width: min(460px, calc(100% - 48px));
+  max-height: none;
+  animation-name: panelIn;
+}
+
+@keyframes panelIn {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+.dialogBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.dialogFoot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.dialogFoot .action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dialogFoot .action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dialog:focus {
+  outline: none;
+}
+
+.dialogHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 12px 14px 20px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.dialogHead h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.dialogTools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@keyframes scrimIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrim,
+  .dialog {
+    animation: none;
+  }
+}
+
+/* Printing To make: the summary alone, in black on white, at full length. */
+@media print {
+  .kds {
+    height: auto;
+    overflow: visible;
+    background: var(--panel);
+    color: var(--text);
+  }
+
+  .kds > :not(.body),
+  .body > :not(.dialogLayer),
+  .scrim,
+  .dialogHead,
+  .dialogFoot {
+    display: none !important;
+  }
+
+  .body,
+  .dialogLayer {
+    position: static;
+    display: block;
+    width: 100%;
+    padding: 0;
+  }
+
+  .dialog,
+  .dialog[data-side] {
+    position: static;
+    width: 100%;
+    max-height: none;
+    border: 0;
+    box-shadow: none;
+    animation: none;
+  }
+
+  .dialogBody {
+    overflow: visible;
+  }
+
+  .totals {
+    padding: 0;
+  }
+
+  .totals ul {
+    zoom: 1 !important;
+  }
+
+  .printHead {
+    display: block;
+    margin: 0 0 4px;
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .totals li {
+    break-inside: avoid;
+    border-bottom: 1px solid var(--line-strong);
+  }
+
+  .totalSize,
+  .totalsNote {
+    color: var(--ink-2);
+  }
+}
+
 .historyNumber {
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .historyStatus {
@@ -916,7 +1239,43 @@
     display: none;
   }
 
-  .title {
-    font-size: 16px;
+  .brand {
+    flex: 1 1 auto;
+  }
+
+  .tools {
+    flex: 0 1 auto;
+  }
+
+  /* The day tabs take their own row, the whole width, equal in size: nothing moves when one is chosen. */
+  .days {
+    order: 3;
+    flex: 1 0 100%;
+    flex-wrap: nowrap;
+  }
+
+  .days button {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+/* Upright tablets: the tools keep one row; "To make" shows its icon only (its name stays for screen readers). */
+@media (max-width: 900px) {
+  .toolLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tools {
+    gap: 0;
+  }
+
+  .clock {
+    min-width: 84px;
   }
 }

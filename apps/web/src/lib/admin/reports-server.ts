@@ -3,7 +3,7 @@ import type { DivisionCode, WorkspaceInstance } from "@makola/config";
 import type { StaffContext } from "@/lib/auth/staff";
 import { divisionsWith } from "./division-server";
 import { localToday } from "./order-dates";
-import type { SalesReport } from "./reports";
+import type { ReportHour, SalesReport } from "./reports";
 
 type Instance = { division_id: string | null; location_id: string | null };
 
@@ -62,7 +62,8 @@ export type ReportResult = { ok: true; report: SalesReport } | { ok: false; reas
 
 /**
  * api.sales_report_together: the database checks reports.view at every outlet and computes every
- * figure, for one outlet or for several added up (an order with two parts counts once).
+ * figure, for one outlet or for several added up (an order with two parts counts once). A report
+ * about one day comes with its hours (api.sales_hours_together, ADR-120).
  */
 export async function loadSalesReport(
   client: StaffContext["client"],
@@ -70,11 +71,12 @@ export async function loadSalesReport(
   from: string,
   to: string,
 ): Promise<ReportResult> {
-  const { data, error } = await client.rpc("sales_report_together", {
-    p_outlet_ids: outletIds,
-    p_from: from,
-    p_to: to,
-  });
+  const [report, hours] = await Promise.all([
+    client.rpc("sales_report_together", { p_outlet_ids: outletIds, p_from: from, p_to: to }),
+    from === to ? client.rpc("sales_hours_together", { p_outlet_ids: outletIds, p_day: from }) : null,
+  ]);
+  const error = report.error ?? hours?.error;
   if (error) return { ok: false, reason: error.message.includes("MAKOLA_FORBIDDEN") ? "forbidden" : "failed" };
-  return { ok: true, report: data as unknown as SalesReport };
+  const data = report.data as unknown as Omit<SalesReport, "hours">;
+  return { ok: true, report: { ...data, hours: (hours?.data ?? []) as unknown as ReportHour[] } };
 }

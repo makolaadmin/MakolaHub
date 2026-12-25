@@ -23,7 +23,8 @@ export interface CustomerRow {
 
 export interface CustomerList {
   readonly customers: readonly CustomerRow[];
-  readonly more: boolean;
+  /** How many match the search and filters, on every page. */
+  readonly total: number;
   readonly can_manage: boolean;
 }
 
@@ -93,11 +94,8 @@ export function customerName(c: { name: string | null; email: string | null; pho
   return c.name?.trim() || c.email || displayPhone(c.phone) || "No name";
 }
 
-/** The list's page from a search parameter: 1, 2, … (50 a page). */
-export function listPage(raw: unknown): number {
-  const n = typeof raw === "string" && /^\d{1,4}$/.test(raw) ? Number(raw) : 1;
-  return Math.max(1, n);
-}
+/** Customers a page, as `api.staff_customers` returns them. */
+export const CUSTOMERS_PER_PAGE = 50;
 
 /** A search query as the database accepts it (trimmed, at most 80 characters). */
 export function listQuery(raw: unknown): string {

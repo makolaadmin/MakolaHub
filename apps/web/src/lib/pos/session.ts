@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { makolaErrorCode } from "@makola/domain";
 import { createSessionClient, type ApiClient } from "@makola/auth/server";
 import { requireWorkspace, type StaffContext } from "@/lib/auth/staff";
+import { payCodeImages } from "../pay-codes";
 import type { PosCatalogue, PosRegisterInfo } from "./types";
 
 /**
@@ -25,7 +26,12 @@ export async function posClient(): Promise<ApiClient> {
 }
 
 export type RegisterLoad =
-  | { readonly kind: "ready"; readonly info: PosRegisterInfo; readonly catalogue: PosCatalogue }
+  | {
+      readonly kind: "ready";
+      readonly info: PosRegisterInfo;
+      readonly catalogue: PosCatalogue;
+      readonly payCodes: Readonly<Record<string, string>>;
+    }
   | { readonly kind: "till"; readonly info: PosRegisterInfo }
   | { readonly kind: "locked"; readonly info: PosRegisterInfo };
 
@@ -45,10 +51,23 @@ export async function loadRegister(
     return { context, load: { kind: "till", info } };
   }
   if (info.locked || !info.location) return { context, load: { kind: "locked", info } };
-  const catalogue = await client.rpc("pos_catalogue", { p_location_id: info.location.id });
+  const [catalogue, codes] = await Promise.all([
+    client.rpc("pos_catalogue", { p_location_id: info.location.id }),
+    client.rpc("pay_codes", { p_location_id: info.location.id }),
+  ]);
+  // Without the codes the till still sells: the customer's screen then says the amount alone.
+  if (codes.error) console.error(`pay_codes: ${codes.error.message}`);
   if (catalogue.error) {
     if (makolaErrorCode(catalogue.error.message) === "POS_LOCKED") return { context, load: { kind: "locked", info } };
     throw new Error(`pos_catalogue: ${catalogue.error.message}`);
   }
-  return { context, load: { kind: "ready", info, catalogue: catalogue.data as unknown as PosCatalogue } };
+  return {
+    context,
+    load: {
+      kind: "ready",
+      info,
+      catalogue: catalogue.data as unknown as PosCatalogue,
+      payCodes: payCodeImages(codes.data),
+    },
+  };
 }

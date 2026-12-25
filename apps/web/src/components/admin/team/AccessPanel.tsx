@@ -19,6 +19,8 @@ export function AccessPanel({ access: every, mfaEnrolled }: { access: readonly A
   const withPlace = differsByPlace(access);
   const has = (a: AccessItem) => a.sources.length > 0;
   const held = access.filter(has).length;
+  // With one source for everything (one role, say), naming it on every line says nothing new.
+  const oneSource = new Set(access.filter(has).map((a) => sourceText(a.sources, withPlace))).size <= 1;
   const groups = permissionGroups(access)
     .map((g) => ({ ...g, held: g.items.filter(has).length, shown: all ? g.items : g.items.filter(has) }))
     .filter((g) => g.shown.length > 0);
@@ -34,7 +36,7 @@ export function AccessPanel({ access: every, mfaEnrolled }: { access: readonly A
         </Button>
       }
     >
-      {groups.length === 0 ? <p className={styles.empty}>Nothing yet. Give them a role.</p> : null}
+      {groups.length === 0 ? <p className={styles.empty}>Nothing yet.</p> : null}
       <div className={styles.accessGrid}>
         {groups.map((g) => (
           <section key={g.label} className={styles.accessGroup} aria-label={g.label}>
@@ -65,7 +67,11 @@ export function AccessPanel({ access: every, mfaEnrolled }: { access: readonly A
                     )}
                     <span>
                       {a.label}
-                      {on ? <small>{sourceText(a.sources, withPlace)}</small> : <span className="sr-only"> (no)</span>}
+                      {!on ? (
+                        <span className="sr-only"> (no)</span>
+                      ) : oneSource ? null : (
+                        <small>{sourceText(a.sources, withPlace)}</small>
+                      )}
                       {problem ? <small className={styles.problem}>{problem}</small> : null}
                     </span>
                   </li>

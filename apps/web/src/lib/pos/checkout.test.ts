@@ -1,14 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  cashAmounts,
-  findBarcode,
-  isBarcode,
-  onlyWeighed,
-  pressKey,
-  quickItems,
-  toCents,
-  type KeypadKey,
-} from "./checkout";
+import { findBarcode, isBarcode, onlyWeighed, pressKey, toCents, type KeypadKey } from "./checkout";
 import type { PosItem, PosVariant } from "./types";
 
 const variant = (over: Partial<PosVariant> = {}): PosVariant => ({
@@ -45,14 +36,6 @@ const type = (keys: string, kind: "cash" | "count" | "weight") =>
   [...keys].reduce((text, key) => pressKey(text, (key === "<" ? "back" : key) as KeypadKey, kind), "");
 
 describe("cash", () => {
-  it("offers the notes a customer hands over, always more than the total", () => {
-    expect(cashAmounts(6730)).toEqual([7000, 8000, 10000]);
-    expect(cashAmounts(420)).toEqual([500, 1000, 2000]);
-    expect(cashAmounts(1200)).toEqual([1500, 2000, 5000]);
-    expect(cashAmounts(2000)).toEqual([2500, 3000, 4000]);
-    expect(cashAmounts(9500)).toEqual([10000, 12000, 14000]);
-    expect(cashAmounts(10050)).toEqual([10500, 11000, 12000]);
-  });
   it("reads what was typed", () => {
     expect(toCents("70")).toBe(7000);
     expect(toCents("70.")).toBe(7000);
@@ -98,18 +81,7 @@ describe("scanning", () => {
   });
 });
 
-describe("quick items", () => {
-  it("shows what cannot be scanned and can be sold, Featured first", () => {
-    const list = [
-      item("Scanned", [variant({ barcode: "12345678" })], { is_featured: true }),
-      item("Sold out", [variant({ stock: 0 })], { is_featured: true }),
-      item("Yam", [variant()], { sort_order: 1 }),
-      item("Goat Meat", [variant()], { sort_order: 9, is_featured: true }),
-      item("Plantain", [variant()], { sort_order: 1 }),
-    ];
-    expect(quickItems(list, 6).map((i) => i.name)).toEqual(["Goat Meat", "Plantain", "Yam"]);
-    expect(quickItems(list, 1)).toHaveLength(1);
-  });
+describe("weighed items", () => {
   it("knows what only needs its weight", () => {
     const meat = variant({ sold_by: "weight", unit: "lb" });
     expect(onlyWeighed(item("Goat Meat", [meat]))).toBe(true);

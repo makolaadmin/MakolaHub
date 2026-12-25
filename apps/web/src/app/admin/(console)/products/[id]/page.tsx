@@ -4,6 +4,7 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { ProductEditor } from "@/components/admin/ProductEditor";
 import {
   getAccess,
+  getOtherSide,
   getProduct,
   getProductDivisionId,
   listAdminCategories,
@@ -39,6 +40,14 @@ export default async function EditProductPage({ params, searchParams }: PageProp
     listOfferingGroupIds(context.client, id),
   ]);
   if (!product) notFound();
+  // Sold by the other division too: whoever prices both gives a new size its price in each (ADR-100).
+  const other = await getOtherSide(context.client, product.productId, scope.id);
+  const otherScope = other ? scopes.find((s) => s.id === other.divisionId) : undefined;
+  const otherAccess = otherScope ? await getAccess(context.client, otherScope.id) : null;
+  const alsoIn =
+    other && otherScope && otherAccess?.canEdit && otherAccess.canPrice
+      ? { division: otherScope.code, prices: other.prices }
+      : null;
   const divisions = scopes.map((s) => s.code);
   return (
     <AdminShell context={context} canvas>
@@ -48,6 +57,7 @@ export default async function EditProductPage({ params, searchParams }: PageProp
         divisions={divisions}
         show={showOf((await searchParams).show, divisions)}
         product={product}
+        alsoIn={alsoIn}
         categories={categories}
         taxCategories={taxCategories}
         defaultTaxId={product.taxCategoryId}

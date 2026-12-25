@@ -3,7 +3,7 @@
 -- only at the till for an open order, and the audit log for the admin only.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(64);
+select plan(70);
 
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
@@ -189,6 +189,10 @@ select ok((select bool_and(r ->> 'reason' = 'receipt')
 select is((select r ->> 'who' from jsonb_array_elements(api.stock_activity(jsonb_build_object(
              'outlet_id', pg_temp.id('a0c1'), 'variant_id', pg_temp.id('c0151'), 'kind', 'receipt')) -> 'rows') r
            limit 1), 'Kmgr', 'a change shows who made it');
+-- Page numbers (0109): one list over several outlets, each of them checked.
+select throws_like($$ select api.stock_activity(jsonb_build_object('page', 1,
+             'outlet_ids', jsonb_build_array(pg_temp.id('a0c1'), pg_temp.id('a0c2')))) $$, 'MAKOLA_FORBIDDEN%',
+          'a Kitchen manager cannot list the Store''s changes beside their own');
 
 -- Keep selling at zero: the item stays on the menu and can go below zero.
 reset role;
@@ -322,6 +326,19 @@ select throws_like($$ select api.audit_log('{"from":"22/12/2026"}') $$, '%YYYY-M
 select throws_like($$ select api.audit_log('{"before_at":"2026-12-22T00:00:00Z"}') $$, '%go together%',
                    'paging needs both the time and the id');
 select throws_like($$ select api.audit_log('{"who":"x"}') $$, 'MAKOLA_INVALID_INPUT%', 'unknown filters are refused');
+select is((api.audit_log('{"area":"inventory","page":1}') ->> 'total')::int,
+          (select count(*)::int from generate_series(1, 200) n,
+                  jsonb_array_elements(api.audit_log(jsonb_build_object('area', 'inventory', 'page', n)) -> 'entries')),
+          'the total is what all the pages hold (0109)');
+select is(api.audit_log() -> 'total', 'null'::jsonb, 'nothing is counted for a caller that does not page');
+select throws_like($$ select api.audit_log('{"page":0}') $$, '%a number from 1%', 'pages start at 1');
+select is((api.stock_activity(jsonb_build_object('page', 1,
+             'outlet_ids', jsonb_build_array(pg_temp.id('a0c1'), pg_temp.id('a0c2')))) ->> 'total')::int,
+          (api.stock_activity(jsonb_build_object('page', 1, 'outlet_id', pg_temp.id('a0c1'))) ->> 'total')::int
+          + (api.stock_activity(jsonb_build_object('page', 1, 'outlet_id', pg_temp.id('a0c2'))) ->> 'total')::int,
+          'both outlets'' changes are one list with one count');
+select throws_like($$ select api.stock_activity('{"page":1,"outlet_ids":["x"]}') $$, '%outlet_ids are ids%',
+                   'an outlet is an id');
 reset role;
 
 select * from finish();

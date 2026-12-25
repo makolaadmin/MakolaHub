@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
+import { receiveItems, removeDeliveries, returnSold } from "./receive-helpers";
 
 /**
  * The Store in Makola Admin (M5.1, ADR-083): a Store manager (`smanager`, two-step
@@ -13,7 +14,13 @@ test.describe.configure({ mode: "serial" });
 let page: Page;
 const run = Date.now();
 const name = `Test rice ${run.toString(36)}`;
+const supplier = `Test supplier ${run.toString(36)}`;
 const barcodes = [String(run), String(run + 1)] as const;
+/** A real photo, one pixel wide. */
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
 const admin = (path: string) => `${origin("admin")}${path}`;
 const priceOf = async (division: string) =>
   (
@@ -47,6 +54,8 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   await page.close();
+  await removeDeliveries(supplier, "keep");
+  await returnSold(`Store ${run.toString(36)}`, `Both ${run.toString(36)}`);
 });
 
 test("a Store manager sees the Store only", async () => {
@@ -55,31 +64,41 @@ test("a Store manager sees the Store only", async () => {
   await expect(table).not.toContainText("Jollof Rice");
   await expect(table.getByRole("columnheader", { name: "Prep time" })).toHaveCount(0);
   const rail = page.getByRole("navigation", { name: "Admin" });
-  await expect(rail.getByRole("link", { name: "Categories" })).toHaveAttribute("href", "/store/categories");
+  await expect(rail.getByRole("link", { name: "Categories" })).toHaveAttribute("href", "/categories");
   await expect(rail).not.toContainText("Options & extras");
   // Devices is there for the Store's packing displays (ADR-095; e2e/store-display.spec.ts).
   await expect(rail.getByRole("link", { name: "Devices" })).toHaveAttribute("href", "/devices");
-  // One division: no Kitchen and Store tabs.
+  // One division: nothing to choose.
   await page.goto(admin("/store/categories"));
   await expect(page.getByRole("heading", { level: 1, name: "Categories" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Kitchen or Store" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Kitchen or Store" })).toHaveCount(0);
+  // Categories is one list (ADR-093): the Store's, whichever division the link names.
   await page.goto(admin("/kitchen/categories"));
+  await expect(page).toHaveURL(admin("/categories?show=kitchen"));
+  await expect(
+    page
+      .getByRole("main")
+      .getByText(/in the Store/)
+      .first(),
+  ).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("Jollof Rice");
+  await page.goto(admin("/kitchen/hours"));
   await expect(page.getByRole("heading", { name: "You do not have access to this workspace" })).toBeVisible();
   // Orders is one page (ADR-093): with one division there is nothing to filter.
   await page.goto(admin("/kitchen/orders"));
   await expect(page).toHaveURL(admin("/orders?show=kitchen"));
   await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible();
-  await expect(page.getByRole("radiogroup", { name: "Kitchen or Store" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Kitchen or Store" })).toHaveCount(0);
   // Products too: old links arrive on the one list.
   await page.goto(admin("/kitchen/products"));
   await expect(page).toHaveURL(admin("/products?show=kitchen"));
   await expect(page.getByRole("table", { name: "Store products" })).toContainText("Evasda Tom Brown");
-  await expect(page.getByRole("radiogroup", { name: "Kitchen or Store" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Kitchen or Store" })).toHaveCount(0);
   // Stock too: the Store's items, whichever division the link names.
   await page.goto(admin("/kitchen/stock"));
   await expect(page).toHaveURL(admin("/stock?show=kitchen"));
   await expect(page.getByRole("table")).toContainText("Evasda Tom Brown");
-  await expect(page.getByRole("radiogroup", { name: "Kitchen or Store" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Kitchen or Store" })).toHaveCount(0);
 });
 
 test("a Kitchen product does not open in the Store", async () => {
@@ -120,11 +139,26 @@ test("a grocery product has packs with barcodes; a refused save keeps what was t
   await page.getByRole("combobox", { name: "Per" }).nth(2).selectOption("lb");
   await expect(pack.nth(2)).toHaveValue("Per lb");
   await page.getByRole("textbox", { name: "Price" }).nth(2).fill("1.79");
-  await expect(page.getByText("Sold by weight at the till only")).toBeVisible();
+  await expect(page.getByText("By weight: till only")).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: /./ })).toHaveCount(0);
 
+  // A photo that cannot be used is refused before anything is saved (ADR-100).
+  const problem = page.locator("[popover]").getByRole("alert");
+  await page
+    .locator('input[name="photo"]')
+    .setInputFiles({ name: "tiny.png", mimeType: "image/png", buffer: TINY_PNG });
   await page.getByRole("button", { name: "Create product" }).click();
-  await expect(page.getByText("Another product already has that barcode.")).toBeVisible();
+  await expect(problem).toHaveText("Photos need to be at least 300px on each side.");
+  const made = await sql("select count(*)::int as n from public.products where name = $1", [name]);
+  expect(made.rows[0].n).toBe(0);
+  await page.locator('input[name="photo"]').setInputFiles([]);
+
+  await page.getByRole("button", { name: "Create product" }).click();
+  // It pops up where the person is looking, and stands under the packs (owner request, 2026-12-23).
+  await expect(problem).toHaveText("Another product already has that barcode.");
+  await expect(problem).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("textbox", { name: "Barcode" }).first()).toBeFocused();
+  await expect(page.getByText("Another product already has that barcode.")).toHaveCount(2);
   await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(name);
 
   await page.getByRole("textbox", { name: "Barcode" }).nth(1).fill(barcodes[1]);
@@ -158,67 +192,128 @@ test("a grocery product has packs with barcodes; a refused save keeps what was t
   await page.getByRole("textbox", { name: "Price" }).nth(2).fill("1.89");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/products\?saved=/);
+
+  // A new pack on a product already on sale is saved with its price (ADR-099).
+  await page.getByRole("searchbox", { name: "Search products" }).last().fill(barcodes[1]);
+  await table.getByRole("link", { name, exact: true }).click();
+  await expect(async () => {
+    if ((await pack.count()) === 3) await page.getByRole("button", { name: "Add pack" }).click();
+    await expect(pack).toHaveCount(4, { timeout: 1_000 });
+  }).toPass();
+  await pack.nth(3).fill("20 lb bag");
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(problem).toHaveText("Enter each price like 12.99.");
+  await expect(problem).toBeInViewport({ ratio: 1 });
+  await page.getByRole("textbox", { name: "Price" }).nth(3).fill("27.99");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveURL(/\/products\?saved=/);
+  const added = await sql(
+    `select op.price_cents::int as cents from public.offering_prices op
+     join public.product_variants v on v.id = op.variant_id join public.products p on p.id = v.product_id
+     where p.name = $1 and v.name = '20 lb bag' and op.effective @> now()`,
+    [name],
+  );
+  expect(added.rows).toEqual([{ cents: 2799 }]);
+
+  // Two packs swap barcodes in one save (ADR-100).
+  await page.getByRole("searchbox", { name: "Search products" }).last().fill(barcodes[1]);
+  await table.getByRole("link", { name, exact: true }).click();
+  const codes = page.getByRole("textbox", { name: "Barcode" });
+  for (const [first, second] of [
+    [barcodes[1], barcodes[0]],
+    [barcodes[0], barcodes[1]],
+  ] as const) {
+    await expect(async () => {
+      await codes.nth(0).fill(first);
+      await codes.nth(1).fill(second);
+      await expect(codes.nth(0)).toHaveValue(first, { timeout: 500 });
+      await expect(codes.nth(1)).toHaveValue(second, { timeout: 500 });
+    }).toPass();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page).toHaveURL(/\/products\?saved=/);
+    const swapped = await sql(
+      `select v.name from public.product_variants v join public.products p on p.id = v.product_id
+       where p.name = $1 and v.barcode = $2`,
+      [name, first],
+    );
+    expect(swapped.rows).toEqual([{ name: "5 lb bag" }]);
+    await page.getByRole("searchbox", { name: "Search products" }).last().fill(barcodes[1]);
+    await table.getByRole("link", { name, exact: true }).click();
+    await expect(codes.nth(0)).toHaveValue(first);
+  }
 });
 
 test("its stock is received in the Store", async () => {
   await page.goto(admin("/stock"));
   const row = page.getByRole("row").filter({ hasText: name }).filter({ hasText: "5 lb bag" });
-  const panel = page.getByRole("dialog");
-  await expect(async () => {
-    await row.getByRole("button").first().click();
-    await expect(panel).toBeVisible({ timeout: 1_000 });
-  }).toPass();
-  await panel
-    .getByLabel(/How many|Quantity|Received/)
-    .first()
-    .fill("24");
-  await panel
-    .getByRole("button", { name: /^Receive/ })
-    .last()
-    .click();
+  await receiveItems(page, { supplier, items: [{ name: `${name} 5 lb`, quantity: "24" }] });
   await expect(row).toContainText("24");
-  // The old address of Receiving opens its tab of Stock history (ADR-092).
+  // The old address of Receiving opens the history on its kind (ADR-092, ADR-112).
   await page.goto(admin("/store/stock/received"));
-  await expect(page).toHaveURL(admin("/stock/history?show=store&kind=received"));
-  await expect(page.getByText("Stock changes at the Store, newest first")).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: name })).toContainText("+24");
+  await expect(page).toHaveURL(admin("/stock?show=store&history=received"));
+  const history = page.getByRole("dialog", { name: "Stock history" });
+  await expect(history.getByRole("row").filter({ hasText: name })).toContainText("+24");
 });
 
 test("loose stock is received by weight", async () => {
   await page.goto(admin("/stock"));
   const row = page.getByRole("row").filter({ hasText: name }).filter({ hasText: "Per lb" });
   await expect(row).toContainText("0 lb");
-  const panel = page.getByRole("dialog");
+  const panel = page.getByRole("dialog", { name: "Receive items" });
   await expect(async () => {
-    await row.getByRole("button").first().click();
+    await page.getByRole("button", { name: "Receive items" }).click({ timeout: 1_000 });
     await expect(panel).toBeVisible({ timeout: 1_000 });
   }).toPass();
-  await panel.getByLabel("Weight received (lb)").fill("12.35");
-  await panel
-    .getByRole("button", { name: /^Receive/ })
-    .last()
-    .click();
+  await panel.getByRole("combobox", { name: "Supplier" }).selectOption({ label: supplier });
+  await panel.getByText("No invoice came").click();
+  const finder = panel.getByRole("combobox", { name: "Add an item" });
+  // A scanned barcode adds one each time, without leaving the field; it is taken off again here.
+  for (let scan = 0; scan < 2; scan++) {
+    await finder.fill(barcodes[1]);
+    await finder.press("Enter");
+    await expect(finder).toBeFocused();
+  }
+  await expect(panel.getByLabel(/^Quantity, /)).toHaveValue("2");
+  await panel.getByRole("button", { name: `Remove ${name}` }).click();
+  await finder.fill("0000000");
+  await expect(panel.getByText("No item has this barcode")).toBeVisible();
+  await finder.fill(`${name} per lb`);
+  await finder.press("Enter");
+  await panel.getByLabel(/^Weight in lb, /).fill("12.35");
+  await panel.getByRole("button", { name: "Submit" }).click();
+  await expect(page.getByText(`Delivery from ${supplier} received.`)).toBeVisible();
   await expect(row).toContainText("12.35 lb");
-  await expect(page.getByText(`12.35 lb ${name} (Per lb) received.`)).toBeVisible();
 });
 
-test("Stock history: every tab stays on its own menu link", async () => {
+test("the history opens over Stock, on each kind of change", async () => {
   await page.goto(admin("/stock"));
   const menu = page.getByRole("navigation", { name: "Admin" });
-  for (const gone of ["Receiving", "Adjustments", "Stock counts"]) {
+  for (const gone of ["Receiving", "Adjustments", "Stock counts", "Stock history"]) {
     await expect(menu.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
   }
-  await menu.getByRole("link", { name: "Stock history" }).click();
-  const weighed = page.getByRole("row").filter({ hasText: name }).filter({ hasText: "Per lb" });
+  const history = page.getByRole("dialog", { name: "Stock history" });
+  await expect(async () => {
+    await page.getByRole("button", { name: "History" }).click({ timeout: 1_000 });
+    await expect(history).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  const weighed = history.getByRole("row").filter({ hasText: name }).filter({ hasText: "Per lb" });
   // All is first, and a weight says its unit.
   await expect(weighed).toContainText("+12.35 lb");
-  const tabs = page.getByRole("navigation", { name: "Kind of change" });
-  for (const tab of ["Received", "Adjustments", "Counts", "Sales", "All"]) {
-    await tabs.getByRole("link", { name: tab }).click();
-    await expect(tabs.getByRole("link", { name: tab })).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { level: 1, name: "Stock history" })).toBeVisible();
-    await expect(menu.locator('[aria-current="page"]')).toHaveText("Stock history");
+  const kinds = history.getByRole("combobox", { name: "Kind of change" });
+  for (const kind of ["received", "adjustments", "counts", "sold", "all"]) {
+    await kinds.selectOption(kind);
+    await expect(page).toHaveURL(admin(`/stock?history=${kind}`));
+    // A refresh keeps it open, on the same kind.
+    if (kind === "received") {
+      await page.reload();
+      await expect(kinds).toHaveValue(kind);
+      await expect(weighed).toContainText("+12.35 lb");
+    }
   }
+  await history.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(admin("/stock"));
+  await expect(menu.locator('[aria-current="page"]')).toHaveText("Stock");
 });
 
 test("a shared product keeps its own price in each division", async () => {
@@ -300,12 +395,12 @@ test("a grocery order goes from Scheduled to Picked up, and the Kitchen never li
 test("the other Store pages open with the Store's own words", async () => {
   const pages: [string, RegExp][] = [
     ["/orders", /Orders/],
-    ["/store/categories", /in the Store/],
-    ["/store/hours", /Business/],
-    ["/store/ordering", /Where the Store sells/],
+    ["/categories", /in the Store/],
+    ["/store/hours", /Opening hours/],
+    ["/store/ordering", /Store location/],
     ["/promotions", /Promotions/],
-    ["/reports", /^Store sales, counted/],
-    ["/stock/history", /Stock changes at the Store/],
+    ["/reports", /^Reports$/],
+    ["/stock", /^Stock$/],
   ];
   for (const [path, text] of pages) {
     await page.goto(admin(path));
@@ -313,6 +408,66 @@ test("the other Store pages open with the Store's own words", async () => {
     await expect(main.getByText(text).first()).toBeVisible();
     // Ordering names it once: the till setting both share.
     if (path !== "/store/ordering") await expect(main).not.toContainText("Kitchen");
+  }
+});
+
+test("EBT SNAP is off until groceries are marked and it is switched on (ADR-109)", async () => {
+  const outlet = "00000000-0000-4000-8000-00000000a0c2";
+  const offerings = `select o.id, o.snap_eligible as marked from public.division_offerings o
+    join public.divisions d on d.id = o.division_id where d.code = 'store'`;
+  const { rows: before } = await sql(offerings);
+  const { rows: switched } = await sql("select ebt_snap_enabled as on from public.division_locations where id = $1", [
+    outlet,
+  ]);
+  const card = page.getByRole("region", { name: "EBT SNAP" });
+  const accept = card.getByRole("switch", { name: "Accept EBT at the till" });
+  try {
+    await sql(
+      "update public.division_offerings o set snap_eligible = false from public.divisions d where d.id = o.division_id and d.code = 'store'",
+    );
+    await sql("update public.division_locations set ebt_snap_enabled = false where id = $1", [outlet]);
+    await page.goto(admin("/store/ordering"));
+    await expect(card).toContainText("0 groceries marked");
+    await expect(accept).toBeDisabled();
+    await expect(async () => {
+      await card.getByRole("button", { name: /^Mark \d+ tax-free/ }).click({ timeout: 2_000 });
+      await expect(card.getByRole("button")).toHaveCount(0, { timeout: 5_000 });
+    }).toPass();
+    await expect(accept).toBeEnabled();
+    if (process.env.MAKOLA_SHOTS) await card.screenshot({ path: `${process.env.MAKOLA_SHOTS}/admin-ebt.png` });
+    await accept.click({ force: true });
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Ordering settings saved.")).toBeVisible();
+    expect(
+      (await sql("select ebt_snap_enabled as on from public.division_locations where id = $1", [outlet])).rows[0].on,
+    ).toBe(true);
+
+    // Each product has its own switch, and saving it changes nothing else.
+    await page.goto(admin("/products"));
+    await page.getByRole("link", { name }).first().click();
+    const eligible = page.getByRole("switch", { name: "EBT eligible" });
+    const was = await eligible.isChecked();
+    await expect(eligible).toBeEnabled();
+    await eligible.click({ force: true });
+    await page.getByRole("button", { name: /^Save/ }).first().click();
+    await expect
+      .poll(
+        async () =>
+          (
+            await sql(
+              `select o.snap_eligible as marked from public.division_offerings o
+               join public.products p on p.id = o.product_id where p.name = $1`,
+              [name],
+            )
+          ).rows[0].marked,
+      )
+      .toBe(!was);
+  } finally {
+    await sql(
+      "update public.division_offerings set snap_eligible = (id = any($1::uuid[])) where id = any($2::uuid[])",
+      [before.filter((o) => o.marked).map((o) => o.id), before.map((o) => o.id)],
+    );
+    await sql("update public.division_locations set ebt_snap_enabled = $2 where id = $1", [outlet, switched[0].on]);
   }
 });
 
@@ -346,7 +501,7 @@ test("a new category is the Store's; then the test product is archived", async (
 
 test("Kitchen staff cannot open the Store", async ({ browser }) => {
   const other = await browser.newPage();
-  await signInStaff(other, "admin", "kstaff", "/store/categories");
+  await signInStaff(other, "admin", "kstaff", "/store/hours");
   await expect(other.getByRole("heading", { name: "You do not have access to this workspace" })).toBeVisible();
   await other.close();
 });
@@ -370,13 +525,13 @@ test("Orders lists the Kitchen and the Store together, with a filter (ADR-093)",
         )
       ).rows as { display_number: string; id: string; code: string }[];
     await page.goto(admin("/orders"));
-    const sides = page.getByRole("radiogroup", { name: "Kitchen or Store" });
-    const pick = (label: string) => sides.getByRole("radio", { name: label, exact: true });
-    await expect(pick("All")).toHaveAttribute("aria-checked", "true");
+    const sides = page.getByRole("combobox", { name: "Kitchen or Store" });
+    const pick = (label: "all" | "kitchen" | "store") => sides.selectOption(label);
+    await expect(sides).toHaveValue("all");
     // Its own filter, so the switch in the top bar is not drawn here.
     // Hydrated once a choice reaches the address; the Kitchen's orders are shown meanwhile.
     await expect(async () => {
-      await pick("Kitchen").click();
+      await pick("kitchen");
       await expect(page).toHaveURL(admin("/orders?show=kitchen"), { timeout: 1_000 });
     }).toPass();
 
@@ -411,22 +566,26 @@ test("Orders lists the Kitchen and the Store together, with a filter (ADR-093)",
       await expect(row(`${kitchen!.display_number}-K`)).toContainText("Kitchen", { timeout: 1_000 });
     }).toPass();
     await expect(row(`${store!.display_number}-S`)).toHaveCount(0);
-    await pick("Store").click();
+    await pick("store");
     await expect(page).toHaveURL(admin("/orders?show=store"));
     await expect(row(`${store!.display_number}-S`)).toContainText("Store");
     await expect(row(`${kitchen!.display_number}-K`)).toHaveCount(0);
-    await pick("All").click();
+    await pick("all");
     await expect(page).toHaveURL(admin("/orders"));
     await expect(row(customer)).toHaveCount(2);
 
     // A new order of the division filtered out is still announced, and Show brings it in.
-    await pick("Kitchen").click();
+    await pick("kitchen");
     await sql(
       `update public.fulfillment_groups
        set status = 'pending', hold_reason = null, released_at = now(), version = version + 1 where id = $1`,
       [store!.id],
     );
-    const alert = page.getByRole("alert").filter({ hasText: `New order ${store!.display_number}-S` });
+    // Its Kitchen part may come due at the same moment: then one alert names both.
+    const alert = page
+      .getByRole("alert")
+      .filter({ hasText: /new order/i })
+      .filter({ hasText: `${store!.display_number}-S` });
     await expect(alert).toBeVisible({ timeout: 25_000 });
     await alert.getByRole("button", { name: "Show" }).click();
     await expect(page).toHaveURL(admin("/orders"));
@@ -480,14 +639,14 @@ test("Stock lists the Kitchen and the Store together, and each keeps its own cou
   try {
     await mode("tracked_allow_negative");
     await page.goto(admin("/stock"));
-    const sides = page.getByRole("radiogroup", { name: "Kitchen or Store" });
-    const pick = (label: string) => sides.getByRole("radio", { name: label, exact: true });
+    const sides = page.getByRole("combobox", { name: "Kitchen or Store" });
+    const pick = (label: "all" | "kitchen" | "store") => sides.selectOption(label);
     await expect(async () => {
-      await pick("Kitchen").click();
+      await pick("kitchen");
       await expect(page).toHaveURL(admin("/stock?show=kitchen"), { timeout: 1_000 });
     }).toPass();
-    await expect(page.getByRole("tab", { name: /^All/ })).toContainText("1");
-    await pick("All").click();
+    await expect(page.getByRole("combobox", { name: "Level" })).toContainText("All levels (1)");
+    await pick("all");
     await expect(page).toHaveURL(admin("/stock"));
     const line = (side: string) =>
       page
@@ -498,37 +657,43 @@ test("Stock lists the Kitchen and the Store together, and each keeps its own cou
     const store = await line("Store").textContent();
 
     // Received in the Kitchen: the Store's count of the same drink does not move.
-    await line("Kitchen").getByRole("button").click();
-    const panel = page.getByRole("dialog", { name: "Bottled Water" });
-    await expect(panel).toContainText("on hand in the Kitchen");
-    await panel.getByLabel("Quantity received").fill("7");
+    await page.getByRole("button", { name: "Receive items" }).click();
+    const panel = page.getByRole("dialog", { name: "Receive items" });
+    await panel.getByRole("radio", { name: "Kitchen" }).click();
+    await panel.getByRole("combobox", { name: "Supplier" }).selectOption({ label: supplier });
+    await panel.getByText("No invoice came").click();
+    await panel.getByRole("combobox", { name: "Add an item" }).fill("Bottled Water");
+    await page.keyboard.press("Enter");
+    await panel.getByLabel(/^Quantity, Bottled Water/).fill("7");
     await panel.getByLabel("Note").fill(note);
-    await panel.getByRole("button", { name: "Receive", exact: true }).last().click();
-    await expect(page.getByText("7 Bottled Water received.")).toBeVisible();
+    await panel.getByRole("button", { name: "Submit" }).click();
+    await expect(page.getByText(`Delivery from ${supplier} received.`)).toBeVisible();
     await expect(line("Kitchen")).toContainText(String(Number(before ?? 0) + 7));
     expect(await line("Store").textContent()).toBe(store);
-    await panel.getByRole("button", { name: "Cancel" }).click();
+    await expect(panel).toHaveCount(0);
 
-    // Its history: both together, then each alone, on every tab.
-    await page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Stock history" }).click();
-    await expect(page).toHaveURL(admin("/stock/history"));
-    const received = page.getByRole("row").filter({ hasText: note });
+    // Its history: both together, then each alone, on every kind of change.
+    await page.getByRole("button", { name: "History" }).click();
+    await expect(page).toHaveURL(admin("/stock?history=all"));
+    const history = page.getByRole("dialog", { name: "Stock history" });
+    const choose = (label: string) => history.getByRole("combobox", { name: "Kitchen or Store" }).selectOption(label);
+    const received = history.getByRole("row").filter({ hasText: "Bottled Water" }).filter({ hasText: supplier });
     await expect(received).toContainText("Kitchen");
-    await expect(page.getByRole("row").filter({ hasText: name }).first()).toContainText("Store");
-    await pick("Store").click();
-    await expect(page).toHaveURL(admin("/stock/history?show=store"));
+    await expect(history.getByRole("row").filter({ hasText: name }).first()).toContainText("Store");
+    await choose("store");
+    await expect(page).toHaveURL(admin("/stock?show=store&history=all"));
     await expect(received).toHaveCount(0);
-    await page.getByRole("navigation", { name: "Kind of change" }).getByRole("link", { name: "Received" }).click();
-    await expect(page).toHaveURL(admin("/stock/history?show=store&kind=received"));
-    await expect(page.getByRole("row").filter({ hasText: name }).first()).toBeVisible();
-    await pick("Kitchen").click();
-    await expect(page).toHaveURL(admin("/stock/history?show=kitchen&kind=received"));
+    await history.getByRole("combobox", { name: "Kind of change" }).selectOption("received");
+    await expect(page).toHaveURL(admin("/stock?show=store&history=received"));
+    await expect(history.getByRole("row").filter({ hasText: name }).first()).toBeVisible();
+    await choose("kitchen");
+    await expect(page).toHaveURL(admin("/stock?show=kitchen&history=received"));
     await expect(received).toContainText("+7");
-    await expect(page.getByRole("row").filter({ hasText: name })).toHaveCount(0);
+    await expect(history.getByRole("row").filter({ hasText: name })).toHaveCount(0);
 
-    // Old links still arrive, on the division and the tab.
+    // Old links still arrive, on the division and the kind.
     await page.goto(admin("/kitchen/stock/history?show=received"));
-    await expect(page).toHaveURL(admin("/stock/history?show=kitchen&kind=received"));
+    await expect(page).toHaveURL(admin("/stock?show=kitchen&history=received"));
     expect((await page.goto(admin("/kitchen/stock/bogus")))?.status()).toBe(404);
   } finally {
     await sql("delete from public.staff_role_assignments where id = $1", [role.rows[0].id]);
@@ -543,6 +708,9 @@ test("Stock lists the Kitchen and the Store together, and each keeps its own cou
     if (uuid.test(water.place) && uuid.test(water.variant)) {
       await sql(`begin;
         set local session_replication_role = replica;
+        delete from public.stock_delivery_lines where movement_id in (
+          select id from public.inventory_movements
+          where inventory_location_id = '${water.place}' and variant_id = '${water.variant}' and created_at >= '${since}');
         delete from public.inventory_movements
         where inventory_location_id = '${water.place}' and variant_id = '${water.variant}' and created_at >= '${since}';
         commit;`);
@@ -570,8 +738,8 @@ test("Products lists the Kitchen and the Store together, and asks whose a new on
   );
   try {
     await page.goto(admin("/products"));
-    const sides = page.getByRole("radiogroup", { name: "Kitchen or Store" });
-    const pick = (label: string) => sides.getByRole("radio", { name: label, exact: true });
+    const sides = page.getByRole("combobox", { name: "Kitchen or Store" });
+    const pick = (label: "all" | "kitchen" | "store") => sides.selectOption(label);
     const table = page.getByRole("table");
     const water = (side: string) =>
       table
@@ -586,7 +754,7 @@ test("Products lists the Kitchen and the Store together, and asks whose a new on
 
     // One side: its rows, its categories, and New product goes straight to its form.
     await expect(async () => {
-      await pick("Store").click();
+      await pick("store");
       await expect(page).toHaveURL(admin("/products?show=store"), { timeout: 1_000 });
     }).toPass();
     await expect(table).not.toContainText("Jollof Rice");
@@ -601,7 +769,7 @@ test("Products lists the Kitchen and the Store together, and asks whose a new on
     await expect(page).toHaveURL(admin("/products?show=store"));
 
     // Both: the menu asks.
-    await pick("All").click();
+    await pick("all");
     await expect(page).toHaveURL(admin("/products"));
     await expect(categories.locator("optgroup")).toHaveCount(2);
     await page.getByRole("button", { name: "New product" }).click();
@@ -643,8 +811,7 @@ test("Promotions is one list, and a new one is made for the Kitchen or the Store
     await expect(page).toHaveURL(admin("/promotions?tab=codes"));
     await expect(page.getByRole("tab", { name: /^Promo codes/ })).toHaveAttribute("aria-selected", "true");
     // No Kitchen / Store choice on the page itself.
-    await expect(page.getByRole("navigation", { name: "Kitchen or Store" })).toHaveCount(0);
-    await expect(page.getByRole("radiogroup", { name: "Kitchen or Store" })).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Kitchen or Store" })).toHaveCount(0);
 
     // Its panel asks, and what it applies to follows.
     const offer = page.getByRole("dialog", { name: "New offer" });
@@ -691,12 +858,12 @@ test("Promotions is one list, and a new one is made for the Kitchen or the Store
   }
 });
 
-test("Staff is one list with an All, Kitchen, Store filter (ADR-093)", async () => {
+test("Staff is one list with a Kitchen or Store filter, not a switch (ADR-093)", async () => {
   // One division: nothing to filter.
   await page.goto(admin("/staff"));
   const table = page.getByRole("table", { name: "Staff" });
   await expect(table).toContainText("Yaw Store");
-  const filter = page.getByRole("radiogroup", { name: "Kitchen or Store" });
+  const filter = page.getByRole("combobox", { name: "Kitchen or Store" });
   await expect(filter).toHaveCount(0);
   // The Store manager runs the Kitchen too, for the rest of this test only.
   const { rows } = await sql(
@@ -706,7 +873,8 @@ test("Staff is one list with an All, Kitchen, Store filter (ADR-093)", async () 
   );
   try {
     await page.goto(admin("/staff"));
-    await expect(filter.getByRole("radio", { name: "All" })).toBeChecked();
+    await expect(filter.locator("option")).toHaveText(["All staff", "Kitchen", "Store"]);
+    await expect(filter).toHaveValue("all");
     await expect(table).toContainText("Yaw Store");
     await expect(table).toContainText("Kwame Kitchen");
     const places = () =>
@@ -715,13 +883,13 @@ test("Staff is one list with an All, Kitchen, Store filter (ADR-093)", async () 
         .evaluateAll((cells) => cells.map((th) => [th.getBoundingClientRect().x, th.getBoundingClientRect().width]));
     const before = await places();
     await expect(async () => {
-      await filter.getByRole("radio", { name: "Kitchen" }).click();
+      await filter.selectOption("kitchen");
       await expect(page).toHaveURL(admin("/staff?show=kitchen"), { timeout: 3_000 });
     }).toPass();
     await expect(table).not.toContainText("Yaw Store");
     await expect(table).toContainText("Kwame Kitchen");
     expect(await places()).toEqual(before);
-    await filter.getByRole("radio", { name: "Store" }).click();
+    await filter.selectOption("store");
     await expect(page).toHaveURL(admin("/staff?show=store"));
     await expect(table).not.toContainText("Kwame Kitchen");
     await expect(table).toContainText("Yaw Store");
@@ -738,7 +906,57 @@ test("Staff is one list with an All, Kitchen, Store filter (ADR-093)", async () 
   }
 });
 
-test("settings pages have Kitchen and Store tabs, and the sidebar keeps the side last used (ADR-093)", async () => {
+test("Categories lists both sides, with All first (ADR-093)", async () => {
+  // The Store manager runs the Kitchen too, for this test only.
+  const { rows } = await sql(
+    `insert into public.staff_role_assignments (staff_member_id, role_id, division_id)
+     select s.id, r.id, d.id from public.staff_members s, public.roles r, public.divisions d
+     where s.username = 'smanager' and r.key = 'division_manager' and d.code = 'kitchen' returning id`,
+  );
+  const category = `Test both ${run.toString(36)}`;
+  try {
+    await page.goto(admin("/categories"));
+    const filter = page.getByRole("combobox", { name: "Kitchen or Store" });
+    const table = page.getByRole("table", { name: "Categories" });
+    await expect(filter.locator("option")).toHaveText(["All categories", "Kitchen", "Store"]);
+    await expect(filter).toHaveValue("all");
+    await expect(table).toContainText("Jollof Rice");
+    await expect(table).toContainText("African pantry");
+    // Each side keeps its own order: the Store's first one cannot move up into the Kitchen's.
+    const store = table.getByRole("row").filter({ has: page.getByRole("cell", { name: "Store", exact: true }) });
+    await expect(store.first().getByRole("button", { name: /^Move .* up$/ })).toBeDisabled();
+    if (process.env.MAKOLA_SHOTS) await page.screenshot({ path: `${process.env.MAKOLA_SHOTS}/categories-all.png` });
+
+    // A new one says whose it is, and goes there.
+    await expect(async () => {
+      await page.getByRole("button", { name: "New category" }).click();
+      await expect(page.getByRole("menuitem", { name: "Store category" })).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    await page.getByRole("menuitem", { name: "Store category" }).click();
+    const panel = page.getByRole("dialog", { name: "New category" });
+    await panel.getByPlaceholder("e.g. Rice & grains").fill(category);
+    await panel.getByRole("button", { name: "Create category" }).click();
+    const row = table.getByRole("row").filter({ hasText: category });
+    await expect(row.getByRole("cell", { name: "Store", exact: true })).toBeVisible();
+    await row.getByRole("button", { name: `Move ${category} up` }).click();
+    await expect(table.getByRole("row").nth(-2)).toContainText(category);
+
+    await filter.selectOption("kitchen");
+    await expect(page).toHaveURL(admin("/categories?show=kitchen"));
+    await expect(table).not.toContainText("African pantry");
+    await filter.selectOption("store");
+    await expect(table).not.toContainText("Jollof Rice");
+    await expect(table).toContainText("African pantry");
+    await page.reload();
+    await expect(filter).toHaveValue("store");
+    await expect(table).not.toContainText("Jollof Rice");
+  } finally {
+    await sql("update public.categories set archived_at = now() where name = $1 and archived_at is null", [category]);
+    await sql("delete from public.staff_role_assignments where id = $1", [rows[0].id]);
+  }
+});
+
+test("settings pages have a Kitchen or Store dropdown, and the sidebar keeps the side last used (ADR-093)", async () => {
   // The Store manager runs the Kitchen too, for this test only.
   const { rows } = await sql(
     `insert into public.staff_role_assignments (staff_member_id, role_id, division_id)
@@ -746,66 +964,195 @@ test("settings pages have Kitchen and Store tabs, and the sidebar keeps the side
      where s.username = 'smanager' and r.key = 'division_manager' and d.code = 'kitchen' returning id`,
   );
   try {
-    const tabs = page.getByRole("navigation", { name: "Kitchen or Store" });
-    const current = tabs.locator("[aria-current]");
+    const side = page.getByRole("combobox", { name: "Kitchen or Store" });
     const rail = page.getByRole("navigation", { name: "Admin" });
     const main = page.getByRole("main");
     const pages: [string, string, string, RegExp, RegExp][] = [
-      ["Catalogue", "Categories", "categories", /on the Kitchen menu/, /in the Store/],
-      ["Location", "Business", "hours", /Opening hours/, /Opening hours/],
-      ["Location", "Ordering", "ordering", /Where the Kitchen sells/, /Where the Store sells/],
+      ["Location", "Opening hours", "hours", /Weekly hours/, /Weekly hours/],
+      ["Location", "Ordering", "ordering", /Kitchen location/, /Store location/],
     ];
-    await page.goto(admin("/kitchen/categories"));
     for (const [, name, path, kitchen, store] of pages) {
       await page.goto(admin(`/kitchen/${path}`));
       await expect(page.getByRole("banner").getByRole("link", { name: "Store", exact: true })).toHaveCount(0);
       await expect(main.getByText(kitchen).first()).toBeVisible();
-      await expect(current).toHaveText("Kitchen");
+      await expect(side).toHaveValue("kitchen");
       const link = rail.getByRole("link", { name, exact: true });
       await expect(link).toHaveAttribute("aria-current", "page");
-      // Chosen on the page: the tabs stay where they are, and the sidebar still marks the page.
-      const before = await tabs.boundingBox();
-      await tabs.getByRole("link", { name: "Store" }).click();
+      // Chosen on the page: the dropdown stays where it is, and the sidebar still marks the page.
+      const before = await side.boundingBox();
+      await side.selectOption("store");
       await expect(page).toHaveURL(admin(`/store/${path}`));
       await expect(main.getByText(store).first()).toBeVisible();
-      await expect(current).toHaveText("Store");
+      await expect(side).toHaveValue("store");
       await expect(link).toHaveAttribute("aria-current", "page");
-      expect(await tabs.boundingBox()).toEqual(before);
+      expect(await side.boundingBox()).toEqual(before);
     }
 
     // The side last used stays, through pages of neither and a full reload.
+    const hours = rail.getByRole("link", { name: "Opening hours", exact: true });
+    await expect(hours).toHaveAttribute("href", "/store/hours");
     await rail.getByRole("button", { name: "Catalogue" }).click();
-    const categories = rail.getByRole("link", { name: "Categories" });
-    await expect(categories).toHaveAttribute("href", "/store/categories");
     await expect(rail.getByRole("link", { name: "Options & extras" })).toHaveAttribute("href", "/kitchen/options");
     await rail.getByRole("link", { name: /^Dashboard/ }).click();
     await expect(page).toHaveURL(admin("/"));
     await page.reload();
-    await rail.getByRole("button", { name: "Catalogue" }).click();
-    await expect(categories).toHaveAttribute("href", "/store/categories");
+    await rail.getByRole("button", { name: "Location" }).click();
+    await expect(hours).toHaveAttribute("href", "/store/hours");
 
     // Unsaved changes are not lost without asking.
     await page.goto(admin("/kitchen/ordering"));
-    const prep = page.getByLabel("Prep to (min)");
+    const prep = page.getByLabel("Prep to");
     await expect(async () => {
       await prep.fill("77");
       await expect(page.getByRole("button", { name: "Save changes" })).toBeEnabled({ timeout: 1_000 });
     }).toPass();
-    await tabs.getByRole("link", { name: "Store" }).click();
+    await side.selectOption("store");
     const ask = page.getByRole("dialog", { name: "Leave without saving?" });
     await ask.getByRole("button", { name: "Stay" }).click();
     await expect(ask).toBeHidden();
     await expect(page).toHaveURL(admin("/kitchen/ordering"));
     await expect(prep).toHaveValue("77");
-    await tabs.getByRole("link", { name: "Store" }).click();
+    await expect(side).toHaveValue("kitchen");
+    await side.selectOption("store");
     await ask.getByRole("button", { name: "Leave" }).click();
     await expect(page).toHaveURL(admin("/store/ordering"));
     await expect(prep).not.toHaveValue("77");
 
-    // Both sites are named, as neither side is "the" one now.
-    await expect(rail.getByRole("link", { name: "View Kitchen site" })).toHaveAttribute("href", /kitchen\./);
-    await expect(rail.getByRole("link", { name: "View Store site" })).toHaveAttribute("href", /store\./);
+    // The two sites are in the account menu only, and notifications behind the bell (owner request).
+    await expect(rail.getByRole("link", { name: /^View / })).toHaveCount(0);
+    await expect(rail.getByText("Notifications")).toHaveCount(0);
+    await page.getByRole("button", { name: /^Account: / }).click();
+    await expect(page.getByRole("menuitem", { name: /^View / })).toHaveText(["View Kitchen site", "View Store site"]);
+    await page.keyboard.press("Escape");
+    const bell = page.getByRole("button", { name: "Notifications" });
+    const notices = page.getByRole("region", { name: "Notifications" });
+    await bell.click();
+    await expect(notices).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(notices).toBeHidden();
+    await expect(bell).toBeFocused();
   } finally {
     await sql("delete from public.staff_role_assignments where id = $1", [rows[0].id]);
+  }
+});
+
+test("the admin, and nobody else, says where customers pay with Zelle", async ({ browser }) => {
+  await page.goto(admin("/platform"));
+  await expect(page.getByRole("heading", { name: "Zelle code" })).toHaveCount(0);
+
+  const draw = await browser.newPage();
+  const picture = async (width: number, height: number) => {
+    await draw.setContent(
+      `<body style="margin:0;background:white"><svg style="display:block" width="${width}" height="${height}" viewBox="-2 -2 33 33" preserveAspectRatio="none">${Array.from(
+        { length: 841 },
+        (_, n) =>
+          n === 0 || n === 840 || (n * n + n * 7) % 5 < 2
+            ? `<rect x="${n % 29}" y="${Math.floor(n / 29)}" width="1" height="1"/>`
+            : "",
+      ).join("")}</svg></body>`,
+    );
+    return { name: "code.png", mimeType: "image/png", buffer: await draw.locator("svg").screenshot() };
+  };
+  const { rows: kept } = await sql("select * from public.location_pay_codes where app = 'Zelle'");
+  const { rows: role } = await sql(
+    `insert into public.staff_role_assignments (staff_member_id, role_id)
+     select s.id, r.id from public.staff_members s, public.roles r
+     where s.username = 'smanager' and r.key = 'platform_admin' returning id`,
+  );
+  try {
+    await sql("delete from public.location_pay_codes where app = 'Zelle'");
+    await page.goto(admin("/platform"));
+    const card = page.getByRole("region", { name: "Zelle code" });
+    const file = card.locator('input[type="file"]');
+    await expect(card.getByRole("button", { name: "Upload" })).toBeEnabled();
+    await expect(card.getByRole("button", { name: "Remove" })).toHaveCount(0);
+
+    // A whole screenshot of the bank's app is not a code.
+    await expect(async () => {
+      await file.setInputFiles(await picture(400, 800));
+      await expect(page.getByText("Crop the picture to the square code alone.")).toBeVisible({ timeout: 5_000 });
+    }).toPass();
+    await file.setInputFiles(await picture(400, 400));
+    await expect(page.getByText("Zelle code saved.")).toBeVisible();
+    const shown = card.getByRole("img", { name: "The shop's Zelle code" });
+    await expect(shown).toBeVisible();
+    // Its plain border is cut off, and it stays sharp.
+    const size = await shown.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight]);
+    for (const side of size) expect(Math.abs(side - (400 * 29) / 33)).toBeLessThan(4);
+    if (process.env.MAKOLA_SHOTS) await page.screenshot({ path: `${process.env.MAKOLA_SHOTS}/customer-0-admin.png` });
+    await card.getByRole("button", { name: "Remove" }).click();
+    await expect(card.getByRole("button", { name: "Upload" })).toBeVisible();
+    expect((await sql("select 1 from public.location_pay_codes where app = 'Zelle'")).rowCount).toBe(0);
+  } finally {
+    await sql("delete from public.staff_role_assignments where id = $1", [role[0].id]);
+    await sql("delete from public.location_pay_codes where app = 'Zelle'");
+    for (const row of kept) {
+      await sql("insert into public.location_pay_codes values ($1, $2, $3, $4, $5)", [
+        row.location_id,
+        row.app,
+        row.image,
+        row.updated_at,
+        row.updated_by_staff_id,
+      ]);
+    }
+    await draw.close();
+  }
+});
+
+test("the admin chooses the color of Admin, tries it first, and the logo stays red (ADR-118)", async () => {
+  const { rows: kept } = await sql("select admin_color from public.platform_settings");
+  const { rows: role } = await sql(
+    `insert into public.staff_role_assignments (staff_member_id, role_id)
+     select s.id, r.id from public.staff_members s, public.roles r
+     where s.username = 'smanager' and r.key = 'platform_admin' returning id`,
+  );
+  const saved = async () => (await sql("select admin_color from public.platform_settings")).rows[0].admin_color;
+  const BLUE = "rgb(29, 79, 196)";
+  const RED = "rgb(177, 17, 17)";
+  try {
+    await sql("update public.platform_settings set admin_color = 'red'");
+    await page.goto(admin("/platform"));
+    const colors = page.getByRole("radiogroup", { name: "Color" });
+    const save = page.getByRole("button", { name: "Save changes" });
+    await expect(colors.getByRole("radio")).toHaveCount(8);
+    await expect(colors.getByRole("radio", { name: "Red" })).toBeChecked();
+
+    // The whole page shows it at once; nothing is saved yet.
+    await expect(async () => {
+      await colors.getByRole("radio", { name: "Blue" }).check();
+      await expect(save).toBeEnabled({ timeout: 1_000 });
+    }).toPass();
+    await expect(save).toHaveCSS("background-color", BLUE);
+    await expect(page.getByText("M", { exact: true })).toHaveCSS("background-color", RED);
+    expect(await saved()).toBe("red");
+
+    // Leaving without saving puts the old color back.
+    await page.getByRole("link", { name: "Audit log" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Audit log" })).toBeVisible();
+    await expect(page.locator("[data-admin-color]").first()).toHaveAttribute("data-admin-color", "red");
+
+    await page.goto(admin("/platform"));
+    await expect(async () => {
+      await colors.getByRole("radio", { name: "Blue" }).check();
+      await expect(save).toBeEnabled({ timeout: 1_000 });
+    }).toPass();
+    await save.click();
+    await expect(page.getByText("Settings saved.")).toBeVisible();
+    expect(await saved()).toBe("blue");
+    await page.goto(admin("/orders"));
+    await expect(page.locator("[data-admin-color]").first()).toHaveAttribute("data-admin-color", "blue");
+
+    // A side panel takes the color too.
+    await page.goto(admin("/assets/setup"));
+    const panel = page.getByRole("dialog");
+    await expect(async () => {
+      await page.getByRole("button", { name: "New place" }).click();
+      await expect(panel).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    const main = await panel.evaluate((el) => getComputedStyle(el).getPropertyValue("--a-primary").trim());
+    expect(main).toBe("#1d4fc4");
+  } finally {
+    await sql("delete from public.staff_role_assignments where id = $1", [role[0].id]);
+    await sql("update public.platform_settings set admin_color = $1", [kept[0].admin_color]);
   }
 });

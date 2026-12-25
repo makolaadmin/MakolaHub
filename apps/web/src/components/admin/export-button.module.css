@@ -1,0 +1,17 @@
+/* As high as the button beside it; 36px when alone. */
+button.export {
+  --ui-btn-bg: var(--a-bg);
+  --ui-btn-hover-bg: var(--a-subtle);
+
+  align-self: stretch;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 2px solid var(--a-outline);
+  border-radius: 8px;
+  font: 400 13.5px/20px var(--ui-font);
+}
+.export svg {
+  width: 19px;
+  height: 19px;
+  color: var(--a-sheet);
+}

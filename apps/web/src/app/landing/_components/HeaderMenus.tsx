@@ -135,10 +135,22 @@ function firstName(me: CustomerMe): string {
  * (SECURITY §7.2). Signed out, it offers sign-in and a new account, both in the
  * modal, and nothing that needs an account; signed in, it greets the customer and offers their account and sign-out.
  */
-export function AccountMenu({ google, turnstileSiteKey }: { google: boolean; turnstileSiteKey: string | null }) {
+export function AccountMenu({
+  google,
+  turnstileSiteKey,
+  marketUrl = "/",
+  next,
+}: {
+  google: boolean;
+  turnstileSiteKey: string | null;
+  /** The marketplace, where the terms and the privacy notice are. */
+  marketUrl?: string;
+  /** Where signing in comes back to (the checkout's own address on the checkout). */
+  next?: string;
+}) {
   return (
-    <SignInProvider google={google} turnstileSiteKey={turnstileSiteKey} marketUrl="/">
-      <AccountDropdown />
+    <SignInProvider google={google} turnstileSiteKey={turnstileSiteKey} marketUrl={marketUrl}>
+      <AccountDropdown next={next} />
     </SignInProvider>
   );
 }

@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { Notice } from "@makola/ui";
 import { AdminShell } from "@/components/admin/AdminShell";
 import styles from "@/components/admin/admin.module.css";
 import { AuditView } from "@/components/admin/audit/AuditView";
-import { auditFilters } from "@/lib/admin/audit";
+import { AUDIT_PER_PAGE, auditFilters, auditHref } from "@/lib/admin/audit";
 import { loadAuditLog } from "@/lib/admin/audit-server";
+import { listPage, pastEnd } from "@/lib/admin/pages";
 import { requireWorkspace } from "@/lib/auth/staff";
 
 export const metadata: Metadata = { title: "Audit log · Makola Admin" };
@@ -16,8 +18,12 @@ export const metadata: Metadata = { title: "Audit log · Makola Admin" };
  */
 export default async function AuditPage({ searchParams }: PageProps<"/admin/audit">) {
   const { context } = await requireWorkspace("admin.platform");
-  const filters = auditFilters(await searchParams);
-  const result = await loadAuditLog(context.client, filters);
+  const params = await searchParams;
+  const filters = auditFilters(params);
+  const page = listPage(params.page);
+  const result = await loadAuditLog(context.client, filters, page);
+  const last = result.ok ? pastEnd(page, AUDIT_PER_PAGE, result.log.total) : null;
+  if (last) redirect(auditHref(filters, last));
 
   return (
     <AdminShell context={context} canvas>
@@ -29,7 +35,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
           </div>
         </header>
         {result.ok ? (
-          <AuditView key={JSON.stringify(filters)} log={result.log} filters={filters} />
+          <AuditView key={JSON.stringify(filters)} log={result.log} filters={filters} page={page} />
         ) : result.reason === "forbidden" ? (
           <Notice tone="warn">The audit log is for the admin, signed in with the authenticator code.</Notice>
         ) : (

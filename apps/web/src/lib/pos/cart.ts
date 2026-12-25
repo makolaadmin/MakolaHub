@@ -234,6 +234,8 @@ export interface CheckoutInput {
   /** One extra per order (ADR-079): a promo code the customer gave, or their points (a found customer). */
   readonly couponCode?: string | null;
   readonly useReward?: boolean;
+  /** What EBT SNAP pays of it: the groceries it covers have no tax (ADR-109). */
+  readonly snapCents?: number;
   /**
    * An add-on (ADR-034, ADR-080): the open order these items join. The database checks it
    * is open at this location and gives the add-on that order's customer.
@@ -273,6 +275,7 @@ export function orderPayload(
     ...(input.relatedOrderId ? { related_order_id: input.relatedOrderId } : {}),
     ...(input.note?.trim() ? { customer_note: input.note.trim().slice(0, 500) } : {}),
     ...(input.couponCode ? { coupon_code: input.couponCode } : input.useReward ? { use_reward: true } : {}),
+    ...(input.snapCents ? { snap_cents: input.snapCents } : {}),
     ...(input.confirmAfterCutoff ? { confirm_after_cutoff: true } : {}),
     ...(input.confirmAfterCutoff && input.cutoffApprovals
       ? { cutoff_approvals: { ...input.cutoffApprovals.byOutlet }, idempotency_key: input.cutoffApprovals.key }
