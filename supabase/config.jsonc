@@ -5,7 +5,7 @@
   // A string used to distinguish different Supabase projects on the same host. Defaults to the
   // working directory name when running `supabase init`.
   // Makola: every port is moved up by 1000 from the defaults (5432x -> 5532x), so this
-  // stack runs next to other local Supabase projects (DOMAIN §3.3).
+  // stack runs next to other local Supabase projects (DOMAIN §3).
   "project_id": "makola-rev",
 
   "api": {
@@ -655,7 +655,7 @@
         "external": { "google": { "enabled": false } },
       },
       // The business rows (seed/01_business.sql) are loaded once, by hand, at the Kitchen
-      // launch (docs/DEPLOY.md §6). The demo catalogue and dev staff never reach production.
+      // launch (docs/DEPLOY.md §5). The demo catalogue and dev staff never reach production.
       "db": { "seed": { "enabled": false } },
     },
   },

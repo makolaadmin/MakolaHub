@@ -21,7 +21,7 @@ Customers have one sign-in for the Kitchen and the Store. Staff have separate ac
 | Admin and displays (staff) | https://admin.makolamarketplace.com | http://admin.localtest.me:3000 |
 | POS (staff) | https://pos.makolamarketplace.com | http://pos.localtest.me:3000 |
 
-`localtest.me` and its subdomains resolve to `127.0.0.1` through public DNS. Browsers refuse a shared customer cookie on `localhost`, so local development uses this name instead; `http://localhost:3000` redirects there (ADR-049). Offline, see the hosts-file fallback in [DOMAIN §3.8](docs/DOMAIN_AND_ENVIRONMENT_SETUP.md#38-development-root-domain-localtestme-r-30).
+`localtest.me` and its subdomains resolve to `127.0.0.1` through public DNS. Browsers refuse a shared customer cookie on `localhost`, so local development uses this name instead; `http://localhost:3000` redirects there (ADR-049). Offline, see the hosts-file fallback in [DOMAIN §3](docs/DOMAIN_AND_ENVIRONMENT_SETUP.md#3-local-development).
 
 ## Status (2026-12-26)
 
@@ -29,7 +29,7 @@ Customers have one sign-in for the Kitchen and the Store. Staff have separate ac
 - Every database, unit and end-to-end suite passes locally, apart from causes in the local environment only (see [LAUNCH_READINESS §8](docs/LAUNCH_READINESS.md#8-checks-to-run-before-launch) for the commands).
 - The pre-deployment audit's critical and high findings are fixed (ADR-137 to ADR-144), and the owner's decisions on it are built (ADR-145). What remains of the audit is listed in [KNOWN_ISSUES §8](docs/KNOWN_ISSUES_AND_RISKS.md#8-audit-backlog-2026-12-26).
 - Card payment is built and switched off for launch.
-- The hosted accounts (Supabase, Vercel, Cloudflare, GitHub CI) are not set up yet. Deploying and launching is one path: [docs/DEPLOY.md](docs/DEPLOY.md), with the go / no-go list in [§7](docs/DEPLOY.md#7-before-launch-go--no-go).
+- The hosted accounts (Supabase, Vercel, Cloudflare, GitHub CI) are not set up yet. Deploying and launching is one path: [docs/DEPLOY.md](docs/DEPLOY.md), with the go / no-go list in [§6](docs/DEPLOY.md#6-go--no-go).
 
 Start with [docs/PROJECT_MASTER.md](docs/PROJECT_MASTER.md). The current milestones are in the [roadmap](docs/IMPLEMENTATION_ROADMAP.md).
 

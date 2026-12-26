@@ -31,7 +31,7 @@ const pinned = new RegExp(`const ${name.toUpperCase()}_PROJECT_REF: string \\| n
 const rootDomain = new RegExp(`${name}: \\{[^}]*rootDomain: "([a-z0-9.-]+)"`).exec(deployments)?.[1];
 
 const how =
-  "Run: node scripts/set-project-refs.mjs --staging <ref> --production <ref>, then commit (docs/DEPLOY.md §3).";
+  "Run: node scripts/set-project-refs.mjs --staging <ref> --production <ref>, then commit (docs/DEPLOY.md §2).";
 if (!ref || !pinned || !rootDomain) stop(`could not read the ${name} settings from the repository.`);
 if (!pinned[1]) stop(`the ${name} Supabase project ref is not recorded yet. ${how}`);
 if (pinned[1] !== ref) stop(`supabase/config.jsonc and deployments.ts name different ${name} projects. ${how}`);

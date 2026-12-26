@@ -693,7 +693,7 @@ Dependency rules: `apps/bridge → print, domain, config` (never `database/admin
 - `pnpm db:start` → `pnpm bridge:dev`. The bridge runs against local Supabase with the **mock printer** adapter: rendered tickets appear as text and as HTML previews in `.bridge-out/`, and the console shows the lifecycle.
 - `pnpm bridge:printer-emulator` starts a local TCP 9100 server that captures ESC/POS bytes. It can simulate paper-out, offline and slow printing, for integration tests.
 - Pairing in development: create a device in `admin.localtest.me:3000` → `pnpm bridge:dev pair <code>`.
-- **KDS in development:** `http://admin.localhost:3000/kds` (pairing); screens are set up under `/devices` (ADR-059, ADR-091). Tablets on the LAN use the tunnel option in [DOMAIN_AND_ENVIRONMENT_SETUP.md §3.7](DOMAIN_AND_ENVIRONMENT_SETUP.md#37-optional-lan-devices-tablets-for-poskds-testing), because Wake Lock and secure cookies need HTTPS on non-localhost hosts.
+- **KDS in development:** `http://admin.localhost:3000/kds` (pairing); screens are set up under `/devices` (ADR-059, ADR-091). Tablets on the LAN use the tunnel option in [DOMAIN_AND_ENVIRONMENT_SETUP.md §3](DOMAIN_AND_ENVIRONMENT_SETUP.md#3-local-development), because Wake Lock and secure cookies need HTTPS on non-localhost hosts.
 
 ### 12.3 Testing
 | Level | Coverage |

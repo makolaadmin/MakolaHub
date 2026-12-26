@@ -17,7 +17,7 @@ const securityHeaders = [
 ];
 
 export default function config(phase: string): NextConfig {
-  // Environment files live at the repository root (DOMAIN §3.3), shared by every
+  // Environment files live at the repository root (DOMAIN §3), shared by every
   // workspace. Next.js has already loaded apps/web (which holds no env files) and
   // caches that result, so force a reload from the root. Values set in the real
   // process environment still win. Restart `pnpm dev` after editing a root env file.
@@ -59,7 +59,7 @@ export default function config(phase: string): NextConfig {
     // A second dev server (the shop server's site mode on :3100, scripts/site-dev.mjs web)
     // builds into its own folder, so it never disturbs the main one.
     distDir: process.env.MAKOLA_DIST_DIR || ".next",
-    // Development hosts (DOMAIN §3.8): the dev server accepts its own subdomains.
+    // Development hosts (DOMAIN §3): the dev server accepts its own subdomains.
     allowedDevOrigins: rootHost ? [rootHost, `*.${rootHost}`] : [],
     poweredByHeader: false,
     // The deployed commit, for /api/health (the Deploy workflow sets MAKOLA_BUILD_SHA and

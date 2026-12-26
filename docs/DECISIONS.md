@@ -748,7 +748,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Development parity:**
 - The customer cookie domain comes from `NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN`. M1.8 verifies that the target browsers share `Domain=localhost` cookies across `*.localhost`.
 - If a browser refuses them, local SSO testing runs on `NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN=localtest.me:3000` (public DNS resolving to 127.0.0.1), and Playwright covers SSO there and on staging (R-30).
-- **Result (M1.8, 2026-12-20):** Chrome refused the `Domain=localhost` cookie, so development and CI use `localtest.me:3000`. `pnpm test:auth-cookies` passes there in Chrome, Edge and Firefox (DOMAIN §3.8).
+- **Result (M1.8, 2026-12-20):** Chrome refused the `Domain=localhost` cookie, so development and CI use `localtest.me:3000`. `pnpm test:auth-cookies` passes there in Chrome, Edge and Firefox (DOMAIN §3).
 
 **Alternatives.**
 - Host-only sessions with a one-time-code handoff (ADR-004's SSO design): more moving parts and a redirect on the first visit to each site. Not needed once the cookie is HttpOnly and staff surfaces are separate.
@@ -2162,7 +2162,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 5. **Photos stay one at a time**, on each product's page.
 6. **The admin manages tax categories** on the Sales tax card: **Add tax category** (name, what it covers, rate, confirmed, note), rename one in its Edit dialog, and **Delete** one. A category that products use asks which category they move to, and only a category with a rate can take them. A deleted category is archived, never erased: order lines keep the code they were charged under, its rate history stays, and no product can be put in it again. The last category cannot be deleted. Admin only, with the authenticator code, as for rates; every change is audited.
 
-**Not changed.** Prices are still never computed in the browser: the file's prices are list prices, saved by the database as typed. The order core and its tax calculation are unchanged. A Store checklist page was offered and declined (the printed launch-day list is used, now DEPLOY.md §8).
+**Not changed.** Prices are still never computed in the browser: the file's prices are list prices, saved by the database as typed. The order core and its tax calculation are unchanged. A Store checklist page was offered and declined (the printed launch-day list is used, now DEPLOY.md §7).
 
 **Consequences.** Migrations 0087 and 0088 must be applied before this version of the app is deployed. A file is sent to the database 100 products at a time, each batch all or nothing, to stay inside a request's time limit (about 1.5 s per 100); if a later batch fails after an earlier one was saved, the page says how many were imported, and importing the same file again adds only the rest (R-83). At most 1,000 rows and 1 MB a file. A barcode another product still uses (a Kitchen one, say) is refused, and that product is added on its own page; the codes of archived products are free (0090, ADR-100).
 

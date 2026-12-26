@@ -23,11 +23,11 @@ The gates are defined in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#l
 
 | Gate | What it needs | Status | Who |
 |---|---|---|---|
-| **G-1** Tax | The Houston sales tax rate, what is taxable (prepared food, drinks, the delivery fee) and the rounding (Q-04). The order core applies the stored rate to every order | **Met for the Kitchen (2026-12-22):** the owner confirmed 8.25% on prepared food, and the production seed loads it marked confirmed. **Open for the Store:** the grocery categories are unconfirmed, and must be confirmed before the joint launch. Since 2026-12-23 (ADR-098) the admin can add a category (for example soft drinks and candy, which Texas taxes) and delete one. A rate is checked, changed or confirmed in Admin → Administration → Settings → Sales tax (admin only, with the authenticator code); history is kept | Owner; check the screen after the first sign-in (DEPLOY §6) |
+| **G-1** Tax | The Houston sales tax rate, what is taxable (prepared food, drinks, the delivery fee) and the rounding (Q-04). The order core applies the stored rate to every order | **Met for the Kitchen (2026-12-22):** the owner confirmed 8.25% on prepared food, and the production seed loads it marked confirmed. **Open for the Store:** the grocery categories are unconfirmed, and must be confirmed before the joint launch. Since 2026-12-23 (ADR-098) the admin can add a category (for example soft drinks and candy, which Texas taxes) and delete one. A rate is checked, changed or confirmed in Admin → Administration → Settings → Sales tax (admin only, with the authenticator code); history is kept | Owner; check the screen after the first sign-in (DEPLOY §5) |
 | **G-2** Tests green | Every pgTAP, unit and end-to-end suite green on `main` | Green locally (rechecked 2026-12-26 on the final tree, CI's full list); needs the repository on GitHub so CI runs (R-32) | Owner pushes; CI runs |
-| **G-3** Restore drill | The drill in §3, on staging, within 14 days of launch | **Open**: needs the staging project (DEPLOY §2) | Owner, or the engineer with the owner's access |
-| **G-4** Email | Custom SMTP set up; a confirmation and a "ready" email arrive in real inboxes (Q-39) | **Open.** Provider chosen (owner, 2026-12-22): the business's Google Workspace, port 465, with an app password, sending as `orders@makolamarketplace.com`. Still to do: the alias and the app password, Google added to the domain's SPF record, and DKIM turned on (DEPLOY §2 step 4 and §4). Without SPF and DKIM many emails would land in spam (R-73) | Owner |
-| **G-5** Rate limits and bots | Sign-in, sign-up, password reset and pairing limits hold under parallel bursts; bot protection ready | **Green locally**: `pnpm load:rate-limits` passes (§8). Turnstile is on for launch, with CAPTCHA protection at Supabase Auth (§7, ADR-081); the widget and its two keys are still to be created (DEPLOY §2). Re-run the load test against staging once | Engineer |
+| **G-3** Restore drill | The drill in §3, on staging, within 14 days of launch | **Open**: needs the staging project (DEPLOY §1) | Owner, or the engineer with the owner's access |
+| **G-4** Email | Custom SMTP set up; a confirmation and a "ready" email arrive in real inboxes (Q-39) | **Open.** Provider chosen (owner, 2026-12-22): the business's Google Workspace, port 465, with an app password, sending as `orders@makolamarketplace.com`. Still to do: the alias and the app password, Google added to the domain's SPF record, and DKIM turned on (DOMAIN §6 and DEPLOY §3). Without SPF and DKIM many emails would land in spam (R-73) | Owner |
+| **G-5** Rate limits and bots | Sign-in, sign-up, password reset and pairing limits hold under parallel bursts; bot protection ready | **Green locally**: `pnpm load:rate-limits` passes (§8). Turnstile is on for launch, with CAPTCHA protection at Supabase Auth (§7, ADR-081); the widget and its two keys are still to be created (DEPLOY §1). Re-run the load test against staging once | Engineer |
 | **G-6** MFA | Every account with Manager, Location manager or Admin has enrolled an authenticator app | **Open**: the real accounts are created at launch (M3.9) | Each manager, checked by the owner |
 | **G-7** Walkthrough | The owner places, prepares, hands over and refunds orders end to end ([PROJECT_MASTER §9](PROJECT_MASTER.md)) | **Open** | Owner |
 | **G-8** Rollback | The rollback in §4 rehearsed once on staging | **Open**: needs staging | Engineer with the owner |
@@ -94,7 +94,7 @@ Production uses Supabase's paid plan with point-in-time recovery (Q-38). Backups
 
 **What a restore does not bring back** (corrected 2026-12-26, MAK-041 and MAK-042):
 - **Files in Supabase Storage.** Database backups and point-in-time recovery hold the `storage.objects` rows, not the files. A restored project has no product photos, asset files, invoices or private uploads (buckets `product-images`, `asset-files`, `stock-invoices`, `private-uploads`). Back them up separately, at least weekly and before each release that touches them, for example `supabase storage cp -r ss:///product-images ./backup/product-images --remote=<ref> --experimental` for each bucket. Copy them back the same way after a restore. The drill below includes one bucket.
-- **Vault secrets.** `Deploy` writes only the email job's secrets (`notify_outbox_url`, `notify_outbox_secret`). Re-create the payments job's secrets **by hand** (`payments_sweep_url`, `payments_sweep_secret`, and `payments_sweep_host` if used; DOMAIN §4.3 and DEPLOY §10). Until then card payments never expire and refunds are not sent. Since 0159 the health check reports the jobs as `late` once that work has waited five minutes (ADR-143).
+- **Vault secrets.** `Deploy` writes only the email job's secrets (`notify_outbox_url`, `notify_outbox_secret`). Re-create the payments job's secrets **by hand** (`payments_sweep_url`, `payments_sweep_secret`, and `payments_sweep_host` if used; DOMAIN §4 and §11). Until then card payments never expire and refunds are not sent. Since 0159 the health check reports the jobs as `late` once that work has waited five minutes (ADR-143).
 - **The app's link to the project.** The production project ref is fixed in `packages/config/src/deployments.ts` (`PRODUCTION_PROJECT_REF`) and in `SUPABASE_PROJECT_REF`. Moving to a restored project means changing both and redeploying: allow about an hour, and rehearse it in the drill.
 - **Anything in Stripe.** Stripe keeps its own records. After a real restore, compare the day's payments in Stripe with `public.payments`.
 
@@ -201,7 +201,7 @@ Staff screens and paired devices use their own cookies (`mk-staff`, `mk-staffx`,
 - **The check customers meet.** Cloudflare Turnstile runs on customer **sign-in**, **sign-up**, **password reset** and **guest checkout**. Most people never notice it. Staff sign-in and the till have no check of this kind: a till must not depend on Cloudflare, and staff sign-in has its own limits and the authenticator code.
 - **The lock behind it.** Supabase Auth has CAPTCHA protection on. It refuses a sign-in, sign-up or reset that does not come from the app's server, so a script cannot skip the app's limits by talking to Supabase directly. The limits per email and per network address (ADR-077) stay.
 
-**Setting it up** is part of the deployment: one widget for `makolamarketplace.com`, its two keys in Vercel (DEPLOY §2) and the secret key as a GitHub secret (DEPLOY §3). `/api/health` shows `"turnstile":"on"`, and the deploy check fails if it is off.
+**Setting it up** is part of the deployment: one widget for `makolamarketplace.com`, its two keys in Vercel (DEPLOY §1) and the secret key as a GitHub secret (DEPLOY §2). `/api/health` shows `"turnstile":"on"`, and the deploy check fails if it is off.
 
 **If customers report "We could not check that you are not a robot":** one customer, ask them to reload or try another browser. Everyone, the two keys in Vercel do not belong to the same widget (DOMAIN §10).
 
@@ -224,13 +224,13 @@ From a terminal in this repository, against the local stack (`pnpm db:start`, `p
 | `pnpm exec playwright test` | End-to-end, including the `security` project (headers and no CSP violation on any page) and the `a11y` project (axe on the main screens) |
 | `pnpm audit --prod` | Known vulnerabilities in dependencies |
 
-**Against staging** (once it exists): `MAKOLA_E2E_ROOT=staging.makolamarketplace.com MAKOLA_E2E_SCHEME=https pnpm test:deployed`, then the browser checks in [DEPLOY §5](DEPLOY.md#5-staging).
+**Against staging** (once it exists): `MAKOLA_E2E_ROOT=staging.makolamarketplace.com MAKOLA_E2E_SCHEME=https pnpm test:deployed`, then the browser checks in [the staging checks](DOMAIN_AND_ENVIRONMENT_SETUP.md#8-staging-checks).
 
 ---
 
 ## 9. Notes for the engineer
 
-The go / no-go list, the launch-week routine and the checks before card payment are in [DEPLOY.md](DEPLOY.md) §7, §9 and §10 (moved 2026-12-26).
+The go / no-go list, the launch-week routine and the checks before card payment are in [DEPLOY.md](DEPLOY.md) §6 and §8, and [DOMAIN §11](DOMAIN_AND_ENVIRONMENT_SETUP.md#11-later-switches) (moved 2026-12-26).
 
 **Secrets.** `SUPABASE_SECRET_KEY` is server-only, and no secret goes in a `NEXT_PUBLIC_` variable. Preview deployments (`*.vercel.app`) never point at the production database (MAK-075). Rotate any key that was ever pasted into a chat, an issue or a file outside `.env.local`.
 

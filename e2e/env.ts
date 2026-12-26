@@ -1,5 +1,5 @@
 /** Hosts under test, derived the same way as @makola/config (DOMAIN §2). */
-// Development runs on localtest.me (DOMAIN §3.8, R-30): Chrome refuses a Domain=localhost
+// Development runs on localtest.me (DOMAIN §3, R-30): Chrome refuses a Domain=localhost
 // cookie, so the customer session could not be shared across *.localhost.
 export const ROOT = process.env.MAKOLA_E2E_ROOT ?? "localtest.me:3000";
 /** True when the tests run against a server on this machine. */

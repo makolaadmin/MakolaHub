@@ -140,11 +140,11 @@ export function resolveApp(rawHost: string | null, env = readPublicEnv()): Resol
     const expected = app.subdomain ? `${app.subdomain}.${env.rootDomain}` : env.rootDomain;
     if (host === expected) return { app: id as AppId, host };
   }
-  return env.appEnv === "preview" ? resolvePreviewHost(host) : null;   // ADR-003, §7.5 of domain doc
+  return env.appEnv === "preview" ? resolvePreviewHost(host) : null;   // ADR-003, DOMAIN §2
 }
 ```
 
-The comparison is exact against values derived from configuration. In development the root domain includes the port (`localtest.me:3000`; DOMAIN §3.8).
+The comparison is exact against values derived from configuration. In development the root domain includes the port (`localtest.me:3000`; DOMAIN §3).
 
 ### 4.3 Proxy flow
 

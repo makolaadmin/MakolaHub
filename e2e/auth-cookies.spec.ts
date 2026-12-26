@@ -5,7 +5,7 @@ import { origin } from "./env";
 /**
  * Session cookies across subdomains (ADR-040, SECURITY §7.2), run in Chrome,
  * Edge and Firefox by `pnpm test:auth-cookies`. Chrome refused the parent-domain
- * cookie on *.localhost (M1.8), so development runs on localtest.me (DOMAIN §3.8,
+ * cookie on *.localhost (M1.8), so development runs on localtest.me (DOMAIN §3,
  * R-30); these tests keep checking it.
  */
 

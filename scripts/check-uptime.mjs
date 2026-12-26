@@ -5,7 +5,7 @@
  *   node scripts/check-uptime.mjs --root makolamarketplace.com [--root staging.makolamarketplace.com]
  *
  *   --skip-landing              leave the root host out: production before the apex
- *                               domain has moved to this platform (DEPLOY §8)
+ *                               domain has moved to this platform (DEPLOY §7)
  *   --expect-version <commit>   also fail unless every host serves that commit (the
  *                               Deploy workflow: the new deployment really is live)
  *   --expect-turnstile          also fail unless every host reports Turnstile on (its

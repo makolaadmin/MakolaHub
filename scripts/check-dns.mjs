@@ -10,7 +10,7 @@
  * - with --expect-live: an app host is missing, does not point at Vercel, or is
  *   proxied by Cloudflare (Vercel records must be "DNS only").
  * Without --expect-live, missing hosts and the apex still pointing elsewhere are
- * reported as information (the state before the steps of DEPLOY §4 and §8).
+ * reported as information (the state before the steps of DEPLOY §3 and §7).
  */
 import { Resolver } from "node:dns/promises";
 import { randomBytes } from "node:crypto";

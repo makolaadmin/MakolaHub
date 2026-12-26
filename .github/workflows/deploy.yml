@@ -130,7 +130,7 @@ jobs:
       - name: Pending migrations
         run: pnpm exec supabase db push --remote="$SUPABASE_PROJECT_REF" --dry-run
       # Production restores come from Supabase's own backups (daily backups on the paid
-      # plan, docs/DEPLOY.md §9). No database dump is written here: it would copy customer data
+      # plan, docs/DEPLOY.md §8). No database dump is written here: it would copy customer data
       # into CI artifacts.
       - name: Apply migrations
         run: pnpm exec supabase db push --remote="$SUPABASE_PROJECT_REF" --yes
@@ -144,7 +144,7 @@ jobs:
           pnpm exec supabase config push --remote="$SUPABASE_PROJECT_REF" --yes
 
       # Staging is the Vercel custom environment named "staging": its own variables and
-      # its five domains, which follow its latest deployment (docs/DEPLOY.md §2).
+      # its five domains, which follow its latest deployment (docs/DEPLOY.md §1).
       - name: Build the app with the environment's settings
         run: |
           if [ "$TARGET" = production ]; then
@@ -164,7 +164,7 @@ jobs:
           fi
 
       # Until makolamarketplace.com and www have moved to Vercel (the repository variable
-      # MAKOLA_DNS_EXPECT_LIVE is then set to true, docs/DEPLOY.md §8), the root host still serves
+      # MAKOLA_DNS_EXPECT_LIVE is then set to true, docs/DEPLOY.md §7), the root host still serves
       # the old site: production is then checked on its four app hosts only.
       - name: Smoke test (host routing, launch gate, headers, health)
         env:

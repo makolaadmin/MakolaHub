@@ -15,7 +15,7 @@ import { defineConfig, devices } from "@playwright/test";
  *   stack and its demo staff (M1.8). `auth-cookies-*`: the cross-subdomain
  *   cookie checks in Chrome, Edge and Firefox (`pnpm test:auth-cookies`).
  *
- * Tests run against `MAKOLA_E2E_ROOT` (default localtest.me:3000, DOMAIN §3.8). Locally the
+ * Tests run against `MAKOLA_E2E_ROOT` (default localtest.me:3000, DOMAIN §3). Locally the
  * production server is started for you; run `pnpm build` first.
  */
 const root = process.env.MAKOLA_E2E_ROOT ?? "localtest.me:3000";

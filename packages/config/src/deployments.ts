@@ -2,7 +2,7 @@ import { APP_IDS, isAppId, type AppId } from "./apps";
 import { EnvError, type AppEnv } from "./env";
 
 /**
- * The hosted environments (DOMAIN §5.1 and §7, roadmap M1.9). Supabase project refs
+ * The hosted environments (DOMAIN §5 and §7, roadmap M1.9). Supabase project refs
  * are identifiers, not secrets. They stay `null` until the owner creates the
  * projects; the guards below then pin each environment to its own project.
  */

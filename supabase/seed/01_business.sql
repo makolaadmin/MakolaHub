@@ -1,7 +1,7 @@
 -- The business: settings, the location, the two divisions and their outlets, opening
 -- hours, the prep station, tax rates and stock locations (DATABASE_DESIGN §17).
 -- Local development and staging load it as a seed. Production loads this one file
--- once, by hand, before launch (docs/DEPLOY.md §6); no order can
+-- once, by hand, before launch (docs/DEPLOY.md §5); no order can
 -- be placed without these rows. Fixed ids keep tests and local links stable. Run
 -- twice, it fails on the first row and changes nothing.
 begin;
