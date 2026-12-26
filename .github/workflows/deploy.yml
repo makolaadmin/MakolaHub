@@ -1,4 +1,4 @@
-# Deploys to staging and production (ARCHITECTURE §9, DOMAIN §7, roadmap M1.9).
+# Deploys to staging and production (ARCHITECTURE §9, docs/DEPLOY.md, roadmap M1.9).
 #
 # Staging: runs by itself after the CI workflow has passed for a push to `staging`.
 #
@@ -14,7 +14,7 @@
 # migrate → contract).
 #
 # Repository secrets and variables (Settings → Secrets and variables → Actions;
-# the full table is in docs/DOMAIN_AND_ENVIRONMENT_SETUP.md §7):
+# the full table is in docs/DOMAIN_AND_ENVIRONMENT_SETUP.md §4.2):
 #   secrets    SUPABASE_ACCESS_TOKEN, VERCEL_TOKEN, SMTP_USER, SMTP_PASS, TURNSTILE_SECRET_KEY,
 #              STAGING_NOTIFY_CRON_SECRET, PRODUCTION_NOTIFY_CRON_SECRET,
 #              STAGING_SUPABASE_DB_PASSWORD, PRODUCTION_SUPABASE_DB_PASSWORD (optional)
@@ -130,7 +130,7 @@ jobs:
       - name: Pending migrations
         run: pnpm exec supabase db push --remote="$SUPABASE_PROJECT_REF" --dry-run
       # Production restores come from Supabase's own backups (daily backups on the paid
-      # plan, DOMAIN §7). No database dump is written here: it would copy customer data
+      # plan, docs/DEPLOY.md §9). No database dump is written here: it would copy customer data
       # into CI artifacts.
       - name: Apply migrations
         run: pnpm exec supabase db push --remote="$SUPABASE_PROJECT_REF" --yes
@@ -144,7 +144,7 @@ jobs:
           pnpm exec supabase config push --remote="$SUPABASE_PROJECT_REF" --yes
 
       # Staging is the Vercel custom environment named "staging": its own variables and
-      # its five domains, which follow its latest deployment (DOMAIN §7).
+      # its five domains, which follow its latest deployment (docs/DEPLOY.md §2).
       - name: Build the app with the environment's settings
         run: |
           if [ "$TARGET" = production ]; then
@@ -164,7 +164,7 @@ jobs:
           fi
 
       # Until makolamarketplace.com and www have moved to Vercel (the repository variable
-      # MAKOLA_DNS_EXPECT_LIVE is then set to true, DOMAIN §7), the root host still serves
+      # MAKOLA_DNS_EXPECT_LIVE is then set to true, docs/DEPLOY.md §8), the root host still serves
       # the old site: production is then checked on its four app hosts only.
       - name: Smoke test (host routing, launch gate, headers, health)
         env:

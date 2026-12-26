@@ -29,7 +29,7 @@ Customers have one sign-in for the Kitchen and the Store. Staff have separate ac
 - Every database, unit and end-to-end suite passes locally, apart from causes in the local environment only (see [LAUNCH_READINESS §8](docs/LAUNCH_READINESS.md#8-checks-to-run-before-launch) for the commands).
 - The pre-deployment audit's critical and high findings are fixed (ADR-137 to ADR-144), and the owner's decisions on it are built (ADR-145). What remains of the audit is listed in [KNOWN_ISSUES §8](docs/KNOWN_ISSUES_AND_RISKS.md#8-audit-backlog-2026-12-26).
 - Card payment is built and switched off for launch.
-- The hosted accounts (Supabase, Vercel, Cloudflare, GitHub CI) are not set up yet. The deployment path is [DOMAIN §7](docs/DOMAIN_AND_ENVIRONMENT_SETUP.md#7-deployment-guide-from-no-accounts-to-live-and-checked). What must be true before production is the go / no-go list in [LAUNCH_READINESS §9](docs/LAUNCH_READINESS.md#9-production-go--no-go).
+- The hosted accounts (Supabase, Vercel, Cloudflare, GitHub CI) are not set up yet. Deploying and launching is one path: [docs/DEPLOY.md](docs/DEPLOY.md), with the go / no-go list in [§7](docs/DEPLOY.md#7-before-launch-go--no-go).
 
 Start with [docs/PROJECT_MASTER.md](docs/PROJECT_MASTER.md). The current milestones are in the [roadmap](docs/IMPLEMENTATION_ROADMAP.md).
 
@@ -94,9 +94,9 @@ Schema changes go in new files in `supabase/migrations/` only; run `pnpm db:type
 | [BUSINESS_OPERATIONS_AND_PROCUREMENT_ARCHITECTURE.md](docs/BUSINESS_OPERATIONS_AND_PROCUREMENT_ARCHITECTURE.md) | Stock, suppliers, purchasing and the back-office modules |
 | [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md](docs/LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md) | Displays, device pairing, print jobs and routing, Local Bridge, outage policy |
 | [OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](docs/OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md) | The shop server and cloud sync (Phase L) |
-| [DOMAIN_AND_ENVIRONMENT_SETUP.md](docs/DOMAIN_AND_ENVIRONMENT_SETUP.md) | Local subdomains, env vars, DNS, HTTPS, Supabase redirects; the deployment guide (§7) |
-| [LAUNCH_READINESS.md](docs/LAUNCH_READINESS.md) | Launch gates, backups, rollback, privacy, outage fallback, the go / no-go list |
-| [LAUNCH_DAY.md](docs/LAUNCH_DAY.md) | The one-page launch-day checklist |
+| [DEPLOY.md](docs/DEPLOY.md) | **Deploy and set up**: accounts, staging, production, go / no-go, launch day, releases |
+| [DOMAIN_AND_ENVIRONMENT_SETUP.md](docs/DOMAIN_AND_ENVIRONMENT_SETUP.md) | Local development, every env var, Supabase settings, DNS, troubleshooting |
+| [LAUNCH_READINESS.md](docs/LAUNCH_READINESS.md) | Launch gates' status; uptime, restore, rollback and outage drills; privacy facts |
 | [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | Milestones and launch gates |
 | [DECISIONS.md](docs/DECISIONS.md) | Architectural decision record (ADR-001 to ADR-146) |
 | [KNOWN_ISSUES_AND_RISKS.md](docs/KNOWN_ISSUES_AND_RISKS.md) | Owner questions, risks, the audit backlog |

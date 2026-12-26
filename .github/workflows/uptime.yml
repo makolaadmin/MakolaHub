@@ -1,4 +1,4 @@
-# Uptime and DNS hygiene (ARCHITECTURE §9, DOMAIN §7.7 and §7.12, roadmap M1.9).
+# Uptime and DNS hygiene (ARCHITECTURE §9, DOMAIN §7, docs/DEPLOY.md §9, roadmap M1.9).
 #
 # Every two hours: /api/health on the five hosts of each root in the repository
 # variable MAKOLA_UPTIME_ROOTS (for example "makolamarketplace.com
@@ -8,7 +8,7 @@
 # variables are set.
 #
 # This is a second opinion, not the pager: the external monitor checks every five
-# minutes and sends the alerts (DOMAIN §7). It runs every two hours on purpose. Each
+# minutes and sends the alerts (docs/DEPLOY.md §7). It runs every two hours on purpose. Each
 # run is billed as a whole minute, and a private repository on a free GitHub plan has
 # about 2,000 minutes a month for everything: every 15 minutes would use 2,900 of them
 # and stop CI and deployments; every two hours uses about 400.

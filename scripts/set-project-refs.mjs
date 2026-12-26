@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Records the Supabase project refs of staging and production in the two places
- * that need them (DOMAIN §7):
+ * that need them (docs/DEPLOY.md §3):
  *
  *   node scripts/set-project-refs.mjs --staging <ref> --production <ref>
  *

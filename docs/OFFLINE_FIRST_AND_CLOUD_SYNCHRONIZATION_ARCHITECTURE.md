@@ -17,6 +17,7 @@ The rest of this document is the approved proposal. What was built keeps its goa
 | Allocations of stock to the cloud (§9.3) | Not built. Online ordering at a site's location **pauses after 2 minutes without contact**, and an oversell is flagged for review. The site counts stock from the movement ledger, which includes the cloud's movements at its stock rooms. |
 | Realtime wake-ups plus a 60-second pull (§8.4) | A round every **5 seconds** (upload, pull, staff accounts), with backoff from 2 s to 5 min when the cloud cannot be reached. |
 | Snapshot API for the first sync (§7.3) | `sync.seed_site` writes everything the site needs into its change log. `makola-sync init` empties a fresh database, pulls, copies the staff accounts and makes it the site. |
+| Host: 8+ cores, 32 GB RAM, two mirrored NVMe drives (§3.2) | An x86-64 mini PC with **16 GB RAM and one 512 GB SSD**, full-disk encryption, wired Ethernet, on a UPS, running Ubuntu Server LTS, plus **one spare of the same model** on the shelf. Without a standby or a local Supabase Storage, one disk and 16 GB are enough; the spare and the backups cover a failed disk |
 | Warm standby, pgBackRest (§7.1, §7.4) | A **spare unit**, an hourly `age`-encrypted `pg_dump`, and a resync from the cloud ([infra/site/README.md](../infra/site/README.md)). |
 | Mutual TLS for the site (§13.2) | HTTPS plus the `site_server` device token. The server never holds the cloud's secret key. |
 | Cloud Sites page | A **Shop server** section on Admin → Devices: set up (pairing code), status, contact, lag, problems, Go live / Stop. On the server itself the same section shows its own sync and "Send again". |
@@ -144,7 +145,7 @@ flowchart TB
 
 | Component | Technology (recommended, confirmed by spike L1) | Responsibility |
 |---|---|---|
-| Host | Business-grade mini PC: 8+ cores, 32 GB RAM, 2 × NVMe (mirrored), wired Ethernet; Ubuntu Server LTS; full-disk encryption; on a UPS | Runs everything below as containers with restart policies |
+| Host | **As built (ADR-133):** x86-64 mini PC, 16 GB RAM, one 512 GB SSD, wired Ethernet; Ubuntu Server LTS; full-disk encryption; on a UPS; a spare unit on the shelf. (Proposed: 8+ cores, 32 GB RAM, two mirrored NVMe drives) | Runs everything below as containers with restart policies |
 | Local database and API | **Self-hosted Supabase core services** (official Docker Compose): Postgres 17, PostgREST, Auth (GoTrue), Realtime, Kong. Storage, Studio, Edge Runtime and analytics are left out | Runs **the same migrations** as the cloud, so the order core, RLS, `api.*` functions and permission helpers are one codebase. Fallback if the spike fails: plain Postgres with small compatibility shims for `auth.*` and `realtime.send` |
 | Site web app | The same `apps/web`, built with `MAKOLA_DEPLOYMENT=site` (Next.js standalone server) | Serves the staff hosts (`pos.`, `admin.`) for this location on the LAN |
 | Sync agent | New `apps/sync` (Node.js LTS + TypeScript service) | Uploads the outbox, pulls cloud changes, applies them, reports status (§8) |
@@ -381,6 +382,8 @@ A restored LOS may be **behind** the cloud. Events uploaded after the backup poi
 
 ### 7.4 Standby server and hardware replacement
 
+**As built (ADR-133): no standby.** A failed server is replaced by the spare unit, restored from the latest hourly backup or resynced from the cloud ([infra/site/README.md §6](../infra/site/README.md#6-backups-and-recovery)). The proposal follows.
+
 - **Recommended: a warm standby.**
   - A second identical mini PC runs Postgres streaming replication from the primary and the same container set (idle).
   - Failover is manual, through one documented command run by a manager or support. It promotes the standby and moves the LAN address (floating IP).
@@ -614,8 +617,8 @@ Assumptions: 300–600 orders a day across channels; 2 KDS screens; 2–3 POS ta
 | Supabase point-in-time recovery (optional) | $100/month | $100/month | Optional in both; the hybrid's local PITR reduces the need |
 | Vercel Pro | ~$20/month per member | ~$20/month per member | Unchanged |
 | LTE/5G failover router + data plan | ~$150–300 once; $20–50/month | Same (recommended in both) | Keeps sync and online ordering running through ISP outages |
-| LOS hardware (primary) | — | $600–1,000 once | Mini PC, 32 GB RAM, 2 × NVMe |
-| Standby LOS (recommended) | — | $600–1,000 once | Or a shelf spare at the same price |
+| LOS hardware (primary) | — | $600–1,000 once | Mini PC, 16 GB RAM, one 512 GB SSD (ADR-133; the proposal had 32 GB and two NVMe drives, so expect the lower end) |
+| Spare LOS on the shelf | — | $600–1,000 once | The same model. ADR-133 chose a spare over a warm standby |
 | UPS for LOS and network | $100–200 once (network only) | $200–400 once | — |
 | Local backup disk or NAS | — | $100–300 once | — |
 | Off-site backup storage | ~$1–5/month (cloud dump) | ~$2–10/month | Object storage at roughly $6–25 per TB-month |
@@ -624,7 +627,7 @@ Assumptions: 300–600 orders a day across channels; 2 KDS screens; 2–3 POS ta
 | Electricity (LOS ~20–30 W, two units) | — | ~$3–6/month | — |
 | **Maintenance labour** | ~1 h/month (reviewing alerts) | **2–5 h/month**: OS and container updates, backup checks, monthly restore test, quarterly DR drill, incidents | At $75–150/h: **$150–750/month** |
 | **Engineering to build** | 0 (already designed) | **10–14 weeks** of the current team (§14) | One-off; also delays other features if done before K1 |
-| **One-time total** | ~$250–500 | **~$1,500–3,000** (with standby) | Excluding engineering |
+| **One-time total** | ~$250–500 | **~$1,500–3,000** (with the spare) | Excluding engineering |
 | **Monthly total** | **~$70–200** | **~$240–950** | The difference is mostly maintenance labour |
 
 The figures are planning estimates as of December 2026. Hardware prices vary, and labour may be the owner's own IT provider at a different rate.

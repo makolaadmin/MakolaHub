@@ -979,7 +979,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 ## ADR-048 — Deployment pipeline, launch gate and observability baseline
 
-**Status: Accepted (M1.9, 2026-12-20).** Implements ADR-010 (Vercel and Supabase) and ARCHITECTURE §9. The cloud accounts themselves are provisioned by the owner (DOMAIN §7). **Amended by ADR-081 (2026-12-22):** the production gate, the staging target, the order-email step and CI were reworked.
+**Status: Accepted (M1.9, 2026-12-20).** Implements ADR-010 (Vercel and Supabase) and ARCHITECTURE §9. The cloud accounts themselves are provisioned by the owner ([DEPLOY.md](DEPLOY.md)). **Amended by ADR-081 (2026-12-22):** the production gate, the staging target, the order-email step and CI were reworked.
 
 **Context.**
 - ARCHITECTURE §9 requires migrations to run before the app is promoted, with manual approval for production.
@@ -1800,7 +1800,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 **Status: Accepted (pre-deployment audit, 2026-12-22). Owner decisions 2026-12-22: Turnstile on for launch; staff lockout trusts known addresses; email through Google Workspace; 8.25% confirmed on prepared food; a tax screen, an authenticator reset and a 90-day clean-up of sent emails built before launch; starter privacy notice and terms drafted for review.**
 
-**Context.** The audit before the first hosted deployment found that the pipeline could not deploy what the platform needs (order emails, hosted auth settings), that a new project had no way to get its first admin, and that three limits could be walked around or turned against the staff. The owner then decided the open points. This ADR records what was built; the step-by-step procedure is [DOMAIN_AND_ENVIRONMENT_SETUP.md §7](DOMAIN_AND_ENVIRONMENT_SETUP.md#7-deployment-guide-from-no-accounts-to-live-and-checked).
+**Context.** The audit before the first hosted deployment found that the pipeline could not deploy what the platform needs (order emails, hosted auth settings), that a new project had no way to get its first admin, and that three limits could be walked around or turned against the staff. The owner then decided the open points. This ADR records what was built; the step-by-step procedure is [DEPLOY.md](DEPLOY.md).
 
 **Decision.**
 - **One pipeline, two targets, a manual production gate.**
@@ -2162,7 +2162,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 5. **Photos stay one at a time**, on each product's page.
 6. **The admin manages tax categories** on the Sales tax card: **Add tax category** (name, what it covers, rate, confirmed, note), rename one in its Edit dialog, and **Delete** one. A category that products use asks which category they move to, and only a category with a rate can take them. A deleted category is archived, never erased: order lines keep the code they were charged under, its rate history stays, and no product can be put in it again. The last category cannot be deleted. Admin only, with the authenticator code, as for rates; every change is audited.
 
-**Not changed.** Prices are still never computed in the browser: the file's prices are list prices, saved by the database as typed. The order core and its tax calculation are unchanged. A Store checklist page was offered and declined (the printed LAUNCH_DAY list is used).
+**Not changed.** Prices are still never computed in the browser: the file's prices are list prices, saved by the database as typed. The order core and its tax calculation are unchanged. A Store checklist page was offered and declined (the printed launch-day list is used, now DEPLOY.md §8).
 
 **Consequences.** Migrations 0087 and 0088 must be applied before this version of the app is deployed. A file is sent to the database 100 products at a time, each batch all or nothing, to stay inside a request's time limit (about 1.5 s per 100); if a later batch fails after an earlier one was saved, the page says how many were imported, and importing the same file again adds only the rest (R-83). At most 1,000 rows and 1 MB a file. A barcode another product still uses (a Kitchen one, say) is refused, and that product is added on its own page; the codes of archived products are free (0090, ADR-100).
 

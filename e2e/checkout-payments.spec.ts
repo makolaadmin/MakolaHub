@@ -33,7 +33,7 @@ const configured =
   read("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY").startsWith("pk_test_") &&
   read("STRIPE_WEBHOOK_SECRET").startsWith("whsec_");
 
-test.skip(!configured, "Stripe test keys are not in .env.local (see docs/DOMAIN_AND_ENVIRONMENT_SETUP.md §7.13)");
+test.skip(!configured, "Stripe test keys are not in .env.local (see docs/DEPLOY.md §10)");
 
 let manager: Page;
 let secret = "";

@@ -14,6 +14,7 @@ Connections only go out from the shop (HTTPS to the online database). Nothing is
 ## 1. Hardware
 
 - A Linux mini PC (x86-64, 16 GB RAM, 512 GB SSD with full-disk encryption) on a UPS. It needs a wired connection to the shop's network.
+- Ubuntu Server LTS. Any Linux with systemd, Docker Engine and bash works, but the steps below assume Ubuntu. Not Windows or macOS: the scripts are bash, the services are systemd units, and the server must restart by itself after a power cut with nobody signed in.
 - **A spare unit** on the shelf. ADR-133 dropped the warm standby: a broken server is replaced by the spare, restored from the latest backup or re-seeded from the cloud (§6).
 - The L1 hardware checks run on this machine before the pilot (power cut, printers, certificates, restore). See IMPLEMENTATION_ROADMAP, Phase L.
 

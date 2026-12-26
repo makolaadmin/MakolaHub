@@ -546,7 +546,7 @@
     },
   },
 
-  // Hosted projects (DOMAIN §7). `supabase config push --remote=<ref>` applies the
+  // Hosted projects (docs/DEPLOY.md). `supabase config push --remote=<ref>` applies the
   // block whose project_id matches; anything not set here comes from the settings
   // above (Data API schemas, email templates, MFA). Project refs are not secrets (they
   // are part of the API URL). The two project_id values are placeholders until the
@@ -655,7 +655,7 @@
         "external": { "google": { "enabled": false } },
       },
       // The business rows (seed/01_business.sql) are loaded once, by hand, at the Kitchen
-      // launch (DOMAIN §7). The demo catalogue and dev staff never reach production.
+      // launch (docs/DEPLOY.md §6). The demo catalogue and dev staff never reach production.
       "db": { "seed": { "enabled": false } },
     },
   },
