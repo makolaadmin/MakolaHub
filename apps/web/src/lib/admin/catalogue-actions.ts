@@ -9,6 +9,7 @@ import { isDivision } from "./division";
 import { ADMIN_DIVISION_KEYS, adminDivision, refreshDivisions } from "./division-server";
 import { productsPath } from "./product-paths";
 import { ImageRejected, processProductImage, type ProcessedImage } from "./image";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Catalogue writes for the Kitchen and the Store (M2.2, M5.1, FR-M-01/02/07). Server Actions call the
@@ -54,6 +55,7 @@ function friendly(message: string): string {
     case "MAKOLA_CODE_TAKEN":
       return "Another product now uses one of its barcodes or SKUs. Open it and change that code first.";
     default:
+      reportUnexpected("admin/catalogue-actions", message);
       return "Something went wrong. Please try again.";
   }
 }

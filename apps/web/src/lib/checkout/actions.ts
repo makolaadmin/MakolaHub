@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { createEphemeralClient } from "@makola/auth/server";
 import { placeGuestOrder } from "@makola/database/admin";
@@ -25,6 +26,7 @@ import {
   type QuoteResult,
   type SavingChoice,
 } from "./checkout";
+import { checkoutKey, droppedNames } from "./cart-change";
 import { isEmail, normalizePhone } from "./contact";
 import { STRIPE_MINIMUM_CENTS } from "@/lib/payments/config";
 import { stripeConfig } from "@/lib/payments/stripe";
@@ -37,6 +39,10 @@ export interface CheckoutState {
   readonly fields?: Readonly<Record<string, string>>;
   /** The server's total when it differs from the one the customer saw (FR-C-19). */
   readonly totalCents?: number;
+  /** Lines the page showed that can no longer be ordered, by name (FR-C-13, MAK-015). */
+  readonly removed?: readonly string[];
+  /** The cart the new total is for: posted again when the customer confirms it. */
+  readonly cartKey?: string;
   /** What the customer entered. A form sent before the page is ready is a plain page post: the page is drawn again from this. */
   readonly entered?: CheckoutEntered;
 }
@@ -151,11 +157,34 @@ async function submitOrder(form: FormData, entered: CheckoutEntered): Promise<Ch
     return { status: "error", message: TURNSTILE_MESSAGE };
   }
 
-  const { items, staying } = await checkoutCart();
+  const { items, staying, leftOut } = await checkoutCart();
   if (items.length === 0) return { status: "error", message: "Your cart is empty." };
   // Pay now (ADR-074): only while the server has Stripe; the database checks the outlet.
   if (payNow && (!stripeConfig().configured || expected < STRIPE_MINIMUM_CENTS)) {
     return { status: "error", message: "Paying online is not available right now. Choose Pay at pickup." };
+  }
+  // MAK-015: the cart changed after the page was drawn (a line sold out, or was changed in
+  // another window). Nothing is placed: the customer sees what dropped out and the new total
+  // first. A page that posts no key (an old one) keeps the total check alone.
+  const shownKey = text(form, "cartKey", 16000);
+  const nowKey = checkoutKey(items.map((i) => i.view));
+  if (shownKey && shownKey !== nowKey) {
+    const quoted = await quoteOrder(customer?.client ?? createEphemeralClient(), {
+      items,
+      scheduledFor: scheduledFor?.toISOString() ?? null,
+      saving,
+    });
+    if (!quoted.ok) return { status: "error", message: quoted.message };
+    return {
+      status: "price_changed",
+      totalCents: quoted.quote.totalCents,
+      removed: droppedNames(
+        shownKey,
+        items.map((i) => i.view),
+        leftOut,
+      ),
+      cartKey: nowKey,
+    };
   }
 
   const payload = {
@@ -183,6 +212,12 @@ async function submitOrder(form: FormData, entered: CheckoutEntered): Promise<Ch
         )
     : await placeGuestOrder(payload, await clientIpHash());
   if (!answer.ok) {
+    // MAK-009: the time was offered when the page was drawn and has since passed. The page
+    // reads the pickup times again, and the customer chooses another.
+    if (answer.message.includes("pickup time is no longer offered")) {
+      refresh();
+      return { status: "error", fields: { when: "That pickup time has passed. Choose another." } };
+    }
     if (makolaErrorCode(answer.message) === "PRICE_CHANGED") {
       const total = changedTotal(answer.message);
       if (total !== null) return { status: "price_changed", totalCents: total };

@@ -11,9 +11,8 @@ import styles from "./customers.module.css";
 export interface CustomerRewards {
   readonly hasAccount: boolean;
   readonly canAdjust: boolean;
-  readonly programs: ReadonlyArray<{
-    readonly divisionCode: string;
-    readonly divisionName: string;
+  /** The one programme (ADR-135); null while it is off and the customer has no points. */
+  readonly program: {
     readonly isActive: boolean;
     readonly rewardPoints: number;
     readonly balance: number;
@@ -26,7 +25,7 @@ export interface CustomerRewards {
       readonly reason: string | null;
       readonly staff: string | null;
     }>;
-  }>;
+  } | null;
 }
 
 const KIND: Record<string, string> = {
@@ -39,7 +38,7 @@ const KIND: Record<string, string> = {
 };
 
 /**
- * A customer's Kitchen points (ADR-079): the balance, when it lapses and the latest
+ * A customer's points (ADR-079, ADR-135: one programme for Kitchen and Store): the balance, when it lapses and the latest
  * changes. customers.manage (with the authenticator code) can add or take away points
  * with a reason; the balance never goes below zero.
  */
@@ -58,7 +57,7 @@ export function CustomerPoints({
   const [reason, setReason] = useState("");
   const { flash, region } = useAdminFlash();
   const [pending, start] = useTransition();
-  const kitchen = rewards.programs.find((p) => p.divisionCode === "kitchen");
+  const program = rewards.program;
   const day = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", year: "numeric" });
 
   // Guests do not earn points, so a guest has no points card.
@@ -69,7 +68,7 @@ export function CustomerPoints({
   const save = () => {
     if (!ready) return;
     start(async () => {
-      const result = await adjustRewardPoints("kitchen", { customerId, points: n, reason });
+      const result = await adjustRewardPoints({ customerId, points: n, reason });
       if (result.ok) {
         setOpen(false);
         setPoints("");
@@ -82,21 +81,21 @@ export function CustomerPoints({
   return (
     <>
       <Panel className={adminStyles.card} title="Points" headingLevel={2}>
-        {kitchen ? (
+        {program ? (
           <>
             <p className={styles.pointsBalance}>
-              <strong>{kitchen.balance}</strong> points
-              {kitchen.isActive ? null : <small> · rewards are off</small>}
+              <strong>{program.balance}</strong> points
+              {program.isActive ? null : <small> · rewards are off</small>}
             </p>
             <p className={styles.hint}>
-              {kitchen.balance >= kitchen.rewardPoints
+              {program.balance >= program.rewardPoints
                 ? "Enough for a reward"
-                : `${kitchen.rewardPoints - kitchen.balance} more for a reward`}
-              {kitchen.expiresAt ? ` · lapses ${day.format(new Date(kitchen.expiresAt))}` : ""}
+                : `${program.rewardPoints - program.balance} more for a reward`}
+              {program.expiresAt ? ` · lapses ${day.format(new Date(program.expiresAt))}` : ""}
             </p>
-            {kitchen.activity.length ? (
+            {program.activity.length ? (
               <ul className={styles.pointsList}>
-                {kitchen.activity.slice(0, 6).map((a, i) => (
+                {program.activity.slice(0, 6).map((a, i) => (
                   <li key={i}>
                     <span>
                       {KIND[a.kind] ?? a.kind}
@@ -117,7 +116,7 @@ export function CustomerPoints({
             ) : null}
           </>
         ) : (
-          <p className={styles.empty}>No Kitchen points yet.</p>
+          <p className={styles.empty}>No points yet.</p>
         )}
         {rewards.canAdjust ? (
           <div>

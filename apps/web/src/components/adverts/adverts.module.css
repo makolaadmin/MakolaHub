@@ -1,0 +1,113 @@
+/* Adverts (ADR-136): the owner's pictures, shown whole. No colours of their own beyond the
+   site's tokens; the picture is the design. */
+
+.link {
+  display: block;
+  border-radius: inherit;
+}
+
+.link:focus-visible {
+  outline: 3px solid var(--sf-text);
+  outline-offset: 3px;
+}
+
+/* Pop-up: a native modal dialog sized to its picture. */
+.popup {
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+}
+
+.popup::backdrop {
+  background: var(--sf-overlay);
+}
+
+.popupBody {
+  position: relative;
+  border-radius: 14px;
+  animation: advert-in 220ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popupBody {
+    animation: none;
+  }
+}
+
+@keyframes advert-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+.popupPicture {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(92vw, 720px);
+  max-height: 84vh;
+  max-height: 84dvh;
+  border-radius: 14px;
+}
+
+/* Easy to close: 40px, high on the corner, on any picture. */
+.close {
+  position: absolute;
+  top: -14px;
+  right: -14px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sf-bg);
+  box-shadow: var(--ui-shadow-dialog);
+  color: var(--sf-text);
+  cursor: pointer;
+}
+
+.close:focus-visible {
+  outline: 3px solid var(--sf-text);
+  outline-offset: 2px;
+}
+
+.close svg {
+  width: 20px;
+  height: 20px;
+}
+
+@media (width <= 640px) {
+  .close {
+    top: 8px;
+    right: 8px;
+  }
+}
+
+/* Flyers: centred, each at its own shape. */
+.flyers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+
+.flyer {
+  max-width: 100%;
+  margin: 0;
+  border-radius: 12px;
+}
+
+.flyerPicture {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 560px;
+  border-radius: 12px;
+}

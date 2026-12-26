@@ -100,7 +100,7 @@ export async function CustomerAccountPage({ searchParams }: { searchParams: Sear
         <dt>Email</dt>
         <dd>{customer.email ?? "—"}</dd>
       </dl>
-      <YourPoints programs={await myRewards(customer.client)} />
+      <YourPoints program={await myRewards(customer.client)} />
       <RecentOrders orders={await recentOrders(customer.client)} app={await currentCustomerApp()} />
       <p className={styles.links}>
         <a href="/account/password">Change password</a>
@@ -116,8 +116,6 @@ export async function CustomerAccountPage({ searchParams }: { searchParams: Sear
 }
 
 interface RewardProgram {
-  division_code: string;
-  division_name: string;
   is_active: boolean;
   points_per_dollar: number;
   reward_points: number;
@@ -127,9 +125,11 @@ interface RewardProgram {
   activity: Array<{ kind: string; points: number; created_at: string; order_ref: string | null }>;
 }
 
-async function myRewards(client: Awaited<ReturnType<typeof requireCustomer>>["client"]): Promise<RewardProgram[]> {
+/** One programme for the Kitchen and the Store (ADR-135); null while it is off and they have none. */
+async function myRewards(client: Awaited<ReturnType<typeof requireCustomer>>["client"]): Promise<RewardProgram | null> {
   const { data } = await client.rpc("my_rewards");
-  return ((data as { programs?: RewardProgram[] } | null)?.programs ?? []).filter((p) => p.is_active || p.balance > 0);
+  const program = (data as { program?: RewardProgram | null } | null)?.program ?? null;
+  return program && (program.is_active || program.balance > 0) ? program : null;
 }
 
 const POINTS_KIND: Record<string, string> = {
@@ -142,11 +142,11 @@ const POINTS_KIND: Record<string, string> = {
 };
 
 /**
- * Points (ADR-079): the balance, what it is worth, when it lapses (12 months after
+ * Points (ADR-079, ADR-135): one balance for the Kitchen and the Store, the balance, what it is worth, when it lapses (12 months after
  * the last order that earned or used points) and the latest changes.
  */
-function YourPoints({ programs }: { programs: RewardProgram[] }) {
-  if (programs.length === 0) return null;
+function YourPoints({ program: p }: { program: RewardProgram | null }) {
+  if (!p) return null;
   const date = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
   const longDate = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Chicago",
@@ -158,12 +158,12 @@ function YourPoints({ programs }: { programs: RewardProgram[] }) {
   return (
     <section className={styles.points} aria-labelledby="your-points">
       <h2 id="your-points">Your points</h2>
-      {programs.map((p) => {
+      {(() => {
         const toGo = Math.max(0, p.reward_points - p.balance);
         return (
-          <div key={p.division_code} className={styles.pointsCard}>
+          <div className={styles.pointsCard}>
             <p className={styles.pointsBalance}>
-              <strong>{p.balance}</strong> points{programs.length > 1 ? ` · ${p.division_name}` : ""}
+              <strong>{p.balance}</strong> points
             </p>
             <p className={styles.pointsNote}>
               {p.is_active
@@ -196,7 +196,7 @@ function YourPoints({ programs }: { programs: RewardProgram[] }) {
             ) : null}
           </div>
         );
-      })}
+      })()}
     </section>
   );
 }

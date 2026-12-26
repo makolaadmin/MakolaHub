@@ -106,7 +106,6 @@ test("with every device to manage: tills and displays in one list, with a filter
   // The location has no shop server yet (ADR-133); setting one up is covered by pgTAP 73.
   const server = page.getByRole("region", { name: "Shop server" });
   await expect(server).toContainText("Not set up");
-  await expect(server).toContainText("still follows the outage plan");
   await expect(server.getByRole("button", { name: "Set up shop server" })).toBeVisible();
 
   const filter = page.getByRole("radiogroup", { name: "Type of device" });

@@ -28,15 +28,15 @@ import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import { DateField } from "../DateField";
 import { EmptyList } from "../EmptyList";
-import { ExportButton } from "../ExportButton";
 import { Pager } from "../Pager";
+import { PickBar, PickCell, PickHead, usePicks } from "../Picks";
 import styles from "./finance.module.css";
 
 /**
  * Finance → Transactions (ADR-116), for the admin: every payment and refund of the chosen
  * days as one ledger, by the moment the money moved, filtered by the days, type, way of paying,
  * division and person, with one line of totals (the cards are the Overview's). Export
- * gives the whole filtered range.
+ * gives the ticked rows.
  */
 export function TransactionsView({ data, query }: { data: Transactions; query: TransactionsQuery }) {
   const router = useRouter();
@@ -52,6 +52,11 @@ export function TransactionsView({ data, query }: { data: Transactions; query: T
   const oneDay = data.from === data.to;
   const filtered =
     query.method !== null || query.division !== null || query.staff !== null || query.type !== null || query.q !== "";
+
+  const picks = usePicks(
+    transactionsHref({ ...query, page: 1 }),
+    data.transactions.map((t) => `${t.kind}-${t.id}`),
+  );
 
   const go = (next: Partial<TransactionsQuery>) =>
     start(() => router.replace(transactionsHref({ ...query, page: 1, ...next }), { scroll: false }));
@@ -77,7 +82,7 @@ export function TransactionsView({ data, query }: { data: Transactions; query: T
 
   const exportCsv = () =>
     startExport(async () => {
-      const result = await exportTransactions(query);
+      const result = await exportTransactions(query, [...picks.ids]);
       if (!result.ok || !result.rows) return flash(result.error ?? "The CSV could not be made.", "bad");
       const blob = new Blob([toCsv(transactionsCsvRows(result.rows))], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
@@ -96,147 +101,148 @@ export function TransactionsView({ data, query }: { data: Transactions; query: T
       {region}
       <header className={adminStyles.productsHead}>
         <h1 className={adminStyles.productsTitle}>Transactions</h1>
-        <ExportButton onClick={exportCsv} pending={exporting} disabled={data.total === 0} />
       </header>
 
       <section className={`${adminStyles.productsCard} ${styles.list}`} aria-label="Transactions">
-        <form
-          className={`${adminStyles.toolbar} ${styles.oneRow}`}
-          role="search"
-          aria-label="Filter transactions"
-          onSubmit={(event) => {
-            event.preventDefault();
-            // Enter in the search submits too: only Custom's Show changes the days.
-            if (choice === "custom" && from && to && from <= to) go({ range: "custom", from, to });
-          }}
-        >
-          <label className={`${adminStyles.filterSearch} ${styles.search}`}>
-            <Search aria-hidden="true" />
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search"
-              aria-label="Search transactions"
-              maxLength={80}
-            />
-          </label>
-          <span className={adminStyles.filterSelect}>
-            <select value={choice} aria-label="Days" onChange={(event) => pickRange(event.target.value as RangeKey)}>
-              {RANGE_PRESETS.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown aria-hidden="true" />
-          </span>
-          {choice === "custom" ? (
-            <>
-              <DateField
-                filter
-                className={styles.dateFilter}
-                aria-label="From"
-                value={from}
-                max={today}
-                today={today}
-                required
-                onChange={setFrom}
+        <PickBar picks={picks} label="Selected transactions" pending={exporting} onExport={exportCsv}>
+          <form
+            className={`${adminStyles.toolbar} ${styles.oneRow}`}
+            role="search"
+            aria-label="Filter transactions"
+            onSubmit={(event) => {
+              event.preventDefault();
+              // Enter in the search submits too: only Custom's Show changes the days.
+              if (choice === "custom" && from && to && from <= to) go({ range: "custom", from, to });
+            }}
+          >
+            <label className={`${adminStyles.filterSearch} ${styles.search}`}>
+              <Search aria-hidden="true" />
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search"
+                aria-label="Search transactions"
+                maxLength={80}
               />
-              <DateField
-                filter
-                className={styles.dateFilter}
-                aria-label="To"
-                value={to}
-                min={from}
-                max={today}
-                today={today}
-                required
-                onChange={setTo}
-              />
-              <button type="submit" className={adminStyles.filterButton}>
-                Show
+            </label>
+            <span className={adminStyles.filterSelect}>
+              <select value={choice} aria-label="Days" onChange={(event) => pickRange(event.target.value as RangeKey)}>
+                {RANGE_PRESETS.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden="true" />
+            </span>
+            {choice === "custom" ? (
+              <>
+                <DateField
+                  filter
+                  className={styles.dateFilter}
+                  aria-label="From"
+                  value={from}
+                  max={today}
+                  today={today}
+                  required
+                  onChange={setFrom}
+                />
+                <DateField
+                  filter
+                  className={styles.dateFilter}
+                  aria-label="To"
+                  value={to}
+                  min={from}
+                  max={today}
+                  today={today}
+                  required
+                  onChange={setTo}
+                />
+                <button type="submit" className={adminStyles.filterButton}>
+                  Show
+                </button>
+              </>
+            ) : null}
+            <span className={adminStyles.filterSelect}>
+              <select
+                value={query.type ?? ""}
+                aria-label="Type"
+                onChange={(event) => go({ type: (event.target.value || null) as TxType | null })}
+              >
+                <option value="">Payments and refunds</option>
+                {TX_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {TX_TYPE_LABEL[t]}s
+                  </option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden="true" />
+            </span>
+            <span className={adminStyles.filterSelect}>
+              <select
+                value={query.method ?? ""}
+                aria-label="Way of paying"
+                onChange={(event) => go({ method: (event.target.value || null) as TxMethod | null })}
+              >
+                <option value="">All ways of paying</option>
+                {TX_METHODS.map((m) => (
+                  <option key={m} value={m}>
+                    {returnLabel(m)}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden="true" />
+            </span>
+            {data.divisions.length > 1 ? (
+              <span className={adminStyles.filterSelect}>
+                <select
+                  value={query.division ?? ""}
+                  aria-label="Division"
+                  onChange={(event) => go({ division: event.target.value || null })}
+                >
+                  <option value="">Both divisions</option>
+                  {data.divisions.map((d) => (
+                    <option key={d.code} value={d.code}>
+                      {divisionWords([d.code])}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown aria-hidden="true" />
+              </span>
+            ) : null}
+            {data.staff.length ? (
+              <span className={adminStyles.filterSelect}>
+                <select
+                  value={query.staff ?? ""}
+                  aria-label="Person"
+                  onChange={(event) => go({ staff: event.target.value || null })}
+                >
+                  <option value="">Everyone</option>
+                  {data.staff.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown aria-hidden="true" />
+              </span>
+            ) : null}
+            {filtered ? (
+              <button
+                type="button"
+                className={adminStyles.filterButton}
+                onClick={() => {
+                  setSearch("");
+                  typed.current = "";
+                  go({ method: null, division: null, staff: null, type: null, q: "" });
+                }}
+              >
+                Clear
               </button>
-            </>
-          ) : null}
-          <span className={adminStyles.filterSelect}>
-            <select
-              value={query.type ?? ""}
-              aria-label="Type"
-              onChange={(event) => go({ type: (event.target.value || null) as TxType | null })}
-            >
-              <option value="">Payments and refunds</option>
-              {TX_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {TX_TYPE_LABEL[t]}s
-                </option>
-              ))}
-            </select>
-            <ChevronDown aria-hidden="true" />
-          </span>
-          <span className={adminStyles.filterSelect}>
-            <select
-              value={query.method ?? ""}
-              aria-label="Way of paying"
-              onChange={(event) => go({ method: (event.target.value || null) as TxMethod | null })}
-            >
-              <option value="">All ways of paying</option>
-              {TX_METHODS.map((m) => (
-                <option key={m} value={m}>
-                  {returnLabel(m)}
-                </option>
-              ))}
-            </select>
-            <ChevronDown aria-hidden="true" />
-          </span>
-          {data.divisions.length > 1 ? (
-            <span className={adminStyles.filterSelect}>
-              <select
-                value={query.division ?? ""}
-                aria-label="Division"
-                onChange={(event) => go({ division: event.target.value || null })}
-              >
-                <option value="">Both divisions</option>
-                {data.divisions.map((d) => (
-                  <option key={d.code} value={d.code}>
-                    {divisionWords([d.code])}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown aria-hidden="true" />
-            </span>
-          ) : null}
-          {data.staff.length ? (
-            <span className={adminStyles.filterSelect}>
-              <select
-                value={query.staff ?? ""}
-                aria-label="Person"
-                onChange={(event) => go({ staff: event.target.value || null })}
-              >
-                <option value="">Everyone</option>
-                {data.staff.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown aria-hidden="true" />
-            </span>
-          ) : null}
-          {filtered ? (
-            <button
-              type="button"
-              className={adminStyles.filterButton}
-              onClick={() => {
-                setSearch("");
-                typed.current = "";
-                go({ method: null, division: null, staff: null, type: null, q: "" });
-              }}
-            >
-              Clear
-            </button>
-          ) : null}
-        </form>
+            ) : null}
+          </form>
+        </PickBar>
 
         <div className={styles.body} aria-busy={pending}>
           {data.transactions.length === 0 ? (
@@ -251,6 +257,7 @@ export function TransactionsView({ data, query }: { data: Transactions; query: T
             <div className={styles.scroll}>
               <table className={`${adminStyles.table} ${styles.rows} ${styles.ledger}`} aria-label="Transactions">
                 <colgroup>
+                  <col className={adminStyles.colCheck} />
                   <col className={oneDay ? styles.colOrder : styles.colDay} />
                   <col className={styles.colOrder} />
                   <col className={`${styles.colDivision} ${styles.wide}`} />
@@ -261,6 +268,7 @@ export function TransactionsView({ data, query }: { data: Transactions; query: T
                 </colgroup>
                 <thead>
                   <tr>
+                    <PickHead picks={picks} />
                     <th scope="col">{oneDay ? "Time" : "When"}</th>
                     <th scope="col">Order</th>
                     <th scope="col" className={styles.wide}>
@@ -280,7 +288,12 @@ export function TransactionsView({ data, query }: { data: Transactions; query: T
                 </thead>
                 <tbody>
                   {data.transactions.map((t) => (
-                    <tr key={`${t.kind}-${t.id}`}>
+                    <tr key={`${t.kind}-${t.id}`} data-chosen={picks.ids.has(`${t.kind}-${t.id}`) || undefined}>
+                      <PickCell
+                        picks={picks}
+                        id={`${t.kind}-${t.id}`}
+                        name={`${TX_TYPE_LABEL[t.kind]} ${orderWords(t)}`}
+                      />
                       <td className={styles.num0}>
                         {oneDay
                           ? clockWords(t.at)

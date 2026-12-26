@@ -35,11 +35,26 @@ export interface CartViewGroup {
   readonly subtotalCents: number;
 }
 
+/**
+ * A cart line that cannot be ordered as it is (FR-C-13): sold out, a switched-off option,
+ * or no longer sold online. Named so the customer can see it and take it out.
+ */
+export interface CartUnavailableLine {
+  readonly key: string;
+  /** Null when the item can no longer be read at all (gone, or its division is not selling online). */
+  readonly name: string | null;
+  readonly variantName: string | null;
+  /** The options chosen for it, so two lines of one dish can be told apart. */
+  readonly modifiers: readonly string[];
+  readonly reason: string;
+}
+
 export interface CartView {
   readonly count: number;
   readonly groups: readonly CartViewGroup[];
-  /** Lines dropped because the item is no longer sold online. */
+  /** Lines left out of the groups because they cannot be ordered now (unavailable.length). */
   readonly removed: number;
+  readonly unavailable: readonly CartUnavailableLine[];
 }
 
 export async function readCartLines(): Promise<CartLine[]> {
@@ -97,8 +112,12 @@ export async function lowStockProblem(line: CartLine): Promise<string | null> {
 }
 
 export function checkModifiers(selected: readonly string[], groups: readonly ModifierGroup[]): string | null {
-  const known = new Set(groups.flatMap((g) => g.options.map((o) => o.id)));
+  const options = groups.flatMap((g) => g.options);
+  const known = new Set(options.map((o) => o.id));
   if (selected.some((id) => !known.has(id))) return "That choice is not available.";
+  // Switched off by staff (ADR-067): api.quote_cart refuses the line, so the cart does too (MAK-007).
+  const off = options.find((o) => !o.isAvailable && selected.includes(o.id));
+  if (off) return `${off.name} is sold out.`;
   for (const group of groups) {
     const count = group.options.filter((o) => selected.includes(o.id)).length;
     if (count < group.minSelect) return `Choose ${group.name.toLowerCase()}.`;
@@ -115,13 +134,23 @@ export async function viewCart(lines: readonly CartLine[]): Promise<CartView> {
     await Promise.all(items.map(async (i) => [i.offeringId, await getModifierGroups(i.offeringId)] as const)),
   );
   const byDivision = new Map<DivisionCode, CartViewLine[]>();
-  let removed = 0;
+  const unavailable: CartUnavailableLine[] = [];
   for (const line of lines) {
     const item = itemById.get(line.offeringId);
-    const variant = item?.variants.find((v) => v.variantId === line.variantId && v.soldBy === "unit" && v.isAvailable);
     const groups = groupsByOffering.get(line.offeringId) ?? [];
-    if (!item || !variant || checkModifiers(line.modifierIds, groups)) {
-      removed += 1;
+    const problem = lineProblem(line, item, groups);
+    const variant = problem ? undefined : item?.variants.find((v) => v.variantId === line.variantId);
+    if (!item || !variant || problem) {
+      unavailable.push({
+        key: lineKey(line),
+        name: item?.name ?? null,
+        variantName: item ? variantLabel(item, line.variantId) : null,
+        modifiers: groups
+          .flatMap((g) => g.options)
+          .filter((o) => line.modifierIds.includes(o.id))
+          .map((o) => o.name),
+        reason: problem ?? "Not available online right now.",
+      });
       continue;
     }
     const options = groups.flatMap((g) => g.options).filter((o) => line.modifierIds.includes(o.id));
@@ -158,5 +187,24 @@ export async function viewCart(lines: readonly CartLine[]): Promise<CartView> {
         subtotalCents: groupLines.reduce((sum, l) => sum + l.lineCents, 0),
       };
     });
-  return { count: groups.reduce((n, g) => n + g.lines.reduce((m, l) => m + l.quantity, 0), 0), groups, removed };
+  return {
+    count: groups.reduce((n, g) => n + g.lines.reduce((m, l) => m + l.quantity, 0), 0),
+    groups,
+    removed: unavailable.length,
+    unavailable,
+  };
+}
+
+/** Why a cart line cannot be ordered now, or null when it can. */
+export function lineProblem(
+  line: Pick<CartLine, "variantId" | "modifierIds">,
+  item: Pick<CatalogueItem, "variants"> | undefined,
+  groups: readonly ModifierGroup[],
+): string | null {
+  if (!item) return "Not available online right now.";
+  const variant = item.variants.find((v) => v.variantId === line.variantId);
+  if (!variant) return "This option is no longer sold.";
+  if (variant.soldBy !== "unit") return "Sold by weight in store only.";
+  if (!variant.isAvailable) return "Sold out.";
+  return checkModifiers(line.modifierIds, groups);
 }

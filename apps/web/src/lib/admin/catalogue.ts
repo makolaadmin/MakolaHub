@@ -1,6 +1,7 @@
 import "server-only";
 import type { ApiClient } from "@makola/auth/server";
 import { productImageUrl } from "@/lib/catalogue/catalogue";
+import { readAllPages } from "./order-pages";
 
 /**
  * Back-office catalogue reads (M2.2). Every query runs with the staff session, so
@@ -263,18 +264,34 @@ function toProduct(row: OfferingRow): AdminProduct {
   };
 }
 
+/**
+ * The API returns at most 1,000 rows a request (`max_rows`), so lists that can be longer are
+ * read page by page, in id order (MAK-021). A page must not be larger than `max_rows`.
+ */
+const ADMIN_PAGE = 1000;
+const ADMIN_PAGES = 100;
+
 export async function listProducts(client: ApiClient, divisionId: string): Promise<AdminProduct[]> {
-  const { data, error } = await client
-    .schema("public")
-    .from("division_offerings")
-    .select(OFFERING_SELECT)
-    .eq("division_id", divisionId);
-  if (error) throw new Error(`division_offerings: ${error.message}`);
+  const { rows, complete } = await readAllPages<OfferingRow>(
+    async (offset, limit) => {
+      const { data, error } = await client
+        .schema("public")
+        .from("division_offerings")
+        .select(OFFERING_SELECT)
+        .eq("division_id", divisionId)
+        .order("id")
+        .range(offset, offset + limit - 1);
+      if (error) throw new Error(`division_offerings: ${error.message}`);
+      return data as unknown as OfferingRow[];
+    },
+    ADMIN_PAGE,
+    ADMIN_PAGES,
+  );
+  // Never a list that looks whole but is not.
+  if (!complete) throw new Error(`division_offerings: more than ${ADMIN_PAGE * ADMIN_PAGES} products`);
   // A steady order, by name (owner request, 2026-12-21): sorting by last change moved a
   // row to the top whenever it was toggled, so the next click landed on another product.
-  return (data as unknown as OfferingRow[])
-    .map(toProduct)
-    .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+  return rows.map(toProduct).sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 }
 
 /** The division a product (an offering) is sold by, or null when there is none the caller can read. */

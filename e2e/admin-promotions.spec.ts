@@ -1,4 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { openAllDay, resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
@@ -19,6 +21,13 @@ const tag = Date.now().toString(36).toUpperCase().slice(-6);
 const OFFER = `E2E deal ${tag}`;
 const CODE = `E2E${tag}`;
 const BANNER = `E2E banner ${tag}`;
+const ADVERT = `E2E advert ${tag}`;
+const ADVERT_ALT = `E2E pop-up ${tag}: Jollof Friday`;
+// A seed photo, 900 × 900: big enough for an advert's wide picture.
+const PICTURE = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../supabase/seed/images/product-images/products/00000000-0000-4000-8000-0000000b0004/00000000-0000-4000-8000-0000000a1004.webp",
+);
 let manager: Page;
 let restore: (() => Promise<void>) | undefined;
 
@@ -34,6 +43,15 @@ async function cleanUp() {
   await sql("delete from public.offers where label = $1", [OFFER]);
   await sql("delete from public.promo_codes where code = $1", [CODE]);
   await sql("delete from public.promo_banners where title = $1", [BANNER]);
+  // The picture too: storage rows go only with the replica role (as receive-helpers does).
+  await sql(
+    `begin;
+     set local session_replication_role = replica;
+     delete from storage.objects where bucket_id = 'product-images'
+       and name in (select wide_path from public.adverts where name = '${ADVERT}');
+     commit;`,
+  );
+  await sql("delete from public.adverts where name = $1", [ADVERT]);
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -171,24 +189,47 @@ test("switching tabs moves nothing, and a problem shows under its field without 
   await expect(panel).toBeHidden();
 });
 
+// Rewards are one programme for the whole business (ADR-135): a manager of the Kitchen alone sees
+// them; a manager of every division changes them.
+const storeRole = (add: boolean) =>
+  add
+    ? sql(`insert into public.staff_role_assignments (staff_member_id, role_id, division_id, location_id)
+           select s.id, r.id, d.id, '00000000-0000-4000-8000-000000000001'
+           from public.staff_members s, public.roles r, public.divisions d
+           where s.username = 'kmanager' and r.key = 'division_manager' and d.code = 'store'
+           on conflict do nothing`)
+    : sql(`delete from public.staff_role_assignments a using public.staff_members s, public.divisions d
+           where a.staff_member_id = s.id and a.division_id = d.id and s.username = 'kmanager' and d.code = 'store'`);
+
 test("the rewards card says what the numbers give, and a problem moves nothing", async () => {
-  await manager.goto(`${origin("admin")}/kitchen/rewards`);
+  await manager.goto(`${origin("admin")}/rewards`);
   const card = manager.getByRole("region", { name: "Rewards settings" });
   await expect(card).toBeVisible();
-  const height = () => card.evaluate((el) => el.getBoundingClientRect().height);
-  const before = await height();
-  const rate = card.getByLabel("Points per $1");
-  await expect(async () => {
-    await rate.fill("0");
-    await expect(card.getByText("From 1 to 100")).toBeVisible({ timeout: 1000 });
-  }).toPass();
-  await expect(card.getByRole("button", { name: "Save" })).toBeDisabled();
-  expect(await height()).toBe(before);
-  await rate.fill("2");
-  await expect(card.getByText(/^Spend \$.* off$/)).toBeVisible();
-  const results = await new AxeBuilder({ page: manager }).withTags(["wcag2a", "wcag2aa"]).analyze();
-  expect(results.violations).toEqual([]);
-  // Nothing is saved: the page is left as it was.
+  await expect(manager.getByText("View only")).toBeVisible();
+  await expect(card.getByLabel("Points per $1")).toHaveAttribute("readonly", "");
+
+  await storeRole(true);
+  try {
+    await manager.reload();
+    await expect(card).toBeVisible();
+    await expect(manager.getByText("View only")).toBeHidden();
+    const height = () => card.evaluate((el) => el.getBoundingClientRect().height);
+    const before = await height();
+    const rate = card.getByLabel("Points per $1");
+    await expect(async () => {
+      await rate.fill("0");
+      await expect(card.getByText("From 1 to 100")).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await expect(card.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(await height()).toBe(before);
+    await rate.fill("2");
+    await expect(card.getByText(/^Spend \$.* off$/)).toBeVisible();
+    const results = await new AxeBuilder({ page: manager }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    expect(results.violations).toEqual([]);
+    // Nothing is saved: the page is left as it was.
+  } finally {
+    await storeRole(false);
+  }
 });
 
 test("the menu shows the banner and the offer, and checkout takes the code", async ({ page }) => {
@@ -230,4 +271,57 @@ test("Kitchen staff see promotions read-only", async ({ browser }) => {
   await expect(staff.getByRole("button", { name: "New offer" })).toHaveCount(0);
   await expect(staff.getByRole("row").filter({ hasText: OFFER })).toBeVisible();
   await staff.context().close();
+});
+
+// Adverts (ADR-136). Last, and taken down at once: a live pop-up would greet every other
+// test that opens the Kitchen menu.
+test("a Kitchen manager puts a pop-up on the Kitchen menu, and a visitor sees it once", async ({ browser }) => {
+  const visitor = await (await browser.newContext()).newPage();
+  try {
+    await manager.goto(`${origin("admin")}/promotions?tab=adverts`);
+    const panel = manager.getByRole("dialog", { name: "New advert" });
+    await expect(async () => {
+      await manager.getByRole("button", { name: "New advert" }).click();
+      await expect(panel).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    // A Kitchen manager has one place to put it; the main site is the whole business's.
+    await expect(panel.getByText("Shows on the Kitchen menu.")).toBeVisible();
+    await panel.getByRole("button", { name: "Create advert" }).click();
+    await expect(panel.getByText("Add a picture")).toBeVisible();
+    await panel.getByLabel("Add the picture for wide screens").setInputFiles(PICTURE);
+    await panel.getByLabel("Name").fill(ADVERT);
+    await panel.getByLabel("What it says").fill(ADVERT_ALT);
+    if (process.env.MAKOLA_SHOTS) {
+      await panel.locator("[data-panel-body]").evaluate((el) => el.scrollTo(0, 0));
+      await manager.screenshot({ path: `${process.env.MAKOLA_SHOTS}/advert-panel.png` });
+    }
+    await panel.getByRole("button", { name: "Create advert" }).click();
+    await expect(manager.getByText(`${ADVERT} was created.`)).toBeVisible();
+    await expect(manager.getByRole("row").filter({ hasText: ADVERT })).toContainText("Pop-up · Kitchen menu");
+    if (process.env.MAKOLA_SHOTS) await manager.screenshot({ path: `${process.env.MAKOLA_SHOTS}/advert-list.png` });
+
+    await visitor.goto(origin("kitchen"));
+    const popup = visitor.getByRole("dialog", { name: ADVERT_ALT });
+    await expect(popup).toBeVisible();
+    await expect(popup.getByRole("img", { name: ADVERT_ALT })).toBeVisible();
+    if (process.env.MAKOLA_SHOTS) {
+      await visitor.waitForTimeout(400);
+      await visitor.screenshot({ path: `${process.env.MAKOLA_SHOTS}/advert-popup.png` });
+      await visitor.setViewportSize({ width: 390, height: 780 });
+      await visitor.screenshot({ path: `${process.env.MAKOLA_SHOTS}/advert-popup-phone.png` });
+    }
+    await visitor.emulateMedia({ reducedMotion: "reduce" });
+    const results = await new AxeBuilder({ page: visitor }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    expect(results.violations).toEqual([]);
+    await popup.getByRole("button", { name: "Close" }).click();
+    await expect(popup).toBeHidden();
+    // Once for each visitor: it does not come back.
+    await visitor.reload();
+    await expect(visitor.getByRole("region", { name: "Dishes" })).toBeVisible();
+    await visitor.waitForTimeout(1_500);
+    await expect(popup).toBeHidden();
+  } finally {
+    await visitor.context().close();
+    await sql("update public.adverts set is_active = false where name = $1", [ADVERT]);
+  }
 });

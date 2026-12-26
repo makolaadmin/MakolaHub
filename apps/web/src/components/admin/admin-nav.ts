@@ -129,9 +129,9 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       // own outlets' (M3.2, ADR-072).
       { label: "Customers", icon: Users, href: "/customers", opens: anywhere("customers.view") },
       // Offers, promo codes and banners, each made for the Kitchen or the Store, in one
-      // list (ADR-093); points (M3.5, ADR-079).
+      // list (ADR-093); points, one programme for both divisions (M3.5, ADR-079, ADR-135).
       { label: "Promotions", icon: BadgePercent, href: "/promotions", opens: anywhere("promotions.view") },
-      { label: "Rewards", icon: Gift, byDivision: { kitchen: "/kitchen/rewards" }, permission: ["promotions.view"] },
+      { label: "Rewards", icon: Gift, href: "/rewards", opens: anywhere("promotions.view") },
     ],
   },
   {

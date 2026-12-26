@@ -1,6 +1,6 @@
 /**
- * Promotions in Admin (M3.5, ADR-079): offers, promo codes, banners and the
- * rewards programme of one division, as api.promotions returns them, and the plain
+ * Promotions in Admin (M3.5, ADR-079): offers, promo codes and banners of one division,
+ * as api.promotions returns them, the one rewards programme (ADR-135), and the plain
  * words the pages use for them. The database decides every value and permission.
  */
 
@@ -65,6 +65,8 @@ export interface RewardProgram {
   readonly rewardValueCents: number;
   readonly members: number;
   readonly pointsOut: number;
+  /** promotions.manage in every division: the programme is the whole business's. */
+  readonly canManage: boolean;
 }
 
 export interface Promotions {
@@ -74,7 +76,6 @@ export interface Promotions {
   readonly offers: readonly Offer[];
   readonly codes: readonly PromoCode[];
   readonly banners: readonly Banner[];
-  readonly program: RewardProgram | null;
   readonly categories: readonly { readonly id: string; readonly name: string }[];
   readonly dishes: readonly { readonly id: string; readonly name: string }[];
 }
@@ -92,7 +93,6 @@ const ids = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
 
 export function toPromotions(raw: Json): Promotions {
   const division = (raw.division as Json | null) ?? {};
-  const program = raw.program as Json | null;
   return {
     divisionId: String(division.id ?? ""),
     divisionName: String(division.name ?? ""),
@@ -140,18 +140,21 @@ export function toPromotions(raw: Json): Promotions {
       isActive: b.is_active === true,
       state: b.state as PromotionState,
     })),
-    program: program
-      ? {
-          isActive: program.is_active === true,
-          pointsPerDollar: num(program.points_per_dollar),
-          rewardPoints: num(program.reward_points),
-          rewardValueCents: num(program.reward_value_cents),
-          members: num(program.members),
-          pointsOut: num(program.points_out),
-        }
-      : null,
     categories: ((raw.categories as Json[] | null) ?? []).map((c) => ({ id: String(c.id), name: String(c.name) })),
     dishes: ((raw.dishes as Json[] | null) ?? []).map((d) => ({ id: String(d.id), name: String(d.name) })),
+  };
+}
+
+/** api.reward_program: the one programme for Kitchen and Store (ADR-135). */
+export function toRewardProgram(raw: Json): RewardProgram {
+  return {
+    isActive: raw.is_active === true,
+    pointsPerDollar: num(raw.points_per_dollar),
+    rewardPoints: num(raw.reward_points),
+    rewardValueCents: num(raw.reward_value_cents),
+    members: num(raw.members),
+    pointsOut: num(raw.points_out),
+    canManage: raw.can_manage === true,
   };
 }
 

@@ -15,6 +15,7 @@ import {
 import { INVOICE_BUCKET, loadDeliveries, loadDelivery } from "./deliveries-server";
 import { ADMIN_DIVISION_KEYS, refreshDivisions } from "./division-server";
 import { ImageRejected } from "./image";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Deliveries (ADR-112). The database checks every permission (inventory.receive to record one,
@@ -56,6 +57,7 @@ function refusal(message: string): DeliveryActionResult {
             error: detail ? `${sentence(detail.replace(/^(items|files|order): /, ""))}.` : "Check the details.",
           };
     default:
+      reportUnexpected("admin/delivery-actions", message);
       return { ok: false, error: "Something went wrong. Nothing was saved. Try again." };
   }
 }

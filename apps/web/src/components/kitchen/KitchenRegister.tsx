@@ -14,6 +14,8 @@ import { addsDirectly, pairsFor } from "@/lib/catalogue/pairs";
 import { ItemDialog } from "./ItemDialog";
 import { KitchenSidebar } from "./KitchenSidebar";
 import { MenuBanners } from "./MenuBanners";
+import { AdvertFlyers } from "@/components/adverts/Adverts";
+import type { LiveAdvert } from "@/lib/adverts/adverts";
 import styles from "./kitchen.module.css";
 
 interface Props {
@@ -21,6 +23,8 @@ interface Props {
   categories: CatalogueCategory[];
   groups: Record<string, ModifierGroup[]>;
   banners: MenuBanner[];
+  /** Flyers on the Kitchen menu (ADR-136), above the dishes with the banners. */
+  flyers: readonly LiveAdvert[];
   openSlug: string | null;
 }
 
@@ -35,7 +39,7 @@ const readHash = () => window.location.hash;
 const serverHash = () => "";
 
 /** The Kitchen's menu: its categories, the dishes, and the window of the one that is open. */
-export function KitchenRegister({ items, categories, groups, banners, openSlug }: Props) {
+export function KitchenRegister({ items, categories, groups, banners, flyers, openSlug }: Props) {
   const { flash, region } = useFlash("Added to your order");
   // null follows the URL hash (#<category-slug>); a tap in the sidebar overrides it.
   const [picked, setCategory] = useState<string | null>(null);
@@ -212,6 +216,7 @@ export function KitchenRegister({ items, categories, groups, banners, openSlug }
             }}
           />
         ) : null}
+        {category === "all" && view === "all" ? <AdvertFlyers flyers={flyers} className={styles.flyers} /> : null}
         {visible.length === 0 ? (
           <p className={styles.empty}>
             {items.length === 0

@@ -14,12 +14,15 @@ import {
   setProductsStatus,
 } from "@/lib/admin/catalogue-actions";
 import { DIVISION_WORDS, showOf, type Show } from "@/lib/admin/division";
+import { exportProducts } from "@/lib/admin/product-export-actions";
 import { productPath, productsPath } from "@/lib/admin/product-paths";
 import { EmptyList } from "./EmptyList";
 import { DivisionFilter } from "./DivisionFilter";
+import { ExportButton } from "./ExportButton";
 import { useAdminFlash } from "./AdminFlash";
 import styles from "./admin.module.css";
 import { Pager } from "./Pager";
+import { saveCsv } from "./saveCsv";
 import { usePages } from "./usePages";
 
 type StatusFilter = "listed" | OfferingStatus;
@@ -154,14 +157,13 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
   );
   const filtered = Boolean(term) || Boolean(category) || status !== "listed";
   const { rows: onPage, pager } = usePages(rows, [show, status, category, term].join("|"));
-  // Row selection for the bulk bar; only rows still shown count.
-  const selectable = sides.some((s) => s.access.canEdit);
-  const pickable = rows.filter((p) => accessTo(p).canEdit);
+  // Row selection for the bulk bar; only rows still shown count. Everyone may pick rows to
+  // export; the bar offers the changes only where every picked row may be edited.
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const chosenRows = pickable.filter((p) => picked.has(p.offeringId));
+  const chosenRows = rows.filter((p) => picked.has(p.offeringId));
   const chosen = new Set(chosenRows.map((p) => p.offeringId));
   // The box in the head picks the page's rows; what was picked on another page stays picked.
-  const pickableHere = onPage.filter((p) => accessTo(p).canEdit).map((p) => p.offeringId);
+  const pickableHere = onPage.map((p) => p.offeringId);
   const allChosen = pickableHere.length > 0 && pickableHere.every((id) => chosen.has(id));
   const someChosen = chosen.size > 0;
   const setChosen = (next: ReadonlySet<string>) => setPicked(next);
@@ -203,6 +205,12 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
       }
     });
   };
+  const exportChosen = () =>
+    startTransition(async () => {
+      const result = await exportProducts([...chosen]);
+      if (!result.ok) return flash(result.error, "bad");
+      saveCsv(result.csv, result.filename);
+    });
   const clear = () => {
     setQuery("");
     setCategory("");
@@ -313,15 +321,20 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
               Clear selection
             </button>
             <span className={styles.bulkActions}>
-              <button type="button" className={styles.bulkButton} onClick={() => bulk("active")} disabled={pending}>
-                Activate
-              </button>
-              <button type="button" className={styles.bulkButton} onClick={() => bulk("hidden")} disabled={pending}>
-                Hide
-              </button>
-              <button type="button" className={styles.bulkButton} onClick={() => bulk("draft")} disabled={pending}>
-                Move to drafts
-              </button>
+              <ExportButton onClick={exportChosen} pending={pending} />
+              {chosenRows.every((p) => accessTo(p).canEdit) ? (
+                <>
+                  <button type="button" className={styles.bulkButton} onClick={() => bulk("active")} disabled={pending}>
+                    Activate
+                  </button>
+                  <button type="button" className={styles.bulkButton} onClick={() => bulk("hidden")} disabled={pending}>
+                    Hide
+                  </button>
+                  <button type="button" className={styles.bulkButton} onClick={() => bulk("draft")} disabled={pending}>
+                    Move to drafts
+                  </button>
+                </>
+              ) : null}
               {chosenRows.every((p) => accessTo(p).canToggleAvailability) ? (
                 <button
                   type="button"
@@ -366,7 +379,7 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
               </caption>
               {/* Set widths: a filter changes the rows and moves no column. */}
               <colgroup>
-                {selectable ? <col className={styles.colCheck} /> : null}
+                <col className={styles.colCheck} />
                 <col className={styles.colImage} />
                 <col />
                 {both ? <col className={`${styles.colSoldBy} ${styles.soldByCell}`} /> : null}
@@ -379,28 +392,26 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
               </colgroup>
               <thead>
                 <tr>
-                  {selectable ? (
-                    <th scope="col" className={styles.checkCell}>
-                      <input
-                        type="checkbox"
-                        className={styles.check}
-                        aria-label="Select all shown products"
-                        checked={allChosen}
-                        ref={(el) => {
-                          if (el) el.indeterminate = someChosen && !allChosen;
-                        }}
-                        onChange={() =>
-                          setChosen(
-                            new Set(
-                              allChosen
-                                ? [...chosen].filter((id) => !pickableHere.includes(id))
-                                : [...chosen, ...pickableHere],
-                            ),
-                          )
-                        }
-                      />
-                    </th>
-                  ) : null}
+                  <th scope="col" className={styles.checkCell}>
+                    <input
+                      type="checkbox"
+                      className={styles.check}
+                      aria-label="Select all shown products"
+                      checked={allChosen}
+                      ref={(el) => {
+                        if (el) el.indeterminate = someChosen && !allChosen;
+                      }}
+                      onChange={() =>
+                        setChosen(
+                          new Set(
+                            allChosen
+                              ? [...chosen].filter((id) => !pickableHere.includes(id))
+                              : [...chosen, ...pickableHere],
+                          ),
+                        )
+                      }
+                    />
+                  </th>
                   <th scope="col" className={styles.imageCell}>
                     Image
                   </th>
@@ -454,19 +465,15 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
                     featuredShown && featuredShown.base === p.isFeatured ? featuredShown.value : p.isFeatured;
                   return (
                     <tr key={p.offeringId} data-chosen={isChosen || undefined} onClick={() => router.push(href)}>
-                      {selectable ? (
-                        <td className={styles.checkCell} onClick={(e) => e.stopPropagation()}>
-                          {access.canEdit ? (
-                            <input
-                              type="checkbox"
-                              className={styles.check}
-                              aria-label={`Select ${p.name}`}
-                              checked={isChosen}
-                              onChange={() => toggle(p.offeringId)}
-                            />
-                          ) : null}
-                        </td>
-                      ) : null}
+                      <td className={styles.checkCell} onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          className={styles.check}
+                          aria-label={`Select ${p.name}`}
+                          checked={isChosen}
+                          onChange={() => toggle(p.offeringId)}
+                        />
+                      </td>
                       <td className={styles.imageCell}>
                         <span className={styles.thumb} aria-hidden="true">
                           {p.imageUrl ? (

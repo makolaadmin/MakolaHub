@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { makolaErrorCode } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Admin → Devices (M2.6, M2.7; LOCAL_HARDWARE §5). Every call is checked again by the
@@ -31,6 +32,7 @@ function friendly(
       return { ok: false, error: text ? text[0]!.toUpperCase() + text.slice(1) + "." : "Check the details." };
     }
     default:
+      reportUnexpected("admin/device-actions", message);
       return { ok: false, error: "Something went wrong. Please try again." };
   }
 }
@@ -241,6 +243,7 @@ function shopServerError(message: string): DeviceActionResult {
         error: "The shop server needs the location manager, signed in with two-step verification.",
       };
     default:
+      reportUnexpected("admin/device-actions", message);
       return { ok: false, error: "Something went wrong. Please try again." };
   }
 }

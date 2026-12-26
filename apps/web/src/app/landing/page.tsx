@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { Check, Star } from "lucide-react";
 import { getAppUrl } from "@makola/config";
 import { categoriesSection, hero, marketSection, MEDIA, productsSection } from "./content";
 import { CategoryGrid } from "./_components/CategoryGrid";
@@ -7,6 +8,8 @@ import { LocationMapProvider } from "@/components/location/LocationMap";
 import { shopSchedule } from "@/lib/shop/shop";
 import { getShop } from "@/lib/shop/shop-server";
 import { listCategories, listOnlineCatalogue } from "@/lib/catalogue/catalogue";
+import { AdvertFlyers, AdvertPopup } from "@/components/adverts/Adverts";
+import { listLiveAdverts } from "@/lib/adverts/adverts-server";
 import { HeroVideo } from "./_components/HeroVideo";
 import { MarketFooter, MarketHeader } from "./_components/MarketChrome";
 import { ScrollReveal } from "./_components/ScrollReveal";
@@ -34,7 +37,7 @@ async function favorites(): Promise<FavoriteCategory[]> {
 }
 
 export default async function LandingPage() {
-  const [categories, shop] = await Promise.all([favorites(), getShop()]);
+  const [categories, shop, adverts] = await Promise.all([favorites(), getShop(), listLiveAdverts("landing")]);
   const restaurantUrl = getAppUrl("kitchen");
   const groceriesUrl = getAppUrl("store");
 
@@ -74,6 +77,13 @@ export default async function LandingPage() {
           </div>
         </section>
 
+        {/* Flyers (ADR-136): nothing at all when none is on. */}
+        {adverts.flyers.length > 0 ? (
+          <div className={`${styles.container} ${styles.advertFlyers}`}>
+            <AdvertFlyers flyers={adverts.flyers} />
+          </div>
+        ) : null}
+
         <section className={styles.section} id="categories">
           <div className={styles.container}>
             <div className={styles.sectionHead} data-reveal="up">
@@ -87,9 +97,13 @@ export default async function LandingPage() {
 
         <section className={`${styles.section} ${styles.featured}`} id="products">
           <div className={styles.container}>
-            <div className={styles.sectionHead} data-reveal="up">
+            <div className={styles.favoritesHead} data-reveal="up">
+              <span className={styles.favoritesIcon}>
+                <Star aria-hidden="true" />
+              </span>
               <div>
                 <h2>{productsSection.title}</h2>
+                <p>{productsSection.line}</p>
               </div>
             </div>
             <Favorites categories={categories} />
@@ -101,7 +115,14 @@ export default async function LandingPage() {
             <div className={styles.marketBanner} data-reveal="up">
               <div className={styles.marketCopy}>
                 <h2>{marketSection.title}</h2>
-                <p>{marketSection.body}</p>
+                <ul className={styles.marketPoints}>
+                  {marketSection.points.map((point) => (
+                    <li key={point}>
+                      <Check aria-hidden="true" />
+                      {point}
+                    </li>
+                  ))}
+                </ul>
                 <a
                   className={`${styles.btn} ${styles.btnPrimary}`}
                   href={getAppUrl("kitchen", `/#${marketSection.cta.anchor}`)}
@@ -124,6 +145,7 @@ export default async function LandingPage() {
 
       <MarketFooter />
       <ScrollReveal />
+      <AdvertPopup advert={adverts.popup} />
     </LocationMapProvider>
   );
 }

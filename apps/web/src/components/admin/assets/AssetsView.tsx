@@ -35,10 +35,10 @@ import { exportAssets, findAsset } from "@/lib/admin/asset-actions";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import { EmptyList } from "../EmptyList";
-import { ExportButton } from "../ExportButton";
 import { Overview, type OverviewCard } from "../Overview";
 import styles from "./assets.module.css";
 import { Pager } from "../Pager";
+import { PickBar, PickCell, PickHead, usePicks } from "../Picks";
 
 /** A label as scanned or typed: a tag ("A-0012", "a12") or a label's link (".../A/A-0012"). */
 const LOOKS_LIKE_LABEL = /(?:^|\/)A[- ]?\d{1,9}$/i;
@@ -123,11 +123,17 @@ export function AssetsView({ setup, list, query }: { setup: AssetSetup; list: As
   const activePlaces = setup.places.filter((p) => p.isActive || p.id === query.place);
   const activeCategories = setup.categories.filter((c) => c.isActive || c.id === query.category);
 
+  // Sorting keeps the ticks; another filter starts again.
+  const picks = usePicks(
+    assetsHref({ ...query, page: 1, sort: EMPTY_QUERY.sort, dir: EMPTY_QUERY.dir }),
+    list.rows.map((row) => row.id),
+  );
   const download = () =>
     startExport(async () => {
       const result = await exportAssets({
         locationId: location.id,
         query: Object.fromEntries(new URLSearchParams(assetsHref(query).split("?")[1] ?? "")),
+        ids: [...picks.ids],
       });
       if (!result.ok) return flash(result.error, "bad");
       const url = URL.createObjectURL(new Blob([result.csv], { type: "text/csv;charset=utf-8" }));
@@ -143,7 +149,6 @@ export function AssetsView({ setup, list, query }: { setup: AssetSetup; list: As
       <header className={adminStyles.productsHead}>
         <h1 className={adminStyles.productsTitle}>Assets</h1>
         <div className={`${adminStyles.headActions} ${styles.headActions}`}>
-          <ExportButton onClick={download} pending={exporting} />
           <Button
             className={styles.labelsButton}
             aria-label="Print labels"
@@ -178,111 +183,113 @@ export function AssetsView({ setup, list, query }: { setup: AssetSetup; list: As
       />
 
       <section className={`${adminStyles.productsCard} ${styles.list}`} aria-label="Assets">
-        <div className={adminStyles.toolbar} role="search" aria-label="Filter assets">
-          <label className={`${adminStyles.filterSearch} ${styles.search}`}>
-            <Search aria-hidden="true" />
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onKeyDown={(event) => {
-                const value = search.trim();
-                if (event.key === "Enter" && LOOKS_LIKE_LABEL.test(value)) {
-                  event.preventDefault();
-                  // A label opens its asset: the search it typed is not run.
-                  clearTimeout(searchTimer.current);
-                  typed.current = search;
-                  openLabel(value);
-                }
-              }}
-              placeholder="Search or scan a label…"
-              aria-label="Search assets"
-              maxLength={120}
-            />
-          </label>
-          <span className={adminStyles.filterSelect}>
-            <select
-              value={query.show}
-              aria-label="Show"
-              onChange={(event) => go({ show: event.target.value as AssetShow })}
-            >
-              {SHOWS.map((s) => (
-                <option key={s.key} value={s.key}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown aria-hidden="true" />
-          </span>
-          <span className={adminStyles.filterSelect}>
-            <select
-              value={query.category ?? ""}
-              aria-label="Category"
-              onChange={(event) => go({ category: event.target.value || null })}
-            >
-              <option value="">All categories</option>
-              {activeCategories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown aria-hidden="true" />
-          </span>
-          <span className={adminStyles.filterSelect}>
-            <select
-              value={query.place ?? ""}
-              aria-label="Place"
-              onChange={(event) => go({ place: event.target.value || null })}
-            >
-              <option value="">All places</option>
-              {activePlaces.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown aria-hidden="true" />
-          </span>
-          {setup.divisions.length > 1 ? (
+        <PickBar picks={picks} label="Selected assets" pending={exporting} onExport={download}>
+          <div className={adminStyles.toolbar} role="search" aria-label="Filter assets">
+            <label className={`${adminStyles.filterSearch} ${styles.search}`}>
+              <Search aria-hidden="true" />
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  const value = search.trim();
+                  if (event.key === "Enter" && LOOKS_LIKE_LABEL.test(value)) {
+                    event.preventDefault();
+                    // A label opens its asset: the search it typed is not run.
+                    clearTimeout(searchTimer.current);
+                    typed.current = search;
+                    openLabel(value);
+                  }
+                }}
+                placeholder="Search or scan a label…"
+                aria-label="Search assets"
+                maxLength={120}
+              />
+            </label>
             <span className={adminStyles.filterSelect}>
               <select
-                value={query.division ?? ""}
-                aria-label="Division"
-                onChange={(event) => go({ division: event.target.value || null })}
+                value={query.show}
+                aria-label="Show"
+                onChange={(event) => go({ show: event.target.value as AssetShow })}
               >
-                <option value="">All divisions</option>
-                {setup.divisions.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
+                {SHOWS.map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label}
                   </option>
                 ))}
               </select>
               <ChevronDown aria-hidden="true" />
             </span>
-          ) : null}
-          {supplier ? (
-            <span className={styles.chosen}>
-              {supplier.name}
-              <button type="button" aria-label={`Show every supplier's`} onClick={() => go({ supplier: null })}>
-                <X aria-hidden="true" />
-              </button>
+            <span className={adminStyles.filterSelect}>
+              <select
+                value={query.category ?? ""}
+                aria-label="Category"
+                onChange={(event) => go({ category: event.target.value || null })}
+              >
+                <option value="">All categories</option>
+                {activeCategories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden="true" />
             </span>
-          ) : null}
-          {narrowed ? (
-            <button
-              type="button"
-              className={adminStyles.filterButton}
-              onClick={() => {
-                setSearch("");
-                typed.current = "";
-                go({ ...EMPTY_QUERY });
-              }}
-            >
-              Clear
-            </button>
-          ) : null}
-        </div>
+            <span className={adminStyles.filterSelect}>
+              <select
+                value={query.place ?? ""}
+                aria-label="Place"
+                onChange={(event) => go({ place: event.target.value || null })}
+              >
+                <option value="">All places</option>
+                {activePlaces.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden="true" />
+            </span>
+            {setup.divisions.length > 1 ? (
+              <span className={adminStyles.filterSelect}>
+                <select
+                  value={query.division ?? ""}
+                  aria-label="Division"
+                  onChange={(event) => go({ division: event.target.value || null })}
+                >
+                  <option value="">All divisions</option>
+                  {setup.divisions.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown aria-hidden="true" />
+              </span>
+            ) : null}
+            {supplier ? (
+              <span className={styles.chosen}>
+                {supplier.name}
+                <button type="button" aria-label={`Show every supplier's`} onClick={() => go({ supplier: null })}>
+                  <X aria-hidden="true" />
+                </button>
+              </span>
+            ) : null}
+            {narrowed ? (
+              <button
+                type="button"
+                className={adminStyles.filterButton}
+                onClick={() => {
+                  setSearch("");
+                  typed.current = "";
+                  go({ ...EMPTY_QUERY });
+                }}
+              >
+                Clear
+              </button>
+            ) : null}
+          </div>
+        </PickBar>
 
         <div className={styles.body} aria-busy={pending}>
           {list.rows.length === 0 ? (
@@ -291,6 +298,7 @@ export function AssetsView({ setup, list, query }: { setup: AssetSetup; list: As
             <div className={styles.scroll}>
               <table className={`${adminStyles.table} ${styles.rows}`} aria-label="Assets">
                 <colgroup>
+                  <col className={adminStyles.colCheck} />
                   <col className={styles.colTag} />
                   <col />
                   {COLUMNS.map((c) => (
@@ -299,6 +307,7 @@ export function AssetsView({ setup, list, query }: { setup: AssetSetup; list: As
                 </colgroup>
                 <thead>
                   <tr>
+                    <PickHead picks={picks} />
                     <SortHead sort="tag" label="Tag" query={query} onSort={sortBy} />
                     <SortHead sort="name" label="Asset" query={query} onSort={sortBy} />
                     {COLUMNS.map((c) => (
@@ -318,7 +327,12 @@ export function AssetsView({ setup, list, query }: { setup: AssetSetup; list: As
                     const href = `/assets/${row.id}`;
                     const assigned = row.staff ?? row.division;
                     return (
-                      <tr key={row.id} onClick={() => router.push(href)}>
+                      <tr
+                        key={row.id}
+                        data-chosen={picks.ids.has(row.id) || undefined}
+                        onClick={() => router.push(href)}
+                      >
+                        <PickCell picks={picks} id={row.id} name={`${row.tag} ${row.name}`} />
                         <td className={styles.tag}>{row.tag}</td>
                         <td>
                           <Link href={href} className={styles.rowLink} onClick={(e) => e.stopPropagation()}>

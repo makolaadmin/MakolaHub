@@ -5,6 +5,7 @@ import { ADMIN_DIVISION_KEYS, refreshDivisions } from "./division-server";
 import { isDivision } from "./division";
 import type { ActivityKind, MovementPage, StockMovement, StockOutlet } from "./stock";
 import { loadStockActivity, loadStockHistory } from "./stock-server";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Stock writes (M3.7, ADR-080): waste, counts and the low-stock line; deliveries have their own
@@ -32,6 +33,7 @@ function friendly(message: string): string {
     case "MAKOLA_OUT_OF_STOCK":
       return "There is not that much on hand.";
     default:
+      reportUnexpected("admin/stock-actions", message);
       return "Something went wrong. Nothing was saved. Try again.";
   }
 }

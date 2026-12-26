@@ -36,7 +36,7 @@ import {
   RevokedList,
 } from "./DeviceForms";
 import { KitchenSettingsForm, SETTINGS_FORM_ID } from "./KitchenSettingsForm";
-import { ShopServer, SiteHealth, type SiteHealthRow, type SiteRow } from "./ShopServer";
+import { ShopServer, ShopServerRow, SiteHealth, type SiteHealthRow, type SiteRow } from "./ShopServer";
 import { isTill, type DeviceRow, type KitchenSettings } from "./types";
 import table from "../admin.module.css";
 import styles from "./devices.module.css";
@@ -86,6 +86,7 @@ type Panel =
   | { kind: "settings"; outletId: string }
   | { kind: "revoked" }
   | { kind: "guide" }
+  | { kind: "server" }
   | null;
 type Code = { name: string; device: DeviceKind; code: string; expiresAt: string } | null;
 
@@ -429,14 +430,7 @@ export function Devices(props: DevicesProps) {
 
         {props.siteHealth ? <SiteHealth health={props.siteHealth} clock={(iso) => clock(iso)} /> : null}
         {props.shopServer ? (
-          <ShopServer
-            locationId={props.locationId}
-            locationCode={props.shopServer.locationCode}
-            site={props.shopServer.site}
-            deviceId={props.shopServer.deviceId}
-            now={props.now}
-            clock={(iso) => clock(iso)}
-          />
+          <ShopServerRow site={props.shopServer.site} onOpen={() => open({ kind: "server" })} />
         ) : null}
 
         {code ? (
@@ -546,6 +540,19 @@ export function Devices(props: DevicesProps) {
       {panel?.kind === "revoked" ? (
         <SidePanel title="Revoked devices" onClose={() => setPanel(null)}>
           <RevokedList devices={revoked} now={now} clock={clock} />
+        </SidePanel>
+      ) : null}
+
+      {panel?.kind === "server" && props.shopServer ? (
+        <SidePanel title="Shop server" description="On trial" onClose={() => setPanel(null)}>
+          <ShopServer
+            locationId={props.locationId}
+            locationCode={props.shopServer.locationCode}
+            site={props.shopServer.site}
+            deviceId={props.shopServer.deviceId}
+            now={props.now}
+            clock={(iso) => clock(iso)}
+          />
         </SidePanel>
       ) : null}
 

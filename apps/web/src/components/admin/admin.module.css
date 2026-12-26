@@ -738,6 +738,7 @@
 }
 .bulkActions {
   display: inline-flex;
+  align-items: center;
   flex: none;
   gap: 8px;
   margin-left: auto;

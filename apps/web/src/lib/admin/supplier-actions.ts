@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { SUPPLIER_WORKSPACES } from "./suppliers-server";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Adding, changing and deleting a supplier (ADR-110, ADR-126). The database checks the permission (assets.edit or
@@ -44,6 +45,7 @@ function refusal(message: string): SupplierActionResult {
           }
         : { ok: false, error: "Check the details." };
     default:
+      reportUnexpected("admin/supplier-actions", message);
       return { ok: false, error: "Something went wrong. Nothing was saved. Try again." };
   }
 }

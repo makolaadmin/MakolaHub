@@ -220,7 +220,7 @@ Locally the same names live in `.env.local` at the repository root (§3.3). In V
 | `TURNSTILE_SECRET_KEY` | the widget's Secret key | the same value | Yes. Tick **Sensitive** | The same widget. The same value is also a GitHub secret (§4.2) |
 | `MAKOLA_LIVE_APPS` | leave unset (every app is served) | **the launch switch** (§7.9 to §7.11): unset = landing only; then `landing,admin,pos`; at launch `landing,kitchen,admin,pos` | No | Typed as shown. Comma-separated app ids, or `all`. An app that is not listed shows its holding page and its APIs answer 404, except `/api/health` |
 | `NEXT_PUBLIC_SENTRY_DSN` | optional | optional | No | Sentry → the project → Client Keys (DSN). Unset: no error reporting and no Sentry code is loaded |
-| `MAKOLA_FINANCE_CODE_MINUTES` | optional | optional, for example `15` | No | The owner's choice (ADR-121). A whole number of minutes: Finance then asks for an authenticator code entered within that time. Unset or `0`: no lock. Redeploy after changing it |
+| `MAKOLA_FINANCE_CODE_MINUTES` | optional | optional, for example `15` | No | The owner's choice (ADR-121). A whole number of minutes: Finance, and Reports with it, then ask for an authenticator code entered within that time. Unset or `0`: no lock. Anything else (`15m`, `abc`) stops the server at startup (MAK-047). Redeploy after changing it |
 
 Leave these **unset** at the Kitchen launch. Each one turns on something that is not part of the launch:
 

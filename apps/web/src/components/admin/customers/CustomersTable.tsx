@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Search, Users } from "lucide-react";
 import { Badge } from "@makola/ui";
@@ -16,8 +16,12 @@ import {
   type CustomerRow,
   type CustomerType,
 } from "@/lib/admin/customers";
+import { exportCustomers } from "@/lib/admin/customer-export-actions";
+import { useAdminFlash } from "../AdminFlash";
 import { EmptyList } from "../EmptyList";
 import { Pager } from "../Pager";
+import { PickBar, PickCell, PickHead, usePicks } from "../Picks";
+import { saveCsv } from "../saveCsv";
 import adminStyles from "../admin.module.css";
 import styles from "./customers.module.css";
 
@@ -29,13 +33,27 @@ interface Props {
   page: number;
   total: number;
   timeZone: string;
+  /** A manager ticks customers to export them (ADR-126). */
+  canExport: boolean;
 }
 
 /** Every customer (FR-M-10): search by name, email or phone; Type and Blocked filters; 50 a page. */
-export function CustomersTable({ rows, query, blocked, type, page, total, timeZone }: Props) {
+export function CustomersTable({ rows, query, blocked, type, page, total, timeZone, canExport }: Props) {
   const router = useRouter();
   const [text, setText] = useState(query);
   const sent = useRef(query);
+  const { flash, region } = useAdminFlash();
+  const [exporting, startExport] = useTransition();
+  const picks = usePicks(
+    [query, blocked, type].join("|"),
+    rows.map((row) => row.id),
+  );
+  const exportPicked = () =>
+    startExport(async () => {
+      const result = await exportCustomers({ query, blocked, type, ids: [...picks.ids] });
+      if (!result.ok) return flash(result.error, "bad");
+      saveCsv(result.csv, result.filename);
+    });
 
   // The search runs on the server; wait for a pause in typing.
   useEffect(() => {
@@ -53,57 +71,60 @@ export function CustomersTable({ rows, query, blocked, type, page, total, timeZo
 
   return (
     <section className={`${adminStyles.productsCard} ${styles.list}`} aria-label="Customer list">
-      <div className={adminStyles.toolbar} role="search" aria-label="Filter customers">
-        <label className={adminStyles.filterSearch}>
-          <Search aria-hidden="true" />
-          <input
-            type="search"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            maxLength={80}
-            placeholder="Search name, email or phone…"
-            aria-label="Search customers"
-          />
-        </label>
-        <span className={adminStyles.filterSelect}>
-          <select
-            value={type ?? "all"}
-            aria-label="Type"
-            onChange={(event) => router.push(listHref(text.trim(), blocked, 1, listType(event.target.value)))}
+      {region}
+      <PickBar picks={picks} label="Selected customers" pending={exporting} onExport={exportPicked}>
+        <div className={adminStyles.toolbar} role="search" aria-label="Filter customers">
+          <label className={adminStyles.filterSearch}>
+            <Search aria-hidden="true" />
+            <input
+              type="search"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              maxLength={80}
+              placeholder="Search name, email or phone…"
+              aria-label="Search customers"
+            />
+          </label>
+          <span className={adminStyles.filterSelect}>
+            <select
+              value={type ?? "all"}
+              aria-label="Type"
+              onChange={(event) => router.push(listHref(text.trim(), blocked, 1, listType(event.target.value)))}
+            >
+              <option value="all">All types</option>
+              {customerTypes.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown aria-hidden="true" />
+          </span>
+          <span className={adminStyles.filterSelect}>
+            <select
+              value={blocked ? "blocked" : "all"}
+              aria-label="Show"
+              onChange={(event) => router.push(listHref(text.trim(), event.target.value === "blocked", 1, type))}
+            >
+              <option value="all">All customers</option>
+              <option value="blocked">Blocked</option>
+            </select>
+            <ChevronDown aria-hidden="true" />
+          </span>
+          <button
+            type="button"
+            className={adminStyles.filterButton}
+            disabled={!filtered && !text}
+            onClick={() => {
+              setText("");
+              sent.current = "";
+              router.push("/customers");
+            }}
           >
-            <option value="all">All types</option>
-            {customerTypes.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown aria-hidden="true" />
-        </span>
-        <span className={adminStyles.filterSelect}>
-          <select
-            value={blocked ? "blocked" : "all"}
-            aria-label="Show"
-            onChange={(event) => router.push(listHref(text.trim(), event.target.value === "blocked", 1, type))}
-          >
-            <option value="all">All customers</option>
-            <option value="blocked">Blocked</option>
-          </select>
-          <ChevronDown aria-hidden="true" />
-        </span>
-        <button
-          type="button"
-          className={adminStyles.filterButton}
-          disabled={!filtered && !text}
-          onClick={() => {
-            setText("");
-            sent.current = "";
-            router.push("/customers");
-          }}
-        >
-          Clear
-        </button>
-      </div>
+            Clear
+          </button>
+        </div>
+      </PickBar>
 
       {rows.length === 0 ? (
         <EmptyList icon={<Users />}>{filtered ? "No customers match" : "No customers yet"}</EmptyList>
@@ -112,6 +133,7 @@ export function CustomersTable({ rows, query, blocked, type, page, total, timeZo
           <table className={`${adminStyles.table} ${styles.customersTable}`} aria-label="Customers">
             <thead>
               <tr>
+                {canExport ? <PickHead picks={picks} /> : null}
                 <th scope="col">Customer</th>
                 <th scope="col">Email</th>
                 <th scope="col">Phone</th>
@@ -129,11 +151,13 @@ export function CustomersTable({ rows, query, blocked, type, page, total, timeZo
                 return (
                   <tr
                     key={row.id}
+                    data-chosen={picks.ids.has(row.id) || undefined}
                     onClick={(event) => {
                       if ((event.target as HTMLElement).closest("a, button")) return;
                       router.push(href);
                     }}
                   >
+                    {canExport ? <PickCell picks={picks} id={row.id} name={customerName(row)} /> : null}
                     <td>
                       <Link className={`${styles.name} ${styles.clip}`} href={href} title={customerName(row)}>
                         {customerName(row)}

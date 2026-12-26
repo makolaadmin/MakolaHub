@@ -277,9 +277,10 @@ form.oneRow select {
   margin: -8px 0 0;
   color: var(--a-muted);
 }
+/* The code's error lies in this gap (Field takes no room for it): 18px, and air under it. */
 .gateForm {
   display: grid;
-  gap: 12px;
+  gap: 24px;
   width: 100%;
 }
 .gateForm input {

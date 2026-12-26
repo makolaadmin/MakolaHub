@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { ApiClient } from "@makola/auth/server";
 import { requireWorkspace } from "@/lib/auth/staff";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Options & extras writes (ADR-067). The database checks every permission
@@ -49,6 +50,7 @@ function friendly(message: string): string {
       // The database says what still uses it and what to do instead (ADR-129).
       return detail ? detail.charAt(0).toUpperCase() + detail.slice(1) + "." : "It is in use.";
     default:
+      reportUnexpected("admin/option-actions", message);
       return "Something went wrong. Please try again.";
   }
 }

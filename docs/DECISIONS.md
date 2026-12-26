@@ -1132,7 +1132,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 - Migration 0015 adds `api.claim_notifications(limit)` and `api.complete_notification(id, error)`. Only `service_role` may execute them.
   - A claim withdraws ready and reminder rows whose group is no longer ready. It then leases due rows (`for update skip locked`, a 10-minute lease) and returns each one rendered by `private.notification_view`: the order number, location, groups, pickup and collect-by times, items and payment status.
   - Failures are retried after 1, 2, 4, 8 and 16 minutes, and marked `failed` after six attempts. A sender that dies mid-send loses its lease, and the row is claimed again.
-- The Edge Function `supabase/functions/notify-outbox` renders plain HTML emails and sends them over SMTP (nodemailer). It answers only a POST with the shared secret `x-makola-cron` (constant-time comparison, otherwise 404); `verify_jwt` is off for it.
+- The Edge Function `supabase/functions/notify-outbox` renders plain HTML emails and sends them over SMTP (nodemailer). *(2026-12-26, MAK-025: imports pinned to exact versions, nodemailer 11.4.0 and supabase-js 2.120.1; the templates in `render.ts` are type-checked and tested by `pnpm check`.)* It answers only a POST with the shared secret `x-makola-cron` (constant-time comparison, otherwise 404); `verify_jwt` is off for it.
 - pg_cron calls the function every minute through pg_net, but only when rows are due. The URL and secret are in Vault (`notify_outbox_url`, `notify_outbox_secret`); until both are set, nothing is called.
 - Locally, SMTP goes to the Supabase mail catcher (Mailpit, `http://127.0.0.1:55324`). `pnpm notify:dev` copies the secret from `supabase/functions/.env` (gitignored) into Vault.
 - Emails carry the order number and link to the order page on `kitchen.`. **They do not carry the guest tracking token**: the outbox stores only its hash, so guests open the order from the browser they ordered on. Adding the token link is a separate decision.
@@ -1688,7 +1688,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 - **Four things, each with few settings.**
   - **Offer** (automatic): a name customers see ("Lunch deal"), % off (1–90) or $ off, for all dishes, some categories or some dishes, with optional start and end, and an on/off switch.
   - **Promo code** (typed at checkout or by the cashier): 4–20 letters and numbers, not case-sensitive; % or $ off; an optional minimum order, total uses and uses per customer (matched by account, email or phone); dates and a switch. Once a code has been used, its code, kind and value are locked; its limits and dates can still change.
-  - **Rewards** (one programme per division, off until a manager turns it on): points per $1 spent, points for a reward, and the reward's value. Signed-in customers earn points when a group is handed over, on what its dishes cost after savings. They use one reward at a time at checkout. The till earns and spends points for a found customer who has an account.
+  - **Rewards** (one programme per division, off until a manager turns it on; **since ADR-135 one programme for the whole business, one balance per customer**): points per $1 spent, points for a reward, and the reward's value. Signed-in customers earn points when a group is handed over, on what its dishes cost after savings. They use one reward at a time at checkout. The till earns and spends points for a found customer who has an account.
   - **Menu banner**: a headline (60), one line of text (140), an optional photo (cropped to 1600 × 500 WebP), an optional button to a dish or a category, dates, a switch and an order. At most three are on; the menu shows those live now. A button whose dish or category is no longer for sale is hidden.
 - **How savings combine.**
   - **Offers** price each line. A line gets the best offer for its dish. The offer is worked out on the regular price (the higher of the price and its "was" price), and a dish on sale keeps whichever price is lower, never both (ADR-032).
@@ -1722,7 +1722,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 - **A general promotions engine** (conditions, audiences, buy X get Y, stacking rules): rejected by the owner as more than the business uses.
 - **Codes on top of offers:** rejected by the owner. It would double discounts on dishes that are already reduced.
 - **Points as a column on the customer:** a ledger explains every balance, survives merges and makes refunds and cancellations exact.
-- **Colour, placement and size settings on banners:** rejected for a clean menu. The banner takes the menu's style.
+- **Colour, placement and size settings on banners:** rejected for a clean menu. The banner takes the menu's style. *(2026-12-26: adverts, ADR-136, choose their place (main site, Kitchen menu or both); colour and size stay out.)*
 
 **Consequences.**
 - **Store.** Offers, codes and banners are per division. The Store gets them when its catalogue arrives (Phase 5); its admin modules show Soon until then.
@@ -2618,17 +2618,28 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Context.** Finance (Overview, Transactions, Refunds, Payouts) is the admin's only and already needs two-step sign-in (`finance.manage`, MFA, ADR-113). The admin asked that Finance also need a code entered shortly before, so that a signed-in computer left open does not show the money. The owner wants it switchable without a release.
 
 **Decision.**
-1. **`MAKOLA_FINANCE_CODE_MINUTES`**, server only. Unset, empty, 0 or anything but a whole number: **no lock**, Finance opens as before. A whole number is the window in minutes, at most 720 (the staff session's 12-hour cap).
+1. **`MAKOLA_FINANCE_CODE_MINUTES`**, server only. Unset, empty or 0: **no lock**, Finance opens as before. *(Amended 2026-12-26, MAK-047: anything but a whole number used to mean no lock as well; it now stops the server at startup, through the server environment check, so a typo cannot turn the lock off.)* A whole number is the window in minutes, at most 720 (the staff session's 12-hour cap).
 2. **The window counts from the session's last authenticator code**, read from the token's `amr` (`method: totp`), the same proof refunds use (`private.recent_totp`). The code typed at sign-in counts, and so does a refund's code: a code is a code.
 3. **The four Finance pages** (`/finance`, `/transactions`, `/refunds`, `/payouts`) read nothing while locked. They show one small card in the canvas (**Enter your code**, "Finance opens for 15 minutes.", the code, a red **Open Finance**). A good code (`unlockFinance`, `challengeAndVerify`) refreshes the page and opens every Finance page for the window.
 4. **Every Finance action** checks the same window first and answers "Finance needs your authenticator code again. Reload the page." The refund actions verify their own code before that check, so they always pass it.
-5. **Reports is not part of it.** It is a managers' page (`reports.view`, ADR-078), outside `finance.manage`.
+5. **Reports is not part of it.** It is a managers' page (`reports.view`, ADR-078), outside `finance.manage`. *(Amended 2026-12-26, owner: "when the finance module is locked, its reports remain unlocked. fix it now". **Reports locks with Finance.** The rules:*
+   - *Anyone holding `reports.view` sees the same card in place of Reports (**Enter your code**, "Reports open for 15 minutes.", **Open Reports**), and no figure is read until a code is entered.*
+   - *Its managers cannot use `unlockFinance`, which needs `admin.platform`. So `unlockReports` (`lib/admin/reports-actions.ts`) takes the code for anyone who can open Admin. Both actions verify it the same way on the caller's own session (`verifyAuthenticatorCode` in `finance-lock-server.ts`), so a code opens nothing the session could not already open, and one code opens both pages for the window.*
+   - *Staff without `reports.view` are still told that Reports is for managers, not asked for a code.*
+   - *The Dashboard's sales figures are not covered by this amendment.)*
 
 **Alternatives.** A separate Finance cookie set by the card: rejected, it would be a second credential to protect, and the token's `amr` already says when a code was entered. A database setting checked by `private.require_finance()`: possible later, but the owner asked for the environment, and the database cannot read Vercel's variables. Counting only codes typed on the card: rejected, it would ask again straight after sign-in.
 
 **Consequences.** The window is enforced by the app, not by the database: the database still requires `finance.manage` with two-step sign-in for every row (R-129). Changing the value needs a redeploy on Vercel, or a restart of the dev server, because the environment is read when the server starts. The e2e suite runs without it.
 
-**Tests.** Vitest `finance-lock.test.ts` (3): the variable, the newest `totp` entry, the window. Checked by hand in the browser with a 1-minute window: open after sign-in, locked a minute later, a wrong code refused, a good code opens Transactions, Refunds and the Overview.
+**Tests.** Vitest `finance-lock.test.ts` (3): the variable, the newest `totp` entry, the window. Checked by hand in the browser with a 1-minute window: open after sign-in, locked a minute later, a wrong code refused, a good code opens Transactions, Refunds and the Overview. *(2026-12-26, Reports: Vitest `reports-lock.test.ts` (5):*
+- *locked, nothing is read and the card is shown;*
+- *open, the report loads;*
+- *without `reports.view`, no card;*
+- *`unlockReports` needs only an Admin workspace and checks the code on the caller's session;*
+- *a refused code is passed on.*
+
+*In the browser, with a 1-minute window, as the Kitchen manager: open after sign-in, locked a minute later, a wrong code refused, a good code opens Reports, and Finance stays closed to the manager.)*
 
 ## ADR-122 — The checkout and order pages have the marketplace's header
 
@@ -2686,12 +2697,14 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 **Decision.**
 1. **The same `ExportButton` on four more lists**, in the header beside the page's other buttons. On a phone it shows the sheet alone (still read as "Export as CSV"), so the header's red action keeps its line. Files are UTF-8 CSV with a BOM, CRLF lines and a formula guard (`toCsv`), named by the shop's date. *(Later the same day, owner's choice of six designs: Import and Export are one pair, a white button with the green sheet on its own square, arrow up for Import and down for Export; Import stands first.)*
-   - **Products** (`exportProducts`, `catalogue.view`): every product of each division the person sees, one line per size with that division's price (ADR-005), all statuses, the table's filters aside. The columns start as the Import template's (Name, Brand, Pack, Price, Barcode, SKU, Category, Tax, Description), so a Store sheet reads back through Import; Division, Status, Sold by, Online, Till and SNAP follow. Stock is per outlet, so it is on Stock's file.
+   - **Products** (`exportProducts`, `catalogue.view`): *(changed 2026-12-26, owner request: only the ticked products, from Export in the selection bar; the header button is gone, and view-only staff can tick rows to export)* one line per size with that division's price (ADR-005), all statuses, the table's filters aside. The columns start as the Import template's (Name, Brand, Pack, Price, Barcode, SKU, Category, Tax, Description), so a Store sheet reads back through Import; Division, Status, Sold by, Online, Till and SNAP follow. Stock is per outlet, so it is on Stock's file.
    - **Stock**: the lines the list shows (division, search and level filter), every page, made in the browser from what the page already holds: quantity as a number with its unit, status, low at, at zero, barcode, SKU and the day of the last change.
    - **Customers** (`exportCustomers`): what the search and filters find, every page, at most 10,000. **Only a manager (`customers.manage`)**: names, emails and phone numbers leave the system in it; staff who only view customers do not see the button and the action refuses them.
    - **Orders**: the orders the list shows (its day, search and filters), every page, made in the browser. A longer stretch is Reports → Export. The Orders header moved into the board so Export sits beside Live.
 2. **A supplier nothing names can be deleted** (`api.delete_supplier`, 0131): from **Edit** on its page, **Delete** swaps the panel to a confirmation (no dialog over it). The database refuses a supplier any delivery, purchase order, stock change, asset, maintenance plan or service record names (`MAKOLA_IN_USE`), and the panel says to switch off **In use** instead. The same permission as saving one (`assets.edit` or `inventory.receive`). The row is locked first, so nothing can name it meanwhile; the deletion is audited (`supplier.deleted`, with the row as it was). The no-delete trigger stays: it now lets through only the one row the function has checked and named in a transaction-local setting.
 3. **Every export is in the audit log** (owner, 2026-12-24: "add the audit log entry for exports"; `api.note_export`, 0132), all seven: Products, Stock, Customers, Orders, Assets, Transactions and Reports. Before a file is handed over the app writes `export.<list>` with who, how many rows and the filters as the page shows them (a few plain values). The server-built files (Products, Customers, Assets, Transactions) write it in the same action; for those the browser makes from the page (Stock, Orders, Reports) the button first calls `recordExport`, and makes the file only after. The database refuses a list the caller cannot read (the permission its page needs: `catalogue.view`, `inventory.view`, `customers.manage`, `orders.view`, `assets.view`, `finance.manage`, `reports.view`). If the entry cannot be written, no file is made. The Audit log has an **Exports** area and shows the filters in words ("Search: ama · Type: guest").
+
+4. **Only ticked rows are exported (owner, 2026-12-26: "even if no items are selected, it exports everything. it should not work that way"; then "add row ticking to the other lists").** Products, Orders, Customers, Stock, Transactions and Assets have a tick box on each row; Export is in the selection bar that ticking opens, and the header buttons are gone. This replaces "what the list shows, every page" in 1. Changing a filter clears the ticks (on Products, rows out of sight do not count); turning pages keeps them. The server-built files take the ticked ids and read the list again under the caller's own permissions; the audit entry counts the ticked rows. Phones show no tick boxes, so they do not export. Reports has no rows to pick and keeps its button.
 
 **Alternatives.** Exporting Products as the table filters it: the filters live in the table, and a whole catalogue is what a spreadsheet wants. Customers for everyone who sees them: rejected, a list on screen is not a file that leaves. Deleting any supplier and clearing its links: rejected, history would lose its names. A soft-delete flag: In use already hides one.
 
@@ -2848,7 +2861,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 6. **The cloud protects a site's location.** Till orders there are refused ("runs on its own server"). Online orders there are paused (`OUTLET_CLOSED`) when the site has not been in touch for 2 minutes, so a shop that lost its connection gets no orders it cannot see.
 7. **Stock without allocations.** A site counts its stock from the movement ledger, which holds its own movements and the cloud's movements at its stock rooms (read-only, 0143). The cloud's levels are counted from the same movements. Oversells that slip through (an online order in the 2 minutes before the pause) are flagged for review. ADR-046's allocations are not built.
 8. **Customers:** a site's till may create one; the cloud adopts it (owner → cloud) and sends it back down. Sign-in links (`auth_user_id`) never go down.
-9. **Staff accounts** (auth users, identities, MFA factors, profiles of staff) are copied whole whenever their hash changes, so staff sign in at the shop with the same username, password and authenticator (Q-29: MFA secrets are replicated; the database is on the site's encrypted disk).
+9. **Staff accounts** (auth users, identities, MFA factors, profiles of the location's staff; since ADR-137 active staff only, no platform admins, no tokens) are copied whole whenever their hash changes, so staff sign in at the shop with the same username, password and authenticator (Q-29: MFA secrets are replicated; the database is on the site's encrypted disk).
 10. **The site server is a device** (`site_server`, ADR-027): publishable key plus its own device token, `api.sync_*` only, its own location only. It never holds the cloud's secret key. It pairs once with a code from the online Admin (Devices → **Shop server**, `api.create_site`), where the manager also sees contact, lag and problems and switches it live or stops it.
 11. **Polling, not wake-ups.** The agent runs a round every 5 seconds (upload, pull, staff), backing off from 2 seconds to 5 minutes with jitter when the cloud cannot be reached. A refusal (revoked, suspended) waits 5 minutes.
 12. **Operations kept small:** no warm standby (a spare unit and a restore, or a resync from the cloud, which holds everything the site has uploaded); an hourly encrypted `pg_dump` instead of pgBackRest; no mutual TLS (HTTPS plus the device token).
@@ -2889,3 +2902,273 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Consequences.** Migration 0147 (with 0148, which only types three empty arrays for `db lint`, and 0149–0150, an index the schema rules ask for) adds four columns to `stock_delivery_payments` (`batch_id`, `waiting_pickup`, `picked_up_at/by/name`) and one trigger (guarded with `sync.guard_triggers()`). It restates `api.delivery` (its outlet, `can_add_invoice`, and each payment's pickup state and invoice count) and `private.can_write_invoice` (those who pay may store an invoice's pages too). The tables stay site-owned (ADR-133), so at a shop with its own server, checks are picked up there.
 
 **Tests.** pgTAP `74_pay_run` (47). Vitest `pay-run.test.ts`, `dashboard.test.ts` and `admin-nav.test.ts`. e2e `admin-pay-run` (4: one check for two invoices oldest first, the pickup, an invoice added later and the Dashboard line, Kitchen staff kept out).
+
+## ADR-135 — One rewards programme for the whole business
+
+**Status: Accepted (owner, 2026-12-26: "a reward should not have separation between kitchen and store. all should just be one").** Amends ADR-079, where each division had its own programme and the Store's stayed off.
+
+**Context.** Each division had its own programme, so points earned at the Kitchen could not be spent at the Store. The Store's Rewards link in Admin read *Soon*. The Kitchen and the Store launch together with one checkout (2026-12-22), and the customer has one account for both (ADR-040).
+
+**Decision.**
+1. **One programme.** `reward_programs` holds one row, with no division. It keeps the settings of the programme that was on, or the Kitchen's if both or neither were. Customers earn at the same rate on Kitchen and Store orders, at the till or online. A part of the order earns when it is handed over, on what was paid for it after savings.
+2. **One balance per customer.** Points from both divisions add up. The balance resets 12 months after the last order that earned or spent points, anywhere. The ledger still records where points were earned (`reward_ledger.division_id`). A reward spent, an adjustment and a reset belong to no division (null).
+3. **A reward comes off the whole order**, both parts, after the offers. It is shared across every line by `private.allocate`. `order_savings.division_id` is null for a reward; a code still belongs to its division.
+4. **Cancelling.** The points a reward spent come back only when every part of the order is cancelled. A refund takes back its share of what each part earned, as before.
+5. **Who may change it.** Anyone with `promotions.view` in any division sees the programme. Changing it needs `promotions.manage` in **every** active division, with the authenticator code: the admin, or a manager of both. A manager of one division sees the page as *View only*. Adjusting a customer's points needs `customers.manage` anywhere.
+6. **Screens.** Admin → Marketing → **Rewards** (`/rewards`) is one page for the business. The old `/kitchen/rewards` redirects there. The Store's *Soon* is gone. The till, checkout, the customer page and the customer's account each show one balance. The FAQ and the draft terms say that both share one programme and one balance.
+
+**Consequences.** Migration 0151:
+- drops the `divisions_reward_program` trigger and `reward_programs.division_id`, and keeps one row with a unique index on `(true)`;
+- makes `reward_ledger.division_id` and `order_savings.division_id` nullable; a check keeps a code's division required;
+- replaces `private.reward_balance` and `private.reward_expires_at` with one-argument versions, and adds `private.manages_rewards()`;
+- restates the earn, expire, return and reverse triggers and `private.apply_savings`;
+- `api.promotions` no longer returns the programme; the new `api.reward_program()` does;
+- `api.save_reward_program(p)` and `api.adjust_reward_points(customer, points, reason)` lose their division argument;
+- `api.my_rewards` and `api.customer_rewards` return one `program`.
+
+At a shop server, the programme remains reference data that only syncing changes (ADR-133).
+
+**Tests.**
+- pgTAP `28_promotions` (81): one row; a one-division manager cannot change the programme; a Store order earns into the same balance. pgTAP `30_first_admin_hardening`: a new division shares the one programme.
+- Vitest: `promotions.test.ts` and `admin-nav.test.ts`.
+- e2e `promotions`: a Kitchen-only manager sees the card View only; with the Store too, they can edit it.
+
+## ADR-136 — Adverts: a pop-up or a flyer, the owner's own picture shown whole
+
+**Status: Accepted (owner, 2026-12-26: "6, build it now"). This reverses the 2026-12-22 decision to build adverts after the launch (owner, shown wazobia.market's landing pop-up). It also amends ADR-079's "colour, placement and size settings on banners: rejected": placement is now a choice for adverts. Colour and size are still not settings.**
+
+**Context.** Menu banners (ADR-079) are cropped 16:5 strips with a headline, on the Kitchen menu only. The owner wants to show a whole event flyer, as a pop-up when someone arrives or as a picture in the page.
+
+**Decision.**
+1. **Two styles.**
+   - **Pop-up:** opens over the page about 0.7 s after it loads, once per browser. The ids already shown are kept in `localStorage` (`mk-adverts-seen`); this list holds no personal data and is not a session. It closes with ✕ (40px), Escape or a tap beside it. It is a native modal dialog, so focus stays inside it and comes back afterwards. It is shown only on the main site's home page and on the Kitchen menu. It never shows at checkout, and never over a dish opened from a `/menu/<slug>` link, because only one window is open at a time.
+   - **Flyer:** sits in the page: under the hero on the main site, and above the dishes (with the banners) on the Kitchen menu's All dishes. It is shown whole at its own shape, centred, and at most 560px tall.
+   - Menu banners stay as they are.
+2. **Where:** the main site, the Kitchen menu, or both. Store pages can come later.
+3. **Pictures.** A wide picture is required. A phone picture is optional; without one, phones get the wide picture. Each picture is re-encoded to WebP and its metadata removed. Pictures are never cropped: at most 1600px wide (phones 1080px) and 2000px tall. Each is uploaded on its own before the save, because two pictures could pass the 4.5 MB request limit, and pictures from a failed save are deleted. The page knows each picture's size, so nothing jumps while it loads.
+4. **Words.** *What it says* (alt text, required) is read to people who cannot see the picture. The name is for staff only.
+5. **A tap opens:** nothing, a Kitchen dish, a Kitchen or Store category, one of our pages (Kitchen menu, Store, FAQ, Create an account), or an `https://` address in a new tab. Every address comes from the app registry. If the dish is no longer for sale or the category is hidden, the picture shows without a link.
+6. **Limits:**
+   - one pop-up at a time on each page, checked over its dates, so the next one can be scheduled;
+   - at most three flyers switched on for each page, newest first;
+   - no colour, size or position settings.
+7. **Who:** anyone with `promotions.view` in any division sees the adverts. The Kitchen menu's adverts need `promotions.manage` for the Kitchen. The main site's (or both) need `promotions.manage` in every division (as rewards do, ADR-135), with the authenticator code. Every change is audited (`promotion.advert.create|update|archive`).
+8. **In Admin:** Marketing → Promotions gets a fourth tile, **Adverts**, after Banners. The list shows a thumbnail, the name, *Pop-up · Kitchen menu*, what a tap opens, the dates, the switch with the state, and a ⋮ menu (Edit, Archive…). **New advert** opens a 460px side panel with:
+   - the two pictures side by side (wide, then phone);
+   - Style (Pop-up / Flyer, with one line saying what it does) and Where (only the places the person may use);
+   - Name and *What it says*;
+   - Schedule, with the On switch;
+   - *When tapped*.
+   Archiving uses the page's confirm, never a dialog over the panel.
+
+**Consequences.** Migration 0152:
+- the table `adverts`: cloud-only, since only the websites show adverts, with RLS on and no direct access;
+- private functions `advert_places`, `can_manage_advert`, `require_advert`, `assert_advert_room`, `advert_json` and `can_write_advert_image`;
+- the APIs `adverts`, `save_advert`, `set_advert_active`, `archive_advert`, and `live_adverts(place)` for anyone;
+- storage policies for `product-images/adverts/<uuid>.webp`.
+
+A failed advert read never breaks a page: the page then shows none. Customer pages render per request, so a change shows on the next visit.
+
+**Not included:** Store pages, a fixed order for flyers, click counts, audiences or targeting, video, and adverts on the customer screen at the till (ADR-111).
+
+**Tests.**
+- pgTAP `75_adverts` (29): who may change what; picture, words and `https` checks; no extra settings; one pop-up per page over its dates; three flyers; what visitors see, newest first; a link that goes when its dish leaves the menu; archive; audit; the storage rule. `25_launch_readiness` lists the table and `live_adverts`.
+- Vitest `adverts.test.ts` (5).
+- e2e `promotions`: a Kitchen manager creates a pop-up; a visitor sees it with axe passing, closes it, and does not see it after a reload.
+
+## ADR-137 — Shop-server sync: a site gets only its own staff's sign-in data and writes only its own rows
+
+**Status: Accepted (owner, 2026-12-26: the remediation brief, "fix the two critical sync vulnerabilities first … never weaken auth"; audit MAK-001, MAK-002 and MAK-014 in `MAKOLA_FULL_PROJECT_AUDIT.md`).** Amends ADR-133 points 2 and 9. Who may register a site does not change (OFFLINE_FIRST §13: a manager with `devices.manage` and two-step sign-in). Excluding platform admins is listed for the owner to confirm in `MAKOLA_OWNER_DECISIONS.md`.
+
+**Context.** The audit found two critical defects in the cloud half of Phase L.
+- `private.staff_auth_rows()` sent every staff account in the business to any registered site: inactive staff, platform admins, recovery and change tokens included. OFFLINE_FIRST §13.3 says a site receives "the accounts of staff assigned to it"; ADR-133 §10 says "its own location only".
+- `sync.event_in_scope` judged only the incoming row. A site could overwrite or delete rows the cloud or another site owns, rewrite customers, remove audit history and queue email to anyone.
+
+No site was ever registered outside the local machine, and no hosted environment exists, so nothing was exposed (`MAKOLA_FIX_LOG.md`).
+
+**Decision.**
+1. **The staff a site receives** (`private.site_staff_users(location)`): active staff whose live roles or grants reach the site's location (`private.staff_member_grants`), never a holder of `staff.manage`. Platform admins always sign in through the cloud, where staff and authenticator management stays (ADR-073).
+2. **What is sent:** the auth user rows with every token column blanked (confirmation, recovery, re-authentication, email and phone change), their identities, **verified** authenticators only, and profiles. `sync_hello` and `sync_pull` announce the hash of exactly that set.
+3. **What a site may write** (`sync.ingest_verdict` replaces `sync.event_in_scope`):
+   - it changes or removes only rows the cloud holds as the site's (the stored row is read);
+   - a table with a `location_id` must name it, and it must be the site's (an audit row may have none);
+   - an update or delete that the table's own triggers forbid outside sync (`reject_change`, `reject_delete`) is refused: audit history, order events, payments, refunds, stock movements and the like;
+   - customers arrive only without a sign-in link or a merge;
+   - reward points only on an order the site owns;
+   - emails only of the kinds a site sends: order emails for its own order to that order's contact, or a missed-order alert to a kitchen alert recipient. A withdrawal touches only the email of the order it names.
+4. **Rows that never change are counted once.** An insert of a row already in such a table is a *duplicate*: not applied, and its side effects (stock levels) not repeated.
+
+**Consequences.**
+- A refused event goes to `sync.failures` with its reason, as before. Nothing is dropped silently.
+- A till customer edited at the shop in the seconds between its upload and the cloud's copy coming back is refused (the cloud owns it by then). The cloud's version wins and the refusal shows on the site's health page.
+- Platform admins cannot sign in at a shop server during an outage. Managers and staff of the location can.
+- Still not built: the 72-hour credential limit (Q-29, R-143).
+
+**Built in:** migration 0153. **Tests:** pgTAP `76_sync_security` (38). Run against the old functions, 24 of them fail. `73_sync_engine` is unchanged and passes.
+
+## ADR-138 — A refused refund keeps its amount until it is given back; a goodwill refund never swallows an automatic one
+
+**Status: Accepted (owner, 2026-12-26: the remediation brief, "fix financial and inventory integrity … duplicate refunds, failed provider refunds, staff vs automatic refunds"; audit MAK-006, MAK-018 and MAK-019).** Keeps ADR-090 point 4 and ADR-114 points 4 and 5 as written, and makes them hold together.
+
+**Context.**
+- **MAK-006.** A refused card refund (`failed`) freed its amount (`private.refund_committed`). The next order change queued that amount again, while ADR-114 point 4 still let staff give the refused refund back at the counter. In the audit's reproduction, $62.00 was committed on a $50.00 payment. Stripe's success for the new refund then broke `check_refund_total`, so the webhook failed on every retry.
+- **MAK-018.** `private.refund_excess` counted staff refunds as money already given back. A goodwill refund of one part therefore swallowed the automatic refund of a part cancelled later, and the result depended on which came first. ADR-114 point 5 says a staff refund lowers what the order costs, which is how `order_due_cents` already counts it.
+- **MAK-019.** The sweep looked for an existing Stripe refund only when `attempts > 0`. "Try again" resets the attempts, so a retry after a day could refund twice.
+
+**Decision.**
+1. **A refused refund keeps its amount until it is given back another way**, the only way ADR-114 resolves it (`retry_refund` takes only refunds still on their way). `refund_committed` counts `failed` refunds, so no new refund, automatic or by staff, can take that amount again.
+2. **`settle_refund`** locks the payment first, as every other refund path does. It refuses when the refunds would no longer fit the payment.
+3. **`record_refund_attempt`** never turns a cancelled or succeeded refund into a failed one. A cancelled refund keeps its reason.
+4. **The automatic refund** (`refund_excess`) is what the payments hold beyond what the order costs, less:
+   - every refund that follows a change and is not given up;
+   - for each part, the amount by which its staff refunds exceed what the part still costs.
+
+   A goodwill refund of a collected part therefore leaves the automatic refund of another part whole, in either order. A goodwill refund of a part that is then cancelled is not paid again. The cap of what the payment still holds is unchanged.
+5. **The sweep looks up a refund at Stripe by age alone:** after 23 hours, whatever the attempt count (`refundNeedsLookup`).
+
+**Not decided here.** Whether a refused refund may be given back at the counter while the customer has an open chargeback. No written rule covers it; see `MAKOLA_OWNER_DECISIONS.md` (D-6).
+
+**Consequences.** Finance → Refunds shows a refused refund until it is settled, as before. The order's "refundable" amount no longer includes it. No figure in reports changes: they count succeeded refunds.
+
+**Built in:** migration 0154 and `apps/web/src/lib/payments/stripe.ts` with `stripe-events.ts`. **Tests:**
+- pgTAP `77_refund_integrity` (17). Run against the old functions, the audit's figures come back: $50.00 queued instead of $38.00, $62.00 committed on $50.00, $0 instead of $10.00, a cancelled refund turned failed.
+- Vitest `stripe-events.test.ts` (3 new).
+
+## ADR-139 — Admin → Orders reads the chosen day to its end, page by page
+
+**Status: Accepted (owner, 2026-12-26: the remediation brief, "fix the Admin Orders history, date filter and exports"; audit MAK-005).** Amends 0031: `api.division_orders` keeps its scope and its order, but no longer stops at 200 rows.
+
+**Context.** Admin → Orders asked `api.division_orders` for every part placed since the start of the chosen day, at most 200, open parts first and then the newest. It kept that day's rows. For any day followed by more than 200 parts, every row returned was newer, so the day showed empty. On local data, 23 December showed 0 of its 316 parts. The tab counts and the export ("every page") used the same cut rows, with no warning.
+
+**Decision.**
+1. `api.division_orders` takes:
+   - `until`: rows placed before it only, open rows included, so an open part placed after the window is not in it;
+   - `offset`;
+   - a `limit` of up to 1,000 (was 200).
+
+   The order is open first, then the newest, then the part's label and id. Pages therefore neither overlap nor skip. The caller's rights do not change: `orders.view` at the outlet, and the online-payment rule.
+2. Admin → Orders asks for the chosen day (`since` = its start, `until` = its end) and reads every page (`listOrderWindow`, `readAllPages`). Today still lists every open order placed before today. The tab counts and the export come from the same complete list.
+3. The page reads at most 20 pages, 20,000 parts, far beyond a day at one shop. Past that, the list says it is cut (`complete = false`) instead of looking whole.
+4. The Dashboard's order list uses the same paging (`listOrders`).
+
+**Consequences.** A day with more than 1,000 parts takes one more database call per 1,000. A part placed while the pages are read is kept once.
+
+**Built in:** migration 0155, `apps/web/src/lib/admin/order-pages.ts` and `orders.ts`, the Orders page and `OrdersBoard`. **Tests:**
+- pgTAP `78_division_orders_window` (8);
+- Vitest `order-pages.test.ts` (4).
+
+On local data, 23 December returns its 316 parts. Before, it returned 0.
+
+## ADR-140 — The pay run fills in a missing total only, and one invoice is one invoice whatever its letter case
+
+**Status: Accepted (owner, 2026-12-26: the remediation brief, "fix financial and inventory integrity"; audit MAK-016 and MAK-017).** Keeps ADR-134 as written, point 3 included: the manager "types the total of any invoice that has none".
+
+**Context.**
+- **MAK-016.** `api.pay_suppliers` checked "listed twice" on the id strings. Ids are read in any letter case, so one invoice sent in lower and upper case was paid twice: $100.00 recorded on a $50.00 invoice.
+- **MAK-017.** Every invoice in a batch had its total overwritten with the browser's value, before the "no part" skip and so without an audit row. A debt could be written down to nothing and the invoice marked paid.
+
+**Decision.**
+1. "Listed twice" is judged on the ids as read. An id that cannot be read is refused.
+2. What is left on each invoice is read again from its payments just before its part is recorded. Each delivery is locked.
+3. The pay run fills in a **missing** total only. Each one is audited (`inventory.delivery_checked`, "Invoice details entered", with `pay_run` and the batch), whether or not the invoice receives a part. A known total that differs is refused. It is changed through Check delivery, which audits it. The pay run's screen already sends known totals unchanged.
+
+**Not changed.** `receive_delivery` and `save_purchase_order` judge "listed twice" on raw id strings too. There it can only duplicate a line on a direct API call, with no money effect; it is left as a low item.
+
+**Built in:** migration 0156. **Tests:**
+- pgTAP `79_pay_run_integrity` (10). Run against the old function, it pays the invoice twice.
+- `74_pay_run` (47) passes unchanged.
+
+## ADR-141 — A cancelled part gives back what it sold, less what was taken out as missing
+
+**Status: Accepted (owner, 2026-12-26: the remediation brief, "inventory restoration after cancellation and missing items"; audit MAK-011).** Applies ADR-090 ("items taken out are not put back into stock: they were not there") to cancellations.
+
+**Context.** `api.remove_order_item` writes no movement, by design. But the four ways a part is cancelled each gave back the whole sale:
+- `private.transition_fulfillment`;
+- `private.customer_cancel`;
+- `api.pos_void_unpaid`;
+- `private.cancel_unpaid_card_order`.
+
+A part of 3 with 2 taken out returned 3 (42 → 39 → 42, where it should end at 40), and the 2 phantom units could be sold online.
+
+**Decision.** One helper, `private.return_sold_stock(group, note)`, gives back for each line what it sold less what was taken out of it, once per line. The four paths call it in place of their own loop. Their bodies are otherwise unchanged: the migration restates them from the live definitions with only that loop replaced.
+
+**Not decided here.** Whether uncollected Store goods go back to stock (MAK-012, D-2 in `MAKOLA_OWNER_DECISIONS.md`). `expire_uncollected` is unchanged.
+
+**Built in:** migration 0157. **Tests:** pgTAP `80_cancel_returns` (7): staff cancel, customer cancel and an unpaid card order each give back sold minus taken out; nothing taken out gives back all, in one movement per line. Run before 0157, three of them fail with the audit's figures. `api.pos_void_unpaid` uses the same helper, and the existing till tests pass.
+
+## ADR-142 — An online scheduled pickup is a time the shop offers
+
+**Status: Accepted (owner, 2026-12-26: the remediation brief, P1 checkout items; audit MAK-009).** This applies the "the database decides" principle to scheduled times. It adds no new rule for customers: the page already offered only these times.
+
+**Context.**
+- `api.pickup_times` offers slots on a 15-minute grid, starting at now + `prep_minutes_max` rounded up.
+- `private.resolve_cart` checked only that a scheduled time was within the next 14 days and that the outlet was open then.
+- A changed form field could therefore place an online order three minutes ahead, past the last-order cutoff and with less than the prep time, or between slots.
+
+**Decision.** For the online channel, `resolve_cart` refuses a scheduled time that is either:
+- off the 15-minute grid; or
+- sooner than now + `prep_minutes_max` − 15 minutes.
+
+The 15 minutes allow for the time the customer spends on the page: a first slot chosen when the page loaded stays valid for at least a quarter of an hour. The refusal is `MAKOLA_OUTLET_CLOSED: that pickup time is no longer offered`. On it, the checkout reads the pickup times again (`refresh()`) and asks for another time on the pickup field.
+
+**Not changed.**
+- **Till orders (pos, phone):** staff still schedule any time within opening hours, for phone and catering orders.
+- **The 14-day horizon:** the page offers 3 days and `pickup_times` at most 7. Which horizon is intended is owner decision D-8, together with stock held by far-ahead unpaid orders (MAK-010).
+- **Opening at release time:** whether the outlet must also be open at the time the order is released (scheduled time − prep) is not decided here.
+
+**Menus (FR-C-04, MAK-030).** The Kitchen's and the Store's pages read `api.pickup_times` and show one amber line under the header when online orders cannot be placed for as soon as possible. It covers three cases:
+- **Paused:** the database refuses every online order while paused, for later too.
+- **Past the cutoff:** the notice names the first time the customer can order ahead for.
+- **No times, or the division takes no online orders.**
+
+**Built in:** migration 0158; `apps/web/src/lib/checkout/actions.ts`; `components/storefront/OrderingNotice.tsx`; `lib/checkout/ordering-notice.ts`.
+
+**Tests:**
+- **pgTAP `81_online_pickup_slots` (9):**
+  - accepted: the first slot, one slot earlier, 13 days ahead (horizon unchanged), a guest order at a slot, a till phone order between slots;
+  - refused: the next quarter hour (sooner than prep), a time between slots.
+  - Before 0158, the two refusals fail.
+- **Fixture change:** `05_orders` moved its online scheduled order from a whole minute to the hour.
+- **e2e:** `kitchen-checkout.spec.ts`, "a pickup time the kitchen does not offer is refused".
+- **Vitest:** `ordering-notice.test.ts` (6).
+
+## ADR-143 — The health check sees a stalled payments job
+
+**Status: Accepted (owner, 2026-12-26: the remediation brief, monitoring; audit MAK-041).**
+
+**Context.**
+- `private.kick_payments_sweep` returns without a word when its Vault secrets are missing, for example on a project restored from a backup. The cron job therefore "succeeds" every minute, and `api.health`, which the uptime monitor reads, said the jobs were fine.
+- Meanwhile unpaid card orders were never expired and refunds were never sent. Only Admin's "Payments need attention" banner showed it.
+- The restore runbook also said `Deploy` writes the payment secrets again. It writes only the email job's.
+
+**Decision.**
+- `api.health` reports `jobs: late` also when `private.payment_work_late()` is true: card payments to expire, or refunds to send, due more than five minutes ago. This is the same test the Admin banner uses (0130).
+- With card payment off there is no such work, so nothing changes. The response keeps its two keys.
+- The runbook (LAUNCH_READINESS §3) is corrected:
+  - the payment secrets are re-created by hand;
+  - Storage files are not in database backups and are backed up separately (MAK-042);
+  - moving to a restored project needs the project ref changed in code.
+
+**Built in:** migration 0159; `docs/LAUNCH_READINESS.md` §3. **Tests:** pgTAP `82_health_sees_payments` (6). Before 0159, the health and definition checks fail.
+
+## ADR-144 — A migration keeps the previous release working, and CI checks it
+
+**Status: Accepted (owner, 2026-12-26: the remediation brief, migration strategy and rollback; audit MAK-022).** This applies the expand → migrate → contract rule of ARCHITECTURE §9 and DECISIONS (migrations stay backward compatible), which nothing enforced.
+
+**Context.**
+- `Deploy` runs `supabase db push` first, then the email function, the Auth settings and the build. The new app is live only minutes later.
+- If the build fails, the previous app keeps running on the new schema. A Vercel rollback ("Promote to production") also pairs the previous app with the new schema.
+- A migration that drops or renames an `api` function, or a `public` table, view or column, therefore breaks the running app during the release, and rollback does not fix it.
+- Twelve migrations so far drop `api` functions, for example 0151, which replaces `save_reward_program` and `adjust_reward_points`. None of them was ever live: no hosted project exists before the first release.
+
+**Decision.**
+- From migration 0160 on, a migration does not drop or rename:
+  - an `api` function: the old signature stays as a thin wrapper for one release;
+  - a `public` table, view or column the running app reads.
+- Such a change happens in a later release, once no released app calls it, and the file says so on a line `-- compat: <reason>`.
+- `scripts/check-migration-compat.mjs` (`pnpm check:migrations`, part of `pnpm check` and so of CI) refuses any other such statement. Commented-out SQL is ignored.
+- Migrations up to 0159 are not checked: they all ship in the first release, which replaces nothing.
+
+**Not decided here.** Moving the build ahead of `db push` in the Deploy workflow would shorten the window and avoid a broken app after a failed build. That is a workflow change for the owner to approve (readiness plan). Running the previous release's end-to-end suite against the new schema in CI is also not built.
+
+**Built in:** `scripts/check-migration-compat.mjs`; `package.json`; `docs/LAUNCH_READINESS.md` §4. **Tested:** a folder of sample migrations. A drop of an `api` function, a renamed column and a dropped column are refused. A commented-out drop, a drop with `-- compat:` and a migration before 0160 pass. The repository passes.

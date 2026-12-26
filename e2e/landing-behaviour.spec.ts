@@ -96,6 +96,7 @@ test("the search data is public only: staff hosts have none", async ({ page }) =
 test("the last banner opens Family Meals on the Kitchen's menu", async ({ page }) => {
   const banner = page.locator("#market");
   await expect(banner.getByRole("heading", { name: "Feeding a crowd?" })).toBeVisible();
+  await expect(banner.getByRole("listitem")).toHaveCount(6);
   await banner.getByRole("link", { name: "See Family Meals" }).click();
   await expect(page).toHaveURL(`${origin("kitchen")}/#family-meals`);
   await expect(page.getByRole("region", { name: "Dishes" })).toContainText("Family Feast for 4");

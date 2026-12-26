@@ -110,7 +110,7 @@ test("a category's shelf sorts and filters, and the address keeps them", async (
   expect((await page.goto(`${store}/category/no-such-aisle`))?.status()).toBe(404);
 });
 
-test("categories are ticked, one or several, and the address keeps them", async ({ page }) => {
+test("categories are ticked one at a time, and the address keeps the choice", async ({ page }) => {
   await page.goto(`${store}/category/pantry`);
   await shelfLive(page);
   const aside = page.getByRole("complementary", { name: "Filters" });
@@ -119,19 +119,17 @@ test("categories are ticked, one or several, and the address keeps them", async 
   const top = (await first.boundingBox())!.y;
 
   await aside.getByLabel("Snacks").check();
-  await expect(title).toHaveText("African pantry, Snacks");
-  await expect(page).toHaveTitle("African pantry, Snacks | Makola Store");
-  await expect(page).toHaveURL(`${store}/?category=pantry&category=snacks`);
-  await expect(products(page)).toContainText("Evasda Tom Brown");
+  await expect(aside.getByLabel("African pantry")).not.toBeChecked();
+  await expect(title).toHaveText("Snacks");
+  await expect(page).toHaveTitle("Snacks | Makola Store");
+  await expect(page).toHaveURL(`${store}/category/snacks`);
   await expect(products(page)).toContainText("Peace Chin Chin");
+  await expect(products(page)).not.toContainText("Evasda Tom Brown");
   await expect(products(page)).not.toContainText("Bottled Water");
 
   await page.reload();
   await shelfLive(page);
   await expect(aside.getByLabel("Snacks")).toBeChecked();
-  await aside.getByLabel("African pantry").uncheck();
-  await expect(page).toHaveURL(`${store}/category/snacks`);
-  await expect(products(page)).not.toContainText("Evasda Tom Brown");
 
   await aside.getByLabel("All groceries").check();
   await expect(aside.getByLabel("Snacks")).not.toBeChecked();
@@ -184,6 +182,37 @@ test("the price range is dragged by its handles or worked by keyboard, and all o
   await page.keyboard.press("ArrowRight");
   await expect(lowest).toHaveValue("0.25");
   await expect(page).toHaveURL(`${store}/category/pantry?price=0.25-`);
+});
+
+test("a handle taken before the page is ready follows as soon as it is", async ({ page }) => {
+  // The page is drawn, but its scripts are held back.
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/\/_next\/.*\.js/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${store}/category/pantry`, { waitUntil: "commit" });
+  const aside = page.getByRole("complementary", { name: "Filters" });
+  const highest = aside.getByLabel("Highest price");
+  await expect(highest).toBeVisible();
+  const top = Number(await highest.inputValue());
+  const line = (await highest.boundingBox())!;
+  const at = (dollars: number) => [line.x + (line.width * dollars) / top, line.y + line.height / 2] as const;
+  await page.mouse.move(...at(top));
+  await page.mouse.down();
+  await page.mouse.move(...at(6), { steps: 3 });
+  await expect(highest).toHaveValue(String(top));
+
+  release();
+  await shelfLive(page);
+  // Still held down, never pressed again; well past the middle, it is still the right-hand handle.
+  await page.mouse.move(...at(2.6));
+  await page.mouse.move(...at(2.5));
+  await expect(highest).toHaveValue("2.5");
+  await expect(aside.getByLabel("Lowest price")).toHaveValue("0");
+  await page.mouse.up();
+  await expect(page).toHaveURL(`${store}/category/pantry?price=0-2.5`);
 });
 
 test("on a phone the title leads, and Filters and Sort by share the line under it", async ({ page }) => {

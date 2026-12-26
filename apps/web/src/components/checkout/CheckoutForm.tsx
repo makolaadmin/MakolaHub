@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { ConfirmDialog, Field, Input, Notice, Reveal, Textarea, useKept, usePresence } from "@makola/ui";
 import { placeOrder, requoteOrder, type CheckoutState } from "@/lib/checkout/actions";
+import { listNames } from "@/lib/checkout/cart-change";
 import type { CheckoutRewards, JointPickup, PickupLocation, Quote, SavingChoice } from "@/lib/checkout/checkout";
 import { SignInLink } from "@/components/customer-auth/SignIn";
 import type { DivisionCode } from "@/lib/catalogue/paths";
@@ -51,6 +52,8 @@ interface Props {
   heldBack: readonly DivisionCode[];
   /** Cart lines left out because they are sold out. */
   removed: number;
+  /** Their names (FR-C-13); empty names none. */
+  leftOut?: readonly string[];
   signedIn: { name: string; email: string } | null;
   /** Pay now (ADR-074): null while card payment is off; unavailable under Stripe's minimum. */
   card: { readonly available: boolean; readonly minutes: number } | null;
@@ -65,6 +68,12 @@ interface Props {
 const FORM_ID = "checkout-form";
 /** Field errors are focused in this order (the order they appear on the page). */
 const FIELD_ORDER = ["when", "firstName", "lastName", "phone", "email"] as const;
+
+/** What dropped out of the order since the page was drawn, before the new total (MAK-015). */
+function droppedNote(names: readonly string[] | undefined): string {
+  if (!names?.length) return "";
+  return `${listNames(names)} can't be ordered right now and ${names.length === 1 ? "was" : "were"} taken out of your order. `;
+}
 
 const money = (cents: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
@@ -86,6 +95,7 @@ export function CheckoutForm({
   location,
   heldBack,
   removed,
+  leftOut = [],
   signedIn,
   card,
   turnstileSiteKey,
@@ -119,6 +129,8 @@ export function CheckoutForm({
     if (refocus) scheduleInputRef.current?.focus({ preventScroll: true });
   };
   const [expected, setExpected] = useState(quote.totalCents);
+  // The cart this page shows, posted so the server can tell what dropped out since (MAK-015).
+  const [postedKey, setPostedKey] = useState(cartKey);
   // A promo code or points (ADR-079): the server prices them; this keeps what it said.
   const [shown, setShown] = useState<Quote>(quote);
   const [saving, setSaving] = useState<SavingChoice | null>(null);
@@ -131,6 +143,7 @@ export function CheckoutForm({
   const [pricedFor, setPricedFor] = useState(cartKey);
   if (pricedFor !== cartKey) {
     setPricedFor(cartKey);
+    setPostedKey(cartKey);
     setShown(quote);
     setExpected(quote.totalCents);
     setSavingNote(saving ? { tone: "info", text: "Your cart changed. Add your saving again." } : null);
@@ -466,6 +479,7 @@ export function CheckoutForm({
           <form id={FORM_ID} ref={formRef} action={action} className={styles.steps} noValidate>
             <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
             <input type="hidden" name="expectedTotal" value={expected} />
+            <input type="hidden" name="cartKey" value={postedKey} />
             <input type="hidden" name="when" value={when} />
             <input type="hidden" name="payment" value={payNow ? "card" : "pay_at_pickup"} />
             <input type="hidden" name="couponCode" value={saving?.code ?? ""} />
@@ -767,7 +781,9 @@ export function CheckoutForm({
               {removed > 0 ? (
                 <p className={styles.storeNote}>
                   <Store aria-hidden="true" />
-                  Sold-out items were left out.
+                  {leftOut.length > 0
+                    ? `${listNames(leftOut)} can't be ordered right now and ${leftOut.length === 1 ? "was" : "were"} left out.`
+                    : "Sold-out items were left out."}
                 </p>
               ) : null}
             </Step>
@@ -785,10 +801,10 @@ export function CheckoutForm({
 
       <ConfirmDialog
         open={confirmTotal !== null}
-        title="Prices changed"
+        title={state.removed?.length ? "Your order changed" : "Prices changed"}
         body={
           confirmTotal !== null
-            ? `Your total is now ${money(confirmTotal)} (it was ${money(expected)}). Place the order at the new total?`
+            ? `${droppedNote(state.removed)}Your total is now ${money(confirmTotal)} (it was ${money(expected)}). Place the order at the new total?`
             : ""
         }
         confirmLabel="Place Order"
@@ -800,6 +816,7 @@ export function CheckoutForm({
         onConfirm={() => {
           if (confirmTotal === null) return;
           setExpected(confirmTotal);
+          if (state.cartKey) setPostedKey(state.cartKey);
           setDismissed(state);
           // The hidden total updates on the next render; submit after it.
           requestAnimationFrame(() => formRef.current?.requestSubmit());

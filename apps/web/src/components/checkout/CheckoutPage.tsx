@@ -8,6 +8,7 @@ import { stripeConfig } from "@/lib/payments/stripe";
 import { cardPayment, checkoutCart, orderRewards, pickupLocation, quoteOrder } from "@/lib/checkout/checkout";
 import { getAppUrl } from "@makola/config";
 import { turnstileSiteKey } from "@/lib/security/turnstile";
+import { checkoutKey, lineLabel, listNames } from "@/lib/checkout/cart-change";
 import { CheckoutForm, type CheckoutLine } from "./CheckoutForm";
 import { EditCartButton, FollowCart } from "./CartSync";
 import styles from "./checkout.module.css";
@@ -21,10 +22,23 @@ export async function CheckoutPage() {
   const [customer, cart] = await Promise.all([getCustomer(), checkoutCart()]);
   const { items, divisions, heldBack, pickup } = cart;
   // The page follows the cart: a change in the cart panel prices it again.
-  const cartKey = items.map((i) => `${i.view.key}x${i.view.quantity}`).join("|");
+  const cartKey = checkoutKey(items.map((i) => i.view));
   const allKeys = [...items.map((i) => i.view), ...cart.stayingViews];
   const follow = <FollowCart shown={allKeys.map((v) => `${v.key}x${v.quantity}`).join("|")} />;
+  const leftOut = cart.leftOut.map(lineLabel);
 
+  // FR-C-13: a cart of lines that cannot be ordered is not empty; they are named, to take out.
+  if (items.length === 0 && heldBack.length === 0 && leftOut.length > 0) {
+    return (
+      <CheckoutEmpty
+        title="Nothing in your cart can be ordered"
+        body={`${listNames(leftOut)} can't be ordered right now. Take ${leftOut.length === 1 ? "it" : "them"} out of your cart and choose something else.`}
+        edit
+      >
+        {follow}
+      </CheckoutEmpty>
+    );
+  }
   if (items.length === 0 || !pickup) {
     return (
       <CheckoutEmpty
@@ -79,7 +93,7 @@ export async function CheckoutPage() {
   const [location, card, rewards] = await Promise.all([
     pickupLocation(quoted.quote.locationId),
     cardPayment(divisions, stripeConfig().configured, quoted.quote.totalCents, STRIPE_MINIMUM_CENTS),
-    customer ? orderRewards(customer.client, divisions) : null,
+    customer ? orderRewards(customer.client) : null,
   ]);
 
   // The quote returns its lines in the order they were sent; the cart adds photos and option names.
@@ -108,6 +122,7 @@ export async function CheckoutPage() {
         location={location}
         heldBack={heldBack}
         removed={cart.removed}
+        leftOut={leftOut}
         card={card}
         signedIn={customer ? { name: customer.displayName ?? "", email: customer.email ?? "" } : null}
         turnstileSiteKey={customer ? null : turnstileSiteKey()}

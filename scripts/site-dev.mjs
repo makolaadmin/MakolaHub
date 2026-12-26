@@ -146,7 +146,8 @@ if (command === "web") {
     NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN: "bellfort.localtest.me:3100",
     NEXT_PUBLIC_SUPABASE_URL: value("API_URL") ?? "http://127.0.0.1:56321",
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: value("PUBLISHABLE_KEY") ?? "",
-    SUPABASE_SECRET_KEY: value("SECRET_KEY") ?? "",
+    // The local site stack's own key, for its own dev server (as CI writes .env.local); never the cloud's.
+    SUPABASE_SECRET_KEY: value("SECRET_KEY") ?? "", // check-secrets: allow (local stack, server environment only)
   };
   const web = spawnSync("npx", ["next", "dev", "--port", "3100"], {
     cwd: join(root, "apps", "web"),

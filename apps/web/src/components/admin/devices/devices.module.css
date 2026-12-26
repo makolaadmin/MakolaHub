@@ -30,6 +30,10 @@
   border-bottom: 1px solid var(--a-border);
 }
 
+.bar:last-child {
+  border-bottom: 0;
+}
+
 .bar h2 {
   margin: 0;
   font-size: 16px;
@@ -931,7 +935,7 @@
   }
 }
 
-/* Shop server (Phase L, ADR-133): one segmented panel under the devices. */
+/* Shop server (Phase L, ADR-133): a row under the devices; setup is in the side panel. */
 .server {
   display: grid;
   gap: 14px;
@@ -969,6 +973,7 @@
   color: var(--a-text);
 }
 
+.facts dd[data-bad],
 .serverFacts dd[data-bad] {
   color: var(--a-danger);
 }
@@ -983,9 +988,8 @@
   color: var(--a-muted);
 }
 
-.serverCode strong {
-  font-size: 24px;
-  letter-spacing: 0.12em;
+.serverCode code {
+  font-size: 15px;
   color: var(--a-text);
 }
 

@@ -668,7 +668,7 @@ The figures are planning estimates as of December 2026. Hardware prices vary, an
 This section applies the unified staff identity (ADR-047, [SECURITY §12](SECURITY_AND_PERMISSIONS.md#12-unified-staff-identity-and-workspaces-adr-047)) to the location.
 
 - **One identity.** Staff use the same account online and offline. There are no local-only accounts and no duplicate accounts per site.
-- **Credentials.** Staff accounts are cloud-owned (§5.2). The site receives the accounts of staff assigned to it: username, password hash (bcrypt, never the password), status and MFA factors (Q-29). PIN hashes are replicated too, once PINs exist (Phase 6, Q-35).
+- **Credentials.** Staff accounts are cloud-owned (§5.2). The site receives the accounts of staff assigned to it: username, password hash (bcrypt, never the password), status and verified MFA factors (Q-29). As built (ADR-137): active staff whose roles or grants reach the site's location, never a platform admin (`staff.manage`), with every recovery and change token blanked. PIN hashes are replicated too, once PINs exist (Phase 6, Q-35).
 - **Cached permission policies.** Replicated read-only to the site, each with its version:
   - the permission catalogue;
   - roles and role permissions;

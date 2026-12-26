@@ -301,7 +301,8 @@
   .customersTable {
     min-width: 0;
   }
-  .customersTable :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(4), :nth-child(6)) {
+  /* Email, Phone, Type and Last order, counted from the end: managers have a tick box first. */
+  .customersTable :is(th, td):is(:nth-last-child(6), :nth-last-child(5), :nth-last-child(4), :nth-last-child(2)) {
     display: none;
   }
 }

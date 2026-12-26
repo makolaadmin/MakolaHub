@@ -182,6 +182,12 @@ export async function verifyTotp(previous: EnrolmentState, form: FormData): Prom
 
 export async function changeStaffPassword(_previous: StaffFormState, form: FormData): Promise<StaffFormState> {
   const { client, session } = await requireStaff({ allowPendingMfa: true, allowPasswordChange: true });
+  // Only the change a reset asks for (MAK-028). A Server Action is a public endpoint, so the
+  // page's own redirect is no defence: without this, any staff session, a borrowed one or one
+  // left at a till, could set a new password without knowing the current one.
+  if (!session.must_change_password) {
+    return { error: "Your password does not need changing. Sign in again if you expected this page." };
+  }
   const password = text(form, "password", 200);
   const confirm = text(form, "confirm", 200);
   const next = safeNextPath(form.get("next"));

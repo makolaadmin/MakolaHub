@@ -72,6 +72,25 @@ export async function processBannerImage(file: File): Promise<ProcessedImage> {
   return { data, width: info.width, height: info.height };
 }
 
+/**
+ * An advert picture (ADR-136): the same intake, kept whole (never cropped), at most 1600px
+ * wide for wide screens or 1080px for phones, and never taller than 2000px.
+ */
+export async function processAdvertImage(file: File, screen: "wide" | "phone"): Promise<ProcessedImage> {
+  const { input, meta } = await read(file);
+  const min = screen === "wide" ? 600 : 320;
+  if (!meta.width || !meta.height || Math.max(meta.width, meta.height) < min) {
+    throw new ImageRejected(`Advert pictures need to be at least ${min}px wide or tall.`);
+  }
+
+  const { data, info } = await sharp(input, { limitInputPixels: 50_000_000 })
+    .rotate()
+    .resize({ width: screen === "wide" ? 1600 : 1080, height: 2000, fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 82 })
+    .toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
+}
+
 /** A code smaller than this has dots too fine to scan from a monitor. */
 const MIN_CODE = 200;
 

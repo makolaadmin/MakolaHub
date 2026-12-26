@@ -103,7 +103,7 @@ export function useOrder({
   const [extras, setExtras] = useState(false);
   const [codeInput, setCodeInput] = useState("");
   const [savingNote, setSavingNote] = useState<{ tone: "info" | "bad"; text: string } | null>(null);
-  const [points, setPoints] = useState<{ customerId: string; programs: PosPoints[] } | null>(null);
+  const [points, setPoints] = useState<{ customerId: string; program: PosPoints | null } | null>(null);
 
   const outlets = info.outlets;
   const groups = cartDivisions(lines).map((division) => {
@@ -153,14 +153,10 @@ export function useOrder({
   const approved = approval?.key === key && late.every((g) => approval.byOutlet[g.outlet.id]) ? approval : null;
   const needsApproval = late.length > 0 && !overridesAlone && !approved;
 
-  // Points are for a found customer with an account; the order uses the first cart
-  // division with rewards on, as the database does.
+  // Points are for a found customer with an account: one programme for the whole
+  // business (ADR-135), so Kitchen and Store lines both count.
   const pickedId = !addon && saved ? saved.id : null;
-  const program =
-    pickedId && points?.customerId === pickedId
-      ? (lines.map((l) => points.programs.find((p) => p.division_id === l.divisionId)).find((p) => p !== undefined) ??
-        null)
-      : null;
+  const program = pickedId && points?.customerId === pickedId && lines.length > 0 ? points.program : null;
   const enough = program !== null && program.balance >= program.reward_points;
   const rewardOn = useReward && enough && !code;
 
@@ -185,7 +181,7 @@ export function useOrder({
     let cancelled = false;
     void customerPoints(pickedId)
       .then((result) => {
-        if (!cancelled && result.ok) setPoints({ customerId: pickedId, programs: result.points });
+        if (!cancelled && result.ok) setPoints({ customerId: pickedId, program: result.points });
       })
       .catch(() => undefined);
     return () => {

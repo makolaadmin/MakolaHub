@@ -23,7 +23,7 @@ import { recordExport } from "@/lib/admin/export-audit-actions";
 import { moveGroup, startGroupNow } from "@/lib/admin/order-actions";
 import { useAdminFlash } from "../AdminFlash";
 import { EmptyList } from "../EmptyList";
-import { ExportButton } from "../ExportButton";
+import { PickBar, PickCell, PickHead, usePicks } from "../Picks";
 import { saveCsv } from "../saveCsv";
 import { ordersCsv } from "./order-export";
 import { DateFilter } from "./DateFilter";
@@ -44,10 +44,12 @@ interface Props {
   today: string;
   /** Kitchen-screen state of open tickets, only for staff who may hide them (ADR-063). */
   screens: Record<string, { hideable: boolean; hidden: boolean }>;
-  /** The live status, beside Export in the header. */
+  /** The live status, in the header. */
   live?: ReactNode;
   /** What sits between the header and the list (payments that need someone). */
   above?: ReactNode;
+  /** False when the day has more parts than one read can hold: the list says it is cut (ADR-139). */
+  complete?: boolean;
 }
 
 const SOUND_KEY = "makola.orders.sound";
@@ -87,7 +89,7 @@ function chime() {
 }
 
 /** The order list (FR-S-01, ADR-093): both divisions, every channel, by status, date, channel and search; new-order alert. */
-export function OrdersBoard({ rows, divisions, timeZone, date, today, screens, live, above }: Props) {
+export function OrdersBoard({ rows, divisions, timeZone, date, today, screens, live, above, complete = true }: Props) {
   const router = useRouter();
   // Kept in the address, so a refresh, Back and the day picker keep it.
   const search = useSearchParams();
@@ -146,7 +148,25 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens, l
       (r.contact_name ?? "").toLowerCase().includes(term));
   const visible = rows.filter((r) => inTab(r, tab) && matches(r));
   const filtered = Boolean(term) || channel !== "all" || tab !== "all" || show !== "all" || date !== today;
-  const { rows: onPage, pager, toFirst } = usePages(visible, [show, tab, channel, term, date].join("|"));
+  const narrowed = [show, tab, channel, term, date].join("|");
+  const { rows: onPage, pager, toFirst } = usePages(visible, narrowed);
+  const picks = usePicks(
+    narrowed,
+    onPage.map((r) => r.id),
+    visible.map((r) => r.id),
+  );
+  const exportPicked = () =>
+    startExport(async () => {
+      const chosen = visible.filter((r) => picks.ids.has(r.id));
+      // Written to the audit log first; the file follows (ADR-126 §3).
+      const noted = await recordExport({
+        list: "orders",
+        rows: chosen.length,
+        filters: { day: date, show, status: tab, channel, search: term },
+      });
+      if (!noted.ok) return flash(noted.error, "bad");
+      saveCsv(ordersCsv(chosen, timeZone), `orders-${date}${show === "all" ? "" : `-${show}`}.csv`);
+    });
   const choose = (value: Show) => {
     window.history.replaceState(null, "", ordersPath(value, date === today ? null : date));
   };
@@ -189,25 +209,7 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens, l
     <>
       <header className={adminStyles.productsHead}>
         <h1 className={adminStyles.productsTitle}>Orders</h1>
-        <div className={adminStyles.headActions}>
-          <ExportButton
-            disabled={visible.length === 0}
-            pending={exporting}
-            onClick={() =>
-              startExport(async () => {
-                // Written to the audit log first; the file follows (ADR-126 §3).
-                const noted = await recordExport({
-                  list: "orders",
-                  rows: visible.length,
-                  filters: { day: date, show, status: tab, channel, search: term },
-                });
-                if (!noted.ok) return flash(noted.error, "bad");
-                saveCsv(ordersCsv(visible, timeZone), `orders-${date}${show === "all" ? "" : `-${show}`}.csv`);
-              })
-            }
-          />
-          {live}
-        </div>
+        <div className={adminStyles.headActions}>{live}</div>
       </header>
       {above}
       <div>
@@ -237,61 +239,68 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens, l
         {/* The products table's card, filter bar and table (owner request, 2026-12-21):
           one fact per column, as little text as possible. */}
         <section className={`${adminStyles.productsCard} ${styles.ordersCard}`} aria-label="Order list">
-          <div className={`${adminStyles.toolbar} ${styles.ordersToolbar}`} role="search" aria-label="Filter orders">
-            <label className={adminStyles.filterSearch}>
-              <Search aria-hidden="true" />
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search number or name…"
-                aria-label="Search orders"
+          <PickBar picks={picks} label="Selected orders" pending={exporting} onExport={exportPicked}>
+            <div className={`${adminStyles.toolbar} ${styles.ordersToolbar}`} role="search" aria-label="Filter orders">
+              <label className={adminStyles.filterSearch}>
+                <Search aria-hidden="true" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search number or name…"
+                  aria-label="Search orders"
+                />
+              </label>
+              <DivisionFilter divisions={divisions} all="All orders" value={show} onChange={choose} />
+              <span className={adminStyles.filterSelect}>
+                <select value={tab} aria-label="Status" onChange={(event) => setTab(event.target.value as Tab)}>
+                  {TABS.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.key === "all" ? "All statuses" : t.label} (
+                      {rows.filter((r) => inTab(r, t.key) && matches(r)).length})
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown aria-hidden="true" />
+              </span>
+              <DateFilter
+                value={date}
+                today={today}
+                onChange={(value) => router.push(ordersPath(show, value === today ? null : value))}
               />
-            </label>
-            <DivisionFilter divisions={divisions} all="All orders" value={show} onChange={choose} />
-            <span className={adminStyles.filterSelect}>
-              <select value={tab} aria-label="Status" onChange={(event) => setTab(event.target.value as Tab)}>
-                {TABS.map((t) => (
-                  <option key={t.key} value={t.key}>
-                    {t.key === "all" ? "All statuses" : t.label} (
-                    {rows.filter((r) => inTab(r, t.key) && matches(r)).length})
-                  </option>
-                ))}
-              </select>
-              <ChevronDown aria-hidden="true" />
-            </span>
-            <DateFilter
-              value={date}
-              today={today}
-              onChange={(value) => router.push(ordersPath(show, value === today ? null : value))}
-            />
-            <span className={adminStyles.filterSelect}>
-              <select value={channel} onChange={(event) => setChannel(event.target.value)} aria-label="Channel">
-                <option value="all">All channels</option>
-                <option value="online">Online</option>
-                <option value="pos">POS</option>
-                <option value="phone">Phone</option>
-              </select>
-              <ChevronDown aria-hidden="true" />
-            </span>
-            <button type="button" className={adminStyles.filterButton} onClick={clear} disabled={!filtered}>
-              Clear
-            </button>
-            <button
-              type="button"
-              className={styles.soundButton}
-              aria-pressed={sound}
-              aria-label="New-order sound"
-              title={sound ? "Sound on" : "Sound off"}
-              onClick={() => {
-                soundStore.set(!sound);
-                if (!sound) chime();
-              }}
-            >
-              {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
-            </button>
-          </div>
+              <span className={adminStyles.filterSelect}>
+                <select value={channel} onChange={(event) => setChannel(event.target.value)} aria-label="Channel">
+                  <option value="all">All channels</option>
+                  <option value="online">Online</option>
+                  <option value="pos">POS</option>
+                  <option value="phone">Phone</option>
+                </select>
+                <ChevronDown aria-hidden="true" />
+              </span>
+              <button type="button" className={adminStyles.filterButton} onClick={clear} disabled={!filtered}>
+                Clear
+              </button>
+              <button
+                type="button"
+                className={styles.soundButton}
+                aria-pressed={sound}
+                aria-label="New-order sound"
+                title={sound ? "Sound on" : "Sound off"}
+                onClick={() => {
+                  soundStore.set(!sound);
+                  if (!sound) chime();
+                }}
+              >
+                {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+              </button>
+            </div>
+          </PickBar>
 
+          {complete ? null : (
+            <p className={styles.listCut} role="status">
+              This day has more orders than the list can show: the first {rows.length} are listed.
+            </p>
+          )}
           {visible.length === 0 ? (
             <EmptyList icon={<ClipboardList />}>
               {rows.length ? "No orders here" : date === today ? "No orders yet today" : "No orders that day"}
@@ -301,6 +310,7 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens, l
               <table className={`${adminStyles.table} ${styles.ordersTable}`} aria-label="Orders">
                 {/* Set widths: choosing a filter changes the rows and moves no column. */}
                 <colgroup>
+                  <col className={adminStyles.colCheck} />
                   <col className={styles.colOrder} />
                   {both ? <col className={`${styles.colSoldBy} ${styles.narrow}`} /> : null}
                   <col className={`${styles.colCustomer} ${styles.narrow}`} />
@@ -314,6 +324,7 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens, l
                 </colgroup>
                 <thead>
                   <tr>
+                    <PickHead picks={picks} />
                     <th scope="col">Order</th>
                     {both ? (
                       <th scope="col" className={styles.narrow}>
@@ -354,12 +365,14 @@ export function OrdersBoard({ rows, divisions, timeZone, date, today, screens, l
                       <tr
                         key={row.id}
                         data-status={row.status}
+                        data-chosen={picks.ids.has(row.id) || undefined}
                         data-fresh={row.status === "pending" && !baseline.has(row.id) ? "" : undefined}
                         onClick={(event) => {
                           if ((event.target as HTMLElement).closest("a, button")) return;
                           router.push(href);
                         }}
                       >
+                        <PickCell picks={picks} id={row.id} name={row.label} />
                         <td className={styles.nowrap}>
                           <Link className={styles.orderNumber} href={href}>
                             {row.label}

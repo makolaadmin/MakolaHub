@@ -745,12 +745,31 @@
   flex: 1;
   min-width: 0;
 }
+/* Round ticks (owner request, 2026-12-26). Categories go one at a time; the rest can be on together. */
 .check input {
-  width: 18px;
-  height: 18px;
+  appearance: none;
+  width: 20px;
+  height: 20px;
   margin: 0;
   flex: none;
-  accent-color: var(--sf-brand);
+  border: 1.5px solid var(--sf-text-subtle);
+  border-radius: 50%;
+  background: var(--sf-bg) center / 12px no-repeat;
+  cursor: pointer;
+}
+.check input:checked {
+  border-color: var(--sf-brand);
+  background-color: var(--sf-brand);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.5 5 9l4.5-5.5'/%3E%3C/svg%3E");
+}
+.check input:focus-visible {
+  outline: 2px solid var(--sf-text);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .check input {
+    appearance: auto;
+  }
 }
 
 /* Price range: one line with two handles, the chosen part in red (owner request, 2026-12-25).
@@ -794,7 +813,6 @@
   background: var(--sf-brand);
   transform: translateX(calc(var(--lo) * 100cqw)) scaleX(calc(var(--hi) - var(--lo)));
   transform-origin: 0 50%;
-  transition: transform var(--glide);
 }
 /* For the keyboard and screen readers; the pointer is read by .rangeHit. */
 .rangeLine input {
@@ -813,6 +831,8 @@
   width: var(--thumb);
   height: var(--thumb);
   border-radius: 50%;
+}
+.range[data-used] :is(.rangeFill, .rangeThumb) {
   transition: transform var(--glide);
 }
 .rangeThumb[data-end="lo"] {
@@ -1522,8 +1542,7 @@ legend.stepTitle + * {
   }
   .loupe,
   .zoomHint,
-  .rangeFill,
-  .rangeThumb,
+  .range[data-used] :is(.rangeFill, .rangeThumb),
   .rangeThumb::before,
   .stepNumber {
     transition: none;

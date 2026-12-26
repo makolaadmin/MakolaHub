@@ -982,6 +982,39 @@
 .featured {
   background: var(--lp-section-warm);
 }
+.favoritesHead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 28px;
+}
+.favoritesIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: var(--lp-icon-bg);
+  color: var(--sf-brand);
+}
+.favoritesIcon svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.8;
+}
+.favoritesHead h2 {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--sf-text);
+}
+.favoritesHead p {
+  margin: 1px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--sf-text-subdued);
+}
 /* Tall photos with the words on them (owner request, 2026-12-24). */
 .favorites {
   display: grid;
@@ -1099,11 +1132,28 @@
   line-height: 1.14;
   text-wrap: balance;
 }
-.marketCopy p {
-  max-width: 24em;
-  margin: 14px 0 28px;
+.marketPoints {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 20px;
+  width: 100%;
+  margin: 22px 0 30px;
+  padding: 0;
+  list-style: none;
+  color: var(--sf-text);
   font-size: 17px;
-  line-height: 1.6;
+}
+.marketPoints li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.marketPoints svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--sf-brand);
+  stroke-width: 2.4;
 }
 .marketImage {
   position: relative;
@@ -1367,6 +1417,9 @@
     margin-top: 10px;
     font-size: 15px;
   }
+  .favoritesHead {
+    margin-bottom: 22px;
+  }
   .favorites {
     gap: 12px;
   }
@@ -1391,9 +1444,8 @@
   .marketCopy {
     padding: 24px 22px;
   }
-  .marketCopy p {
-    margin: 8px 0 20px;
-    font-size: 16px;
+  .marketPoints {
+    margin: 18px 0 22px;
   }
   .marketCopy .btn {
     width: 100%;
@@ -1429,4 +1481,9 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
+}
+
+/* Flyers under the hero (ADR-136). */
+.advertFlyers {
+  padding-top: 40px;
 }

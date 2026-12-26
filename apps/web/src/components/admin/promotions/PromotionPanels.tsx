@@ -79,7 +79,7 @@ const createdText = (name: string, chosen: PromotionSide, choices: readonly Prom
  * soon as they are fixed; what the server refuses shows beside the buttons. Neither
  * makes the panel grow.
  */
-function useProblems<K extends string>(problems: Partial<Record<K, string | null | false>>) {
+export function useProblems<K extends string>(problems: Partial<Record<K, string | null | false>>) {
   const [tried, setTried] = useState(false);
   const shown = (key: K): string | undefined => (tried && problems[key]) || undefined;
   /** True when everything is in order; otherwise shows the problems and goes to the first. */
@@ -151,7 +151,7 @@ function SavingFields({
 const savingProblem = (saving: ReturnType<typeof useSaving>) =>
   !saving.valid && (saving.savingKind === "percent" ? "From 1 to 90" : "Up to $1,000, like 5.00");
 
-function useDates(startsAt: string | null | undefined, endsAt: string | null | undefined) {
+export function useDates(startsAt: string | null | undefined, endsAt: string | null | undefined) {
   // The fields work in the browser's time; the server gets ISO. The panel
   // only opens in the browser, so the browser's time zone is known here.
   const [starts, setStarts] = useState(() => toLocalInput(startsAt ?? null));
@@ -162,7 +162,7 @@ function useDates(startsAt: string | null | undefined, endsAt: string | null | u
   return { starts, setStarts, ends, setEnds, startIso, endIso, problem };
 }
 
-function DateFields({ dates, readOnly }: { dates: ReturnType<typeof useDates>; readOnly: boolean }) {
+export function DateFields({ dates, readOnly }: { dates: ReturnType<typeof useDates>; readOnly: boolean }) {
   return (
     <div className={styles.dateRow}>
       <Field label="Starts" optional>
@@ -220,7 +220,7 @@ function DateAndTime({
 }
 
 /** On or off, beside the dates it works with. */
-function OnSwitch({ on, setOn, disabled }: { on: boolean; setOn: (on: boolean) => void; disabled: boolean }) {
+export function OnSwitch({ on, setOn, disabled }: { on: boolean; setOn: (on: boolean) => void; disabled: boolean }) {
   return (
     <Switch
       label="On"
@@ -232,7 +232,7 @@ function OnSwitch({ on, setOn, disabled }: { on: boolean; setOn: (on: boolean) =
   );
 }
 
-function Footer({
+export function Footer({
   canManage,
   pending,
   label,

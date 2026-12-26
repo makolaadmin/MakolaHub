@@ -5,6 +5,7 @@ import { makolaErrorCode, notOwnerMessage } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { refreshDivisions } from "./division-server";
 import { parsePercent } from "./tax";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Admin → Settings → Sales tax (migrations 0060 and 0087). The percent is read here, on the
@@ -32,6 +33,7 @@ function refused(message: string): Result {
       return { ok: false, error: t ? t[0]!.toUpperCase() + t.slice(1) + "." : "Check the details." };
     }
     default:
+      reportUnexpected("admin/tax-actions", message);
       return { ok: false, error: "Something went wrong. Please try again." };
   }
 }

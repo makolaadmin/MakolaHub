@@ -34,6 +34,8 @@
 
   --lp-way-kitchen: #fff3e8;
   --lp-section-warm: #fff8f1;
+  /* The square behind the Market favorites icon. */
+  --lp-icon-bg: #f8dfd9;
 
   --lp-footer-bg: #191919;
   --lp-footer-text: #ffffff;

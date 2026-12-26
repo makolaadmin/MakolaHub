@@ -9,6 +9,7 @@ import {
   savingText,
   toLocalInput,
   toPromotions,
+  toRewardProgram,
   type Offer,
 } from "./promotions";
 
@@ -87,12 +88,31 @@ describe("promotion form values", () => {
         },
       ],
       banners: [],
-      program: { is_active: false, points_per_dollar: 1, reward_points: 100, reward_value_cents: 500 },
       categories: [],
       dishes: [],
     });
     expect(promotions.canManage).toBe(true);
     expect(promotions.codes[0]).toMatchObject({ code: "SAVE5", maxUses: null, usesPerCustomer: 1, locked: true });
-    expect(promotions.program?.rewardPoints).toBe(100);
+  });
+
+  it("reads the one rewards programme (ADR-135)", () => {
+    const program = toRewardProgram({
+      is_active: false,
+      points_per_dollar: 1,
+      reward_points: 100,
+      reward_value_cents: 500,
+      members: 3,
+      points_out: 240,
+      can_manage: false,
+    });
+    expect(program).toEqual({
+      isActive: false,
+      pointsPerDollar: 1,
+      rewardPoints: 100,
+      rewardValueCents: 500,
+      members: 3,
+      pointsOut: 240,
+      canManage: false,
+    });
   });
 });

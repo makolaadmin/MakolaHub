@@ -160,6 +160,12 @@
   }
 }
 
+/* The error page's one line, not bold (owner request, 2026-12-26). */
+.plain {
+  margin-bottom: 28px;
+  font-weight: 400;
+}
+
 /* The error page's "Try again" is a button with the primary link's look. */
 .retry {
   border: 0;

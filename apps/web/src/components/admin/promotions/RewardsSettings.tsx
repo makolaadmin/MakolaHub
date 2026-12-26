@@ -8,19 +8,19 @@ import { formatMoney, parseMoney, type RewardProgram } from "@/lib/admin/promoti
 import { saveRewardProgram } from "@/lib/admin/promotion-actions";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
-import { useDivision } from "../useDivision";
 import styles from "./promotions.module.css";
 
 /**
- * Rewards (M3.5, ADR-079): points to money off. Signed-in customers earn points on
- * what they pay for dishes once the order is handed over, and spend a set number of
+ * Rewards (M3.5, ADR-079, ADR-135): points to money off, one programme for the whole
+ * business. Signed-in customers earn points on what they pay at the Kitchen and the Store
+ * once the order is handed over, one balance for both, and spend a set number of
  * points for a set amount off at checkout or the till. Points lapse after 12 months
  * without an order. Four settings and one line that says what they give; a problem shows
  * under its own field, and nothing on the card moves (owner request, 2026-12-22).
  */
-export function RewardsSettings({ program, canManage }: { program: RewardProgram; canManage: boolean }) {
+export function RewardsSettings({ program }: { program: RewardProgram }) {
+  const { canManage } = program;
   const router = useRouter();
-  const { code } = useDivision();
   const { flash, region } = useAdminFlash();
   const [on, setOn] = useState(program.isActive);
   const [rate, setRate] = useState(String(program.pointsPerDollar));
@@ -48,7 +48,7 @@ export function RewardsSettings({ program, canManage }: { program: RewardProgram
   const save = () => {
     if (!valid) return;
     start(async () => {
-      const result = await saveRewardProgram(code, {
+      const result = await saveRewardProgram({
         isActive: on,
         pointsPerDollar: rateN,
         rewardPoints: pointsN,

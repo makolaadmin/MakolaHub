@@ -4,7 +4,6 @@ import { Eye } from "lucide-react";
 import { Notice } from "@makola/ui";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { CustomersTable } from "@/components/admin/customers/CustomersTable";
-import { ExportCustomersButton } from "@/components/admin/customers/ExportCustomersButton";
 import styles from "@/components/admin/admin.module.css";
 import { CUSTOMERS_PER_PAGE, listHref, listQuery, listType } from "@/lib/admin/customers";
 import { listCustomers, staffTimeZone } from "@/lib/admin/customers-server";
@@ -37,11 +36,6 @@ export default async function CustomersPage({ searchParams }: PageProps<"/admin/
             <h1 className={styles.productsTitle}>Customers</h1>
             <p className={styles.productsCount}>Accounts, guest checkouts and till customers</p>
           </div>
-          {list?.can_manage && list.total > 0 ? (
-            <div className={styles.headActions}>
-              <ExportCustomersButton query={query} blocked={blocked} type={type} />
-            </div>
-          ) : null}
           {list && !list.can_manage ? (
             <span className={styles.viewOnly} title="A manager blocks customers and writes notes.">
               <Eye aria-hidden="true" />
@@ -58,6 +52,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/admin/
             page={page}
             total={list.total}
             timeZone={timeZone}
+            canExport={list.can_manage}
           />
         ) : (
           <Notice tone="warn">Customers are not available to you.</Notice>

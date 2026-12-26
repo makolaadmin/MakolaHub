@@ -21,7 +21,7 @@ test("one customer sign-in covers kitchen. and store.; staff hosts ignore it", a
   await page.getByRole("textbox", { name: "Password" }).fill("customer-pass-1");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(`${origin("kitchen")}/account`);
-  await expect(page.getByText(email)).toBeVisible();
+  await expect(page.getByRole("main").getByText(email)).toBeVisible();
 
   // HttpOnly, on the parent domain; never readable by page scripts.
   const cookies = await context.cookies(origin("kitchen"));
@@ -33,10 +33,10 @@ test("one customer sign-in covers kitchen. and store.; staff hosts ignore it", a
   }
   expect(await page.evaluate(() => document.cookie)).not.toContain("mk-cust");
 
-  // Store: already signed in.
+  // Store: already signed in. (Its header shows the address too, so look in the page itself.)
   await page.goto(`${origin("store")}/account`);
   await expect(page).toHaveURL(`${origin("store")}/account`);
-  await expect(page.getByText(email)).toBeVisible();
+  await expect(page.getByRole("main").getByText(email)).toBeVisible();
   // Asked with the page's own cookies, not by opening the JSON as a page: Firefox under
   // Playwright cannot hand back the body of a JSON document it navigated to.
   const me = await page.request.get(`${origin("store")}/api/me`);
@@ -102,7 +102,7 @@ test("the Makola account on the main site: sign up there, greeted in the header,
   await page.getByRole("textbox", { name: "Password" }).fill("customer-pass-1");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(`${origin(null)}/account`);
-  await expect(page.getByText(email)).toBeVisible();
+  await expect(page.getByRole("main").getByText(email)).toBeVisible();
   await expect(page.getByText("Your account works on Makola Kitchen and Makola Store.")).toBeVisible();
 
   // The same session on the Kitchen, with no second sign-in.

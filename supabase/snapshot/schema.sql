@@ -675,7 +675,7 @@ $$;
 ALTER FUNCTION "api"."add_product_photo"("p_product_id" "uuid", "p_storage_path" "text", "p_width" integer, "p_height" integer, "p_alt_text" "text") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "api"."adjust_reward_points"("p_customer_id" "uuid", "p_division_id" "uuid", "p_points" integer, "p_reason" "text") RETURNS bigint
+CREATE OR REPLACE FUNCTION "api"."adjust_reward_points"("p_customer_id" "uuid", "p_points" integer, "p_reason" "text") RETURNS bigint
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -684,7 +684,7 @@ declare
   v_reason text := nullif(btrim(p_reason), '');
   v_balance bigint;
 begin
-  if p_division_id is null or not private.promotions_allowed(p_division_id, 'customers.manage') then
+  if cardinality(private.my_outlets('customers.manage')) = 0 then
     raise exception 'MAKOLA_FORBIDDEN: changing points needs customers.manage with the authenticator code'
       using errcode = 'P0001';
   end if;
@@ -698,21 +698,20 @@ begin
     raise exception 'MAKOLA_INVALID_INPUT: give a short reason' using errcode = 'P0001';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('makola.rewards:' || v_account, 0));
-  v_balance := private.reward_balance(v_account, p_division_id);
+  v_balance := private.reward_balance(v_account);
   if v_balance + p_points < 0 then
     raise exception 'MAKOLA_INVALID_INPUT: the customer has only % points', v_balance using errcode = 'P0001';
   end if;
   insert into public.reward_ledger (customer_id, division_id, kind, points, staff_id, reason)
-  values (v_account, p_division_id, 'adjust', p_points, private.my_staff_id(), v_reason);
+  values (v_account, null, 'adjust', p_points, private.my_staff_id(), v_reason);
   perform private.audit('rewards.adjust', 'customer', v_account, jsonb_build_object('balance', v_balance),
-                        jsonb_build_object('balance', v_balance + p_points, 'points', p_points, 'reason', v_reason),
-                        p_division_id);
+                        jsonb_build_object('balance', v_balance + p_points, 'points', p_points, 'reason', v_reason));
   return v_balance + p_points;
 end;
 $$;
 
 
-ALTER FUNCTION "api"."adjust_reward_points"("p_customer_id" "uuid", "p_division_id" "uuid", "p_points" integer, "p_reason" "text") OWNER TO "postgres";
+ALTER FUNCTION "api"."adjust_reward_points"("p_customer_id" "uuid", "p_points" integer, "p_reason" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."adjust_stock"("p" "jsonb") RETURNS "jsonb"
@@ -763,6 +762,50 @@ $$;
 
 
 ALTER FUNCTION "api"."adjust_stock"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."adverts"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if not exists (select 1 from public.divisions d
+                 where d.is_active and private.promotions_allowed(d.id, 'promotions.view')) then
+    raise exception 'MAKOLA_FORBIDDEN: you cannot see promotions here' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object(
+    'can_manage_kitchen', private.can_manage_advert('kitchen'),
+    'can_manage_all', private.can_manage_advert('both'),
+    'adverts', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', a.id, 'name', a.name, 'style', a.style, 'placement', a.placement, 'alt_text', a.alt_text,
+        'wide_path', a.wide_path, 'wide_width', a.wide_width, 'wide_height', a.wide_height,
+        'phone_path', a.phone_path, 'phone_width', a.phone_width, 'phone_height', a.phone_height,
+        'link_kind', a.link_kind, 'link_offering_id', a.link_offering_id, 'link_category_id', a.link_category_id,
+        'link_page', a.link_page, 'link_url', a.link_url,
+        'starts_at', a.starts_at, 'ends_at', a.ends_at, 'is_active', a.is_active,
+        'state', private.promotion_state(a.is_active, a.starts_at, a.ends_at),
+        'can_manage', private.can_manage_advert(a.placement), 'updated_at', a.updated_at)
+        order by a.created_at desc)
+      from public.adverts a where a.archived_at is null), '[]'::jsonb),
+    -- What a tap can open: a Kitchen dish, or a Kitchen or Store category.
+    'dishes', coalesce((
+      select jsonb_agg(jsonb_build_object('id', o.id, 'name', coalesce(o.display_name, p.name))
+                       order by coalesce(o.display_name, p.name))
+      from public.division_offerings o
+      join public.products p on p.id = o.product_id
+      join public.divisions d on d.id = o.division_id and d.code = 'kitchen'
+      where o.archived_at is null and o.status <> 'archived'), '[]'::jsonb),
+    'categories', coalesce((
+      select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'division', d.code)
+                       order by d.code, c.sort_order, c.name)
+      from public.categories c join public.divisions d on d.id = c.division_id and d.is_active
+      where c.archived_at is null), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "api"."adverts"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."apply_payment_event"("p" "jsonb") RETURNS "jsonb"
@@ -1025,6 +1068,29 @@ $_$;
 
 
 ALTER FUNCTION "api"."apply_payment_event"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."archive_advert"("p_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_before public.adverts;
+begin
+  select * into v_before from public.adverts where id = p_id and archived_at is null;
+  if v_before.id is null then
+    raise exception 'MAKOLA_NOT_FOUND: advert not found' using errcode = 'P0001';
+  end if;
+  perform private.require_advert(v_before.placement);
+  update public.adverts set is_active = false, archived_at = now(), updated_at = now() where id = p_id;
+  perform private.audit('promotion.advert.archive', 'advert', p_id, to_jsonb(v_before), null,
+                        case when v_before.placement = 'kitchen'
+                             then (select d.id from public.divisions d where d.code = 'kitchen') end);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."archive_advert"("p_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."archive_category"("p_category_id" "uuid") RETURNS "void"
@@ -2741,21 +2807,21 @@ CREATE OR REPLACE FUNCTION "api"."customer_rewards"("p_customer_id" "uuid") RETU
     AS $$
 declare
   v_account uuid;
+  v_balance bigint;
 begin
   if cardinality(private.my_outlets('customers.view')) = 0 then
     raise exception 'MAKOLA_FORBIDDEN: you cannot see customers' using errcode = 'P0001';
   end if;
   v_account := private.reward_account(p_customer_id);
+  v_balance := case when v_account is not null then private.reward_balance(v_account) end;
   return jsonb_build_object(
     'has_account', v_account is not null,
     'can_adjust', v_account is not null and cardinality(private.my_outlets('customers.manage')) > 0,
-    'programs', case when v_account is null then '[]'::jsonb else coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'division_id', d.id, 'division_code', d.code, 'division_name', d.name, 'is_active', rp.is_active,
-        'reward_points', rp.reward_points, 'reward_value_cents', rp.reward_value_cents,
-        'balance', private.reward_balance(v_account, d.id),
-        'expires_at', case when private.reward_balance(v_account, d.id) > 0
-                           then private.reward_expires_at(v_account, d.id) end,
+    'program', case when v_account is null then null else (
+      select jsonb_build_object(
+        'is_active', rp.is_active, 'reward_points', rp.reward_points, 'reward_value_cents', rp.reward_value_cents,
+        'balance', v_balance,
+        'expires_at', case when v_balance > 0 then private.reward_expires_at(v_account) end,
         'activity', coalesce((
           select jsonb_agg(jsonb_build_object('kind', a.kind, 'points', a.points, 'created_at', a.created_at,
                                               'order_ref', a.order_ref, 'reason', a.reason, 'staff', a.staff)
@@ -2764,13 +2830,10 @@ begin
                 from public.reward_ledger l
                 left join public.orders o on o.id = l.order_id
                 left join public.staff_members s on s.id = l.staff_id
-                where l.customer_id = v_account and l.division_id = d.id
+                where l.customer_id = v_account
                 order by l.created_at desc limit 50) a), '[]'::jsonb))
-        order by d.code)
       from public.reward_programs rp
-      join public.divisions d on d.id = rp.division_id
-      where rp.is_active or exists (select 1 from public.reward_ledger l
-                                    where l.customer_id = v_account and l.division_id = d.id)), '[]'::jsonb) end);
+      where rp.is_active or exists (select 1 from public.reward_ledger l where l.customer_id = v_account)) end);
 end;
 $$;
 
@@ -3463,12 +3526,20 @@ declare
   v_outlet uuid;
   v_statuses public.fulfillment_status[];
   v_since timestamptz;
+  v_until timestamptz;
   v_limit integer;
+  v_offset integer;
 begin
-  perform private.assert_keys(coalesce(p, '{}'), array['division_location_id', 'statuses', 'since', 'limit'], 'filters');
+  perform private.assert_keys(coalesce(p, '{}'),
+                              array['division_location_id', 'statuses', 'since', 'until', 'limit', 'offset'], 'filters');
   v_outlet := private.juuid(p, 'division_location_id');
   v_since := coalesce(private.jtimestamp(p, 'since'), now() - interval '24 hours');
-  v_limit := least(greatest(coalesce(private.jint(p, 'limit'), 100), 1), 200);
+  v_until := private.jtimestamp(p, 'until');
+  v_limit := least(greatest(coalesce(private.jint(p, 'limit'), 100), 1), 1000);
+  v_offset := greatest(coalesce(private.jint(p, 'offset'), 0), 0);
+  if v_until is not null and v_until <= v_since then
+    raise exception 'MAKOLA_INVALID_INPUT: until must be after since' using errcode = 'P0001';
+  end if;
   if p ? 'statuses' then
     if exists (select 1 from jsonb_array_elements_text(private.jarray(p, 'statuses', 8)) s
                where not s = any (enum_range(null::public.fulfillment_status)::text[])) then
@@ -3499,10 +3570,11 @@ begin
       where g.division_location_id = any (v_outlets)
         and (v_statuses is null or g.status = any (v_statuses))
         and (o.placed_at >= v_since or g.status not in ('completed', 'cancelled'))
+        and (v_until is null or o.placed_at < v_until)
         and (not o.pay_online or o.paid_online_at is not null)  -- ADR-074
-      -- Open groups first, then the newest: what is cut is the oldest finished work.
-      order by (g.status in ('completed', 'cancelled')), o.placed_at desc, g.label desc
-      limit v_limit
+      -- Open groups first, then the newest; label and id make the order total, for paging.
+      order by (g.status in ('completed', 'cancelled')), o.placed_at desc, g.label desc, g.id desc
+      limit v_limit offset v_offset
     ) x), '[]');
 end;
 $$;
@@ -4227,6 +4299,9 @@ CREATE OR REPLACE FUNCTION "api"."health"() RETURNS "jsonb"
                             and d.end_time > now() - interval '5 minutes'))
       or exists (select 1 from public.notification_outbox n
                  where n.status = 'queued' and n.send_after < now() - interval '15 minutes')
+      -- MAK-041 (ADR-143): card payments to expire or refunds to send, waiting over five minutes.
+      -- The sweep returns quietly without its Vault secrets, so its own runs look fine.
+      or private.payment_work_late()
       then 'late' else 'ok' end);
 $$;
 
@@ -4759,6 +4834,27 @@ $$;
 
 
 ALTER FUNCTION "api"."list_sites"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."live_adverts"("p_place" "text") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with live as (
+    select a.* from public.adverts a
+    where p_place in ('landing', 'kitchen') and p_place = any (private.advert_places(a.placement))
+      and a.is_active and a.archived_at is null
+      and (a.starts_at is null or a.starts_at <= now()) and (a.ends_at is null or a.ends_at > now())
+  )
+  select jsonb_build_object(
+    'popup', (select private.advert_json(l) from live l where l.style = 'popup' order by l.created_at desc limit 1),
+    'flyers', coalesce((select jsonb_agg(private.advert_json(f) order by f.created_at desc)
+                        from (select * from live l where l.style = 'flyer' order by l.created_at desc limit 3) f),
+                       '[]'::jsonb));
+$$;
+
+
+ALTER FUNCTION "api"."live_adverts"("p_place" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."live_banners"("p_division_code" "text") RETURNS "jsonb"
@@ -5344,30 +5440,26 @@ CREATE OR REPLACE FUNCTION "api"."my_rewards"() RETURNS "jsonb"
     AS $$
 declare
   v_customer uuid := private.my_customer_id();
+  v_balance bigint;
 begin
   if v_customer is null then
     raise exception 'MAKOLA_FORBIDDEN: sign in to see your points' using errcode = 'P0001';
   end if;
-  return jsonb_build_object('programs', coalesce((
-    select jsonb_agg(jsonb_build_object(
-      'division_code', d.code, 'division_name', d.name, 'is_active', rp.is_active,
-      'points_per_dollar', rp.points_per_dollar, 'reward_points', rp.reward_points,
-      'reward_value_cents', rp.reward_value_cents,
-      'balance', private.reward_balance(v_customer, d.id),
-      'expires_at', case when private.reward_balance(v_customer, d.id) > 0
-                         then private.reward_expires_at(v_customer, d.id) end,
+  v_balance := private.reward_balance(v_customer);
+  return jsonb_build_object('program', (
+    select jsonb_build_object(
+      'is_active', rp.is_active, 'points_per_dollar', rp.points_per_dollar, 'reward_points', rp.reward_points,
+      'reward_value_cents', rp.reward_value_cents, 'balance', v_balance,
+      'expires_at', case when v_balance > 0 then private.reward_expires_at(v_customer) end,
       'activity', coalesce((
         select jsonb_agg(jsonb_build_object('kind', a.kind, 'points', a.points, 'created_at', a.created_at,
                                             'order_ref', a.order_ref) order by a.created_at desc)
         from (select l.kind, l.points, l.created_at, o.order_ref
               from public.reward_ledger l left join public.orders o on o.id = l.order_id
-              where l.customer_id = v_customer and l.division_id = d.id
+              where l.customer_id = v_customer
               order by l.created_at desc limit 20) a), '[]'::jsonb))
-      order by d.code)
     from public.reward_programs rp
-    join public.divisions d on d.id = rp.division_id and d.is_active
-    where rp.is_active or exists (select 1 from public.reward_ledger l
-                                  where l.customer_id = v_customer and l.division_id = d.id)), '[]'::jsonb));
+    where rp.is_active or exists (select 1 from public.reward_ledger l where l.customer_id = v_customer)));
 end;
 $$;
 
@@ -5988,12 +6080,12 @@ declare
   v_row record;
   v_ids uuid[] := array[]::uuid[];
   v_totals bigint[] := array[]::bigint[];
-  v_lefts bigint[] := array[]::bigint[];
   v_paid bigint;
   v_owed bigint := 0;
   v_rest bigint;
   v_part bigint;
   v_count integer := 0;
+  v_set integer;
 begin
   perform private.assert_keys(p, array['id', 'supplier_id', 'amount_cents', 'method', 'paid_on', 'reference',
                                        'deliveries'], 'a payment');
@@ -6008,7 +6100,11 @@ begin
   if jsonb_array_length(v_rows) = 0 or jsonb_array_length(v_rows) > 100 then
     raise exception 'MAKOLA_INVALID_INPUT: choose the invoices this pays' using errcode = 'P0001';
   end if;
-  if (select count(distinct x ->> 'id') from jsonb_array_elements(v_rows) x) <> jsonb_array_length(v_rows) then
+  -- Judged on the ids as read, so one invoice written in two letter cases is still one (MAK-016).
+  if exists (select 1 from jsonb_array_elements(v_rows) x where private.juuid(x, 'id') is null) then
+    raise exception 'MAKOLA_INVALID_INPUT: choose the invoices this pays' using errcode = 'P0001';
+  end if;
+  if (select count(distinct private.juuid(x, 'id')) from jsonb_array_elements(v_rows) x) <> jsonb_array_length(v_rows) then
     raise exception 'MAKOLA_INVALID_INPUT: an invoice is listed twice' using errcode = 'P0001';
   end if;
   if v_method is null or v_method not in ('cash', 'check', 'card', 'bank', 'zelle', 'other') then
@@ -6042,12 +6138,16 @@ begin
     if v_row.total < v_paid then
       raise exception 'MAKOLA_INVALID_INPUT: total: more than an invoice''s total was paid already' using errcode = 'P0001';
     end if;
+    -- The pay run fills in a missing total only (ADR-134 point 3); a known one changes
+    -- through Check delivery, which audits it (MAK-017).
+    if v.total_cents is not null and v_row.total is distinct from v.total_cents then
+      raise exception 'MAKOLA_INVALID_INPUT: total: an invoice''s total is changed in Check delivery' using errcode = 'P0001';
+    end if;
     if v_on is null or v_on > private.outlet_today(v.division_location_id) then
       raise exception 'MAKOLA_INVALID_INPUT: paid_on: choose today or an earlier day' using errcode = 'P0001';
     end if;
     v_ids := v_ids || v.id;
     v_totals := v_totals || v_row.total;
-    v_lefts := v_lefts || (v_row.total - v_paid);
     v_owed := v_owed + v_row.total - v_paid;
   end loop;
   if v_amount > v_owed then
@@ -6057,9 +6157,17 @@ begin
   v_rest := v_amount;
   for i in 1 .. cardinality(v_ids) loop
     update public.stock_deliveries set total_cents = v_totals[i]
-    where id = v_ids[i] and total_cents is distinct from v_totals[i];
+    where id = v_ids[i] and total_cents is null;
+    get diagnostics v_set = row_count;
     select * into v from public.stock_deliveries where id = v_ids[i];
-    v_part := least(v_lefts[i], v_rest);
+    if v_set > 0 then
+      -- Every total entered here is audited, whether or not the invoice gets a part.
+      perform private.audit_delivery('inventory.delivery_checked', v,
+                                     jsonb_build_object('total_cents', v_totals[i], 'total_before', null,
+                                                        'pay_run', true, 'batch', v_id));
+    end if;
+    -- What is left, read again from the payments themselves (each delivery is locked).
+    v_part := least(v.total_cents - private.delivery_paid(v.id), v_rest);
     continue when v_part <= 0;
     insert into public.stock_delivery_payments (id, delivery_id, amount_cents, method, paid_on, reference, recorded_by,
                                                 batch_id)
@@ -6981,7 +7089,6 @@ declare
   v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
   v_group public.fulfillment_groups;
   v_actor record;
-  v_mov record;
   v_missing uuid[];
   v_approval_outlet uuid;
   v_approver uuid;
@@ -7041,16 +7148,8 @@ begin
                                      actor_id, device_id, note)
     values (p_order_id, v_group.id, 'status_changed', v_group.status::text, 'cancelled', v_actor.actor_kind,
             v_actor.actor_id, v_actor.device_id, 'Voided: ' || v_reason);
-    for v_mov in
-      select m.inventory_location_id, m.variant_id, m.quantity, m.order_item_id
-      from public.inventory_movements m
-      join public.order_items i on i.id = m.order_item_id
-      where i.fulfillment_group_id = v_group.id and m.reason = 'sale'
-      order by m.inventory_location_id, m.variant_id, m.order_item_id
-    loop
-      perform private.apply_movement(v_mov.inventory_location_id, v_mov.variant_id, -v_mov.quantity, 'return',
-                                     true, v_mov.order_item_id, 'voided');
-    end loop;
+    -- What was sold, less what was taken out as missing (MAK-011).
+    perform private.return_sold_stock(v_group.id, 'voided');
     perform private.route_print_jobs('on_cancel', p_order_id, v_group.id);
   end loop;
 
@@ -7119,14 +7218,6 @@ begin
         'state', private.promotion_state(b.is_active, b.starts_at, b.ends_at),
         'updated_at', b.updated_at) order by b.sort_order, b.created_at)
       from public.promo_banners b where b.division_id = p_division_id and b.archived_at is null), '[]'::jsonb),
-    'program', (select jsonb_build_object(
-        'is_active', rp.is_active, 'points_per_dollar', rp.points_per_dollar, 'reward_points', rp.reward_points,
-        'reward_value_cents', rp.reward_value_cents, 'updated_at', rp.updated_at,
-        'members', (select count(distinct l.customer_id) from public.reward_ledger l
-                    where l.division_id = p_division_id),
-        'points_out', (select coalesce(sum(l.points), 0) from public.reward_ledger l
-                       where l.division_id = p_division_id))
-      from public.reward_programs rp where rp.division_id = p_division_id),
     'categories', coalesce((
       select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name) order by c.sort_order, c.name)
       from public.categories c
@@ -7723,10 +7814,15 @@ begin
     if v.status in ('succeeded', 'failed', 'canceled') and v_status = 'sent' then
       v_status := v.status;
     end if;
+    -- Cancelled here (replaced by a refund made at Stripe, or given back at the counter) stays cancelled.
+    if v.status = 'canceled' and v_status in ('failed', 'canceled') then
+      v_status := v.status;
+    end if;
     update public.refunds set
       status = v_status,
       provider_reference = coalesce(provider_reference, private.jtext(p, 'provider_reference', 255)),
-      failure_message = case when v_status in ('failed', 'canceled')
+      failure_message = case when v_status in ('failed', 'canceled') and v.status = 'canceled' then v.failure_message
+                             when v_status in ('failed', 'canceled')
                              then coalesce(private.jtext(p, 'failure', 300), 'Refused by Stripe') end,
       sent_at = coalesce(sent_at, now()),
       settled_at = case when v_status = 'succeeded' then coalesce(settled_at, now()) end
@@ -7745,7 +7841,10 @@ begin
     if private.jbool(p, 'final') then
       update public.refunds set status = 'failed',
         failure_message = coalesce(private.jtext(p, 'error', 300), 'Refused by Stripe')
-      where id = v.id returning * into v;
+      where id = v.id and status in ('requested', 'sent') returning * into v;
+      if not found then
+        select * into v from public.refunds where id = p_refund_id;
+      end if;
     end if;
   end if;
   perform private.refresh_payment_status(v.order_id);
@@ -8649,6 +8748,29 @@ $$;
 ALTER FUNCTION "api"."revoke_staff_role"("p_assignment_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."reward_program"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if not exists (select 1 from public.divisions d where private.promotions_allowed(d.id, 'promotions.view')) then
+    raise exception 'MAKOLA_FORBIDDEN: you cannot see promotions here' using errcode = 'P0001';
+  end if;
+  return (
+    select jsonb_build_object(
+      'is_active', rp.is_active, 'points_per_dollar', rp.points_per_dollar, 'reward_points', rp.reward_points,
+      'reward_value_cents', rp.reward_value_cents, 'updated_at', rp.updated_at,
+      'can_manage', private.manages_rewards(),
+      'members', (select count(distinct l.customer_id) from public.reward_ledger l),
+      'points_out', (select coalesce(sum(l.points), 0) from public.reward_ledger l))
+    from public.reward_programs rp);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."reward_program"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."sales_hours_together"("p_outlet_ids" "uuid"[], "p_day" "date") RETURNS "jsonb"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -8768,6 +8890,121 @@ $$;
 
 
 ALTER FUNCTION "api"."save_admin_color"("p_color" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."save_advert"("p" "jsonb") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_id uuid := private.juuid(p, 'id');
+  v_before public.adverts;
+  v_name text := private.jtext(p, 'name', 60);
+  v_style text := private.jtext(p, 'style', 10);
+  v_placement text := private.jtext(p, 'placement', 10);
+  v_alt text := private.jtext(p, 'alt_text', 250);
+  v_wide text := private.jtext(p, 'wide_path', 200);
+  v_wide_w bigint := private.jint(p, 'wide_width');
+  v_wide_h bigint := private.jint(p, 'wide_height');
+  v_phone text := private.jtext(p, 'phone_path', 200);
+  v_phone_w bigint := private.jint(p, 'phone_width');
+  v_phone_h bigint := private.jint(p, 'phone_height');
+  v_link text := coalesce(private.jtext(p, 'link_kind', 10), 'none');
+  v_offering uuid := private.juuid(p, 'link_offering_id');
+  v_category uuid := private.juuid(p, 'link_category_id');
+  v_page text := private.jtext(p, 'link_page', 10);
+  v_url text := private.jtext(p, 'link_url', 500);
+  v_dates record;
+  v_kitchen uuid := (select d.id from public.divisions d where d.code = 'kitchen');
+begin
+  perform private.assert_keys(p, array['id', 'name', 'style', 'placement', 'alt_text', 'wide_path', 'wide_width',
+                                       'wide_height', 'phone_path', 'phone_width', 'phone_height', 'link_kind',
+                                       'link_offering_id', 'link_category_id', 'link_page', 'link_url', 'starts_at',
+                                       'ends_at', 'is_active'], 'an advert');
+  if v_id is not null then
+    select * into v_before from public.adverts where id = v_id and archived_at is null;
+    if v_before.id is null then
+      raise exception 'MAKOLA_NOT_FOUND: advert not found' using errcode = 'P0001';
+    end if;
+    perform private.require_advert(v_before.placement);
+  end if;
+  if v_placement is null or v_placement not in ('landing', 'kitchen', 'both') then
+    raise exception 'MAKOLA_INVALID_INPUT: placement: choose where it shows' using errcode = 'P0001';
+  end if;
+  perform private.require_advert(v_placement);
+  if v_style is null or v_style not in ('popup', 'flyer') then
+    raise exception 'MAKOLA_INVALID_INPUT: style: choose a pop-up or a flyer' using errcode = 'P0001';
+  end if;
+  if v_name is null then
+    raise exception 'MAKOLA_INVALID_INPUT: name: give it a name' using errcode = 'P0001';
+  end if;
+  if v_alt is null then
+    raise exception 'MAKOLA_INVALID_INPUT: alt_text: say what the picture shows, for screen readers' using errcode = 'P0001';
+  end if;
+  if v_wide is null or v_wide !~ '^adverts/[0-9a-f-]{36}\.webp$' or v_wide_w not between 1 and 4000
+     or v_wide_h not between 1 and 4000 then
+    raise exception 'MAKOLA_INVALID_INPUT: wide: add the picture for wide screens' using errcode = 'P0001';
+  end if;
+  if v_phone is null then
+    v_phone_w := null;
+    v_phone_h := null;
+  elsif v_phone !~ '^adverts/[0-9a-f-]{36}\.webp$' or v_phone_w not between 1 and 4000
+        or v_phone_h not between 1 and 4000 then
+    raise exception 'MAKOLA_INVALID_INPUT: phone: upload the phone picture again' using errcode = 'P0001';
+  end if;
+  if v_link not in ('none', 'dish', 'category', 'page', 'url') then
+    raise exception 'MAKOLA_INVALID_INPUT: link: a tap opens a dish, a category, a page, a web address or nothing'
+      using errcode = 'P0001';
+  end if;
+  -- Only what the kind needs is kept.
+  if v_link <> 'dish' then v_offering := null; end if;
+  if v_link <> 'category' then v_category := null; end if;
+  if v_link <> 'page' then v_page := null; end if;
+  if v_link <> 'url' then v_url := null; end if;
+  if v_link = 'dish' and not exists (select 1 from public.division_offerings o
+                                     where o.id = v_offering and o.division_id = v_kitchen and o.archived_at is null) then
+    raise exception 'MAKOLA_INVALID_INPUT: link: choose one of the Kitchen''s dishes' using errcode = 'P0001';
+  end if;
+  if v_link = 'category' and not exists (select 1 from public.categories c
+                                         where c.id = v_category and c.archived_at is null) then
+    raise exception 'MAKOLA_INVALID_INPUT: link: choose a category' using errcode = 'P0001';
+  end if;
+  if v_link = 'page' and (v_page is null or v_page not in ('kitchen', 'store', 'faq', 'sign_up')) then
+    raise exception 'MAKOLA_INVALID_INPUT: link: choose a page' using errcode = 'P0001';
+  end if;
+  if v_link = 'url' and (v_url is null or v_url !~ '^https://[^[:space:]]+\.[^[:space:]]+$') then
+    raise exception 'MAKOLA_INVALID_INPUT: link: a web address starts with https://' using errcode = 'P0001';
+  end if;
+  select * into v_dates from private.promotion_dates(p);
+
+  if v_id is null then
+    insert into public.adverts (name, style, placement, alt_text, wide_path, wide_width, wide_height, phone_path,
+                                phone_width, phone_height, link_kind, link_offering_id, link_category_id, link_page,
+                                link_url, starts_at, ends_at, is_active, created_by)
+    values (v_name, v_style, v_placement, v_alt, v_wide, v_wide_w, v_wide_h, v_phone, v_phone_w, v_phone_h, v_link,
+            v_offering, v_category, v_page, v_url, v_dates.starts_at, v_dates.ends_at,
+            coalesce(private.jbool(p, 'is_active'), true), private.my_staff_id())
+    returning id into v_id;
+  else
+    update public.adverts
+    set name = v_name, style = v_style, placement = v_placement, alt_text = v_alt, wide_path = v_wide,
+        wide_width = v_wide_w, wide_height = v_wide_h, phone_path = v_phone, phone_width = v_phone_w,
+        phone_height = v_phone_h, link_kind = v_link, link_offering_id = v_offering, link_category_id = v_category,
+        link_page = v_page, link_url = v_url, starts_at = v_dates.starts_at, ends_at = v_dates.ends_at,
+        is_active = coalesce(private.jbool(p, 'is_active'), is_active), updated_at = now()
+    where id = v_id;
+  end if;
+  perform private.assert_advert_room(v_id);
+  perform private.audit(case when v_before.id is null then 'promotion.advert.create' else 'promotion.advert.update' end,
+                        'advert', v_id, to_jsonb(v_before),
+                        (select to_jsonb(a) from public.adverts a where a.id = v_id),
+                        case when v_placement = 'kitchen' then v_kitchen end);
+  return v_id;
+end;
+$_$;
+
+
+ALTER FUNCTION "api"."save_advert"("p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."save_asset"("p" "jsonb") RETURNS "jsonb"
@@ -10657,7 +10894,7 @@ $_$;
 ALTER FUNCTION "api"."save_purchase_order"("p" "jsonb") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "api"."save_reward_program"("p_division_id" "uuid", "p" "jsonb") RETURNS "void"
+CREATE OR REPLACE FUNCTION "api"."save_reward_program"("p" "jsonb") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $_$
@@ -10668,7 +10905,10 @@ declare
   v_value bigint := private.jint(p, 'reward_value_cents');
   v_active boolean := private.jbool(p, 'is_active');
 begin
-  perform private.require_promotions(p_division_id, 'promotions.manage');
+  if not private.manages_rewards() then
+    raise exception 'MAKOLA_FORBIDDEN: rewards are the whole business''s: changing them needs promotions.manage in every division, with the authenticator code'
+      using errcode = 'P0001';
+  end if;
   perform private.assert_keys(p, array['is_active', 'points_per_dollar', 'reward_points', 'reward_value_cents'],
                               'a rewards programme');
   if v_active is null or v_rate is null or v_rate not between 1 and 100 then
@@ -10680,19 +10920,18 @@ begin
   if v_value is null or v_value not between 50 and 100000 then
     raise exception 'MAKOLA_INVALID_INPUT: a reward is $0.50–$1,000 off' using errcode = 'P0001';
   end if;
-  select * into v_before from public.reward_programs where division_id = p_division_id for update;
+  select * into v_before from public.reward_programs for update;
   update public.reward_programs
   set is_active = v_active, points_per_dollar = v_rate, reward_points = v_points, reward_value_cents = v_value,
       updated_by = private.my_staff_id(), updated_at = now()
-  where division_id = p_division_id;
+  where id = v_before.id;
   perform private.audit('promotion.rewards.update', 'reward_program', v_before.id, to_jsonb(v_before),
-                        (select to_jsonb(r) from public.reward_programs r where r.division_id = p_division_id),
-                        p_division_id);
+                        (select to_jsonb(r) from public.reward_programs r where r.id = v_before.id));
 end;
 $_$;
 
 
-ALTER FUNCTION "api"."save_reward_program"("p_division_id" "uuid", "p" "jsonb") OWNER TO "postgres";
+ALTER FUNCTION "api"."save_reward_program"("p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."save_role"("p_role_id" "uuid", "p_name" "text", "p_description" "text", "p_permission_keys" "text"[]) RETURNS "uuid"
@@ -11089,6 +11328,31 @@ $$;
 
 
 ALTER FUNCTION "api"."sell_at_counter"("p_order" "jsonb", "p_tenders" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."set_advert_active"("p_id" "uuid", "p_active" boolean) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_before public.adverts;
+begin
+  select * into v_before from public.adverts where id = p_id and archived_at is null;
+  if v_before.id is null then
+    raise exception 'MAKOLA_NOT_FOUND: advert not found' using errcode = 'P0001';
+  end if;
+  perform private.require_advert(v_before.placement);
+  update public.adverts set is_active = coalesce(p_active, false), updated_at = now() where id = p_id;
+  perform private.assert_advert_room(p_id);
+  perform private.audit('promotion.advert.update', 'advert', p_id, jsonb_build_object('is_active', v_before.is_active),
+                        jsonb_build_object('is_active', coalesce(p_active, false)),
+                        case when v_before.placement = 'kitchen'
+                             then (select d.id from public.divisions d where d.code = 'kitchen') end);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."set_advert_active"("p_id" "uuid", "p_active" boolean) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."set_asset_photo"("p_id" "uuid", "p_path" "text") RETURNS "jsonb"
@@ -11667,11 +11931,15 @@ declare
   v_staff uuid;
   v_method text := private.jtext(p, 'method', 20);
   v_old public.refunds;
+  v_pay public.payments;
   v_location uuid;
   v public.refunds;
 begin
   perform private.assert_keys(p, array['id', 'method'], 'a refund');
   v_staff := private.require_refund_step_up();
+  -- The payment first, as every other refund path locks it, then the refund.
+  select pm.* into v_pay from public.payments pm
+  where pm.id = (select r.payment_id from public.refunds r where r.id = private.juuid(p, 'id')) for update;
   select * into v_old from public.refunds where id = private.juuid(p, 'id') for update;
   if v_old.id is null then
     raise exception 'MAKOLA_NOT_FOUND: there is no such refund' using errcode = 'P0001';
@@ -11682,6 +11950,13 @@ begin
   end if;
   if v_method is null or v_method not in ('cash', 'direct_pay', 'check') then
     raise exception 'MAKOLA_INVALID_INPUT: method: choose cash, direct pay or a check' using errcode = 'P0001';
+  end if;
+  -- The refused refund is replaced, not added (refund_committed already counts it): the
+  -- refunds must still fit the payment, and so must what has been paid out plus this one.
+  if private.refund_committed(v_pay.id) > v_pay.amount_cents
+     or (select coalesce(sum(r.amount_cents), 0) from public.refunds r
+         where r.payment_id = v_pay.id and r.status = 'succeeded') + v_old.amount_cents > v_pay.amount_cents then
+    raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: this payment is already given back' using errcode = 'P0001';
   end if;
   select o.location_id into v_location from public.orders o where o.id = v_old.order_id for update;
 
@@ -12619,7 +12894,7 @@ begin
   return jsonb_build_object(
     'site_id', v_site.id, 'location_id', v_site.location_id, 'code', v_site.code, 'status', v_site.status,
     'min_version', v_site.min_version, 'server_time', now(), 'head_pos', sync.position(v_site.id),
-    'staff_auth_hash', private.staff_auth_hash());
+    'staff_auth_hash', private.staff_auth_hash(v_site.location_id));
 end;
 $$;
 
@@ -12642,6 +12917,7 @@ declare
   v_row jsonb;
   v_result text;
   v_error text;
+  v_verdict text;
   v_started timestamptz;
   v_stop boolean := false;
 begin
@@ -12653,6 +12929,7 @@ begin
     end if;
     v_started := clock_timestamp();
     v_error := null;
+    v_verdict := null;
     v_id := private.juuid(v_event, 'event_id');
     v_table := private.jtext(v_event, 'aggregate_type', 60);
     v_op := private.jtext(v_event, 'event_type', 10);
@@ -12671,35 +12948,44 @@ begin
     elsif encode(extensions.digest(v_row::text, 'sha256'), 'hex') is distinct from v_event ->> 'payload_hash' then
       v_result := 'rejected';
       v_error := 'the payload does not match its hash';
-    elsif not sync.event_in_scope(v_site, v_table, v_row) then
-      v_result := 'rejected';
-      v_error := 'the row does not belong to this site';
     else
       begin
-        perform set_config('makola.sync_apply', 'on', true);
-        if v_table <> 'notification_outbox' then
-          perform sync.apply_row(('public.' || quote_ident(v_table))::regclass, v_op, v_row);
-        end if;
-        -- A customer made at the till is the cloud's from now on.
-        if v_table = 'customers' and v_op <> 'delete' then
-          update public.customers set owner_site_id = null where id = (v_row ->> 'id')::uuid;
-          perform sync.log_row(v_site.id, 'public.customers'::regclass, 'upsert',
-                               to_jsonb(c)) from public.customers c where c.id = (v_row ->> 'id')::uuid;
-        end if;
-        perform set_config('makola.sync_apply', '', true);
-        perform sync.after_ingest(v_site, v_table, v_op, v_row);
-        v_result := 'applied';
-      exception
-        when foreign_key_violation then
-          perform set_config('makola.sync_apply', '', true);
-          v_result := 'deferred';
-          v_error := sqlerrm;
-          v_stop := true;
-        when others then
-          perform set_config('makola.sync_apply', '', true);
-          v_result := 'rejected';
-          v_error := sqlerrm;
+        v_verdict := sync.ingest_verdict(v_site, v_table, v_op, v_row);
+      exception when others then
+        v_verdict := left('the row could not be read: ' || sqlerrm, 300);
       end;
+      if v_verdict = 'duplicate' then
+        v_result := 'duplicate';
+      elsif v_verdict is not null then
+        v_result := 'rejected';
+        v_error := v_verdict;
+      else
+        begin
+          perform set_config('makola.sync_apply', 'on', true);
+          if v_table <> 'notification_outbox' then
+            perform sync.apply_row(('public.' || quote_ident(v_table))::regclass, v_op, v_row);
+          end if;
+          -- A customer made at the till is the cloud's from now on.
+          if v_table = 'customers' and v_op <> 'delete' then
+            update public.customers set owner_site_id = null where id = (v_row ->> 'id')::uuid;
+            perform sync.log_row(v_site.id, 'public.customers'::regclass, 'upsert',
+                                 to_jsonb(c)) from public.customers c where c.id = (v_row ->> 'id')::uuid;
+          end if;
+          perform set_config('makola.sync_apply', '', true);
+          perform sync.after_ingest(v_site, v_table, v_op, v_row);
+          v_result := 'applied';
+        exception
+          when foreign_key_violation then
+            perform set_config('makola.sync_apply', '', true);
+            v_result := 'deferred';
+            v_error := sqlerrm;
+            v_stop := true;
+          when others then
+            perform set_config('makola.sync_apply', '', true);
+            v_result := 'rejected';
+            v_error := sqlerrm;
+        end;
+      end if;
     end if;
 
     if v_result in ('applied', 'rejected') then
@@ -12758,7 +13044,7 @@ begin
   where site_id = v_site.id and pos <= v_after and created_at < now() - interval '7 days';
   return jsonb_build_object('entries', v_entries, 'head_pos', v_head,
                             'more', v_head > coalesce((select max((e ->> 'pos')::bigint) from jsonb_array_elements(v_entries) e), v_after),
-                            'staff_auth_hash', private.staff_auth_hash());
+                            'staff_auth_hash', private.staff_auth_hash(v_site.location_id));
 end;
 $$;
 
@@ -12772,7 +13058,7 @@ CREATE OR REPLACE FUNCTION "api"."sync_staff_auth"("p" "jsonb" DEFAULT '{}'::"js
     AS $$
 declare
   v_site public.sites := private.require_site();
-  v_rows jsonb := private.staff_auth_rows();
+  v_rows jsonb := private.staff_auth_rows(v_site.location_id);
 begin
   perform private.assert_keys(p, array[]::text[], 'a staff request');
   perform private.audit('site.staff_accounts_sent', 'site', v_site.id, null,
@@ -13342,28 +13628,6 @@ $$;
 ALTER FUNCTION "private"."add_staff_role"("p_staff_member_id" "uuid", "p_role_key" "text", "p_division_id" "uuid", "p_location_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."deployment_origin"() RETURNS "public"."record_origin"
-    LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-  select case when private.deployment_site_id() is null then 'cloud' else 'site' end::public.record_origin;
-$$;
-
-
-ALTER FUNCTION "private"."deployment_origin"() OWNER TO "postgres";
-
-
-CREATE OR REPLACE FUNCTION "private"."deployment_site_id"() RETURNS "uuid"
-    LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-  select site_id from private.deployment where singleton;
-$$;
-
-
-ALTER FUNCTION "private"."deployment_site_id"() OWNER TO "postgres";
-
-
 CREATE OR REPLACE FUNCTION "public"."uuid_v7"() RETURNS "uuid"
     LANGUAGE "sql" PARALLEL SAFE
     SET "search_path" TO ''
@@ -13388,6 +13652,125 @@ COMMENT ON FUNCTION "public"."uuid_v7"() IS 'A version 7 UUID (time-ordered). Th
 SET default_tablespace = '';
 
 SET default_table_access_method = "heap";
+
+
+CREATE TABLE IF NOT EXISTS "public"."adverts" (
+    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "name" "text" NOT NULL,
+    "style" "text" NOT NULL,
+    "placement" "text" NOT NULL,
+    "alt_text" "text" NOT NULL,
+    "wide_path" "text" NOT NULL,
+    "wide_width" integer NOT NULL,
+    "wide_height" integer NOT NULL,
+    "phone_path" "text",
+    "phone_width" integer,
+    "phone_height" integer,
+    "link_kind" "text" DEFAULT 'none'::"text" NOT NULL,
+    "link_offering_id" "uuid",
+    "link_category_id" "uuid",
+    "link_page" "text",
+    "link_url" "text",
+    "starts_at" timestamp with time zone,
+    "ends_at" timestamp with time zone,
+    "is_active" boolean DEFAULT true NOT NULL,
+    "archived_at" timestamp with time zone,
+    "created_by" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "adverts_alt_text_check" CHECK ((("char_length"("btrim"("alt_text")) >= 1) AND ("char_length"("btrim"("alt_text")) <= 250))),
+    CONSTRAINT "adverts_check" CHECK (((("phone_path" IS NULL) = ("phone_width" IS NULL)) AND (("phone_path" IS NULL) = ("phone_height" IS NULL)))),
+    CONSTRAINT "adverts_check1" CHECK ((("ends_at" IS NULL) OR ("starts_at" IS NULL) OR ("ends_at" > "starts_at"))),
+    CONSTRAINT "adverts_check2" CHECK (("num_nonnulls"("link_offering_id", "link_category_id", "link_page", "link_url") =
+CASE
+    WHEN ("link_kind" = 'none'::"text") THEN 0
+    ELSE 1
+END)),
+    CONSTRAINT "adverts_check3" CHECK ((("link_kind" <> 'dish'::"text") OR ("link_offering_id" IS NOT NULL))),
+    CONSTRAINT "adverts_check4" CHECK ((("link_kind" <> 'category'::"text") OR ("link_category_id" IS NOT NULL))),
+    CONSTRAINT "adverts_check5" CHECK ((("link_kind" <> 'page'::"text") OR ("link_page" IS NOT NULL))),
+    CONSTRAINT "adverts_check6" CHECK ((("link_kind" <> 'url'::"text") OR ("link_url" IS NOT NULL))),
+    CONSTRAINT "adverts_link_kind_check" CHECK (("link_kind" = ANY (ARRAY['none'::"text", 'dish'::"text", 'category'::"text", 'page'::"text", 'url'::"text"]))),
+    CONSTRAINT "adverts_link_page_check" CHECK (("link_page" = ANY (ARRAY['kitchen'::"text", 'store'::"text", 'faq'::"text", 'sign_up'::"text"]))),
+    CONSTRAINT "adverts_link_url_check" CHECK ((("link_url" ~ '^https://[^[:space:]]+$'::"text") AND ("char_length"("link_url") <= 500))),
+    CONSTRAINT "adverts_name_check" CHECK ((("char_length"("btrim"("name")) >= 1) AND ("char_length"("btrim"("name")) <= 60))),
+    CONSTRAINT "adverts_phone_height_check" CHECK ((("phone_height" >= 1) AND ("phone_height" <= 4000))),
+    CONSTRAINT "adverts_phone_path_check" CHECK (("phone_path" ~ '^adverts/[0-9a-f-]{36}\.webp$'::"text")),
+    CONSTRAINT "adverts_phone_width_check" CHECK ((("phone_width" >= 1) AND ("phone_width" <= 4000))),
+    CONSTRAINT "adverts_placement_check" CHECK (("placement" = ANY (ARRAY['landing'::"text", 'kitchen'::"text", 'both'::"text"]))),
+    CONSTRAINT "adverts_style_check" CHECK (("style" = ANY (ARRAY['popup'::"text", 'flyer'::"text"]))),
+    CONSTRAINT "adverts_wide_height_check" CHECK ((("wide_height" >= 1) AND ("wide_height" <= 4000))),
+    CONSTRAINT "adverts_wide_path_check" CHECK (("wide_path" ~ '^adverts/[0-9a-f-]{36}\.webp$'::"text")),
+    CONSTRAINT "adverts_wide_width_check" CHECK ((("wide_width" >= 1) AND ("wide_width" <= 4000)))
+);
+
+
+ALTER TABLE "public"."adverts" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."adverts" IS 'Pop-ups and flyers on the main site and the Kitchen menu (ADR-136); reached only through api functions';
+
+
+
+CREATE OR REPLACE FUNCTION "private"."advert_json"("a" "public"."adverts") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_strip_nulls(jsonb_build_object(
+    'id', a.id, 'style', a.style, 'alt_text', a.alt_text,
+    'wide_path', a.wide_path, 'wide_width', a.wide_width, 'wide_height', a.wide_height,
+    'phone_path', a.phone_path, 'phone_width', a.phone_width, 'phone_height', a.phone_height,
+    'link', case a.link_kind
+      when 'dish' then (
+        select jsonb_build_object('kind', 'dish', 'division', d.code, 'slug', p.slug)
+        from public.division_offerings o
+        join public.products p on p.id = o.product_id
+        join public.divisions d on d.id = o.division_id and d.is_active
+        where o.id = a.link_offering_id and o.status = 'active' and o.available_online)
+      when 'category' then (
+        select jsonb_build_object('kind', 'category', 'division', d.code, 'slug', c.slug)
+        from public.categories c join public.divisions d on d.id = c.division_id and d.is_active
+        where c.id = a.link_category_id and c.is_visible and c.archived_at is null)
+      when 'page' then jsonb_build_object('kind', 'page', 'page', a.link_page)
+      when 'url' then jsonb_build_object('kind', 'url', 'url', a.link_url)
+    end));
+$$;
+
+
+ALTER FUNCTION "private"."advert_json"("a" "public"."adverts") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."advert_places"("p_placement" "text") RETURNS "text"[]
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  select case p_placement when 'both' then array['landing', 'kitchen'] else array[p_placement] end;
+$$;
+
+
+ALTER FUNCTION "private"."advert_places"("p_placement" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."deployment_origin"() RETURNS "public"."record_origin"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select case when private.deployment_site_id() is null then 'cloud' else 'site' end::public.record_origin;
+$$;
+
+
+ALTER FUNCTION "private"."deployment_origin"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."deployment_site_id"() RETURNS "uuid"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select site_id from private.deployment where singleton;
+$$;
+
+
+ALTER FUNCTION "private"."deployment_site_id"() OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."refunds" (
@@ -13727,20 +14110,15 @@ begin
       raise exception 'MAKOLA_CODE_REJECTED: points are for customers with an account; sign in to use them'
         using errcode = 'P0001';
     end if;
-    select rp.* into v_rp
-    from public.reward_programs rp
-    join (select (l ->> 'division_id')::uuid as division_id, min((l ->> 'index')::integer) as first
-          from jsonb_array_elements(v_lines) l group by 1) d on d.division_id = rp.division_id
-    where rp.is_active
-    order by d.first
-    limit 1;
+    -- One programme for the whole business (ADR-135): a reward comes off every line.
+    select rp.* into v_rp from public.reward_programs rp where rp.is_active;
     if v_rp.id is null then
       raise exception 'MAKOLA_CODE_REJECTED: rewards are not available for these items' using errcode = 'P0001';
     end if;
     if p_place then
       perform pg_advisory_xact_lock(hashtextextended('makola.rewards:' || v_account, 0));
     end if;
-    v_balance := private.reward_balance(v_account, v_rp.division_id);
+    v_balance := private.reward_balance(v_account);
     if v_balance < v_rp.reward_points then
       raise exception 'MAKOLA_CODE_REJECTED: a reward needs % points', v_rp.reward_points
         using errcode = 'P0001', detail = jsonb_build_object('reward_points', v_rp.reward_points,
@@ -13749,15 +14127,13 @@ begin
     select sum(round(((l ->> 'unit_price_cents')::numeric + (l ->> 'modifiers_unit_cents')::numeric)
                      * (l ->> 'quantity')::numeric) - (l ->> 'line_discount_cents')::bigint)::bigint
     into v_eligible
-    from jsonb_array_elements(v_lines) l where (l ->> 'division_id')::uuid = v_rp.division_id;
-    select jsonb_agg(case when (l ->> 'division_id')::uuid = v_rp.division_id
-                          then l || jsonb_build_object('discount_eligible', true) else l end
-                     order by (l ->> 'index')::integer)
+    from jsonb_array_elements(v_lines) l;
+    select jsonb_agg(l || jsonb_build_object('discount_eligible', true) order by (l ->> 'index')::integer)
     into v_lines from jsonb_array_elements(v_lines) l;
     if coalesce(v_eligible, 0) <= 0 then
       raise exception 'MAKOLA_CODE_REJECTED: there is nothing left to take points off' using errcode = 'P0001';
     end if;
-    v_saving := jsonb_build_object('kind', 'reward', 'status', 'applied', 'division_id', v_rp.division_id,
+    v_saving := jsonb_build_object('kind', 'reward', 'status', 'applied', 'division_id', null,
                                    'customer_id', v_account, 'points', v_rp.reward_points,
                                    'amount_cents', least(v_rp.reward_value_cents, greatest(v_eligible, 0)));
   end if;
@@ -13768,6 +14144,45 @@ $$;
 
 
 ALTER FUNCTION "private"."apply_savings"("p_cart" "jsonb", "p_ctx" "jsonb", "p" "jsonb", "p_place" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."assert_advert_room"("p_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  a public.adverts;
+  v_place text;
+begin
+  select * into a from public.adverts where id = p_id;
+  if not a.is_active or a.archived_at is not null or (a.ends_at is not null and a.ends_at <= now()) then
+    return;
+  end if;
+  foreach v_place in array private.advert_places(a.placement) loop
+    if a.style = 'popup' and exists (
+      select 1 from public.adverts o
+      where o.id <> a.id and o.style = 'popup' and o.is_active and o.archived_at is null
+        and v_place = any (private.advert_places(o.placement))
+        and (o.ends_at is null or o.ends_at > now())
+        and tstzrange(coalesce(o.starts_at, '-infinity'), coalesce(o.ends_at, 'infinity'))
+            && tstzrange(coalesce(a.starts_at, '-infinity'), coalesce(a.ends_at, 'infinity'))) then
+      raise exception 'MAKOLA_INVALID_INPUT: another pop-up is on for the % at the same time; switch it off or change the dates',
+        case v_place when 'landing' then 'main site' else 'Kitchen menu' end using errcode = 'P0001';
+    end if;
+    if a.style = 'flyer' and (
+      select count(*) from public.adverts o
+      where o.style = 'flyer' and o.is_active and o.archived_at is null
+        and v_place = any (private.advert_places(o.placement))
+        and (o.ends_at is null or o.ends_at > now())) > 3 then
+      raise exception 'MAKOLA_INVALID_INPUT: the % already has three flyers on; switch one off first',
+        case v_place when 'landing' then 'main site' else 'Kitchen menu' end using errcode = 'P0001';
+    end if;
+  end loop;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."assert_advert_room"("p_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."assert_banner_room"("p_division_id" "uuid") RETURNS "void"
@@ -14687,6 +15102,20 @@ $$;
 ALTER FUNCTION "private"."can_edit_suppliers"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."can_manage_advert"("p_placement" "text") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select case when p_placement = 'kitchen'
+              then private.promotions_allowed((select d.id from public.divisions d where d.code = 'kitchen'),
+                                              'promotions.manage')
+              else private.manages_rewards() end;
+$$;
+
+
+ALTER FUNCTION "private"."can_manage_advert"("p_placement" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."can_read_asset_file"("p_name" "text") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -14830,6 +15259,18 @@ $$;
 ALTER FUNCTION "private"."can_see_staff"("p_staff_member_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."can_write_advert_image"("p_name" "text") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+  select p_name ~ '^adverts/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$'
+         and cardinality(private.my_divisions('promotions.manage')) > 0;
+$_$;
+
+
+ALTER FUNCTION "private"."can_write_advert_image"("p_name" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."can_write_asset_file"("p_name" "text") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -14914,7 +15355,6 @@ CREATE OR REPLACE FUNCTION "private"."cancel_unpaid_card_order"("p_order_id" "uu
     AS $$
 declare
   v_group public.fulfillment_groups;
-  v_mov record;
   v_order public.orders;
 begin
   select * into v_order from public.orders where id = p_order_id for update;
@@ -14928,16 +15368,8 @@ begin
     insert into public.order_events (order_id, fulfillment_group_id, event_type, from_status, to_status, actor_kind,
                                      note)
     values (p_order_id, v_group.id, 'status_changed', v_group.status::text, 'cancelled', 'system', p_reason);
-    for v_mov in
-      select m.inventory_location_id, m.variant_id, m.quantity, m.order_item_id
-      from public.inventory_movements m
-      join public.order_items i on i.id = m.order_item_id
-      where i.fulfillment_group_id = v_group.id and m.reason = 'sale'
-      order by m.inventory_location_id, m.variant_id, m.order_item_id
-    loop
-      perform private.apply_movement(v_mov.inventory_location_id, v_mov.variant_id, -v_mov.quantity, 'return',
-                                     true, v_mov.order_item_id, 'cancelled');
-    end loop;
+    -- What was sold, less what was taken out as missing (MAK-011).
+    perform private.return_sold_stock(v_group.id, 'cancelled');
   end loop;
   update public.payments set status = 'cancelled' where order_id = p_order_id and status = 'pending';
   perform private.refresh_payment_status(p_order_id);
@@ -15849,20 +16281,6 @@ $$;
 ALTER FUNCTION "private"."create_product"("p" "jsonb", "p_division_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."create_reward_program"() RETURNS "trigger"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-begin
-  insert into public.reward_programs (division_id) values (new.id) on conflict (division_id) do nothing;
-  return new;
-end;
-$$;
-
-
-ALTER FUNCTION "private"."create_reward_program"() OWNER TO "postgres";
-
-
 CREATE TABLE IF NOT EXISTS "public"."offering_prices" (
     "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
     "offering_id" "uuid" NOT NULL,
@@ -15995,7 +16413,6 @@ CREATE OR REPLACE FUNCTION "private"."customer_cancel"("p_order_id" "uuid") RETU
 declare
   v_group public.fulfillment_groups;
   v_actor record;
-  v_mov record;
 begin
   perform 1 from public.orders where id = p_order_id for update;
   perform 1 from public.fulfillment_groups where order_id = p_order_id order by id for update;
@@ -16019,16 +16436,8 @@ begin
     values (p_order_id, v_group.id, 'status_changed', v_group.status::text, 'cancelled', v_actor.actor_kind,
             v_actor.actor_id, v_actor.device_id, 'Cancelled by the customer');
 
-    for v_mov in
-      select m.inventory_location_id, m.variant_id, m.quantity, m.order_item_id
-      from public.inventory_movements m
-      join public.order_items i on i.id = m.order_item_id
-      where i.fulfillment_group_id = v_group.id and m.reason = 'sale'
-      order by m.inventory_location_id, m.variant_id, m.order_item_id
-    loop
-      perform private.apply_movement(v_mov.inventory_location_id, v_mov.variant_id, -v_mov.quantity, 'return',
-                                     true, v_mov.order_item_id, 'cancelled');
-    end loop;
+    -- What was sold, less what was taken out as missing (MAK-011).
+    perform private.return_sold_stock(v_group.id, 'cancelled');
     perform private.route_print_jobs('on_cancel', p_order_id, v_group.id);
   end loop;
 
@@ -16596,7 +17005,7 @@ begin
   if private.sync_applying() then
     return null;
   end if;
-  select * into v_rp from public.reward_programs where division_id = new.division_id and is_active;
+  select * into v_rp from public.reward_programs where is_active;
   if v_rp.id is null then
     return null;
   end if;
@@ -16740,13 +17149,9 @@ begin
     return 0;
   end if;
   insert into public.reward_ledger (customer_id, division_id, kind, points, reason)
-  select b.customer_id, b.division_id, 'expire', -b.balance, '12 months without an order'
-  from (
-    select l.customer_id, l.division_id, sum(l.points) as balance
-    from public.reward_ledger l
-    group by l.customer_id, l.division_id
-  ) b
-  where b.balance > 0 and private.reward_expires_at(b.customer_id, b.division_id) <= now();
+  select b.customer_id, null, 'expire', -b.balance, '12 months without an order'
+  from (select l.customer_id, sum(l.points) as balance from public.reward_ledger l group by l.customer_id) b
+  where b.balance > 0 and private.reward_expires_at(b.customer_id) <= now();
   get diagnostics v_count = row_count;
   return v_count;
 end;
@@ -18179,6 +18584,19 @@ $$;
 
 
 ALTER FUNCTION "private"."maintenance_facts"("p_record" "public"."maintenance_records") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."manages_rewards"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (select 1 from public.divisions d where d.is_active)
+     and not exists (select 1 from public.divisions d
+                     where d.is_active and not private.promotions_allowed(d.id, 'promotions.manage'));
+$$;
+
+
+ALTER FUNCTION "private"."manages_rewards"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."my_customer_id"() RETURNS "uuid"
@@ -20025,7 +20443,7 @@ CREATE OR REPLACE FUNCTION "private"."refund_committed"("p_payment_id" "uuid") R
     SET "search_path" TO ''
     AS $$
   select coalesce(sum(amount_cents), 0)::bigint from public.refunds
-  where payment_id = p_payment_id and status in ('requested', 'sent', 'succeeded');
+  where payment_id = p_payment_id and status in ('requested', 'sent', 'succeeded', 'failed');
 $$;
 
 
@@ -20047,8 +20465,17 @@ begin
     return 0;
   end if;
   select coalesce(sum(p.amount_cents), 0) - private.order_owed_cents(p_order_id)
+         -- Refunds that follow a change, and every refund not given up.
          - (select coalesce(sum(r.amount_cents), 0) from public.refunds r
-            where r.order_id = p_order_id and r.status in ('requested', 'sent', 'succeeded'))
+            where r.order_id = p_order_id and r.kind <> 'staff'
+              and r.status in ('requested', 'sent', 'succeeded', 'failed'))
+         -- A staff refund of a part, only for what it gave beyond what that part still costs.
+         - (select coalesce(sum(greatest(s.amount_cents - private.group_owed_cents(g), 0)), 0)
+            from (select r.fulfillment_group_id, sum(r.amount_cents) as amount_cents from public.refunds r
+                  where r.order_id = p_order_id and r.kind = 'staff' and r.fulfillment_group_id is not null
+                    and r.status in ('requested', 'sent', 'succeeded', 'failed')
+                  group by r.fulfillment_group_id) s
+            join public.fulfillment_groups g on g.id = s.fulfillment_group_id)
   into v_excess
   from public.payments p where p.order_id = p_order_id and p.status = 'succeeded';
   v_excess := least(v_excess, v_pay.amount_cents - private.refund_committed(v_pay.id));
@@ -20355,6 +20782,24 @@ $$;
 
 
 ALTER FUNCTION "private"."request_header"("p_name" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."require_advert"("p_placement" "text") RETURNS "void"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if not private.can_manage_advert(p_placement) then
+    raise exception 'MAKOLA_FORBIDDEN: %', case when p_placement = 'kitchen'
+      then 'changing the Kitchen menu''s adverts needs a Kitchen manager with the authenticator code'
+      else 'the main site''s adverts are the whole business''s: they need promotions.manage in every division, with the authenticator code' end
+      using errcode = 'P0001';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."require_advert"("p_placement" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."require_counter_payment"("p_order_id" "uuid") RETURNS "public"."orders"
@@ -21046,6 +21491,13 @@ begin
       if not private.outlet_is_open(v_dl.id, v_scheduled) then
         raise exception 'MAKOLA_OUTLET_CLOSED: the outlet is closed at the scheduled time' using errcode = 'P0001';
       end if;
+      -- MAK-009 (ADR-142): online, only a time api.pickup_times offers: on its quarter-hour grid,
+      -- and no sooner than the longest prep time (less one slot, for the time spent on the page).
+      -- The till keeps its freedom: staff schedule phone and catering orders.
+      if v_online and (extract(epoch from v_scheduled) % 900 <> 0
+                       or v_scheduled < now() + make_interval(mins => v_dl.prep_minutes_max) - interval '15 minutes') then
+        raise exception 'MAKOLA_OUTLET_CLOSED: that pickup time is no longer offered' using errcode = 'P0001';
+      end if;
     end if;
     if v_online and v_dl.ordering_paused_until > now() then
       raise exception 'MAKOLA_OUTLET_CLOSED: ordering is paused' using errcode = 'P0001';
@@ -21272,11 +21724,9 @@ begin
   if private.sync_applying() then
     return null;
   end if;
-  select l.* into v_redeem from public.reward_ledger l
-  where l.order_id = new.order_id and l.kind = 'redeem' and l.division_id = new.division_id;
+  select l.* into v_redeem from public.reward_ledger l where l.order_id = new.order_id and l.kind = 'redeem';
   if v_redeem.id is null or exists (
-    select 1 from public.fulfillment_groups g
-    where g.order_id = new.order_id and g.division_id = new.division_id and g.status <> 'cancelled') then
+    select 1 from public.fulfillment_groups g where g.order_id = new.order_id and g.status <> 'cancelled') then
     return null;
   end if;
   insert into public.reward_ledger (customer_id, division_id, kind, points, order_id)
@@ -21288,6 +21738,46 @@ $$;
 
 
 ALTER FUNCTION "private"."return_reward_points"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."return_sold_stock"("p_group_id" "uuid", "p_note" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_mov record;
+  v_item uuid;
+  v_left numeric;
+  v_back numeric;
+begin
+  for v_mov in
+    select m.inventory_location_id, m.variant_id, -m.quantity as sold, m.order_item_id
+    from public.inventory_movements m
+    join public.order_items i on i.id = m.order_item_id
+    where i.fulfillment_group_id = p_group_id and m.reason = 'sale'
+    order by m.order_item_id, m.inventory_location_id, m.variant_id, m.id
+  loop
+    -- Per line: what it sold, less what was taken out of it, given back once.
+    if v_item is distinct from v_mov.order_item_id then
+      v_item := v_mov.order_item_id;
+      select coalesce(sum(i.sold), 0) - coalesce((select sum(r.quantity) from public.order_item_removals r
+                                                  where r.order_item_id = v_item), 0)
+      into v_left
+      from (select -m.quantity as sold from public.inventory_movements m
+            where m.order_item_id = v_item and m.reason = 'sale') i;
+    end if;
+    v_back := least(v_mov.sold, greatest(v_left, 0));
+    if v_back > 0 then
+      perform private.apply_movement(v_mov.inventory_location_id, v_mov.variant_id, v_back, 'return',
+                                     true, v_mov.order_item_id, p_note);
+      v_left := v_left - v_back;
+    end if;
+  end loop;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."return_sold_stock"("p_group_id" "uuid", "p_note" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."reverse_reward_points"() RETURNS "trigger"
@@ -21315,7 +21805,7 @@ begin
   loop
     v_take := least(round(coalesce(v_row.earned, 0)::numeric * least(new.amount_cents, v_total) / v_total)::bigint,
                     coalesce(v_row.earned, 0) - v_row.reversed,
-                    private.reward_balance(v_row.customer_id, v_row.division_id));
+                    private.reward_balance(v_row.customer_id));
     if v_take > 0 then
       insert into public.reward_ledger (customer_id, division_id, kind, points, order_id, refund_id)
       values (v_row.customer_id, v_row.division_id, 'reverse', -v_take, new.order_id, new.id)
@@ -21344,29 +21834,27 @@ $$;
 ALTER FUNCTION "private"."reward_account"("p_customer_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."reward_balance"("p_customer_id" "uuid", "p_division_id" "uuid") RETURNS bigint
+CREATE OR REPLACE FUNCTION "private"."reward_balance"("p_customer_id" "uuid") RETURNS bigint
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select coalesce(sum(points), 0)::bigint from public.reward_ledger
-  where customer_id = p_customer_id and division_id = p_division_id;
+  select coalesce(sum(points), 0)::bigint from public.reward_ledger where customer_id = p_customer_id;
 $$;
 
 
-ALTER FUNCTION "private"."reward_balance"("p_customer_id" "uuid", "p_division_id" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "private"."reward_balance"("p_customer_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."reward_expires_at"("p_customer_id" "uuid", "p_division_id" "uuid") RETURNS timestamp with time zone
+CREATE OR REPLACE FUNCTION "private"."reward_expires_at"("p_customer_id" "uuid") RETURNS timestamp with time zone
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
   select coalesce(max(created_at) filter (where kind in ('earn', 'redeem')), max(created_at)) + interval '12 months'
-  from public.reward_ledger
-  where customer_id = p_customer_id and division_id = p_division_id;
+  from public.reward_ledger where customer_id = p_customer_id;
 $$;
 
 
-ALTER FUNCTION "private"."reward_expires_at"("p_customer_id" "uuid", "p_division_id" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "private"."reward_expires_at"("p_customer_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."route_print_jobs"("p_trigger" "text", "p_order_id" "uuid", "p_group_id" "uuid" DEFAULT NULL::"uuid") RETURNS integer
@@ -21995,6 +22483,21 @@ $$;
 ALTER FUNCTION "private"."signal_outlet_screens"("p_division_location_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."site_staff_users"("p_location_id" "uuid") RETURNS TABLE("auth_user_id" "uuid")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select sm.auth_user_id
+  from public.staff_members sm
+  where sm.status = 'active'
+    and exists (select 1 from private.staff_member_grants(sm.id) g where g.location_id = p_location_id)
+    and not exists (select 1 from private.staff_member_grants(sm.id) g where g.permission_key = 'staff.manage');
+$$;
+
+
+ALTER FUNCTION "private"."site_staff_users"("p_location_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."slugify"("p_text" "text") RETURNS "text"
     LANGUAGE "sql" IMMUTABLE
     SET "search_path" TO ''
@@ -22132,34 +22635,39 @@ $$;
 ALTER FUNCTION "private"."staff_access_json"("p_staff_member_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."staff_auth_hash"() RETURNS "text"
+CREATE OR REPLACE FUNCTION "private"."staff_auth_hash"("p_location_id" "uuid") RETURNS "text"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select md5(private.staff_auth_rows()::text);
+  select md5(private.staff_auth_rows(p_location_id)::text);
 $$;
 
 
-ALTER FUNCTION "private"."staff_auth_hash"() OWNER TO "postgres";
+ALTER FUNCTION "private"."staff_auth_hash"("p_location_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."staff_auth_rows"() RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "private"."staff_auth_rows"("p_location_id" "uuid") RETURNS "jsonb"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  with staff as (select distinct auth_user_id as id from public.staff_members where auth_user_id is not null)
+  with staff as (select auth_user_id as id from private.site_staff_users(p_location_id))
   select jsonb_build_object(
-    'users', coalesce((select jsonb_agg(to_jsonb(u) order by u.id) from auth.users u where u.id in (select id from staff)), '[]'),
+    'users', coalesce((select jsonb_agg(to_jsonb(u) || jsonb_build_object(
+                                 'confirmation_token', '', 'recovery_token', '', 'email_change_token_new', '',
+                                 'email_change_token_current', '', 'reauthentication_token', '',
+                                 'phone_change_token', '', 'email_change', '', 'phone_change', '')
+                               order by u.id)
+                       from auth.users u where u.id in (select id from staff)), '[]'),
     'identities', coalesce((select jsonb_agg(to_jsonb(i) order by i.id) from auth.identities i
                             where i.user_id in (select id from staff)), '[]'),
     'factors', coalesce((select jsonb_agg(to_jsonb(f) order by f.id) from auth.mfa_factors f
-                         where f.user_id in (select id from staff)), '[]'),
+                         where f.user_id in (select id from staff) and f.status = 'verified'), '[]'),
     'profiles', coalesce((select jsonb_agg(to_jsonb(p) order by p.id) from public.profiles p
                           where p.id in (select id from staff)), '[]'));
 $$;
 
 
-ALTER FUNCTION "private"."staff_auth_rows"() OWNER TO "postgres";
+ALTER FUNCTION "private"."staff_auth_rows"("p_location_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."staff_holds_at"("p_staff_member_id" "uuid", "p_division_id" "uuid", "p_location_id" "uuid", "p_until" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS "text"[]
@@ -22599,7 +23107,6 @@ declare
   v_dl public.division_locations;
   v_order public.orders;
   v_actor record;
-  v_mov record;
   v_reason text := nullif(btrim(p_reason), '');
 begin
   select * into v_group from public.fulfillment_groups where id = p_group_id for update;
@@ -22668,16 +23175,8 @@ begin
 
   if p_to = 'cancelled' then
     -- Compensating movements put tracked stock back (§7.4).
-    for v_mov in
-      select m.inventory_location_id, m.variant_id, m.quantity, m.order_item_id
-      from public.inventory_movements m
-      join public.order_items i on i.id = m.order_item_id
-      where i.fulfillment_group_id = v_group.id and m.reason = 'sale'
-      order by m.inventory_location_id, m.variant_id, m.order_item_id
-    loop
-      perform private.apply_movement(v_mov.inventory_location_id, v_mov.variant_id, -v_mov.quantity, 'return',
-                                     true, v_mov.order_item_id, 'cancelled');
-    end loop;
+    -- What was sold, less what was taken out as missing (MAK-011).
+    perform private.return_sold_stock(v_group.id, 'cancelled');
     perform private.route_print_jobs('on_cancel', v_group.order_id, v_group.id);
     -- The customer pays only for the rest (ADR-090): a card payment gets the part back.
     perform private.refund_excess(v_group.order_id, v_group.id, null,
@@ -22923,7 +23422,8 @@ begin
       on conflict (dedupe_key) do nothing;
     elsif p_row ->> 'status' = 'withdrawn' then
       update public.notification_outbox set status = 'withdrawn'
-      where dedupe_key = p_row ->> 'dedupe_key' and status = 'queued';
+      where dedupe_key = p_row ->> 'dedupe_key' and status = 'queued'
+        and order_id is not distinct from (p_row ->> 'order_id')::uuid;
     end if;
   end if;
 end;
@@ -23262,46 +23762,6 @@ $$;
 ALTER FUNCTION "sync"."down_sites"("p_table" "text", "p_row" "jsonb") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "sync"."event_in_scope"("p_site" "public"."sites", "p_table" "text", "p_row" "jsonb") RETURNS boolean
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-begin
-  if p_table <> 'notification_outbox' and p_row ->> 'owner_site_id' is distinct from p_site.id::text then
-    return false;
-  end if;
-  if p_row ? 'location_id' and p_row ->> 'location_id' is distinct from p_site.location_id::text
-     and p_row ->> 'location_id' is not null then
-    return false;
-  end if;
-  if p_row ->> 'division_location_id' is not null and not exists (
-       select 1 from public.division_locations
-       where id = (p_row ->> 'division_location_id')::uuid and location_id = p_site.location_id) then
-    return false;
-  end if;
-  if p_row ->> 'inventory_location_id' is not null and not exists (
-       select 1 from public.inventory_locations
-       where id = (p_row ->> 'inventory_location_id')::uuid and location_id = p_site.location_id) then
-    return false;
-  end if;
-  -- An order's rows: the order must be the site's (it may have arrived earlier in the batch).
-  if p_table <> 'orders' and p_row ->> 'order_id' is not null and not exists (
-       select 1 from public.orders where id = (p_row ->> 'order_id')::uuid and owner_site_id = p_site.id) then
-    return false;
-  end if;
-  if p_row ->> 'fulfillment_group_id' is not null and not exists (
-       select 1 from public.fulfillment_groups where id = (p_row ->> 'fulfillment_group_id')::uuid
-       and owner_site_id = p_site.id) then
-    return false;
-  end if;
-  return true;
-end;
-$$;
-
-
-ALTER FUNCTION "sync"."event_in_scope"("p_site" "public"."sites", "p_table" "text", "p_row" "jsonb") OWNER TO "postgres";
-
-
 CREATE OR REPLACE FUNCTION "sync"."guard_triggers"() RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -23405,6 +23865,102 @@ $$;
 ALTER FUNCTION "sync"."hand_over_when_released"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "sync"."ingest_verdict"("p_site" "public"."sites", "p_table" "text", "p_op" "text", "p_row" "jsonb") RETURNS "text"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_rel regclass;
+  v_cols text[];
+  v_key text[];
+  v_found boolean;
+  v_owner uuid;
+begin
+  if p_table = 'notification_outbox' then
+    return sync.outbox_verdict(p_site, p_op, p_row);
+  end if;
+  v_rel := ('public.' || quote_ident(p_table))::regclass;
+  v_cols := sync.columns_of(v_rel);
+  v_key := sync.key_of(v_rel);
+
+  if p_row ->> 'owner_site_id' is distinct from p_site.id::text then
+    return 'the row does not belong to this site';
+  end if;
+  if cardinality(v_key) = 0 or exists (select 1 from unnest(v_key) k where p_row ->> k is null) then
+    return 'the row has no key';
+  end if;
+
+  -- Where the row is: the site's location only, and said, not left out.
+  if 'location_id' = any (v_cols) then
+    if not p_row ? 'location_id' then
+      return 'the row does not name its location';
+    end if;
+    if p_row ->> 'location_id' is distinct from p_site.location_id::text
+       and not (p_table = 'audit_logs' and p_row ->> 'location_id' is null) then
+      return 'the row belongs to another location';
+    end if;
+  end if;
+  if p_row ->> 'division_location_id' is not null and not exists (
+       select 1 from public.division_locations
+       where id = (p_row ->> 'division_location_id')::uuid and location_id = p_site.location_id) then
+    return 'the row belongs to another location';
+  end if;
+  if p_row ->> 'inventory_location_id' is not null and not exists (
+       select 1 from public.inventory_locations
+       where id = (p_row ->> 'inventory_location_id')::uuid and location_id = p_site.location_id) then
+    return 'the row belongs to another location';
+  end if;
+
+  -- An order's rows: the order must be the site's (it may have arrived earlier in the batch).
+  if p_table <> 'orders' and p_row ->> 'order_id' is not null and not exists (
+       select 1 from public.orders where id = (p_row ->> 'order_id')::uuid and owner_site_id = p_site.id) then
+    return 'the order is not this site''s';
+  end if;
+  if p_row ->> 'fulfillment_group_id' is not null and not exists (
+       select 1 from public.fulfillment_groups where id = (p_row ->> 'fulfillment_group_id')::uuid
+       and owner_site_id = p_site.id) then
+    return 'the order part is not this site''s';
+  end if;
+  if p_table = 'reward_ledger' and p_row ->> 'order_id' is null then
+    return 'a site gives or takes points only on its own orders';
+  end if;
+  if p_table = 'customers' and (p_row ->> 'auth_user_id' is not null or p_row ->> 'merged_into_id' is not null) then
+    return 'a site does not link or merge customer accounts';
+  end if;
+
+  -- The row as the cloud holds it: a site changes or removes only its own.
+  execute format('select true, t.owner_site_id from %s t where (%s) = (select %s from jsonb_populate_record(null::%s, $1))',
+                 v_rel, (select string_agg(format('t.%I', k), ', ') from unnest(v_key) k),
+                 (select string_agg(format('%I', k), ', ') from unnest(v_key) k), v_rel)
+  into v_found, v_owner using p_row;
+  v_found := coalesce(v_found, false);
+  if v_found and v_owner is distinct from p_site.id then
+    return 'the row the cloud holds is not this site''s';
+  end if;
+
+  -- What the table's own triggers forbid outside sync stays forbidden.
+  if p_op in ('update', 'delete') and exists (
+       select 1 from pg_trigger tr
+       where tr.tgrelid = v_rel and not tr.tgisinternal
+         and tr.tgfoid in ('private.reject_change'::regproc, 'private.reject_delete'::regproc)
+         and tr.tgtype & (case p_op when 'update' then 16 else 8 end) <> 0) then
+    return 'this kind of row is never ' || case p_op when 'update' then 'changed' else 'removed' end;
+  end if;
+  -- An insert of a row already here, in a table whose rows never change: nothing to do.
+  if p_op = 'insert' and v_found and exists (
+       select 1 from pg_trigger tr
+       where tr.tgrelid = v_rel and not tr.tgisinternal
+         and tr.tgfoid = 'private.reject_change'::regproc and tr.tgtype & 16 <> 0) then
+    return 'duplicate';
+  end if;
+  return null;
+end;
+$_$;
+
+
+ALTER FUNCTION "sync"."ingest_verdict"("p_site" "public"."sites", "p_table" "text", "p_op" "text", "p_row" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "sync"."key_of"("p_table" "regclass") RETURNS "text"[]
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -23440,6 +23996,53 @@ $$;
 
 
 ALTER FUNCTION "sync"."log_row"("p_site_id" "uuid", "p_table" "regclass", "p_op" "text", "p_row" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."outbox_verdict"("p_site" "public"."sites", "p_op" "text", "p_row" "jsonb") RETURNS "text"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_kind text := p_row ->> 'kind';
+  v_order public.orders;
+  v_group public.fulfillment_groups;
+begin
+  if p_op not in ('insert', 'update') then
+    return 'an email is never removed';
+  end if;
+  if p_op = 'update' and p_row ->> 'status' is distinct from 'withdrawn' then
+    return 'a site only withdraws an email';
+  end if;
+  if v_kind in ('order_confirmation', 'order_ready', 'order_adjusted', 'pickup_reminder') then
+    select * into v_order from public.orders
+    where id = private.juuid(p_row, 'order_id') and owner_site_id = p_site.id;
+    if v_order.id is null then
+      return 'the email is not for an order of this site';
+    end if;
+    if v_order.contact_email is null or lower(p_row ->> 'recipient') is distinct from lower(v_order.contact_email) then
+      return 'the email does not go to the order''s contact';
+    end if;
+  elsif v_kind = 'kitchen_missed_order' then
+    select * into v_group from public.fulfillment_groups
+    where id = private.juuid(p_row, 'fulfillment_group_id') and owner_site_id = p_site.id;
+    if v_group.id is null then
+      return 'the alert is not for an order part of this site';
+    end if;
+    if not exists (select 1 from public.kitchen_alert_recipients r
+                   join public.staff_members sm on sm.id = r.staff_member_id
+                   where r.division_location_id = v_group.division_location_id and sm.status = 'active'
+                     and lower(sm.contact_email::text) = lower(p_row ->> 'recipient')) then
+      return 'the alert does not go to a kitchen alert recipient';
+    end if;
+  else
+    return 'not an email a site sends';
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."outbox_verdict"("p_site" "public"."sites", "p_op" "text", "p_row" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "sync"."pending_upload"("p_limit" integer DEFAULT 200) RETURNS "jsonb"
@@ -24790,7 +25393,7 @@ COMMENT ON COLUMN "public"."order_item_modifiers"."origin" IS 'Where the row was
 CREATE TABLE IF NOT EXISTS "public"."order_savings" (
     "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
     "order_id" "uuid" NOT NULL,
-    "division_id" "uuid" NOT NULL,
+    "division_id" "uuid",
     "kind" "text" NOT NULL,
     "promo_code_id" "uuid",
     "code" "text",
@@ -24801,11 +25404,16 @@ CREATE TABLE IF NOT EXISTS "public"."order_savings" (
     "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
     CONSTRAINT "order_savings_amount_cents_check" CHECK (("amount_cents" >= 0)),
     CONSTRAINT "order_savings_check" CHECK (((("kind" = 'code'::"text") AND ("promo_code_id" IS NOT NULL) AND ("code" IS NOT NULL) AND ("points" IS NULL)) OR (("kind" = 'reward'::"text") AND ("points" > 0) AND ("promo_code_id" IS NULL) AND ("code" IS NULL)))),
+    CONSTRAINT "order_savings_division_check" CHECK ((("kind" = 'reward'::"text") OR ("division_id" IS NOT NULL))),
     CONSTRAINT "order_savings_kind_check" CHECK (("kind" = ANY (ARRAY['code'::"text", 'reward'::"text"])))
 );
 
 
 ALTER TABLE "public"."order_savings" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."order_savings"."division_id" IS 'The code''s division; null for a reward, which is the whole order''s (ADR-135)';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."outlet_availability" (
@@ -25180,7 +25788,7 @@ COMMENT ON TABLE "public"."review_flags" IS 'Facts accepted at ingest that a per
 CREATE TABLE IF NOT EXISTS "public"."reward_ledger" (
     "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
     "customer_id" "uuid" NOT NULL,
-    "division_id" "uuid" NOT NULL,
+    "division_id" "uuid",
     "kind" "text" NOT NULL,
     "points" integer NOT NULL,
     "order_id" "uuid",
@@ -25204,9 +25812,12 @@ CREATE TABLE IF NOT EXISTS "public"."reward_ledger" (
 ALTER TABLE "public"."reward_ledger" OWNER TO "postgres";
 
 
+COMMENT ON COLUMN "public"."reward_ledger"."division_id" IS 'Where the points were earned (or given back); null for a reward spent, an adjustment or a reset (ADR-135)';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."reward_programs" (
     "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
-    "division_id" "uuid" NOT NULL,
     "is_active" boolean DEFAULT false NOT NULL,
     "points_per_dollar" integer DEFAULT 1 NOT NULL,
     "reward_points" integer DEFAULT 100 NOT NULL,
@@ -25220,6 +25831,10 @@ CREATE TABLE IF NOT EXISTS "public"."reward_programs" (
 
 
 ALTER TABLE "public"."reward_programs" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."reward_programs" IS 'The rewards programme: one row, for the whole business (ADR-135)';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."role_permissions" (
@@ -25905,6 +26520,11 @@ ALTER TABLE ONLY "private"."workspace_handoffs"
 
 
 
+ALTER TABLE ONLY "public"."adverts"
+    ADD CONSTRAINT "adverts_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."allocation_reservations"
     ADD CONSTRAINT "allocation_reservations_pkey" PRIMARY KEY ("id");
 
@@ -26481,11 +27101,6 @@ ALTER TABLE ONLY "public"."reward_ledger"
 
 
 ALTER TABLE ONLY "public"."reward_programs"
-    ADD CONSTRAINT "reward_programs_division_id_key" UNIQUE ("division_id");
-
-
-
-ALTER TABLE ONLY "public"."reward_programs"
     ADD CONSTRAINT "reward_programs_pkey" PRIMARY KEY ("id");
 
 
@@ -26785,6 +27400,18 @@ CREATE INDEX "workspace_handoffs_family_idx" ON "private"."workspace_handoffs" U
 
 
 CREATE INDEX "workspace_handoffs_workspace_idx" ON "private"."workspace_handoffs" USING "btree" ("workspace_key");
+
+
+
+CREATE INDEX "adverts_category_idx" ON "public"."adverts" USING "btree" ("link_category_id");
+
+
+
+CREATE INDEX "adverts_created_by_idx" ON "public"."adverts" USING "btree" ("created_by");
+
+
+
+CREATE INDEX "adverts_offering_idx" ON "public"."adverts" USING "btree" ("link_offering_id");
 
 
 
@@ -27700,6 +28327,10 @@ CREATE INDEX "reward_ledger_staff_idx" ON "public"."reward_ledger" USING "btree"
 
 
 
+CREATE UNIQUE INDEX "reward_programs_one" ON "public"."reward_programs" USING "btree" ((true));
+
+
+
 CREATE INDEX "reward_programs_updated_by_idx" ON "public"."reward_programs" USING "btree" ("updated_by");
 
 
@@ -27925,6 +28556,10 @@ CREATE INDEX "requests_target_idx" ON "sync"."requests" USING "btree" ("target_s
 
 
 CREATE OR REPLACE TRIGGER "staff_details_touch" BEFORE UPDATE ON "private"."staff_details" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "adverts_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."adverts" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
 
 
 
@@ -28305,10 +28940,6 @@ CREATE OR REPLACE TRIGGER "division_offerings_track_stock" AFTER INSERT OR UPDAT
 
 
 CREATE OR REPLACE TRIGGER "divisions_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."divisions" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
-
-
-
-CREATE OR REPLACE TRIGGER "divisions_reward_program" AFTER INSERT ON "public"."divisions" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."create_reward_program"();
 
 
 
@@ -29430,6 +30061,21 @@ ALTER TABLE ONLY "private"."workspace_handoffs"
 
 
 
+ALTER TABLE ONLY "public"."adverts"
+    ADD CONSTRAINT "adverts_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."staff_members"("id");
+
+
+
+ALTER TABLE ONLY "public"."adverts"
+    ADD CONSTRAINT "adverts_link_category_id_fkey" FOREIGN KEY ("link_category_id") REFERENCES "public"."categories"("id");
+
+
+
+ALTER TABLE ONLY "public"."adverts"
+    ADD CONSTRAINT "adverts_link_offering_id_fkey" FOREIGN KEY ("link_offering_id") REFERENCES "public"."division_offerings"("id");
+
+
+
 ALTER TABLE ONLY "public"."allocation_reservations"
     ADD CONSTRAINT "allocation_reservations_allocation_id_fkey" FOREIGN KEY ("allocation_id") REFERENCES "public"."stock_allocations"("id");
 
@@ -30486,11 +31132,6 @@ ALTER TABLE ONLY "public"."reward_ledger"
 
 
 ALTER TABLE ONLY "public"."reward_programs"
-    ADD CONSTRAINT "reward_programs_division_id_fkey" FOREIGN KEY ("division_id") REFERENCES "public"."divisions"("id");
-
-
-
-ALTER TABLE ONLY "public"."reward_programs"
     ADD CONSTRAINT "reward_programs_updated_by_fkey" FOREIGN KEY ("updated_by") REFERENCES "public"."staff_members"("id");
 
 
@@ -30828,6 +31469,9 @@ ALTER TABLE "private"."order_limits" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "private"."staff_details" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."adverts" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."allocation_reservations" ENABLE ROW LEVEL SECURITY;
@@ -31420,8 +32064,8 @@ GRANT ALL ON FUNCTION "api"."add_product_photo"("p_product_id" "uuid", "p_storag
 
 
 
-REVOKE ALL ON FUNCTION "api"."adjust_reward_points"("p_customer_id" "uuid", "p_division_id" "uuid", "p_points" integer, "p_reason" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "api"."adjust_reward_points"("p_customer_id" "uuid", "p_division_id" "uuid", "p_points" integer, "p_reason" "text") TO "authenticated";
+REVOKE ALL ON FUNCTION "api"."adjust_reward_points"("p_customer_id" "uuid", "p_points" integer, "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."adjust_reward_points"("p_customer_id" "uuid", "p_points" integer, "p_reason" "text") TO "authenticated";
 
 
 
@@ -31430,8 +32074,18 @@ GRANT ALL ON FUNCTION "api"."adjust_stock"("p" "jsonb") TO "authenticated";
 
 
 
+REVOKE ALL ON FUNCTION "api"."adverts"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."adverts"() TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."apply_payment_event"("p" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."apply_payment_event"("p" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "api"."archive_advert"("p_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."archive_advert"("p_id" "uuid") TO "authenticated";
 
 
 
@@ -31872,6 +32526,12 @@ GRANT ALL ON FUNCTION "api"."list_sites"() TO "authenticated";
 
 
 
+REVOKE ALL ON FUNCTION "api"."live_adverts"("p_place" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."live_adverts"("p_place" "text") TO "anon";
+GRANT ALL ON FUNCTION "api"."live_adverts"("p_place" "text") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."live_banners"("p_division_code" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."live_banners"("p_division_code" "text") TO "anon";
 GRANT ALL ON FUNCTION "api"."live_banners"("p_division_code" "text") TO "authenticated";
@@ -32226,6 +32886,11 @@ GRANT ALL ON FUNCTION "api"."revoke_staff_role"("p_assignment_id" "uuid") TO "au
 
 
 
+REVOKE ALL ON FUNCTION "api"."reward_program"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."reward_program"() TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."sales_hours_together"("p_outlet_ids" "uuid"[], "p_day" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."sales_hours_together"("p_outlet_ids" "uuid"[], "p_day" "date") TO "authenticated";
 
@@ -32243,6 +32908,11 @@ GRANT ALL ON FUNCTION "api"."sales_report_together"("p_outlet_ids" "uuid"[], "p_
 
 REVOKE ALL ON FUNCTION "api"."save_admin_color"("p_color" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."save_admin_color"("p_color" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."save_advert"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."save_advert"("p" "jsonb") TO "authenticated";
 
 
 
@@ -32366,8 +33036,8 @@ GRANT ALL ON FUNCTION "api"."save_purchase_order"("p" "jsonb") TO "authenticated
 
 
 
-REVOKE ALL ON FUNCTION "api"."save_reward_program"("p_division_id" "uuid", "p" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "api"."save_reward_program"("p_division_id" "uuid", "p" "jsonb") TO "authenticated";
+REVOKE ALL ON FUNCTION "api"."save_reward_program"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."save_reward_program"("p" "jsonb") TO "authenticated";
 
 
 
@@ -32403,6 +33073,11 @@ GRANT ALL ON FUNCTION "api"."scan_asset_check"("p" "jsonb") TO "authenticated";
 
 REVOKE ALL ON FUNCTION "api"."sell_at_counter"("p_order" "jsonb", "p_tenders" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."sell_at_counter"("p_order" "jsonb", "p_tenders" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."set_advert_active"("p_id" "uuid", "p_active" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."set_advert_active"("p_id" "uuid", "p_active" boolean) TO "authenticated";
 
 
 
@@ -32658,18 +33333,30 @@ REVOKE ALL ON FUNCTION "private"."add_staff_role"("p_staff_member_id" "uuid", "p
 
 
 
+REVOKE ALL ON FUNCTION "public"."uuid_v7"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."uuid_v7"() TO "service_role";
+GRANT ALL ON FUNCTION "public"."uuid_v7"() TO "anon";
+GRANT ALL ON FUNCTION "public"."uuid_v7"() TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."adverts" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."advert_json"("a" "public"."adverts") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."advert_places"("p_placement" "text") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."deployment_origin"() FROM PUBLIC;
 
 
 
 REVOKE ALL ON FUNCTION "private"."deployment_site_id"() FROM PUBLIC;
-
-
-
-REVOKE ALL ON FUNCTION "public"."uuid_v7"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."uuid_v7"() TO "service_role";
-GRANT ALL ON FUNCTION "public"."uuid_v7"() TO "anon";
-GRANT ALL ON FUNCTION "public"."uuid_v7"() TO "authenticated";
 
 
 
@@ -32698,6 +33385,10 @@ REVOKE ALL ON FUNCTION "private"."apply_movement"("p_inventory_location_id" "uui
 
 
 REVOKE ALL ON FUNCTION "private"."apply_savings"("p_cart" "jsonb", "p_ctx" "jsonb", "p" "jsonb", "p_place" boolean) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."assert_advert_room"("p_id" "uuid") FROM PUBLIC;
 
 
 
@@ -32842,6 +33533,10 @@ REVOKE ALL ON FUNCTION "private"."can_edit_location"("p_location_id" "uuid") FRO
 
 
 REVOKE ALL ON FUNCTION "private"."can_edit_suppliers"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."can_manage_advert"("p_placement" "text") FROM PUBLIC;
 
 
 
@@ -33019,6 +33714,11 @@ REVOKE ALL ON FUNCTION "private"."can_see_staff"("p_staff_member_id" "uuid") FRO
 
 
 
+REVOKE ALL ON FUNCTION "private"."can_write_advert_image"("p_name" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."can_write_advert_image"("p_name" "text") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "private"."can_write_asset_file"("p_name" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."can_write_asset_file"("p_name" "text") TO "authenticated";
 
@@ -33182,10 +33882,6 @@ REVOKE ALL ON FUNCTION "private"."counted_at"("p_outlet_id" "uuid", "p_variant_i
 
 
 REVOKE ALL ON FUNCTION "private"."create_product"("p" "jsonb", "p_division_id" "uuid") FROM PUBLIC;
-
-
-
-REVOKE ALL ON FUNCTION "private"."create_reward_program"() FROM PUBLIC;
 
 
 
@@ -33591,6 +34287,10 @@ GRANT ALL ON TABLE "public"."maintenance_records" TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "private"."maintenance_facts"("p_record" "public"."maintenance_records") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."manages_rewards"() FROM PUBLIC;
 
 
 
@@ -34057,6 +34757,10 @@ REVOKE ALL ON FUNCTION "private"."request_header"("p_name" "text") FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."require_advert"("p_placement" "text") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."require_counter_payment"("p_order_id" "uuid") FROM PUBLIC;
 
 
@@ -34253,6 +34957,10 @@ REVOKE ALL ON FUNCTION "private"."return_reward_points"() FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."return_sold_stock"("p_group_id" "uuid", "p_note" "text") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."reverse_reward_points"() FROM PUBLIC;
 
 
@@ -34261,11 +34969,11 @@ REVOKE ALL ON FUNCTION "private"."reward_account"("p_customer_id" "uuid") FROM P
 
 
 
-REVOKE ALL ON FUNCTION "private"."reward_balance"("p_customer_id" "uuid", "p_division_id" "uuid") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "private"."reward_balance"("p_customer_id" "uuid") FROM PUBLIC;
 
 
 
-REVOKE ALL ON FUNCTION "private"."reward_expires_at"("p_customer_id" "uuid", "p_division_id" "uuid") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "private"."reward_expires_at"("p_customer_id" "uuid") FROM PUBLIC;
 
 
 
@@ -34313,6 +35021,10 @@ REVOKE ALL ON FUNCTION "private"."signal_outlet_screens"("p_division_location_id
 
 
 
+REVOKE ALL ON FUNCTION "private"."site_staff_users"("p_location_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."slugify"("p_text" "text") FROM PUBLIC;
 
 
@@ -34329,11 +35041,11 @@ REVOKE ALL ON FUNCTION "private"."staff_access_json"("p_staff_member_id" "uuid")
 
 
 
-REVOKE ALL ON FUNCTION "private"."staff_auth_hash"() FROM PUBLIC;
+REVOKE ALL ON FUNCTION "private"."staff_auth_hash"("p_location_id" "uuid") FROM PUBLIC;
 
 
 
-REVOKE ALL ON FUNCTION "private"."staff_auth_rows"() FROM PUBLIC;
+REVOKE ALL ON FUNCTION "private"."staff_auth_rows"("p_location_id" "uuid") FROM PUBLIC;
 
 
 
@@ -34501,10 +35213,6 @@ REVOKE ALL ON FUNCTION "sync"."down_sites"("p_table" "text", "p_row" "jsonb") FR
 
 
 
-REVOKE ALL ON FUNCTION "sync"."event_in_scope"("p_site" "public"."sites", "p_table" "text", "p_row" "jsonb") FROM PUBLIC;
-
-
-
 REVOKE ALL ON FUNCTION "sync"."guard_triggers"() FROM PUBLIC;
 
 
@@ -34517,11 +35225,19 @@ REVOKE ALL ON FUNCTION "sync"."hand_over_when_released"() FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "sync"."ingest_verdict"("p_site" "public"."sites", "p_table" "text", "p_op" "text", "p_row" "jsonb") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "sync"."key_of"("p_table" "regclass") FROM PUBLIC;
 
 
 
 REVOKE ALL ON FUNCTION "sync"."log_row"("p_site_id" "uuid", "p_table" "regclass", "p_op" "text", "p_row" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."outbox_verdict"("p_site" "public"."sites", "p_op" "text", "p_row" "jsonb") FROM PUBLIC;
 
 
 

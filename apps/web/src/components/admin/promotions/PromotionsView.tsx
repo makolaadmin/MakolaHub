@@ -2,7 +2,7 @@
 
 import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { BadgePercent, Eye, GalleryHorizontal, MoreVertical, Plus, TicketPercent } from "lucide-react";
+import { BadgePercent, Eye, GalleryHorizontal, Megaphone, MoreVertical, Plus, TicketPercent } from "lucide-react";
 import { Badge, Button, ConfirmDialog, Menu, type MenuEntry } from "@makola/ui";
 import {
   appliesText,
@@ -20,29 +20,35 @@ import {
 } from "@/lib/admin/promotions";
 import { DIVISION_WORDS } from "@/lib/admin/division";
 import { archivePromotion, moveBanner, setPromotionActive } from "@/lib/admin/promotion-actions";
+import { PAGE_LABEL, PLACEMENT_LABEL, STYLE_LABEL, type Advert, type Adverts } from "@/lib/adverts/adverts";
+import { archiveAdvert, setAdvertActive } from "@/lib/adverts/advert-actions";
 import { EmptyList } from "../EmptyList";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
+import { AdvertPanel } from "./AdvertPanel";
 import { BannerPanel, CodePanel, OfferPanel } from "./PromotionPanels";
 import styles from "./promotions.module.css";
 import { Pager } from "../Pager";
 import { ViewTiles } from "../ViewTiles";
 import { usePages } from "../usePages";
 
-export type PromotionTab = "offers" | "codes" | "banners";
+export type PromotionTab = "offers" | "codes" | "banners" | "adverts";
 type Kind = "offer" | "code" | "banner";
 
-const TABS: ReadonlyArray<{ key: PromotionTab; label: string; noun: string; kind: Kind; icon: ReactNode }> = [
-  { key: "offers", label: "Offers", noun: "offer", kind: "offer", icon: <BadgePercent /> },
-  { key: "codes", label: "Promo codes", noun: "code", kind: "code", icon: <TicketPercent /> },
-  { key: "banners", label: "Banners", noun: "banner", kind: "banner", icon: <GalleryHorizontal /> },
+const TABS: ReadonlyArray<{ key: PromotionTab; label: string; noun: string; icon: ReactNode }> = [
+  { key: "offers", label: "Offers", noun: "offer", icon: <BadgePercent /> },
+  { key: "codes", label: "Promo codes", noun: "code", icon: <TicketPercent /> },
+  { key: "banners", label: "Banners", noun: "banner", icon: <GalleryHorizontal /> },
+  // Pop-ups and flyers on the main site and the Kitchen menu (ADR-136).
+  { key: "adverts", label: "Adverts", noun: "advert", icon: <Megaphone /> },
 ];
 
 /** What the side panel has open; `side` is the division it belongs to, null for a new one. */
 type Editing =
   | { kind: "offer"; item: Offer | null; side: PromotionSide | null }
   | { kind: "code"; item: PromoCode | null; side: PromotionSide | null }
-  | { kind: "banner"; item: Banner | null; side: PromotionSide | null };
+  | { kind: "banner"; item: Banner | null; side: PromotionSide | null }
+  | { kind: "advert"; item: Advert | null };
 
 /**
  * Promotions (M3.5, ADR-079, owner request: clean and clear). Three lists, chosen with the
@@ -55,25 +61,30 @@ type Editing =
  */
 export function PromotionsView({
   sides,
+  adverts,
   initialTab,
 }: {
   /** Each division whose promotions the person sees; at least one. */
   sides: readonly PromotionSide[];
+  /** The business's adverts (ADR-136); null when they could not be read, and the tile is left out. */
+  adverts: Adverts | null;
   initialTab: PromotionTab;
 }) {
   const router = useRouter();
   const { flash, region } = useAdminFlash();
   const [tab, setTab] = useState<PromotionTab>(initialTab);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [archiving, setArchiving] = useState<{ kind: Kind; id: string; name: string; side: PromotionSide } | null>(
-    null,
-  );
+  const [archiving, setArchiving] = useState<
+    { kind: Kind; id: string; name: string; side: PromotionSide } | { kind: "advert"; id: string; name: string } | null
+  >(null);
   // A switch moves at once; the server's value returns with the refresh.
   const [switched, setSwitched] = useState<Record<string, boolean>>({});
   const [pending, start] = useTransition();
   const both = sides.length > 1;
   const manageable = sides.filter((s) => s.promotions.canManage);
-  const canManage = manageable.length > 0;
+  const canManageAdverts = adverts !== null && (adverts.canManageKitchen || adverts.canManageAll);
+  const canManage = tab === "adverts" ? canManageAdverts : manageable.length > 0;
+  const tabs = TABS.filter((t) => t.key !== "adverts" || adverts !== null);
   const rows = {
     offers: sides.flatMap((side) => side.promotions.offers.map((item) => ({ side, item }))),
     codes: sides.flatMap((side) => side.promotions.codes.map((item) => ({ side, item }))),
@@ -82,16 +93,17 @@ export function PromotionsView({
   const offers = usePages(rows.offers);
   const codes = usePages(rows.codes);
   const banners = usePages(rows.banners);
-  const current = TABS.find((t) => t.key === tab) ?? TABS[0]!;
+  const advertRows = usePages(adverts?.adverts ?? []);
+  const current = tabs.find((t) => t.key === tab) ?? tabs[0]!;
 
   const chooseTab = (next: PromotionTab) => {
     setTab(next);
     window.history.replaceState(null, "", next === "offers" ? "?" : `?tab=${next}`);
   };
 
-  const toggle = (kind: Kind, id: string, on: boolean) => {
+  const toggle = (kind: Kind | "advert", id: string, on: boolean) => {
     setSwitched((m) => ({ ...m, [id]: on }));
-    void setPromotionActive(kind, id, on).then((result) => {
+    void (kind === "advert" ? setAdvertActive(id, on) : setPromotionActive(kind, id, on)).then((result) => {
       setSwitched((m) => {
         const rest = { ...m };
         delete rest[id];
@@ -111,11 +123,13 @@ export function PromotionsView({
 
   const newItem = () =>
     setEditing(
-      current.kind === "offer"
+      current.key === "offers"
         ? { kind: "offer", item: null, side: null }
-        : current.kind === "code"
+        : current.key === "codes"
           ? { kind: "code", item: null, side: null }
-          : { kind: "banner", item: null, side: null },
+          : current.key === "banners"
+            ? { kind: "banner", item: null, side: null }
+            : { kind: "advert", item: null },
     );
 
   const status = (
@@ -167,6 +181,7 @@ export function PromotionsView({
     codes: String(rows.codes.length),
     // Three is each division's own limit, so it only says something about one.
     banners: both ? String(rows.banners.length) : `${liveBanners}/3`,
+    adverts: String(adverts?.adverts.length ?? 0),
   };
   /** Whose a row is: a column of its own, and on phones before the line under the name. */
   const whose = (side: PromotionSide) =>
@@ -196,7 +211,7 @@ export function PromotionsView({
 
       <ViewTiles
         label="Show"
-        tiles={TABS.map((t) => ({ value: t.key, label: t.label, icon: t.icon, count: counts[t.key] }))}
+        tiles={tabs.map((t) => ({ value: t.key, label: t.label, icon: t.icon, count: counts[t.key] }))}
         value={tab}
         onChange={chooseTab}
       />
@@ -313,7 +328,76 @@ export function PromotionsView({
               </Table>
             )
           ) : null}
-          <Pager {...{ offers, codes, banners }[tab].pager} quiet />
+          {tab === "adverts" && adverts ? (
+            adverts.adverts.length === 0 ? (
+              <EmptyList icon={<Megaphone />}>No adverts yet</EmptyList>
+            ) : (
+              <Table both={false} head={["Advert", "Opens", "When", "Status", ""]}>
+                {advertRows.rows.map((a) => (
+                  <tr key={a.id} onClick={() => setEditing({ kind: "advert", item: a })}>
+                    <td>
+                      <span className={styles.bannerCell}>
+                        <span className={styles.advertThumb}>
+                          {a.wide.url ? (
+                            // Advert pictures are stored processed (WebP, kept whole).
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={a.wide.url} alt="" width={44} height={44} />
+                          ) : (
+                            <Megaphone aria-hidden="true" />
+                          )}
+                        </span>
+                        <span className={styles.bannerText}>
+                          <span className={styles.name}>{a.name}</span>
+                          <span className={styles.sub}>
+                            {STYLE_LABEL[a.style]} · {PLACEMENT_LABEL[a.placement]}
+                          </span>
+                        </span>
+                      </span>
+                    </td>
+                    <td className={styles.detail}>{advertLinkText(a, adverts)}</td>
+                    <td className={styles.when}>{datesText(a.startsAt, a.endsAt)}</td>
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <span className={styles.status}>
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          className={adminStyles.toggle}
+                          checked={switched[a.id] ?? a.isActive}
+                          disabled={!a.canManage}
+                          aria-label={`${a.name} on`}
+                          onChange={(e) => toggle("advert", a.id, e.target.checked)}
+                        />
+                        <Badge tone={STATE_TONE[a.state]}>{STATE_LABEL[a.state]}</Badge>
+                      </span>
+                    </td>
+                    <td className={adminStyles.actionsCell} onClick={(e) => e.stopPropagation()}>
+                      <Menu
+                        label={`Actions for ${a.name}`}
+                        iconOnly
+                        trigger={<MoreVertical size={16} />}
+                        items={[
+                          {
+                            label: a.canManage ? "Edit" : "Open",
+                            onSelect: () => setEditing({ kind: "advert", item: a }),
+                          },
+                          ...(a.canManage
+                            ? [
+                                {
+                                  label: "Archive…",
+                                  tone: "danger" as const,
+                                  onSelect: () => setArchiving({ kind: "advert", id: a.id, name: a.name }),
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )
+          ) : null}
+          <Pager {...{ offers, codes, banners, adverts: advertRows }[tab].pager} quiet />
         </div>
       </section>
 
@@ -351,6 +435,16 @@ export function PromotionsView({
         />
       ) : null}
 
+      {editing?.kind === "advert" && adverts ? (
+        <AdvertPanel
+          key={editing.item?.id ?? "new"}
+          advert={editing.item}
+          data={adverts}
+          onClose={() => setEditing(null)}
+          onSaved={saved}
+        />
+      ) : null}
+
       <ConfirmDialog
         open={archiving !== null}
         title={`Archive ${archiving?.name ?? ""}?`}
@@ -362,7 +456,10 @@ export function PromotionsView({
           const target = archiving;
           if (!target) return;
           start(async () => {
-            const result = await archivePromotion(target.kind, target.id);
+            const result =
+              target.kind === "advert"
+                ? await archiveAdvert(target.id)
+                : await archivePromotion(target.kind, target.id);
             setArchiving(null);
             if (result.ok) {
               flash(`${target.name} was archived.`);
@@ -371,11 +468,13 @@ export function PromotionsView({
           });
         }}
         body={
-          archiving?.kind === "banner"
-            ? `It leaves the ${archiving.side.code === "store" ? "Store" : "menu"}.`
-            : archiving?.kind === "code"
-              ? "Customers can no longer use it. Orders that used it keep it."
-              : "Prices go back to usual. Orders that had it keep it."
+          archiving?.kind === "advert"
+            ? "It no longer shows on the main site or the Kitchen menu."
+            : archiving?.kind === "banner"
+              ? `It leaves the ${archiving.side.code === "store" ? "Store" : "menu"}.`
+              : archiving?.kind === "code"
+                ? "Customers can no longer use it. Orders that used it keep it."
+                : "Prices go back to usual. Orders that had it keep it."
         }
       />
       {region}
@@ -393,6 +492,22 @@ function buttonText(banner: Banner, promotions: Promotions, item: string): strin
     return `${banner.buttonLabel ?? ""} → ${category}`;
   }
   return "None";
+}
+
+/** What an advert opens when tapped, in words. */
+function advertLinkText(advert: Advert, data: Adverts): string {
+  switch (advert.linkKind) {
+    case "dish":
+      return data.dishes.find((d) => d.id === advert.linkOfferingId)?.name ?? "A dish";
+    case "category":
+      return data.categories.find((c) => c.id === advert.linkCategoryId)?.name ?? "A category";
+    case "page":
+      return advert.linkPage ? PAGE_LABEL[advert.linkPage] : "A page";
+    case "url":
+      return advert.linkUrl?.replace(/^https:\/\//, "") ?? "A link";
+    default:
+      return "Nothing";
+  }
 }
 
 /** Every tab has the same columns at the same widths, so nothing jumps between tabs. */

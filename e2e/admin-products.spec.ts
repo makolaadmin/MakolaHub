@@ -76,11 +76,15 @@ test("the products table lists the Kitchen menu", async () => {
   }).toPass();
 });
 
-test("Export gives every product with its division's price", async () => {
+test("Export gives only the picked products, with their division's price", async () => {
+  await expect(page.getByRole("button", { name: "Export as CSV" })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Select Jollof Rice", exact: true }).check();
   const { name, lines } = await exported(page);
   expect(name).toMatch(/^products-\d{4}-\d{2}-\d{2}\.csv$/);
   expect(lines[0]).toMatch(/^Name,Brand,Pack,Price,Barcode,SKU,Category,Tax,Description,Division,Status/);
   expect(lines.find((l) => l.startsWith("Jollof Rice,"))).toMatch(/,Kitchen,Active,/);
+  expect(lines.slice(1).every((l) => l.startsWith("Jollof Rice,"))).toBe(true);
+  await page.getByRole("button", { name: "Clear selection" }).click();
 });
 
 test("a new product with a photo is created and appears on the Kitchen menu", async ({ browser }) => {

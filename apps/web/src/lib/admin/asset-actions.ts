@@ -27,6 +27,7 @@ import {
 } from "./assets";
 import { ASSET_BUCKET, assetLocation, loadAssetList, loadAssetSetup } from "./assets-server";
 import { ImageRejected, processProductImage } from "./image";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Asset writes (ADR-108). The database checks every permission (assets.edit, .move,
@@ -103,6 +104,7 @@ function refusal(message: string, what: string): AssetActionResult {
     case "MAKOLA_IN_USE":
       return { ok: false, error: sentence || "It is in use, so it is kept." };
     default:
+      reportUnexpected("admin/asset-actions", message);
       return { ok: false, error: "Something went wrong. Nothing was saved. Try again." };
   }
 }
@@ -601,6 +603,8 @@ export async function takeBackMaintenance(input: {
 export async function exportAssets(input: {
   locationId: string;
   query: Partial<Record<keyof AssetQuery, string>>;
+  /** The assets ticked in the list. */
+  ids: readonly string[];
 }): Promise<{ ok: true; csv: string; filename: string } | { ok: false; error: string }> {
   if (!isUuid(input.locationId)) return { ok: false, error: "Reload the page and try again." };
   const { context, instances } = await requireWorkspace("admin.assets");
@@ -610,12 +614,13 @@ export async function exportAssets(input: {
   const setup = await loadAssetSetup(context.client, locationId);
   if (!setup.ok) return { ok: false, error: "The list could not be exported. Try again." };
 
+  const picked = new Set(input.ids);
   const rows = [];
   for (let page = 1; page <= 100; page++) {
     const result = await loadAssetList(context.client, locationId, { ...query, page }, 200);
     if (!result.ok) return { ok: false, error: "The list could not be exported. Try again." };
-    rows.push(...result.value.rows);
-    if (page * 200 >= result.value.total) break;
+    rows.push(...result.value.rows.filter((r) => picked.has(r.id)));
+    if (rows.length >= picked.size || page * 200 >= result.value.total) break;
   }
   const costs = setup.value.can.costs;
   const head = [

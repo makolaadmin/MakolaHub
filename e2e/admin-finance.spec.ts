@@ -345,7 +345,8 @@ test("the search finds an order by its number, and keeps the focus while typing"
   await expect(box).toHaveValue("");
 });
 
-test("Export gives the day's movements", async () => {
+test("Export gives the ticked movements", async () => {
+  await page.getByRole("checkbox", { name: "Select all shown" }).check();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export as CSV" }).click();
   const file = await download;

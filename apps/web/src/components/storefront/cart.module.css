@@ -255,6 +255,40 @@
   background: var(--sf-warning-tint);
   color: var(--sf-warning);
 }
+/* Lines that cannot be ordered: named, each with its own Remove. */
+.unavailable p,
+.unavailable ul {
+  margin: 0;
+}
+.unavailable ul {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 0;
+  list-style: none;
+}
+.unavailable li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.unavailable li button {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.unavailable li button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .empty {
   display: grid;
   justify-items: center;

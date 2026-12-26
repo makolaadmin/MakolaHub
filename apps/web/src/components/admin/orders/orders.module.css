@@ -152,6 +152,15 @@
   background: var(--a-warning-tint);
   color: var(--a-text);
 }
+/* Shown only when a day holds more parts than one read can (ADR-139). */
+.listCut {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--a-warning-tint);
+  color: var(--a-text);
+  font-size: 14px;
+}
 .mixedNote {
   margin: 14px 0 0;
   padding: 10px 14px;

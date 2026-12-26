@@ -10,6 +10,8 @@ import {
   type MenuBanner,
   type ModifierGroup,
 } from "@/lib/catalogue/catalogue";
+import { AdvertPopup } from "@/components/adverts/Adverts";
+import { listLiveAdverts } from "@/lib/adverts/adverts-server";
 import { KitchenFrame } from "./KitchenFrame";
 import { KitchenRegister } from "./KitchenRegister";
 
@@ -50,7 +52,7 @@ function menuCategories(items: CatalogueItem[], categories: CatalogueCategory[])
  * marketplace's header and footer (ADR-105). `openSlug` opens that dish, for /menu/<slug> links.
  */
 export async function KitchenMenu({ openSlug }: { openSlug?: string }) {
-  const { items, categories, groups, banners } = await loadMenu();
+  const [{ items, categories, groups, banners }, adverts] = await Promise.all([loadMenu(), listLiveAdverts("kitchen")]);
   if (openSlug && !items.some((i) => i.slug === openSlug)) notFound();
   return (
     <KitchenFrame>
@@ -59,8 +61,11 @@ export async function KitchenMenu({ openSlug }: { openSlug?: string }) {
         categories={menuCategories(items, categories)}
         groups={groups}
         banners={banners}
+        flyers={adverts.flyers}
         openSlug={openSlug ?? null}
       />
+      {/* Never over a dish opened from a link: one window at a time. */}
+      {openSlug ? null : <AdvertPopup advert={adverts.popup} />}
     </KitchenFrame>
   );
 }

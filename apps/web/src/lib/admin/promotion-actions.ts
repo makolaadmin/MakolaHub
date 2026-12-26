@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { ADMIN_DIVISION_KEYS, adminDivision, refreshDivisions } from "./division-server";
 import { ImageRejected, processBannerImage } from "./image";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Promotions writes (M3.5, ADR-079). The database checks promotions.manage (a manager
@@ -28,6 +29,7 @@ function friendly(message: string): string {
     case "MAKOLA_NOT_FOUND":
       return "It no longer exists. Reload the page.";
     default:
+      reportUnexpected("admin/promotion-actions", message);
       return "Something went wrong. Please try again.";
   }
 }
@@ -191,11 +193,9 @@ export interface RewardProgramInput {
   readonly rewardValueCents: number;
 }
 
-export async function saveRewardProgram(division: string, input: RewardProgramInput): Promise<PromotionActionResult> {
-  const scope = await adminDivision(division);
-  if ("error" in scope) return { ok: false, error: scope.error };
+/** The one rewards programme (ADR-135): promotions.manage in every division, checked in SQL. */
+export async function saveRewardProgram(input: RewardProgramInput): Promise<PromotionActionResult> {
   return call("save_reward_program", {
-    p_division_id: scope.divisionId,
     p: {
       is_active: input.isActive === true,
       points_per_dollar: intOf(input.pointsPerDollar),
@@ -206,20 +206,14 @@ export async function saveRewardProgram(division: string, input: RewardProgramIn
 }
 
 /** Points by hand on a customer's page (customers.manage, with the authenticator code). */
-export async function adjustRewardPoints(
-  division: string,
-  input: {
-    customerId: string;
-    points: number;
-    reason: string;
-  },
-): Promise<PromotionActionResult> {
-  const scope = await adminDivision(division);
-  if ("error" in scope) return { ok: false, error: scope.error };
+export async function adjustRewardPoints(input: {
+  customerId: string;
+  points: number;
+  reason: string;
+}): Promise<PromotionActionResult> {
   if (!idOrNull(input.customerId)) return { ok: false, error: "Reload the page and try again." };
   return call("adjust_reward_points", {
     p_customer_id: input.customerId,
-    p_division_id: scope.divisionId,
     p_points: intOf(input.points),
     p_reason: textOf(input.reason, 200),
   });

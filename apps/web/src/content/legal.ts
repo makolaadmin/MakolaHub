@@ -195,8 +195,9 @@ Our food is prepared in a kitchen that handles common food allergens. If you hav
 - Offers, promo codes and reward points have no cash value. They cannot be exchanged for money.
 - A promo code can have limits, such as dates, a minimum order and a number of uses.
 - You can use one promo code or one reward on an order, not both. A promo code does not combine with the offers on the menu: when those offers already save you more, they stay and the code is not used.
+- Makola Kitchen and Makola Store share one rewards program and one points balance.
 - You earn points only when our rewards program is running and you order while signed in to your account. Points are added when your order is handed over to you.
-- If an order is cancelled, the points you used on it are returned. If an order is refunded, the points you earned from it are taken back in proportion.
+- If an order is cancelled in full, the points you used on it are returned. If an order is refunded, the points you earned from it are taken back in proportion.
 - Points reset to zero after 12 months without an order that earns or uses points. Your account page shows the date.
 - We may change or end any offer, any promo code or the rewards program at any time. We may cancel promo codes or points that were obtained by fraud, by mistake or by misuse.
 

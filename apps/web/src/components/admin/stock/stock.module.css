@@ -121,7 +121,7 @@
 .fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 20px 12px;
 }
 
 /* Two rows in every choice, filled or not, so changing it moves nothing below. */

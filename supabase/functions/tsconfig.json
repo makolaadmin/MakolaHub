@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "types": []
+  },
+  // The email templates and their tests (MAK-025). index.ts needs Deno's types and is left out.
+  "include": ["notify-outbox/render.ts", "notify-outbox/render.test.ts"]
+}

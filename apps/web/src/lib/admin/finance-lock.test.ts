@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { financeCodeMinutes, financeIsLocked, lastCodeAt, MAX_FINANCE_CODE_MINUTES } from "./finance-lock";
 
 describe("Finance's own code (ADR-121)", () => {
-  it("is off unless the variable is a whole number of minutes", () => {
+  it("is off when unset, empty or 0, and a malformed value is refused, not read as off (MAK-047)", () => {
     expect(financeCodeMinutes(undefined)).toBe(0);
     expect(financeCodeMinutes("")).toBe(0);
     expect(financeCodeMinutes("0")).toBe(0);
-    expect(financeCodeMinutes("15m")).toBe(0);
-    expect(financeCodeMinutes("-5")).toBe(0);
-    expect(financeCodeMinutes("2.5")).toBe(0);
+    expect(() => financeCodeMinutes("15m")).toThrow(/whole number/);
+    expect(() => financeCodeMinutes("-5")).toThrow(/whole number/);
+    expect(() => financeCodeMinutes("2.5")).toThrow(/whole number/);
     expect(financeCodeMinutes(" 15 ")).toBe(15);
     expect(financeCodeMinutes("100000")).toBe(MAX_FINANCE_CODE_MINUTES);
   });

@@ -6,6 +6,7 @@ import { MAX_ORDER_LINES, type NewOrderLine } from "./purchase-orders";
 import { loadOrder } from "./purchase-orders-server";
 import type { SupplierItem } from "./suppliers";
 import { loadSupplier } from "./suppliers-server";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Purchase orders (ADR-115). The database checks inventory.order (with the authenticator code)
@@ -39,6 +40,7 @@ function refusal(message: string): OrderActionResult {
         ? { ok: false, field: named[1] as OrderField, error: sentence(named[2]!) }
         : { ok: false, error: detail ? `${sentence(detail)}.` : "Check the details." };
     default:
+      reportUnexpected("admin/purchase-order-actions", message);
       return { ok: false, error: "Something went wrong. Nothing was saved. Try again." };
   }
 }

@@ -34,7 +34,7 @@ export interface ShelfCategory {
 }
 
 interface Props {
-  /** Every product of the shop, or every match of a search: the ticked categories narrow it here. */
+  /** Every product of the shop, or every match of a search: the chosen category narrows it here. */
   items: readonly CatalogueItem[];
   categories: readonly ShelfCategory[];
   initial: ShelfFilters;
@@ -70,6 +70,8 @@ function FilterPanel({
   search: boolean;
 }) {
   const [allBrands, setAllBrands] = useState(false);
+  // The side panel and the phone sheet each have their own group.
+  const group = useId();
   const shown = allBrands ? brands : brands.slice(0, BRANDS_SHOWN);
   return (
     <>
@@ -81,7 +83,8 @@ function FilterPanel({
           </legend>
           <label className={styles.check}>
             <input
-              type="checkbox"
+              type="radio"
+              name={group}
               checked={filters.categories.length === 0}
               onChange={() => change({ categories: [] })}
             />
@@ -92,15 +95,7 @@ function FilterPanel({
             const on = filters.categories.includes(slug);
             return (
               <label key={slug} className={styles.check}>
-                <input
-                  type="checkbox"
-                  checked={on}
-                  onChange={() =>
-                    change({
-                      categories: on ? filters.categories.filter((c) => c !== slug) : [...filters.categories, slug],
-                    })
-                  }
-                />
+                <input type="radio" name={group} checked={on} onChange={() => change({ categories: [slug] })} />
                 <span>{name}</span>
                 <small>{count}</small>
               </label>
@@ -182,6 +177,7 @@ function FilterPanel({
 export function ShelfBrowser({ items, categories, initial, query, empty }: Props) {
   const search = query !== undefined;
   // Only categories with something here; a slug in the address that is not one of them is left out.
+  // One at a time (owner request, 2026-12-26): an old address with several opens the first.
   const aisles = useMemo(
     () =>
       categories
@@ -191,7 +187,7 @@ export function ShelfBrowser({ items, categories, initial, query, empty }: Props
   );
   const [filters, setFilters] = useState<ShelfFilters>(() => ({
     ...initial,
-    categories: initial.categories.filter((slug) => aisles.some((c) => c.slug === slug)),
+    categories: initial.categories.filter((slug) => aisles.some((c) => c.slug === slug)).slice(0, 1),
   }));
   const [shown, setShown] = useState(PAGE);
   const [sheet, setSheet] = useState(false);

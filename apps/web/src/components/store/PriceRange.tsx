@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import type { PriceFilter } from "@/lib/catalogue/store-shop";
 import styles from "./store.module.css";
 
@@ -39,6 +39,17 @@ export function PriceRange({
 }) {
   const line = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  // Nothing glides until someone uses it, so the handles never slide about while the page loads.
+  const [used, setUsed] = useState(false);
+  // Whether a press has been seen here: a drag that comes without one began before the page was ready.
+  const pressed = useRef(false);
+  useEffect(() => {
+    const seen = () => {
+      pressed.current = true;
+    };
+    window.addEventListener("pointerdown", seen, { capture: true, once: true });
+    return () => window.removeEventListener("pointerdown", seen, { capture: true });
+  }, []);
   const step = max <= 20 ? 0.25 : max <= 100 ? 0.5 : 1;
 
   /** What a drag would choose: the nearest step, never both handles on one price. */
@@ -54,8 +65,10 @@ export function PriceRange({
   const [left, right] = drag ? inOrder(drag.anchor, drag.point) : chosen;
 
   // The right end means "no upper limit".
-  const send = ([from, to]: Range, settling = false) =>
+  const send = ([from, to]: Range, settling = false) => {
+    setUsed(true);
     onChange(from <= 0 && to >= max ? null : { min: Math.max(0, from), max: to >= max ? null : to }, settling);
+  };
 
   const within = (dollars: number) => Math.min(max, Math.max(0, dollars));
   const pointer = (event: PointerEvent) => {
@@ -67,6 +80,7 @@ export function PriceRange({
     <div
       className={styles.range}
       data-held={drag ? "" : undefined}
+      data-used={used || undefined}
       data-moving={drag?.moving ? "" : undefined}
       style={{ "--lo": left / max, "--hi": right / max } as CSSProperties}
     >
@@ -75,13 +89,28 @@ export function PriceRange({
         onPointerDown={(event) => {
           if (event.button !== 0 || !event.isPrimary) return;
           event.currentTarget.setPointerCapture(event.pointerId);
+          setUsed(true);
           const { at, reach } = pointer(event);
           const [taken, anchor] = Math.abs(at - lo) < Math.abs(at - hi) ? [lo, hi] : [hi, lo];
           const near = Math.abs(at - taken) <= reach;
           setDrag({ anchor, point: near ? taken : within(at), grab: near ? at - taken : 0, moving: false });
         }}
         onPointerMove={(event) => {
-          if (!drag) return;
+          if (!drag) {
+            // Taken hold of before the page was ready: carry on from here. Which way it goes says
+            // which handle it is, as at the start each can only go inwards.
+            if (pressed.current || event.buttons !== 1 || !event.isPrimary || event.movementX === 0) return;
+            pressed.current = true;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setDrag({
+              anchor: event.movementX < 0 ? lo : hi,
+              point: within(pointer(event).at),
+              grab: 0,
+              moving: false,
+            });
+            setUsed(true);
+            return;
+          }
           setDrag({ ...drag, point: within(pointer(event).at - drag.grab), moving: true });
         }}
         onPointerUp={() => {

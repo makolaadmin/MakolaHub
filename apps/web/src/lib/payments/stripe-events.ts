@@ -192,3 +192,18 @@ export function refundSnapshot(refund: Stripe.Refund, livemode: boolean, now: Da
     data: { object: refund },
   } as unknown as Stripe.Event);
 }
+
+/** Stripe forgets idempotency keys after 24 hours; an hour's margin. */
+const KEY_MEMORY_MS = 23 * 3600_000;
+
+/**
+ * Whether a refund must first be looked up at Stripe (by its `makola_refund_id`
+ * metadata) before it is created: once it is old enough that Stripe may have
+ * forgotten its idempotency key. It goes by age alone, never by the attempt count,
+ * which "Try again" (`api.retry_refund`) resets (audit MAK-019): an earlier attempt
+ * may have reached Stripe even though its reply was lost.
+ */
+export function refundNeedsLookup(createdAt: string, now: number = Date.now()): boolean {
+  const created = Date.parse(createdAt);
+  return Number.isNaN(created) || now - created > KEY_MEMORY_MS;
+}

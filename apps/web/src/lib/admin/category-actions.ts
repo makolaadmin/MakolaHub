@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { adminDivision, refreshDivisions } from "./division-server";
 import { ImageRejected, processProductImage } from "./image";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Category writes (ADR-068). The database checks the permissions (catalogue.edit;
@@ -32,6 +33,7 @@ function friendly(message: string): string {
       // The database says what still uses it and what to do instead (ADR-129).
       return detail ? detail.charAt(0).toUpperCase() + detail.slice(1) + "." : "It is in use.";
     default:
+      reportUnexpected("admin/category-actions", message);
       return "Something went wrong. Please try again.";
   }
 }

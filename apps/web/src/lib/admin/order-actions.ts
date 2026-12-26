@@ -7,6 +7,7 @@ import { normalizePhone } from "@/lib/checkout/contact";
 import { runPaymentSweep, stripeConfig } from "@/lib/payments/stripe";
 import { ADMIN_DIVISION_KEYS } from "./division-server";
 import type { GroupStatus } from "./orders";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Order actions, for the Kitchen and the Store (M2.5, M5.1, FR-S-03, FR-S-07, FR-S-08). Each one sends the
@@ -48,6 +49,7 @@ function friendly(message: string): ActionResult {
     case "STEP_UP_REQUIRED":
       return { ok: false, error: "Enter a current code from your authenticator app." };
     default:
+      reportUnexpected("admin/order-actions", message);
       return { ok: false, error: "Something went wrong. Please try again." };
   }
 }

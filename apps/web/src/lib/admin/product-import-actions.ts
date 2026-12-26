@@ -4,6 +4,7 @@ import type { Json } from "@makola/database";
 import { makolaErrorCode } from "@makola/domain";
 import { adminDivision, refreshDivisions, type AdminDivision } from "./division-server";
 import { batches, readImport, type ImportProduct, type RowProblem } from "./product-import";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Admin → Products → Import (M5.7, ADR-098). The file is read here, on the server; the
@@ -58,6 +59,7 @@ function refused(message: string): string {
     case "INVALID_INPUT":
       return sentence(message.split(": ").slice(1).join(": ")) || "Check the file.";
     default:
+      reportUnexpected("admin/product-import-actions", message);
       return "Something went wrong. Please try again.";
   }
 }

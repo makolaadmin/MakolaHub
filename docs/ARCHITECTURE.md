@@ -329,7 +329,7 @@ flowchart LR
 - **Rollback:** Vercel instant rollback for the app. Database changes go forward-fix. Rollback scripts exist for pre-launch migrations.
 - **KDS screens** reload themselves when the deployed version changes (hardware doc §7.7).
 - **Observability:**
-  - Vercel logs plus Sentry for browser and server errors (`instrumentation.ts`, `instrumentation-client.ts`). It is loaded only when `NEXT_PUBLIC_SENTRY_DSN` is set. Every event and breadcrumb passes the scrubber in `lib/observability/sentry-options.ts`: no cookies, headers, bodies or user objects; no query strings; tokens and email addresses masked. No performance tracing yet;
+  - Vercel logs plus Sentry for browser and server errors (`instrumentation.ts`, `instrumentation-client.ts`). It is loaded only when `NEXT_PUBLIC_SENTRY_DSN` is set. Every event and breadcrumb passes the scrubber in `lib/observability/sentry-options.ts`: no cookies, headers, bodies or user objects; no query strings; tokens and email addresses masked. A failure an action can only call "Something went wrong" (no `MAKOLA_*` code it knows) is reported through `lib/observability/report.ts`: one server log line with where it happened, and a Sentry event when Sentry is on; a page that fails in the browser is reported from the error screen (MAK-024). No performance tracing yet;
   - Supabase logs;
   - a per-host uptime monitor on `/api/health` (`pnpm check:uptime`, run every two hours by the `Uptime` workflow, to stay inside a Free plan's Actions minutes; the owner's external monitor checks every 5 minutes; `live`, `server`, `turnstile` and `version` in the response), and a daily DNS hygiene check (`pnpm check:dns`);
   - device and printer health on the Devices page.

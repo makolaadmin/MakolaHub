@@ -6,6 +6,7 @@ import { Reveal, useExiting, useHoldPageScroll } from "@makola/ui";
 import type { CartView, CartViewGroup } from "@/lib/cart/cart";
 import { CART_MAX_QUANTITY } from "@/lib/cart/codec";
 import { formatCents } from "@/lib/catalogue/paths";
+import { lineLabel } from "@/lib/checkout/cart-change";
 import { CART_EVENT, CART_OPEN_EVENT, cartRequest } from "./cart-client";
 import { cappedMessage, QuantityInput } from "./QuantityInput";
 import styles from "./cart.module.css";
@@ -30,6 +31,7 @@ function BagIcon() {
 }
 
 const NO_GROUPS: readonly CartViewGroup[] = [];
+const NO_UNAVAILABLE: CartView["unavailable"] = [];
 /** As long as --motion-close in tokens/base.css. */
 const CLOSE_MS = 180;
 
@@ -136,6 +138,8 @@ export function CartButton({ className, rich = false }: { className?: string; ri
 
   const count = cart?.count ?? 0;
   const groups = cart?.groups ?? NO_GROUPS;
+  // Absent from a reply by a server one release older (the field came with MAK-066).
+  const unavailable = cart?.unavailable ?? NO_UNAVAILABLE;
   // What was taken out folds away before it leaves the page.
   const rows = useExiting(groups, divisionOf);
   const total = groups.reduce((sum, group) => sum + group.subtotalCents, 0);
@@ -221,8 +225,28 @@ export function CartButton({ className, rich = false }: { className?: string; ri
                 {message}
               </p>
             ) : null}
-            {cart && cart.removed > 0 ? (
-              <p className={styles.notice}>Some items can&apos;t be ordered right now.</p>
+            {/* FR-C-13 (MAK-066): each line that cannot be ordered is named, and can be taken out. */}
+            {unavailable.length > 0 ? (
+              <div className={`${styles.notice} ${styles.unavailable}`} role="status">
+                <p>{unavailable.length === 1 ? "This item can't" : "These items can't"} be ordered right now.</p>
+                <ul>
+                  {unavailable.map((line) => (
+                    <li key={line.key}>
+                      <span>
+                        <strong>{lineLabel(line)}</strong> {line.reason}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy(line.key)}
+                        aria-label={`Remove ${line.name ?? "this item"} from the cart`}
+                        onClick={() => void change(line.key, { action: "remove", key: line.key })}
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
             {rows.map(({ key, item: group, gone }) => (
               <div key={key} className={styles.part} data-gone={gone || undefined}>

@@ -98,12 +98,16 @@ test("the list shows the Kitchen part of a mixed order, without the Store items"
   await expect(row).toContainText("2× Chilled Sobolo");
   await expect(row).toContainText("Mixed");
   await expect(row).not.toContainText("Tom Brown");
-  // Export gives the orders the filters show.
+  // Export is in the bar the ticks open, and gives the ticked orders.
+  await expect(page.getByRole("button", { name: "Export as CSV" })).toHaveCount(0);
+  await row.getByRole("checkbox").check();
   const { name, lines } = await exported(page);
   expect(name).toMatch(/^orders-\d{4}-\d{2}-\d{2}\.csv$/);
   expect(lines[0]).toBe("Order,Reference,Placed,Division,Channel,Method,Status,Customer,Items,Total,Paid");
-  expect(lines.slice(1).every((l) => l.includes(",Scheduled,"))).toBe(true);
-  expect(lines.find((l) => l.includes(customer))).toContain("2× Chilled Sobolo");
+  expect(lines).toHaveLength(2);
+  expect(lines[1]).toContain(",Scheduled,");
+  expect(lines[1]).toContain(customer);
+  expect(lines[1]).toContain("2× Chilled Sobolo");
   await row.getByRole("link").click();
   await expect(page).toHaveURL(`${origin("admin")}/orders/${groupId}`);
 });

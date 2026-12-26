@@ -89,6 +89,12 @@ const serverSchema = z.object({
   MAKOLA_TRUST_FORWARDED_HOST: z.enum(["true", "false"]).default("false"),
   // Customer "Continue with Google" (ADR-055). true only once Supabase Auth has the Google credentials.
   MAKOLA_GOOGLE_SIGN_IN: z.enum(["true", "false"]).default("false"),
+  // Finance's own code (ADR-121): empty or 0 is no lock. Anything but a whole number stops the
+  // server at startup, so a typo never turns the lock off without a word (MAK-047).
+  MAKOLA_FINANCE_CODE_MINUTES: z
+    .string()
+    .regex(/^\s*\d{0,6}\s*$/, "must be a whole number of minutes (empty or 0 for no lock)")
+    .optional(),
 });
 
 export interface ServerEnv extends PublicEnv {

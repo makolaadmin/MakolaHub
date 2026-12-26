@@ -180,6 +180,7 @@ test("a label typed or scanned opens its asset", async () => {
 test("the list exports as CSV", async () => {
   await page.goto(admin(`/assets?q=${encodeURIComponent(name)}`));
   await expect(page.getByRole("table", { name: "Assets" })).toContainText(name);
+  await page.getByRole("checkbox", { name: "Select all shown" }).check();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export as CSV" }).click();
   const file = await download;

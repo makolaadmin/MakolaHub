@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { createEphemeralClient, type ApiClient } from "@makola/auth/server";
 import { isAppLive, readPublicEnv } from "@makola/config";
 import { makolaErrorCode } from "@makola/domain";
-import { readCartLines, viewCart, type CartViewLine } from "@/lib/cart/cart";
+import { readCartLines, viewCart, type CartUnavailableLine, type CartViewLine } from "@/lib/cart/cart";
 import { lineKey, type CartLine } from "@/lib/cart/codec";
 import type { DivisionCode } from "@/lib/catalogue/paths";
 import { jointPickup, type JointPickup, type PickupTimes } from "./pickup";
@@ -127,6 +127,8 @@ export interface CheckoutCart {
   readonly stayingViews: readonly CartViewLine[];
   /** Lines left out because they are sold out or gone. */
   readonly removed: number;
+  /** Those lines, named (FR-C-13, MAK-015). */
+  readonly leftOut: readonly CartUnavailableLine[];
   /** Null when nothing can be ordered. */
   readonly pickup: JointPickup | null;
 }
@@ -159,6 +161,7 @@ export async function checkoutCart(): Promise<CheckoutCart> {
   const hidden = missing.filter((l) => !readable.has(l.offeringId));
   const off = hidden.length > 0 ? await divisionsOff(parts.map((p) => p.division)) : [];
   const waiting = off.length > 0 ? hidden : [];
+  const waitingKeys = new Set(waiting.map(lineKey));
   return {
     items: open.flatMap((p) => p.items),
     divisions: open.map((p) => p.division),
@@ -166,6 +169,7 @@ export async function checkoutCart(): Promise<CheckoutCart> {
     staying: [...closed.flatMap((p) => p.items.map((i) => i.line)), ...waiting],
     stayingViews: closed.flatMap((p) => p.items.map((i) => i.view)),
     removed: missing.length - waiting.length,
+    leftOut: view.unavailable.filter((u) => !waitingKeys.has(u.key)),
     pickup: jointPickup(open),
   };
 }
@@ -267,20 +271,14 @@ export async function cardPayment(
 }
 
 /**
- * The customer's points for this order (api.my_rewards); null when no programme is on.
- * The first division with one, in the order's own order: the one the database uses.
+ * The customer's points for this order (api.my_rewards); null when the programme is off.
+ * One programme for the whole business (ADR-135): Kitchen and Store share the balance.
  */
-export async function orderRewards(
-  client: ApiClient,
-  divisions: readonly DivisionCode[],
-): Promise<CheckoutRewards | null> {
+export async function orderRewards(client: ApiClient): Promise<CheckoutRewards | null> {
   const { data, error } = await client.rpc("my_rewards");
   if (error || !data) return null;
-  const programs = ((data as Json).programs as Json[] | null) ?? [];
-  const program = divisions
-    .map((division) => programs.find((p) => p.division_code === division && p.is_active === true))
-    .find(Boolean);
-  if (!program) return null;
+  const program = (data as Json).program as Json | null;
+  if (!program || program.is_active !== true) return null;
   return {
     balance: Number(program.balance ?? 0),
     rewardPoints: Number(program.reward_points ?? 0),
@@ -288,8 +286,8 @@ export async function orderRewards(
   };
 }
 
-/** Null when the division takes no online pickup orders. */
-async function pickupTimes(division: DivisionCode): Promise<PickupTimes | null> {
+/** Null when the division takes no online pickup orders. Also read by the menus (OrderingNotice). */
+export async function pickupTimes(division: DivisionCode): Promise<PickupTimes | null> {
   const { data, error } = await createEphemeralClient().rpc("pickup_times", { p_division: division, p_days: 3 });
   if (error || !data) return null;
   const raw = data as Json;

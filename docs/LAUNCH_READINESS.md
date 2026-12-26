@@ -93,7 +93,13 @@ Production uses Supabase's paid plan with point-in-time recovery (Q-38). Backups
 5. Write in the launch log: the date, the restore time chosen, how long the restore took, and the counts.
 6. Delete the restored project.
 
-**What a restore does not bring back:** files outside the database (product photos live in Supabase Storage and are backed up with the project), Vault secrets (re-create `payments_sweep_url`, `payments_sweep_secret` and the email job's secrets, which the next `Deploy` run writes again; DOMAIN §4.3 and §7.13), and anything in Stripe (Stripe keeps its own records; after a real restore, compare the day's payments in Stripe with `public.payments`).
+**What a restore does not bring back** (corrected 2026-12-26, MAK-041 and MAK-042):
+- **Files in Supabase Storage.** Database backups and point-in-time recovery hold the `storage.objects` rows, not the files. A restored project has no product photos, asset files, invoices or private uploads (buckets `product-images`, `asset-files`, `stock-invoices`, `private-uploads`). Back them up separately, at least weekly and before each release that touches them, for example `supabase storage cp -r ss:///product-images ./backup/product-images --remote=<ref> --experimental` for each bucket. Copy them back the same way after a restore. The drill below includes one bucket.
+- **Vault secrets.** `Deploy` writes only the email job's secrets (`notify_outbox_url`, `notify_outbox_secret`). Re-create the payments job's secrets **by hand** (`payments_sweep_url`, `payments_sweep_secret`, and `payments_sweep_host` if used; DOMAIN §4.3 and §7.13). Until then card payments never expire and refunds are not sent. Since 0159 the health check reports the jobs as `late` once that work has waited five minutes (ADR-143).
+- **The app's link to the project.** The production project ref is fixed in `packages/config/src/deployments.ts` (`PRODUCTION_PROJECT_REF`) and in `SUPABASE_PROJECT_REF`. Moving to a restored project means changing both and redeploying: allow about an hour, and rehearse it in the drill.
+- **Anything in Stripe.** Stripe keeps its own records. After a real restore, compare the day's payments in Stripe with `public.payments`.
+
+**Drill addition (MAK-042):** copy one small bucket (`asset-files`) out of the live project and into the restored one, and open one file through the restored project.
 
 **Cloud sync is not a backup.** Even after Phase L, the site server's copy does not replace these backups.
 
@@ -104,6 +110,12 @@ Production uses Supabase's paid plan with point-in-time recovery (Q-38). Backups
 Two kinds of change go out with each release: the app (Vercel) and the database (migrations). They roll back differently.
 
 **App (seconds).** Vercel → Deployments → the last good production deployment → *Promote to production* (or `vercel rollback`). Pages and APIs switch back immediately. Rehearse this on staging.
+
+**Every migration keeps the previous release working (MAK-022, ADR-144).** `Deploy` applies migrations a few minutes before the new app is live, and *Promote to production* above pairs the previous app with the new schema. Both are safe only when the schema still serves the previous app (expand, migrate, contract):
+- a replaced `api` function keeps its old signature as a thin wrapper for one release, and is dropped in a later one;
+- a `public` table, view or column the running app reads is renamed or dropped only once no released app reads it.
+
+`pnpm check:migrations` (part of `pnpm check`, so CI) refuses a new migration that drops or renames one of these, unless the file says why it is safe on a line `-- compat: <reason>`. Migrations up to 0159 predate any release and are not checked.
 
 **Database (forward only).** Migrations are never undone by hand and never edited once applied. To undo a bad change:
 1. Roll the app back first if the new app depends on the new schema.
@@ -132,7 +144,7 @@ Have a lawyer review both before launch. These are the facts the privacy notice 
 - **Staff notes** about a customer (for example allergies), visible to staff in every division.
 - **Emails sent:** order confirmations, "ready for pickup", cancellations and refunds, and account emails (confirm address, reset password). No marketing email is sent. The record of a sent email is deleted after 90 days.
 - **Security records:** sign-in attempts are kept for one day, with the email and network address stored only as one-way hashes, to stop password guessing. Admin actions are recorded in an audit log with a hashed network address.
-- **Error reports** (Sentry, when on): technical details of errors, with names, emails, phones and addresses removed before sending.
+- **Error reports** (Sentry, when on): technical details of errors. Before sending, cookies, request headers and bodies, the signed-in user, query strings and tokens in addresses are removed, and email addresses and phone numbers are masked. An error message can still contain a name or a street address, since no pattern finds those reliably (MAK-046).
 
 **Stored in the browser (cookies and local storage):**
 

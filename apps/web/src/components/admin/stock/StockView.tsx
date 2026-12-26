@@ -27,7 +27,7 @@ import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import { DivisionFilter } from "../DivisionFilter";
 import { EmptyList } from "../EmptyList";
-import { ExportButton } from "../ExportButton";
+import { PickBar, PickCell, PickHead, usePicks } from "../Picks";
 import { saveCsv } from "../saveCsv";
 import { historyKey, historyRead, historyReader, HistoryPanel } from "./HistoryPanel";
 import { ReceivePanel } from "./ReceivePanel";
@@ -120,7 +120,28 @@ export function StockView({
   );
   const shown = listed.filter((line) => inFilter(line, filter));
   const filtered = Boolean(term) || filter !== "all" || show !== "all";
-  const { rows, pager } = usePages(shown, [show, filter, term].join("|"));
+  const narrowed = [show, filter, term].join("|");
+  const { rows, pager } = usePages(shown, narrowed);
+  const picks = usePicks(
+    narrowed,
+    rows.map((line) => line.key),
+    shown.map((line) => line.key),
+  );
+  const exportPicked = () =>
+    startExport(async () => {
+      const chosen = shown.filter((line) => picks.ids.has(line.key));
+      // Written to the audit log first; the file follows (ADR-126 §3).
+      const noted = await recordExport({
+        list: "stock",
+        rows: chosen.length,
+        filters: { show, level: filter, search: term },
+      });
+      if (!noted.ok) return flash(noted.error, "bad");
+      saveCsv(
+        stockCsv(chosen, timeZone),
+        `stock-${localToday(timeZone)}${show === "all" ? "" : `-${show}`}${filter === "all" ? "" : `-${filter}`}.csv`,
+      );
+    });
   const current = open ? (lines.find((line) => line.key === open.key) ?? open) : null;
 
   // An item's changes, and the history's first page, start loading when the pointer rests on
@@ -136,25 +157,6 @@ export function StockView({
       <header className={adminStyles.productsHead}>
         <h1 className={adminStyles.productsTitle}>Stock</h1>
         <div className={adminStyles.headActions}>
-          <ExportButton
-            disabled={shown.length === 0}
-            pending={exporting}
-            onClick={() =>
-              startExport(async () => {
-                // Written to the audit log first; the file follows (ADR-126 §3).
-                const noted = await recordExport({
-                  list: "stock",
-                  rows: shown.length,
-                  filters: { show, level: filter, search: term },
-                });
-                if (!noted.ok) return flash(noted.error, "bad");
-                saveCsv(
-                  stockCsv(shown, timeZone),
-                  `stock-${localToday(timeZone)}${show === "all" ? "" : `-${show}`}${filter === "all" ? "" : `-${filter}`}.csv`,
-                );
-              })
-            }
-          />
           <Button onClick={() => go(show, "all")} {...changes.row(firstPage)} {...changes.focus(firstPage)}>
             <History aria-hidden="true" />
             History
@@ -169,41 +171,43 @@ export function StockView({
       </header>
 
       <section className={adminStyles.productsCard} aria-label="Stock">
-        <div className={adminStyles.toolbar} role="search" aria-label="Filter stock">
-          <label className={adminStyles.filterSearch}>
-            <Search aria-hidden="true" />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search items…"
-              aria-label="Search stock"
-            />
-          </label>
-          <DivisionFilter divisions={divisions} all="All stock" value={show} onChange={(value) => go(value, null)} />
-          <span className={adminStyles.filterSelect}>
-            <select value={filter} aria-label="Level" onChange={(event) => setFilter(event.target.value as Filter)}>
-              {FILTERS.map((f) => (
-                <option key={f.key} value={f.key}>
-                  {f.label} ({listed.filter((line) => inFilter(line, f.key)).length})
-                </option>
-              ))}
-            </select>
-            <ChevronDown aria-hidden="true" />
-          </span>
-          <button
-            type="button"
-            className={adminStyles.filterButton}
-            disabled={!filtered}
-            onClick={() => {
-              setQuery("");
-              setFilter("all");
-              go("all", null);
-            }}
-          >
-            Clear
-          </button>
-        </div>
+        <PickBar picks={picks} label="Selected items" pending={exporting} onExport={exportPicked}>
+          <div className={adminStyles.toolbar} role="search" aria-label="Filter stock">
+            <label className={adminStyles.filterSearch}>
+              <Search aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search items…"
+                aria-label="Search stock"
+              />
+            </label>
+            <DivisionFilter divisions={divisions} all="All stock" value={show} onChange={(value) => go(value, null)} />
+            <span className={adminStyles.filterSelect}>
+              <select value={filter} aria-label="Level" onChange={(event) => setFilter(event.target.value as Filter)}>
+                {FILTERS.map((f) => (
+                  <option key={f.key} value={f.key}>
+                    {f.label} ({listed.filter((line) => inFilter(line, f.key)).length})
+                  </option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden="true" />
+            </span>
+            <button
+              type="button"
+              className={adminStyles.filterButton}
+              disabled={!filtered}
+              onClick={() => {
+                setQuery("");
+                setFilter("all");
+                go("all", null);
+              }}
+            >
+              Clear
+            </button>
+          </div>
+        </PickBar>
         {shown.length === 0 ? (
           <EmptyList icon={<Boxes />}>
             {lines.length === 0
@@ -219,6 +223,7 @@ export function StockView({
             <table className={`${adminStyles.table} ${styles.rows}`} aria-label="Stock">
               {/* Set widths: choosing a filter changes the rows and moves no column. */}
               <colgroup>
+                <col className={adminStyles.colCheck} />
                 <col />
                 {both ? <col className={`${styles.colSoldBy} ${styles.wide}`} /> : null}
                 <col className={styles.colOnHand} />
@@ -228,6 +233,7 @@ export function StockView({
               </colgroup>
               <thead>
                 <tr>
+                  <PickHead picks={picks} />
                   <th scope="col">Item</th>
                   {both ? (
                     <th scope="col" className={styles.wide}>
@@ -250,9 +256,11 @@ export function StockView({
                   return (
                     <tr
                       key={key}
+                      data-chosen={picks.ids.has(key) || undefined}
                       onClick={() => setOpen(line)}
                       {...activity.row(activityKey(line.levels.outletId, item.variantId))}
                     >
+                      <PickCell picks={picks} id={key} name={[item.name, item.size].filter(Boolean).join(" ")} />
                       <td>
                         <button
                           type="button"

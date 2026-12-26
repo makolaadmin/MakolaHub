@@ -4,6 +4,7 @@ import { requireWorkspace } from "@/lib/auth/staff";
 import { ADMIN_DIVISION_KEYS, refreshDivisions } from "./division-server";
 import { MAX_TRANSFER_LINES, type Transfer } from "./transfers";
 import { loadTransfer } from "./transfers-server";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Transfers (ADR-119). The database checks inventory.adjust (with the authenticator code) where
@@ -34,6 +35,7 @@ function refusal(message: string): TransferActionResult {
         error: detail ? `${detail.charAt(0).toUpperCase()}${detail.slice(1)}.` : "Check the details.",
       };
     default:
+      reportUnexpected("admin/transfer-actions", message);
       return { ok: false, error: "Something went wrong. Nothing was moved. Try again." };
   }
 }

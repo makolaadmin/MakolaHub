@@ -35,10 +35,28 @@ const STATUS: Record<SiteRow["status"], { label: string; tone: "good" | "warn" |
   retired: { label: "Retired", tone: "neutral" },
 };
 
+/** Admin → Devices → Shop server (Phase L, ADR-133): one row on the page; the rest is in the side panel. */
+export function ShopServerRow(props: { site: SiteRow | null; onOpen: () => void }) {
+  const status = props.site ? STATUS[props.site.status] : null;
+  return (
+    <section className={styles.panel} aria-label="Shop server">
+      <div className={styles.bar}>
+        <Server size={18} aria-hidden="true" />
+        <h2>Shop server</h2>
+        {status ? <Badge tone={status.tone}>{status.label}</Badge> : <Badge>Not set up</Badge>}
+        <span className={styles.statusActions}>
+          <Button aria-label={props.site ? "Manage shop server" : "Set up shop server"} onClick={props.onOpen}>
+            {props.site ? "Manage" : "Set up"}
+          </Button>
+        </span>
+      </div>
+    </section>
+  );
+}
+
 /**
- * Admin → Devices → Shop server (Phase L, ADR-133): the location's own server, set up,
- * paired and switched live from here. While Phase L is on trial the shop still follows
- * the outage plan (ADR-039), and the words say so.
+ * The shop server's side panel: the location's own server, set up, paired and switched live
+ * from here. While Phase L is on trial the shop still follows the outage plan (ADR-039).
  */
 export function ShopServer(props: {
   locationId: string;
@@ -69,93 +87,78 @@ export function ShopServer(props: {
   };
 
   const inTouch = site?.last_contact_at ? now - Date.parse(site.last_contact_at) < IN_TOUCH_MS : false;
-  const status = site ? STATUS[site.status] : null;
   const paired = site?.device_status === "active";
 
   return (
-    <section className={styles.panel} aria-label="Shop server">
-      <div className={styles.bar}>
-        <Server size={18} aria-hidden="true" />
-        <h2>Shop server</h2>
-        {status ? <Badge tone={status.tone}>{status.label}</Badge> : <Badge>Not set up</Badge>}
-      </div>
-      <div className={styles.server}>
-        <p className={styles.hint}>
-          A small computer at the shop that runs the tills and screens on the shop&apos;s own network and keeps the
-          online system up to date. It is on trial: if the internet goes down, the shop still follows the outage plan.
-        </p>
-
-        {site ? (
-          <dl className={styles.serverFacts}>
-            <div>
-              <dt>Contact</dt>
-              <dd>{inTouch ? "In touch" : `Last in touch ${props.clock(site.last_contact_at)}`}</dd>
-            </div>
-            <div>
-              <dt>Waiting to copy</dt>
-              <dd>{site.waiting}</dd>
-            </div>
-            <div>
-              <dt>Problems</dt>
-              <dd data-bad={site.failures > 0 || undefined}>{site.failures}</dd>
-            </div>
-            <div>
-              <dt>Version</dt>
-              <dd>{site.software_version ?? "—"}</dd>
-            </div>
-          </dl>
-        ) : null}
-
-        {code ? (
-          <div className={styles.serverCode} role="status">
-            <span>Pairing code</span>
-            <strong>{code.code}</strong>
-            <span>
-              On the shop server, run <code>makola-sync pair {code.code}</code>, then <code>makola-sync init</code>.
-              {code.expiresAt ? ` The code works until ${props.clock(code.expiresAt)}.` : null}
-            </span>
+    <div className={styles.manage}>
+      {site ? (
+        <dl className={styles.facts}>
+          <div>
+            <dt>Last contact</dt>
+            <dd>{inTouch ? "Now" : site.last_contact_at ? props.clock(site.last_contact_at) : "Never"}</dd>
           </div>
-        ) : null}
+          <div>
+            <dt>Waiting to copy</dt>
+            <dd>{site.waiting}</dd>
+          </div>
+          <div>
+            <dt>Problems</dt>
+            <dd data-bad={site.failures > 0 || undefined}>{site.failures}</dd>
+          </div>
+          <div>
+            <dt>Version</dt>
+            <dd>{site.software_version ?? "—"}</dd>
+          </div>
+        </dl>
+      ) : null}
 
-        {error ? (
-          <p className={styles.serverError} role="alert">
-            {error}
-          </p>
-        ) : null}
-
-        <div className={styles.serverActions}>
-          {!site ? (
-            <Button
-              variant="primary"
-              disabled={pending}
-              onClick={() => run(() => setUpShopServer(props.locationId, props.locationCode))}
-            >
-              Set up shop server
-            </Button>
-          ) : null}
-          {site && site.status !== "retired" && props.deviceId && !paired ? (
-            <Button disabled={pending} onClick={() => run(() => newPairingCode(props.deviceId!))}>
-              New pairing code
-            </Button>
-          ) : null}
-          {site && (site.status === "provisioning" || site.status === "suspended") ? (
-            <Button
-              variant="primary"
-              disabled={pending || !inTouch}
-              title={inTouch ? undefined : "The server must be in touch to go live"}
-              onClick={() => run(() => setShopServerStatus(site.id, "active"))}
-            >
-              Go live
-            </Button>
-          ) : null}
-          {site?.status === "active" ? (
-            <Button disabled={pending} onClick={() => run(() => setShopServerStatus(site.id, "suspended"))}>
-              Stop the shop server
-            </Button>
-          ) : null}
+      {code ? (
+        <div className={styles.serverCode} role="status">
+          <span>Run on the shop server</span>
+          <code>makola-sync pair {code.code}</code>
+          <code>makola-sync init</code>
+          {code.expiresAt ? <span>Works once, until {props.clock(code.expiresAt)}</span> : null}
         </div>
+      ) : null}
+
+      {error ? (
+        <p className={styles.serverError} role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      <div className={styles.serverActions}>
+        {!site ? (
+          <Button
+            variant="primary"
+            disabled={pending}
+            onClick={() => run(() => setUpShopServer(props.locationId, props.locationCode))}
+          >
+            Get pairing code
+          </Button>
+        ) : null}
+        {site && site.status !== "retired" && props.deviceId && !paired ? (
+          <Button disabled={pending} onClick={() => run(() => newPairingCode(props.deviceId!))}>
+            New pairing code
+          </Button>
+        ) : null}
+        {site && (site.status === "provisioning" || site.status === "suspended") ? (
+          <Button
+            variant="primary"
+            disabled={pending || !inTouch}
+            title={inTouch ? undefined : "The server must be in touch to go live"}
+            onClick={() => run(() => setShopServerStatus(site.id, "active"))}
+          >
+            Go live
+          </Button>
+        ) : null}
+        {site?.status === "active" ? (
+          <Button disabled={pending} onClick={() => run(() => setShopServerStatus(site.id, "suspended"))}>
+            Stop
+          </Button>
+        ) : null}
       </div>
-    </section>
+    </div>
   );
 }
 

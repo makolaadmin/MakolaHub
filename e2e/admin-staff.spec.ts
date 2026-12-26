@@ -345,7 +345,12 @@ test("the admin makes a role, gives it, changes it and deletes it (ADR-082)", as
   await expect(admin.getByRole("link", { name: NAME })).toBeVisible();
   await expect(admin.getByRole("button", { name: "Delete" })).toBeDisabled();
   await openAdmin.uncheck();
+  // Save is disabled while it saves, too: wait for the server's answer before leaving the page.
+  const saved = admin.waitForResponse(
+    (r) => r.request().method() === "POST" && r.request().headers()["next-action"] !== undefined,
+  );
   await admin.getByRole("button", { name: "Save", exact: true }).click();
+  await saved;
   await expect(admin.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   await admin.goto(`${origin("admin")}/staff/${staffId}`);
   await expect(access).toContainText("Take orders");

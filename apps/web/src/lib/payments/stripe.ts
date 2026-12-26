@@ -12,7 +12,7 @@ import {
 } from "@makola/database/admin";
 import { readStripeConfig, type StripeConfig, type StripeEnv } from "./config";
 import type { StripeAnswer } from "./status";
-import { intentSnapshot, refundSnapshot } from "./stripe-events";
+import { intentSnapshot, refundNeedsLookup, refundSnapshot } from "./stripe-events";
 
 /**
  * Every call to Stripe (ADR-074). The secret key stays on the server; the browser
@@ -205,7 +205,8 @@ const FINAL_REFUND_ERRORS = new Set(["charge_already_refunded", "amount_too_larg
 /**
  * Sends a queued refund, or checks one Stripe has not settled. The same idempotency
  * key on every attempt; after a day (when Stripe forgets keys) it first looks for
- * the refund at Stripe by its metadata, so a retry never refunds twice.
+ * the refund at Stripe by its metadata, so a retry never refunds twice, even after
+ * "Try again" reset the attempts.
  */
 async function sendRefund(refund: PaymentWork["refunds"][number], live: boolean): Promise<void> {
   const { stripe } = client();
@@ -218,7 +219,7 @@ async function sendRefund(refund: PaymentWork["refunds"][number], live: boolean)
   }
 
   try {
-    if (refund.attempts > 0 && Date.now() - Date.parse(refund.created_at) > 23 * 3600_000) {
+    if (refundNeedsLookup(refund.created_at)) {
       const listed = await stripe.refunds.list({ payment_intent: refund.intent_id, limit: 100 });
       const existing = listed.data.find((r) => r.metadata?.makola_refund_id === refund.refund_id);
       if (existing) {

@@ -2,7 +2,7 @@
 -- codes against offers, points earned and spent, menu banners, and who may change them.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(77);
+select plan(81);
 
 -- Guests order through the server's key since 0137 (ADR-130): this stands in for the server.
 create function pg_temp.guest_order(p jsonb, p_client_hash text default null) returns jsonb
@@ -80,7 +80,7 @@ create function pg_temp.customer(p_name text) returns uuid language sql as $$
   select c.id from public.customers c join t_users u on u.auth_id = c.auth_user_id where u.name = p_name;
 $$;
 create function pg_temp.balance(p_name text) returns bigint language sql as $$
-  select private.reward_balance(pg_temp.customer(p_name), pg_temp.id('d1'));
+  select private.reward_balance(pg_temp.customer(p_name));
 $$;
 
 -- A Kitchen pickup order. Variants: Suya c0071 (10.99, Grill), Stew c0061 (14.99, Grill),
@@ -113,6 +113,13 @@ $$;
 select pg_temp.add_staff('kmgr', 'division_manager', 'kitchen');
 select pg_temp.add_staff('kstaff', 'division_staff', 'kitchen');
 select pg_temp.add_staff('smgr', 'division_manager', 'store');
+-- Rewards are one programme for the whole business (ADR-135): only a manager of every
+-- division changes them.
+select pg_temp.add_staff('boss', 'division_manager', 'kitchen');
+insert into public.staff_role_assignments (staff_member_id, role_id, division_id, location_id)
+select (select staff_id from t_users where name = 'boss'), r.id, (select d.id from public.divisions d where d.code = 'store'),
+       pg_temp.id('1')
+from public.roles r where r.key = 'division_manager';
 select pg_temp.add_customer('ama');
 select pg_temp.add_customer('kofi');
 select pg_temp.add_customer('yaw');
@@ -322,12 +329,20 @@ reset role;
 -- ---------------------------------------------------------------------------
 -- Rewards
 -- ---------------------------------------------------------------------------
+select is((select count(*) from public.reward_programs), 1::bigint, 'there is one rewards programme');
 select pg_temp.as_staff('kmgr');
 set local role authenticated;
-select throws_like($$select api.save_reward_program(pg_temp.id('d1'),
+select is((api.reward_program() ->> 'can_manage')::boolean, false, 'one division''s manager sees the programme');
+select throws_like($$select api.save_reward_program(
+                       '{"is_active":true,"points_per_dollar":1,"reward_points":10,"reward_value_cents":300}')$$,
+                   '%MAKOLA_FORBIDDEN%every division%', 'and cannot change it alone');
+reset role;
+select pg_temp.as_staff('boss');
+set local role authenticated;
+select throws_like($$select api.save_reward_program(
                        '{"is_active":true,"points_per_dollar":1,"reward_points":5,"reward_value_cents":300}')$$,
                    '%MAKOLA_INVALID_INPUT%', 'a reward costs at least 10 points');
-select api.save_reward_program(pg_temp.id('d1'),
+select api.save_reward_program(
   '{"is_active":true,"points_per_dollar":1,"reward_points":10,"reward_value_cents":300}');
 reset role;
 
@@ -335,7 +350,7 @@ reset role;
 select pg_temp.as_customer('ama');
 set local role authenticated;
 create temp table t_a1 as select api.place_order(pg_temp.cart(jsonb_build_array(pg_temp.ln('d0007', 'c0061', 1)))) as r;
-select is(api.my_rewards() #>> '{programs,0,balance}', '0', 'no points before the order is handed over');
+select is(api.my_rewards() #>> '{program,balance}', '0', 'no points before the order is handed over');
 reset role;
 select pg_temp.complete((select r ->> 'order_ref' from t_a1));
 select is(pg_temp.balance('ama'), 11::bigint, 'handing over earns 1 point per $1 after offers');
@@ -345,7 +360,7 @@ select is((select count(*) from public.reward_ledger l join public.orders o on o
 
 select pg_temp.as_customer('ama');
 set local role authenticated;
-select ok((api.my_rewards() #>> '{programs,0,expires_at}')::timestamptz between now() + interval '364 days'
+select ok((api.my_rewards() #>> '{program,expires_at}')::timestamptz between now() + interval '364 days'
                                                                              and now() + interval '366 days',
           'points last 12 months from the last order');
 -- 2 Coconut Rice = 25.98, offers 2.60, reward 3.00 → 5.60 off; tax 8.25% of 20.38 = 1.68; total 22.06.
@@ -355,11 +370,11 @@ select is((select q ->> 'discount_cents' || '/' || (q ->> 'tax_cents') || '/' ||
 select is((select q #>> '{savings,reward,points}' || ' ' || (q #>> '{savings,reward,amount_cents}') from t_q4),
           '10 300', 'quote: savings names the reward');
 create temp table t_a2 as select api.place_order(pg_temp.cart(pg_temp.coconut(2), '{"use_reward":true}')) as r;
-select is(api.my_rewards() #>> '{programs,0,balance}', '1', 'placing the order spends the points');
+select is(api.my_rewards() #>> '{program,balance}', '1', 'placing the order spends the points');
 select throws_like($$select api.quote_cart(pg_temp.cart(pg_temp.coconut(2), '{"use_reward":true}'))$$,
                    '%MAKOLA_CODE_REJECTED%10 points%', 'not enough points for another reward');
 select api.cancel_my_order((select r ->> 'order_ref' from t_a2));
-select is(api.my_rewards() #>> '{programs,0,balance}', '11', 'cancelling gives the points back');
+select is(api.my_rewards() #>> '{program,balance}', '11', 'cancelling gives the points back');
 reset role;
 select is((select o.discount_cents from public.orders o where o.order_ref = (select r ->> 'order_ref' from t_a2)),
           560::bigint, 'the reward order recorded its discount');
@@ -388,26 +403,51 @@ select ok(private.expire_reward_points() >= 1, 'the daily job expires old points
 select is(pg_temp.balance('yaw') || ' ' || pg_temp.balance('ama'), '0 5', 'only the lapsed balance is cleared');
 select throws_like($$update public.reward_ledger set points = 100$$, '%MAKOLA_IMMUTABLE%', 'the ledger is append-only');
 
+-- One programme for the whole business (ADR-135): a Store order earns into the same balance.
+delete from public.division_location_special_hours where division_location_id in
+  (select id from public.division_locations where division_id = pg_temp.id('d2') and location_id = pg_temp.id('1'));
+delete from public.division_location_hours where division_location_id in
+  (select id from public.division_locations where division_id = pg_temp.id('d2') and location_id = pg_temp.id('1'));
+insert into public.division_location_hours (division_location_id, weekday, opens_at, closes_at)
+select dl.id, d, '00:00', '23:59' from public.division_locations dl, generate_series(0, 6) d
+where dl.division_id = pg_temp.id('d2') and dl.location_id = pg_temp.id('1');
+update public.division_locations set ordering_paused_until = null
+where division_id = pg_temp.id('d2') and location_id = pg_temp.id('1');
+select pg_temp.as_customer('ama');
+set local role authenticated;
+create temp table t_a3 as select api.place_order(jsonb_build_object(
+  'channel', 'online', 'origin_app', 'store', 'location_id', pg_temp.id('1'), 'idempotency_key', gen_random_uuid(),
+  'groups', jsonb_build_array(jsonb_build_object('division_id', pg_temp.id('d2'), 'method', 'pickup',
+    'scheduled_for', (select min((x #>> '{}')::timestamptz) from jsonb_array_elements(api.pickup_times('store') -> 'slots') x))),
+  'lines', jsonb_build_array(jsonb_build_object('division_id', pg_temp.id('d2'), 'offering_id', pg_temp.id('d0003'),
+                                                'variant_id', pg_temp.id('c0021'), 'quantity', 3)))) as r;
+reset role;
+select pg_temp.complete((select r ->> 'order_ref' from t_a3));
+select is(pg_temp.balance('ama') || ' ' || (select l.division_id = pg_temp.id('d2') from public.reward_ledger l
+                                               join public.orders o on o.id = l.order_id
+                                               where o.order_ref = (select r ->> 'order_ref' from t_a3)),
+          '8 true', 'a Store order earns into the same balance (5 + 3)');
+
 -- Points by hand.
 create temp table t_guest_id as
   select o.customer_id as id from public.orders o where o.order_ref = (select r ->> 'order_ref' from t_o1);
 grant select on t_guest_id to authenticated;
 select pg_temp.as_staff('kmgr');
 set local role authenticated;
-select is(api.adjust_reward_points(pg_temp.customer('kofi'), pg_temp.id('d1'), 20, 'Sorry about the wait'),
+select is(api.adjust_reward_points(pg_temp.customer('kofi'), 20, 'Sorry about the wait'),
           20::bigint, 'a manager adds points with a reason');
-select throws_like(format('select api.adjust_reward_points(%L, %L, -50, %L)', pg_temp.customer('kofi'),
-                          pg_temp.id('d1'), 'Too many'), '%MAKOLA_INVALID_INPUT%only 20 points%',
+select throws_like(format('select api.adjust_reward_points(%L, -50, %L)', pg_temp.customer('kofi'),
+                          'Too many'), '%MAKOLA_INVALID_INPUT%only 20 points%',
                    'a balance never goes below zero');
-select throws_like(format('select api.adjust_reward_points(%L, %L, 5, %L)', (select id from t_guest_id),
-                          pg_temp.id('d1'), 'Guest'),
+select throws_like(format('select api.adjust_reward_points(%L, 5, %L)', (select id from t_guest_id),
+                          'Guest'),
                    '%MAKOLA_INVALID_INPUT%account%', 'guests have no points to change');
 reset role;
 select pg_temp.as_staff('kstaff', 'aal1');
 set local role authenticated;
-select is(api.customer_rewards(pg_temp.customer('kofi')) #>> '{programs,0,balance}', '20', 'staff see a customer''s points');
-select throws_like(format('select api.adjust_reward_points(%L, %L, 5, %L)', pg_temp.customer('kofi'),
-                          pg_temp.id('d1'), 'Nope'), '%MAKOLA_FORBIDDEN%', 'staff cannot change points');
+select is(api.customer_rewards(pg_temp.customer('kofi')) #>> '{program,balance}', '20', 'staff see a customer''s points');
+select throws_like(format('select api.adjust_reward_points(%L, 5, %L)', pg_temp.customer('kofi'),
+                          'Nope'), '%MAKOLA_FORBIDDEN%', 'staff cannot change points');
 reset role;
 
 -- ---------------------------------------------------------------------------

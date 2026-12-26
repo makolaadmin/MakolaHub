@@ -569,7 +569,8 @@ select pg_temp.id('a0c1'), d, '00:00', '24:00' from generate_series(0, 6) d;
 -- ---------------------------------------------------------------------------
 select pg_temp.ord('online',
   jsonb_build_array(pg_temp.grp('d1', 'pickup', jsonb_build_object('scheduled_for',
-    to_char(date_trunc('minute', now() + interval '3 hours') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))),
+    -- On the hour: online, only a time on the 15-minute grid is accepted (0158, MAK-009).
+    to_char(date_trunc('hour', now() + interval '3 hours') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))),
   jsonb_build_array(pg_temp.jollof())) as scheduled \gset
 select pg_temp.as_anon();
 set local role anon;

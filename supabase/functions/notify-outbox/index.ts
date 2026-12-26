@@ -19,8 +19,10 @@
 // and answers {"smtp": "ok"} or 502 with the reason. The Deploy workflow calls it after
 // every deployment (scripts/deploy-notifications.mjs).
 
-import { createClient } from "jsr:@supabase/supabase-js@2";
-import nodemailer from "npm:nodemailer@6.9.16";
+// Exact versions (MAK-025): supabase-js as in pnpm-lock.yaml; nodemailer past every advisory
+// published for 6.9.16 (checked with npm audit on 2026-12-26), with the same transport API.
+import { createClient } from "jsr:@supabase/supabase-js@2.120.1";
+import nodemailer from "npm:nodemailer@11.4.0";
 import { renderEmail, type Notification } from "./render.ts";
 
 const env = (name: string) => Deno.env.get(name) ?? "";

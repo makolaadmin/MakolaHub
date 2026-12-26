@@ -162,6 +162,7 @@ test("receiving 12 puts it back on the menu", async ({ page }) => {
   await row.getByRole("button", { name: ITEM }).click();
   await expect(panel.getByRole("region", { name: "Latest changes" })).toContainText("Received+12");
   await manager.keyboard.press("Escape");
+  await row.getByRole("checkbox").check();
   const { name, lines } = await exported(manager);
   expect(name).toMatch(/^stock-\d{4}-\d{2}-\d{2}\.csv$/);
   expect(lines[0]).toBe("Item,Size,Division,On hand,Unit,Status,Low at,At zero,Barcode,SKU,Last change");

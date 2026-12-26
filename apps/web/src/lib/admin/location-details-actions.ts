@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { makolaErrorCode, notOwnerMessage } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
 import type { DetailsPayload } from "./location-details";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Admin → Settings (ADR-075, ADR-107), the admin's page. The database checks again: settings.edit at every
@@ -45,6 +46,7 @@ export async function saveLocationDetails(
       return { ok: false, error: t ? t[0]!.toUpperCase() + t.slice(1) + "." : "Check the details." };
     }
     default:
+      reportUnexpected("admin/location-details-actions", error.message);
       return { ok: false, error: "Something went wrong. Please try again." };
   }
 }

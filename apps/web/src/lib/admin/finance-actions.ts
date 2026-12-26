@@ -12,9 +12,10 @@ import {
   type Transaction,
   type TransactionsQuery,
 } from "./finance";
-import { financeLock } from "./finance-lock-server";
+import { financeLock, verifyAuthenticatorCode } from "./finance-lock-server";
 import { transactionsParams } from "./finance-server";
 import { auditExport, EXPORT_NOT_RECORDED } from "./export-audit";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Finance writes (ADR-113). The database checks finance.manage (the admin, with the
@@ -74,6 +75,7 @@ function refusal(message: string): FinanceActionResult {
     case "MAKOLA_TRANSITION_NOT_ALLOWED":
       return { ok: false, error: sentence || "This cannot be done now. Reload the page.", field };
     default:
+      reportUnexpected("admin/finance-actions", message);
       return { ok: false, error: "Something went wrong. Nothing was saved. Try again." };
   }
 }
@@ -192,28 +194,12 @@ const COUNTER_METHODS = ["cash", "card_present", "check", "direct_pay", "ebt_sna
  * the database asks for (five minutes) before any refund the admin records.
  */
 async function withCode(code: string) {
-  const digits = String(code ?? "").replace(/\s/g, "");
-  if (!/^\d{6}$/.test(digits)) {
+  if (!/^\d{6}$/.test(String(code ?? "").replace(/\s/g, ""))) {
     return { client: null, refusal: { ok: false, error: "Enter the 6-digit code", field: "code" } as const };
   }
   const supabase = await openClient();
-  const { data: factors } = await supabase.auth.mfa.listFactors();
-  const factor = factors?.totp.find((f) => f.status === "verified");
-  if (!factor) {
-    return {
-      client: null,
-      refusal: {
-        ok: false,
-        error: "Your authenticator was reset. Sign out and in again to set it up.",
-        field: "code",
-      } as const,
-    };
-  }
-  const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code: digits });
-  if (error) {
-    return { client: null, refusal: { ok: false, error: "That code is not valid", field: "code" } as const };
-  }
-  return { client: supabase, refusal: null };
+  const refusal = await verifyAuthenticatorCode(supabase, code);
+  return refusal ? { client: null, refusal } : { client: supabase, refusal: null };
 }
 
 /**
@@ -348,9 +334,10 @@ const clean = (q: TransactionsQuery) =>
     q: typeof q?.q === "string" ? q.q : "",
   });
 
-/** Every movement of the filtered days (up to 10,000), for the CSV. */
+/** The movements ticked in the list (`kind-id`), among the newest 10,000 of the filtered days, for the CSV. */
 export async function exportTransactions(
   query: TransactionsQuery,
+  picked: readonly string[],
 ): Promise<FinanceActionResult & { rows?: readonly Transaction[]; truncated?: boolean }> {
   const supabase = await client();
   if (!supabase) return LOCKED;
@@ -359,10 +346,12 @@ export async function exportTransactions(
   });
   if (error) return refusal(error.message);
   const result = toTransactions(data);
+  const wanted = new Set(picked);
+  const rows = result.transactions.filter((t) => wanted.has(`${t.kind}-${t.id}`));
   const asked = clean(query);
   const filters = Object.fromEntries(Object.entries(asked).filter(([, v]) => typeof v === "string"));
-  if (!(await auditExport(supabase, "transactions", result.transactions.length, filters))) {
+  if (!(await auditExport(supabase, "transactions", rows.length, filters))) {
     return { ok: false, error: EXPORT_NOT_RECORDED };
   }
-  return { ok: true, rows: result.transactions, truncated: result.truncated };
+  return { ok: true, rows, truncated: result.truncated && rows.length < wanted.size };
 }

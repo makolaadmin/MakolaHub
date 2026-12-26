@@ -19,6 +19,7 @@ import { orderPayload, parseWeight, type CheckoutInput, type PosCartLine } from 
 import { posClient, TILL_COOKIE } from "./session";
 import { DETAILS, settle, TENDER_METHODS, type Tender, type TenderDetails } from "./tender";
 import type { PosCustomer, PosOrder, PosOutlet, PosQuote } from "./types";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Server Actions of the register (M2.7). Each one re-reads the session and the
@@ -79,6 +80,7 @@ function failure(message: string | undefined): PosFailure {
     case "CODE_REJECTED":
       return { ok: false, saving: true, message: codeRejectedMessage(message ?? "") };
     default:
+      reportUnexpected("pos/actions", message);
       return { ok: false, message: "Something went wrong. Nothing was saved. Try again." };
   }
 }
@@ -509,9 +511,8 @@ export async function findCustomers(
   return { ok: true, customers: (data ?? []) as unknown as PosCustomer[] };
 }
 
-/** A found customer's points, per division with rewards on (ADR-079); none without an account. */
+/** A found customer's points (ADR-135: one programme); null without an account or while it is off. */
 export interface PosPoints {
-  readonly division_id: string;
   readonly balance: number;
   readonly reward_points: number;
   readonly reward_value_cents: number;
@@ -519,23 +520,21 @@ export interface PosPoints {
 
 export async function customerPoints(
   customerId: string,
-): Promise<{ readonly ok: true; readonly points: PosPoints[] } | PosFailure> {
+): Promise<{ readonly ok: true; readonly points: PosPoints | null } | PosFailure> {
   if (!UUID.test(customerId)) return { ok: false, message: "No customer." };
   const { data, error } = await (await posClient()).rpc("customer_rewards", { p_customer_id: customerId });
   if (error) return failure(error.message);
-  const programs = ((data as { programs?: unknown[] } | null)?.programs ?? []) as Array<
-    PosPoints & { is_active: boolean }
-  >;
+  const program = (data as { program?: (PosPoints & { is_active: boolean }) | null } | null)?.program ?? null;
   return {
     ok: true,
-    points: programs
-      .filter((p) => p.is_active)
-      .map((p) => ({
-        division_id: p.division_id,
-        balance: Number(p.balance),
-        reward_points: Number(p.reward_points),
-        reward_value_cents: Number(p.reward_value_cents),
-      })),
+    points:
+      program && program.is_active
+        ? {
+            balance: Number(program.balance),
+            reward_points: Number(program.reward_points),
+            reward_value_cents: Number(program.reward_value_cents),
+          }
+        : null,
   };
 }
 

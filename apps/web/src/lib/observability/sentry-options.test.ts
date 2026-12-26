@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { scrubBreadcrumb, scrubEvent, scrubUrl, sentryOptions } from "./sentry-options";
+import { scrubBreadcrumb, scrubEvent, scrubText, scrubUrl, sentryOptions } from "./sentry-options";
 
 describe("Sentry scrubbing", () => {
   it("removes query strings, fragments and opaque path tokens from URLs", () => {
@@ -51,6 +51,21 @@ describe("Sentry scrubbing", () => {
     expect(scrubBreadcrumb({ data: { from: "/auth/confirm?token_hash=1", to: "/account" } })).toEqual({
       data: { from: "/auth/confirm?[Filtered]", to: "/account" },
     });
+  });
+});
+
+describe("scrubText (MAK-046)", () => {
+  it("masks phone numbers however they are written", () => {
+    expect(scrubText("Key (phone)=(+17135550142) already exists")).toBe("Key (phone)=([phone]) already exists");
+    expect(scrubText("call (713) 555-0142 or 713.555.0142")).toBe("call [phone] or [phone]");
+    expect(scrubText("+44 20 7946 0958")).toBe("[phone]");
+  });
+  it("keeps dates, times, amounts, order numbers and short numbers", () => {
+    const kept = "order MK-261226-5025 at 2026-12-26 17:05:00 for 1406 cents, line 12, part 5025-K";
+    expect(scrubText(kept)).toBe(kept);
+  });
+  it("masks email addresses as before", () => {
+    expect(scrubText("for ama@example.com")).toBe("for [email]");
   });
 });
 

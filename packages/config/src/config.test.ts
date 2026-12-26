@@ -209,6 +209,22 @@ describe("environment validation", () => {
       } as NodeJS.ProcessEnv),
     ).toThrow(/NEXT_PUBLIC_ prefix/);
   });
+
+  it("refuses a Finance code window that is not a whole number of minutes (MAK-047)", () => {
+    const base = {
+      NEXT_PUBLIC_MAKOLA_APP_ENV: "development",
+      NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN: "localhost:3000",
+      MAKOLA_APP_ENV: "development",
+    };
+    for (const ok of [undefined, "", "0", "15", " 15 "]) {
+      expect(() => readServerEnv({ ...base, MAKOLA_FINANCE_CODE_MINUTES: ok } as NodeJS.ProcessEnv)).not.toThrow();
+    }
+    for (const bad of ["15m", "abc", "-5", "2.5"]) {
+      expect(() => readServerEnv({ ...base, MAKOLA_FINANCE_CODE_MINUTES: bad } as NodeJS.ProcessEnv)).toThrow(
+        /MAKOLA_FINANCE_CODE_MINUTES/,
+      );
+    }
+  });
 });
 
 describe("devHostRedirect", () => {

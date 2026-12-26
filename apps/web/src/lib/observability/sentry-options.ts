@@ -17,8 +17,21 @@ const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 /** Hex, base64url or UUID-free token segments of 24+ characters. */
 const OPAQUE_SEGMENT = /^[A-Za-z0-9_-]{24,}$/;
 
+/**
+ * A run of digits with phone punctuation (spaces, dots, dashes, brackets, a leading +). It is a
+ * phone number when it holds 10 to 15 digits, is not a date or time, and does not continue an
+ * identifier (MAK-046).
+ */
+const PHONE_LIKE = /\+?\(?\d[\d\s().-]{7,}\d/g;
+const DATE_LIKE = /\d{4}-\d{2}-\d{2}|\d{2}:\d{2}/;
+
 export function scrubText(value: string): string {
-  return value.replace(EMAIL, "[email]");
+  return value.replace(EMAIL, "[email]").replace(PHONE_LIKE, (run, offset: number, whole: string) => {
+    // Part of an identifier, such as the order number MK-261226-5025: kept.
+    if (offset > 0 && /[A-Za-z0-9_-]/.test(whole.charAt(offset - 1))) return run;
+    const digits = run.replace(/\D/g, "").length;
+    return digits >= 10 && digits <= 15 && !DATE_LIKE.test(run) ? "[phone]" : run;
+  });
 }
 
 export function scrubUrl(value: string): string {

@@ -68,7 +68,7 @@ export const faq = (shop: Shop): readonly ReaderSection[] => [
     },
     {
       q: "How do promo codes and points work?",
-      a: "Enter a promo code at checkout. When the rewards program is running, you earn points on orders you place while signed in. An order can take one code or one reward, not both.",
+      a: "Enter a promo code at checkout. When the rewards program is running, you earn points on orders you place while signed in. Makola Kitchen and Makola Store share one rewards program, so your points build up and can be used at either. An order can take one code or one reward, not both.",
     },
     {
       q: "How do I close my account?",

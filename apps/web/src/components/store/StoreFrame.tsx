@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { MarketFooter, MarketHeader } from "@/app/landing/_components/MarketChrome";
 import { LocationMapProvider } from "@/components/location/LocationMap";
+import { OrderingNotice } from "@/components/storefront/OrderingNotice";
 import { shopSchedule } from "@/lib/shop/shop";
 import { getShop } from "@/lib/shop/shop-server";
 import { StoreCartProvider } from "./StoreCart";
@@ -19,6 +20,7 @@ export async function StoreFrame({ children, main = true }: { children: ReactNod
     <StoreCartProvider>
       <LocationMapProvider shop={shop} schedule={shopSchedule(shop, "store")}>
         <MarketHeader away division="store" />
+        <OrderingNotice division="store" />
         {main ? (
           <main className={styles.main} id="main">
             {children}

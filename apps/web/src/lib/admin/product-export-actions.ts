@@ -10,9 +10,10 @@ import { productsCsv } from "./product-export";
 
 export type ExportResult = { ok: true; csv: string; filename: string } | { ok: false; error: string };
 
-/** Products → Export (ADR-126): every product of each division the caller may see, as a CSV. */
-export async function exportProducts(): Promise<ExportResult> {
+/** Products → Export (ADR-126): the products picked in the list, of the divisions the caller may see, as a CSV. */
+export async function exportProducts(offeringIds: readonly string[]): Promise<ExportResult> {
   const { context, instances } = await requireWorkspace(ADMIN_DIVISION_KEYS, { permission: "catalogue.view" });
+  const picked = new Set(offeringIds);
   try {
     const scopes = await divisionScopes(instances, "catalogue.view");
     const [sides, taxes, timeZone] = await Promise.all([
@@ -22,7 +23,7 @@ export async function exportProducts(): Promise<ExportResult> {
             listProducts(context.client, id),
             listAdminCategories(context.client, id),
           ]);
-          return { code, products, categories };
+          return { code, products: products.filter((p) => picked.has(p.offeringId)), categories };
         }),
       ),
       listTaxCategories(context.client),

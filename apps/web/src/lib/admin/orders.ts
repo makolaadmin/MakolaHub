@@ -1,6 +1,7 @@
 import "server-only";
 import type { ApiClient } from "@makola/auth/server";
 import type { DivisionCode } from "@makola/config";
+import { readAllPages } from "./order-pages";
 
 /**
  * Order management in Admin, for the Kitchen and the Store (roadmap M2.5, M5.1, FR-S-01…03, FR-S-07, FR-S-08). Reads go
@@ -187,13 +188,38 @@ export async function getPaymentsAttention(client: ApiClient, outletId: string):
   return error ? null : (data as unknown as PaymentsAttention);
 }
 
-/** Every group the caller may see placed since `since`, plus every one still open (newest first, a mixed order's parts together). */
-export async function listOrders(client: ApiClient, since: Date): Promise<OrderRow[]> {
-  const { data, error } = await client.rpc("division_orders", { p: { since: since.toISOString(), limit: 200 } });
-  if (error) throw new Error(`orders: ${error.message}`);
-  return ((data ?? []) as unknown as OrderRow[]).sort(
-    (a, b) => b.placed_at.localeCompare(a.placed_at) || a.label.localeCompare(b.label),
+const ORDER_PAGE = 1000;
+/** 20,000 parts: far beyond a day at one shop; past it the page says the list is cut. */
+const ORDER_PAGES = 20;
+
+/**
+ * Every group the caller may see placed in [since, until), plus every one still open
+ * placed before `until` (newest first, a mixed order's parts together). All pages are
+ * read (audit MAK-005, ADR-139); `complete` is false only past 20,000 parts.
+ */
+export async function listOrderWindow(
+  client: ApiClient,
+  since: Date,
+  until?: Date,
+): Promise<{ rows: OrderRow[]; complete: boolean }> {
+  const { rows, complete } = await readAllPages<OrderRow>(
+    async (offset, limit) => {
+      const { data, error } = await client.rpc("division_orders", {
+        p: { since: since.toISOString(), ...(until ? { until: until.toISOString() } : {}), limit, offset },
+      });
+      if (error) throw new Error(`orders: ${error.message}`);
+      return (data ?? []) as unknown as OrderRow[];
+    },
+    ORDER_PAGE,
+    ORDER_PAGES,
   );
+  rows.sort((a, b) => b.placed_at.localeCompare(a.placed_at) || a.label.localeCompare(b.label));
+  return { rows, complete };
+}
+
+/** Every group the caller may see placed since `since`, plus every one still open. */
+export async function listOrders(client: ApiClient, since: Date): Promise<OrderRow[]> {
+  return (await listOrderWindow(client, since)).rows;
 }
 
 /** Null for an order that is not there, or that belongs to an outlet the caller may not see. */

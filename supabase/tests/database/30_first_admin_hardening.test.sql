@@ -136,19 +136,13 @@ select throws_like(
 reset role;
 
 -- ---------------------------------------------------------------------------
--- 4. Every division has a rewards programme (0058)
+-- 4. One rewards programme for the whole business (0058, 0151; ADR-135)
 -- ---------------------------------------------------------------------------
-select is(
-  (select count(*)::int from public.divisions d
-   where not exists (select 1 from public.reward_programs p where p.division_id = d.id)),
-  0, 'every division has its rewards programme row');
-select has_trigger('public', 'divisions', 'divisions_reward_program', 'new divisions get one by trigger');
+select is((select count(*)::int from public.reward_programs), 1, 'there is exactly one rewards programme');
+select hasnt_trigger('public', 'divisions', 'divisions_reward_program', 'new divisions no longer get their own');
 insert into public.divisions (id, code, name, short_label, is_active)
 values (pg_temp.id('f1d9'), 'bakery', 'Makola Bakery', 'B', false);
-select is(
-  (select array[is_active::text, points_per_dollar::text] from public.reward_programs
-   where division_id = pg_temp.id('f1d9')),
-  array['false', '1'], 'a new division starts with the programme off');
+select is((select count(*)::int from public.reward_programs), 1, 'a new division shares the one programme');
 
 -- ---------------------------------------------------------------------------
 -- 5. Staff ids are not readable through the Data API (0058)

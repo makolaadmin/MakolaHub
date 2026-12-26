@@ -13,6 +13,7 @@ import {
 import { temporaryPassword } from "@/lib/auth/password";
 import { requireStaff } from "@/lib/auth/staff";
 import { cleanDetails, type DetailsInput } from "./staff";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Admin → Staff changes (M3.3, ADR-073). Only the admin manages staff: every call is
@@ -49,6 +50,7 @@ function friendly(message: string): StaffActionResult {
       return { ok: false, error: text ? text[0]!.toUpperCase() + text.slice(1) + "." : "Check the details." };
     }
     default:
+      reportUnexpected("admin/staff-actions", message);
       return { ok: false, error: "Something went wrong. Please try again." };
   }
 }

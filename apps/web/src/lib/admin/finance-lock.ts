@@ -1,7 +1,9 @@
 /**
  * Finance's own code (ADR-121): when MAKOLA_FINANCE_CODE_MINUTES is set, Finance opens only
- * for that many minutes after the admin enters a code from the authenticator app. Unset, 0 or
- * not a whole number: no lock, and Finance opens with the session's own two-step sign-in.
+ * for that many minutes after the admin enters a code from the authenticator app. Unset, empty
+ * or 0: no lock, and Finance opens with the session's own two-step sign-in. Anything else is
+ * refused, never read as "no lock" (MAK-047): the server environment check stops startup, and
+ * this reader throws if it is reached anyway.
  */
 
 /** The environment variable, server only. */
@@ -13,7 +15,8 @@ export const MAX_FINANCE_CODE_MINUTES = 720;
 /** The window in minutes, or 0 for no lock. */
 export function financeCodeMinutes(value: string | undefined): number {
   const v = (value ?? "").trim();
-  if (!/^\d{1,6}$/.test(v)) return 0;
+  if (v === "") return 0;
+  if (!/^\d{1,6}$/.test(v)) throw new Error(`${FINANCE_CODE_ENV} must be a whole number of minutes`);
   return Math.min(Number(v), MAX_FINANCE_CODE_MINUTES);
 }
 

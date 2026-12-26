@@ -7,6 +7,7 @@ import { makolaErrorCode } from "@makola/domain";
 import { createDeviceClient, createEphemeralClient } from "@makola/auth/server";
 import { DEVICE_COOKIE, readDeviceBoard } from "./board";
 import type { BoardResult, MoveResult } from "./types";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Kitchen Display System (M2.6; ADR-027, ADR-028). A paired screen holds its
@@ -92,6 +93,7 @@ function moveError(message: string): MoveResult {
     case "NOT_FOUND":
       return { ok: false, stale: true, error: "That item is no longer on this order." };
     default:
+      reportUnexpected("kds/actions", message);
       return { ok: false, error: "Something went wrong. Try again." };
   }
 }

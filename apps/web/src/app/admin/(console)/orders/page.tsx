@@ -7,7 +7,7 @@ import { LiveOrders } from "@/components/admin/orders/LiveOrders";
 import { OrdersBoard } from "@/components/admin/orders/OrdersBoard";
 import { mergeAttention } from "@/components/admin/orders/orders-view";
 import { PaymentsAttention } from "@/components/admin/orders/PaymentsAttention";
-import { getPaymentsAttention, divisionOutletIds, listOrders } from "@/lib/admin/orders";
+import { getPaymentsAttention, divisionOutletIds, listOrderWindow } from "@/lib/admin/orders";
 import { ADMIN_DIVISION_KEYS, divisionsWith } from "@/lib/admin/division-server";
 import { localToday, startOfLocalDay } from "@/lib/admin/order-dates";
 import { requireWorkspace } from "@/lib/auth/staff";
@@ -52,8 +52,9 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ord
     const divisionId = at[0]?.division_id;
     return divisionId ? divisionOutletIds(context.client, divisionId, locationsOf(at)) : [];
   };
-  const [all, kitchenOutlets, storeOutlets, access] = await Promise.all([
-    listOrders(context.client, start),
+  // The chosen day only (and, today, every open order), read to the last page (ADR-139).
+  const [{ rows: all, complete }, kitchenOutlets, storeOutlets, access] = await Promise.all([
+    listOrderWindow(context.client, start, endOfDay),
     outletsOf("kitchen"),
     outletsOf("store"),
     context.client.rpc("my_access"),
@@ -108,6 +109,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ord
           screens={screens}
           live={<LiveOrders config={{ url, publishableKey, topics: outlets.map((id) => `outlet:${id}`) }} />}
           above={<PaymentsAttention {...mergeAttention(attention)} />}
+          complete={complete}
         />
       </div>
     </AdminShell>

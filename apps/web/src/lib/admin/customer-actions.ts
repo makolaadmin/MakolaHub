@@ -5,6 +5,7 @@ import { makolaErrorCode, notOwnerMessage } from "@makola/domain";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { ADMIN_DIVISION_KEYS } from "./division-server";
 import { isEmail, normalizePhone } from "@/lib/checkout/contact";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Admin → Customers changes (M3.2, ADR-072): blocking online orders and staff notes.
@@ -33,6 +34,7 @@ function friendly(message: string): CustomerActionResult {
       return { ok: false, error: text ? text[0]!.toUpperCase() + text.slice(1) + "." : "Check the details." };
     }
     default:
+      reportUnexpected("admin/customer-actions", message);
       return { ok: false, error: "Something went wrong. Please try again." };
   }
 }

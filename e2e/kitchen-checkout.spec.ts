@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { resetThrottling } from "./auth-helpers";
+import { resetThrottling, sql } from "./auth-helpers";
 import { IS_LOCAL, origin } from "./env";
 import { checkoutFromCart, checkoutReady, expectInCart } from "./cart-helpers";
 import { cancelOpenOrders } from "./order-helpers";
@@ -217,4 +217,111 @@ test("a signed-in customer: a changed total must be confirmed, and a double subm
   await expect(orders).toHaveCount(2);
   await expect(orders.first()).toContainText("Chilled Sobolo");
   await expect(orders.first()).toContainText("$4.87");
+});
+
+test("an option switched off after checkout opens: the line is named, and the cart can take it out (MAK-007, MAK-015, MAK-066)", async ({
+  page,
+}) => {
+  test.skip(!IS_LOCAL, "switches a seeded option off in the local database");
+  // Jollof Rice (seed) with a protein and the Salad side, and a second Jollof without the side.
+  const jollof = {
+    offeringId: "00000000-0000-4000-8000-0000000d0001",
+    variantId: "00000000-0000-4000-8000-0000000c0011",
+  };
+  const { rows } = await sql(
+    `select g.name as grp, o.id, o.name from public.modifier_options o
+     join public.modifier_groups g on g.id = o.group_id
+     join public.offering_modifier_groups m on m.group_id = g.id
+     where m.offering_id = $1 and o.is_available and (g.name = 'Protein' or o.name = 'Salad')
+     order by g.name, o.name`,
+    [jollof.offeringId],
+  );
+  const protein = rows.find((r) => r.grp === "Protein");
+  const salad = rows.find((r) => r.name === "Salad");
+  test.skip(!protein || !salad, "the seeded Jollof options are not there");
+  const setSalad = (on: boolean) =>
+    sql("update public.modifier_options set is_available = $2 where id = $1", [salad.id, on]);
+  const add = (modifierIds: string[]) =>
+    page.evaluate(
+      async (body) =>
+        (
+          await fetch("/api/cart", {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-makola-client": "web" },
+            body: JSON.stringify(body),
+          })
+        ).status,
+      { action: "add", ...jollof, quantity: 1, modifierIds },
+    );
+
+  await page.goto(`${origin("kitchen")}/`);
+  expect(await add([protein.id, salad.id])).toBe(200);
+  expect(await add([protein.id])).toBe(200);
+
+  try {
+    await page.goto(`${origin(null)}/checkout`);
+    await checkoutReady(page);
+    await page.getByLabel("First name").fill("Kofi");
+    await page.getByLabel("Last name").fill("Option");
+    await page.getByLabel("Phone").fill("(713) 555-0145");
+    await page.getByLabel("Email").fill("kofi.option@example.test");
+    ordered.push("kofi.option@example.test");
+
+    // Staff switch the side off while the customer is on the page.
+    await setSalad(false);
+    await place(page).click();
+    const dialog = page.getByRole("dialog", { name: "Your order changed" });
+    await expect(dialog).toContainText(`Jollof Rice · Regular · ${protein.name} · Salad can't be ordered right now`);
+    // Nothing was placed: the customer decides first.
+    const placed = await sql(
+      "select count(*)::int as n from public.orders where contact_email = $1 and placed_at >= $2",
+      ["kofi.option@example.test", testStarted],
+    );
+    expect(placed.rows[0].n).toBe(0);
+    // A switched-off option cannot be added again either.
+    expect(await add([protein.id, salad.id])).toBe(422);
+
+    await dialog.getByRole("button", { name: "Review Order" }).click();
+    await expect(page.getByText(/Salad can.t be ordered right now and was left out/)).toBeVisible();
+
+    // The cart names the line and takes it out.
+    await page.getByTestId("cart-button").first().click();
+    const cart = page.getByRole("dialog", { name: "Your cart" });
+    await expect(cart.getByRole("status")).toContainText("Salad is sold out.");
+    await cart.getByRole("button", { name: /^Remove Jollof Rice from the cart/ }).click();
+    await expect(cart.getByRole("status")).toHaveCount(0);
+    await expect((await page.request.get(`${origin("kitchen")}/api/cart`)).json()).resolves.toMatchObject({
+      count: 1,
+      unavailable: [],
+    });
+  } finally {
+    await setSalad(true);
+  }
+});
+
+test("a pickup time the kitchen does not offer is refused, and the times are read again (MAK-009)", async ({
+  page,
+}) => {
+  test.skip(!IS_LOCAL, "reads the offered times from the local database");
+  await addSoboloAndCheckout(page);
+  await page.getByLabel("First name").fill("Yaa");
+  await page.getByLabel("Last name").fill("Slot");
+  await page.getByLabel("Phone").fill("(713) 555-0146");
+  await page.getByLabel("Email").fill("yaa.slot@example.test");
+  ordered.push("yaa.slot@example.test");
+
+  // Seven minutes after the first slot offered: between slots, as a changed form field would send.
+  const { rows } = await sql("select (api.pickup_times('kitchen', 3) -> 'slots' ->> 0)::timestamptz as at");
+  const between = new Date(new Date(rows[0].at).getTime() + 7 * 60_000).toISOString();
+  await page.locator('input[name="when"]').evaluate((input: HTMLInputElement, at) => (input.value = at), between);
+  await page.locator("#checkout-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+
+  await expect(page.getByText("That pickup time has passed. Choose another.")).toBeVisible();
+  const placed = await sql(
+    "select count(*)::int as n from public.orders where contact_email = $1 and placed_at >= $2",
+    ["yaa.slot@example.test", testStarted],
+  );
+  expect(placed.rows[0].n).toBe(0);
+  // What was typed is kept.
+  await expect(page.getByLabel("First name")).toHaveValue("Yaa");
 });

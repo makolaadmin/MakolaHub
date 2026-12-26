@@ -1,6 +1,6 @@
 import type Stripe from "stripe";
 import { describe, expect, it } from "vitest";
-import { intentSnapshot, refundSnapshot, translateStripeEvent } from "./stripe-events";
+import { intentSnapshot, refundNeedsLookup, refundSnapshot, translateStripeEvent } from "./stripe-events";
 
 const PAYMENT = "0b6c1c1e-2f2a-4c8e-9a51-6f0f2d1e7a11";
 const ORDER = "7d1f3a52-8c4e-4b0a-a3f1-2e9d5c6b7a80";
@@ -152,5 +152,22 @@ describe("Stripe event translation (ADR-074)", () => {
         now,
       ),
     ).toMatchObject({ id: "sync:re_1:pending", livemode: true, object: "refund", refund_status: "pending" });
+  });
+});
+
+describe("refundNeedsLookup (audit MAK-019)", () => {
+  const now = Date.parse("2026-12-26T12:00:00Z");
+
+  it("does not look up a refund Stripe still remembers", () => {
+    expect(refundNeedsLookup("2026-12-26T00:00:00Z", now)).toBe(false);
+  });
+
+  it("looks up a refund older than 23 hours, whatever its attempt count", () => {
+    // "Try again" resets attempts to 0; the lookup must still happen.
+    expect(refundNeedsLookup("2026-12-25T12:59:00Z", now)).toBe(true);
+  });
+
+  it("looks up when the age cannot be read", () => {
+    expect(refundNeedsLookup("not a date", now)).toBe(true);
   });
 });

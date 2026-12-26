@@ -102,6 +102,7 @@ export const categoriesSection = {
 
 export const productsSection = {
   title: "Market favorites",
+  line: "Picked from our kitchen and shelves",
   /**
    * The categories shown, in order (owner's choice, 2026-12-24); none is also in "Shop by
    * category". The name is the one set in Admin, and so is the photo when the category has one.
@@ -120,11 +121,11 @@ export const productsSection = {
 
 /**
  * The banner above the footer (owner's choice, 2026-12-24). It opens Family Meals on the
- * Kitchen's menu; the words name only what that category sells (Family Feast for 4).
+ * Kitchen's menu; the list names only what that category sells (Family Feast for 4).
  */
 export const marketSection = {
   title: "Feeding a crowd?",
-  body: "Jollof, fried rice, chicken, beef and plantain for four.",
+  points: ["Jollof rice", "Fried rice", "Chicken", "Beef", "Plantain", "Feeds 4"],
   cta: { label: "See Family Meals", anchor: "family-meals" },
   image: "cat.jpg",
   alt: "Trays of jollof rice, fried rice and stews",

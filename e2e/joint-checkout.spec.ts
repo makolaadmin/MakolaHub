@@ -109,6 +109,8 @@ test("dishes and groceries make one order, one payment and two parts", async ({ 
   await cart.getByRole("button", { name: "Add one Peace Chin Chin" }).click();
   await expect(cart).toContainText("$7.98");
   await cart.getByRole("button", { name: "Close cart" }).click();
+  // The panel slides away before it closes, and the page behind it takes no typing until then.
+  await expect(cart).toBeHidden();
   await expect(page.getByRole("region", { name: "Order summary" })).toContainText("$12.48");
   await expect(page.getByLabel("First name")).toHaveValue("Esi");
 

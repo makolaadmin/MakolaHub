@@ -29,12 +29,11 @@ export type Database = {
         Args: { p_alt_text?: string; p_height: number; p_product_id: string; p_storage_path: string; p_width: number };
         Returns: string;
       };
-      adjust_reward_points: {
-        Args: { p_customer_id: string; p_division_id: string; p_points: number; p_reason: string };
-        Returns: number;
-      };
+      adjust_reward_points: { Args: { p_customer_id: string; p_points: number; p_reason: string }; Returns: number };
       adjust_stock: { Args: { p: Json }; Returns: Json };
+      adverts: { Args: Record<PropertyKey, never>; Returns: Json };
       apply_payment_event: { Args: { p: Json }; Returns: Json };
+      archive_advert: { Args: { p_id: string }; Returns: undefined };
       archive_category: { Args: { p_category_id: string }; Returns: undefined };
       archive_modifier_group: { Args: { p_group_id: string }; Returns: undefined };
       archive_promotion: { Args: { p_id: string; p_kind: string }; Returns: undefined };
@@ -203,6 +202,7 @@ export type Database = {
       kitchen_settings: { Args: { p_division_location_id: string }; Returns: Json };
       list_devices: { Args: { p_location_id: string }; Returns: Json };
       list_sites: { Args: Record<PropertyKey, never>; Returns: Json };
+      live_adverts: { Args: { p_place: string }; Returns: Json };
       live_banners: { Args: { p_division_code: string }; Returns: Json };
       location_details: { Args: { p_division_location_id: string }; Returns: Json };
       log_maintenance: { Args: { p: Json }; Returns: Json };
@@ -290,10 +290,12 @@ export type Database = {
       revoke_device: { Args: { p_device_id: string; p_reason: string }; Returns: undefined };
       revoke_staff_permission: { Args: { p_grant_id: string }; Returns: undefined };
       revoke_staff_role: { Args: { p_assignment_id: string }; Returns: undefined };
+      reward_program: { Args: Record<PropertyKey, never>; Returns: Json };
       sales_hours_together: { Args: { p_day: string; p_outlet_ids: string[] }; Returns: Json };
       sales_report: { Args: { p_division_location_id: string; p_from: string; p_to: string }; Returns: Json };
       sales_report_together: { Args: { p_from: string; p_outlet_ids: string[]; p_to: string }; Returns: Json };
       save_admin_color: { Args: { p_color: string }; Returns: undefined };
+      save_advert: { Args: { p: Json }; Returns: string };
       save_asset: { Args: { p: Json }; Returns: Json };
       save_asset_category: { Args: { p: Json }; Returns: Json };
       save_auto_accept: {
@@ -353,7 +355,7 @@ export type Database = {
       save_product_and_offering: { Args: { p_offering: Json; p_other_prices?: Json; p_product: Json }; Returns: Json };
       save_promo_code: { Args: { p: Json }; Returns: string };
       save_purchase_order: { Args: { p: Json }; Returns: Json };
-      save_reward_program: { Args: { p: Json; p_division_id: string }; Returns: undefined };
+      save_reward_program: { Args: { p: Json }; Returns: undefined };
       save_role: {
         Args: { p_description: string; p_name: string; p_permission_keys: string[]; p_role_id: string };
         Returns: string;
@@ -367,6 +369,7 @@ export type Database = {
       save_till_registration: { Args: { p_location_id: string; p_required: boolean }; Returns: undefined };
       scan_asset_check: { Args: { p: Json }; Returns: Json };
       sell_at_counter: { Args: { p_order: Json; p_tenders: Json }; Returns: Json };
+      set_advert_active: { Args: { p_active: boolean; p_id: string }; Returns: undefined };
       set_asset_photo: { Args: { p_id: string; p_path: string }; Returns: Json };
       set_category_image: { Args: { p_category_id: string; p_storage_path: string }; Returns: string };
       set_default_workspace: {
@@ -461,6 +464,114 @@ export type Database = {
   };
   public: {
     Tables: {
+      adverts: {
+        Row: {
+          alt_text: string;
+          archived_at: string | null;
+          created_at: string;
+          created_by: string | null;
+          ends_at: string | null;
+          id: string;
+          is_active: boolean;
+          link_category_id: string | null;
+          link_kind: string;
+          link_offering_id: string | null;
+          link_page: string | null;
+          link_url: string | null;
+          name: string;
+          phone_height: number | null;
+          phone_path: string | null;
+          phone_width: number | null;
+          placement: string;
+          starts_at: string | null;
+          style: string;
+          updated_at: string;
+          wide_height: number;
+          wide_path: string;
+          wide_width: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          alt_text: string;
+          archived_at?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          ends_at?: string | null;
+          id?: string;
+          is_active?: boolean;
+          link_category_id?: string | null;
+          link_kind?: string;
+          link_offering_id?: string | null;
+          link_page?: string | null;
+          link_url?: string | null;
+          name: string;
+          phone_height?: number | null;
+          phone_path?: string | null;
+          phone_width?: number | null;
+          placement: string;
+          starts_at?: string | null;
+          style: string;
+          updated_at?: string;
+          wide_height: number;
+          wide_path: string;
+          wide_width: number;
+        };
+        Update: {
+          alt_text?: string;
+          archived_at?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          ends_at?: string | null;
+          id?: string;
+          is_active?: boolean;
+          link_category_id?: string | null;
+          link_kind?: string;
+          link_offering_id?: string | null;
+          link_page?: string | null;
+          link_url?: string | null;
+          name?: string;
+          phone_height?: number | null;
+          phone_path?: string | null;
+          phone_width?: number | null;
+          placement?: string;
+          starts_at?: string | null;
+          style?: string;
+          updated_at?: string;
+          wide_height?: number;
+          wide_path?: string;
+          wide_width?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "adverts_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "adverts_link_category_id_fkey";
+            columns: ["link_category_id"];
+            isOneToOne: false;
+            referencedRelation: "categories";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "adverts_link_offering_id_fkey";
+            columns: ["link_offering_id"];
+            isOneToOne: false;
+            referencedRelation: "division_offerings";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "adverts_link_offering_id_fkey";
+            columns: ["link_offering_id"];
+            isOneToOne: false;
+            referencedRelation: "sellable_items";
+            referencedColumns: ["offering_id"];
+          },
+        ];
+      };
       allocation_reservations: {
         Row: {
           allocation_id: string;
@@ -4099,7 +4210,7 @@ export type Database = {
           amount_cents: number;
           code: string | null;
           created_at: string;
-          division_id: string;
+          division_id: string | null;
           id: string;
           kind: string;
           order_id: string;
@@ -4113,7 +4224,7 @@ export type Database = {
           amount_cents: number;
           code?: string | null;
           created_at?: string;
-          division_id: string;
+          division_id?: string | null;
           id?: string;
           kind: string;
           order_id: string;
@@ -4126,7 +4237,7 @@ export type Database = {
           amount_cents?: number;
           code?: string | null;
           created_at?: string;
-          division_id?: string;
+          division_id?: string | null;
           id?: string;
           kind?: string;
           order_id?: string;
@@ -5567,7 +5678,7 @@ export type Database = {
         Row: {
           created_at: string;
           customer_id: string;
-          division_id: string;
+          division_id: string | null;
           fulfillment_group_id: string | null;
           id: string;
           kind: string;
@@ -5583,7 +5694,7 @@ export type Database = {
         Insert: {
           created_at?: string;
           customer_id: string;
-          division_id: string;
+          division_id?: string | null;
           fulfillment_group_id?: string | null;
           id?: string;
           kind: string;
@@ -5598,7 +5709,7 @@ export type Database = {
         Update: {
           created_at?: string;
           customer_id?: string;
-          division_id?: string;
+          division_id?: string | null;
           fulfillment_group_id?: string | null;
           id?: string;
           kind?: string;
@@ -5664,7 +5775,6 @@ export type Database = {
       };
       reward_programs: {
         Row: {
-          division_id: string;
           id: string;
           is_active: boolean;
           points_per_dollar: number;
@@ -5675,7 +5785,6 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
-          division_id: string;
           id?: string;
           is_active?: boolean;
           points_per_dollar?: number;
@@ -5685,7 +5794,6 @@ export type Database = {
           updated_by?: string | null;
         };
         Update: {
-          division_id?: string;
           id?: string;
           is_active?: boolean;
           points_per_dollar?: number;
@@ -5695,13 +5803,6 @@ export type Database = {
           updated_by?: string | null;
         };
         Relationships: [
-          {
-            foreignKeyName: "reward_programs_division_id_fkey";
-            columns: ["division_id"];
-            isOneToOne: true;
-            referencedRelation: "divisions";
-            referencedColumns: ["id"];
-          },
           {
             foreignKeyName: "reward_programs_updated_by_fkey";
             columns: ["updated_by"];

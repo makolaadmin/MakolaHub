@@ -58,11 +58,11 @@ describe("Admin sidebar, grouped by job, the same for both divisions (ADR-060, A
     const finance = (rows: ReturnType<typeof labels>) => rows.find(([g]) => g === "Finance")?.[1];
     expect(finance(kitchen)).toContain("Reports");
     expect(finance(store)).toContain("Reports");
-    // Promotions for both; Rewards are the Kitchen's until the owner decides on groceries.
+    // Promotions for both; Rewards are one programme for the whole business (ADR-135).
     const flat = (rows: ReturnType<typeof labels>) => rows.flatMap(([, m]) => m);
     expect(flat(kitchen)).toEqual(expect.arrayContaining(["Promotions", "Rewards"]));
     expect(flat(store)).toEqual(
-      expect.arrayContaining(["Orders", "Opening hours", "Ordering", "Promotions", "Rewards (soon)"]),
+      expect.arrayContaining(["Orders", "Opening hours", "Ordering", "Promotions", "Rewards"]),
     );
     // M3.7, M5.1: simple stock for both, and suppliers (ADR-110), the pay run (ADR-134), purchase
     // orders (ADR-115) and transfers (ADR-119).

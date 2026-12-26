@@ -9,6 +9,7 @@ import { ADMIN_DIVISION_KEYS } from "./division-server";
 import { ImageRejected, processPayCode } from "./image";
 import type { DeliveryPayload, OrderingInput, TimeRange } from "./outlet-settings";
 import { adminColor, type AdminColor } from "./color";
+import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Admin → Opening hours and Ordering (M3.1, ADR-066). The database checks every
@@ -41,6 +42,7 @@ function friendly(message: string): SettingsActionResult {
       return { ok: false, error: text ? text[0]!.toUpperCase() + text.slice(1) + "." : "Check the details." };
     }
     default:
+      reportUnexpected("admin/outlet-settings-actions", message);
       return { ok: false, error: "Something went wrong. Please try again." };
   }
 }

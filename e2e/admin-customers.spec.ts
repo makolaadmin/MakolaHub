@@ -108,9 +108,10 @@ test("the Type filter keeps the search and shows only that type", async () => {
   await expect(table).toContainText(NAME);
 });
 
-test("the manager exports what the search finds", async () => {
+test("the manager exports the ticked customers", async () => {
   await manager.goto(`${origin("admin")}/customers?q=${encodeURIComponent(EMAIL)}`);
   await expect(manager.getByRole("table", { name: "Customers" }).getByRole("row")).toHaveCount(2);
+  await manager.getByRole("checkbox", { name: "Select all shown" }).check();
   const { name, lines } = await exported(manager);
   expect(name).toMatch(/^customers-\d{4}-\d{2}-\d{2}\.csv$/);
   expect(lines).toHaveLength(2);
