@@ -1,6 +1,6 @@
 # Known Issues and Risks
 
-> Status: **Phase 0, v2 (2026-12-19, after the [architecture review](ARCHITECTURE_REVIEW.md)).** v2 marks the questions the owner answered on 2026-12-19, adds Q-15 to Q-25 and risks R-22 to R-30, and updates entries the review changed. Every item is labelled:
+> Status: **Phase 0, v2 (2026-12-19, after the architecture review).** v2 marks the questions the owner answered on 2026-12-19, adds Q-15 to Q-25 and risks R-22 to R-30, and updates entries the review changed. Every item is labelled:
 > - **Confirmed**: verified in the reference code or stated by the owner.
 > - **Assumption**: believed true but not verified; must be checked.
 > - **Recommendation**: the team's proposal.
@@ -224,3 +224,57 @@ Kitchen display hardware, printers and rewards were on this list; they are now Q
 
 - Catering orders (the reference menu had a "Catering" category). Do they need deposits or lead times?
 - ~~Should online customers be able to order Store items for pickup alongside Kitchen food in one order?~~ Yes, from launch day, with one pickup for the whole order (owner, 2026-12-22, ADR-083).
+
+## 8. Audit backlog (2026-12-26)
+
+The project audit of 2026-12-26 (MAK-001 to MAK-082) and its remediation are kept in git history; last present in commit `9593fde` (`MAKOLA_FULL_PROJECT_AUDIT.md`, `MAKOLA_FIX_LOG.md`). MAK numbers in code comments and ADRs refer to it. Its critical and high findings are fixed (ADR-137 to ADR-144); the owner's decisions on it are ADR-145. MAK-077 (three unused Store components) was closed by deleting them. These are still open:
+
+**Money and reports** (before card payment is switched on, or soon after launch):
+
+| ID | Issue |
+|---|---|
+| MAK-033 | A whole-order refund is split across cancelled parts by their original totals, so the report misattributes it |
+| MAK-034 | A refund made in the card provider's dashboard puts a finished order back to "owed" |
+| MAK-035 | Refund status from the provider has no ordering guard, except for "sent" |
+| MAK-036 | Disputes and chargebacks never reach payment status or the Finance figures |
+| MAK-037 | Rejected payment events and webhooks that keep failing are not shown to staff |
+| MAK-054 | A customer's "Spent" figure ignores removals and refunds and counts open orders |
+| MAK-055 | Bulk actions and exports stop silently at their limits |
+
+**Customer-facing:**
+
+| ID | Issue |
+|---|---|
+| MAK-029 | The order link in emails shows "page not found" to account holders who are signed out |
+| MAK-031 | When the catalogue cannot be loaded, the shop looks empty and every product page answers 404 |
+| MAK-050 | After a network error, checkout says "Nothing was charged" even when the order went through |
+| MAK-062 | "Cancel order" has no confirmation and no pending state |
+| MAK-063 | The hero video ignores the reduced-motion setting and has no pause control |
+| MAK-064 | On narrow screens, the legal pages' brand and Back links have no accessible name |
+| MAK-065 | The sign-up form clears on error, and the return path is lost on sign-up and password reset |
+| MAK-067 | "Review Order" in the price-changed dialog reloads the page and drops what was typed |
+
+**Performance, database and devices:**
+
+| ID | Issue |
+|---|---|
+| MAK-038 | The order page calls the card provider on every refresh while a payment is pending |
+| MAK-039 | Full payment sweeps run inside webhook and staff requests |
+| MAK-043 | The public health endpoint scans the whole job history on every call |
+| MAK-044 | Admin polling repeats heavy server work in every open tab |
+| MAK-045 | Cart pricing queries the database once per item, and the label sheet once per asset |
+| MAK-048 | The checkout name fields allow a name the database refuses |
+| MAK-049 | Rows are locked in different orders in different functions, so deadlocks are possible |
+| MAK-056 | Deleting a category linked from an advert raises a raw error (in progress at the audit) |
+| MAK-057 | Delivery cost corrections leave no history |
+| MAK-068 | Staff session records are never purged |
+| MAK-058 | A kitchen display can lose its pairing 24 hours after a token rotation whose reply was lost |
+| MAK-069 | Transport security is incomplete outside production |
+
+**Shop server, before one is used** (Phase L): MAK-026 (retried uploads can overwrite newer data, and one rejected event stalls all uploads), MAK-027 (a stolen server cannot be cut off from Admin while it holds open orders), MAK-052 (the per-address limits trust a header the client can set, outside Vercel), MAK-059 (the shop server's token is never rotated).
+
+**Low priority:** MAK-040 (online payment methods are not limited to cards), MAK-053 (reward points can be adjusted by hand without a limit; in progress at the audit), MAK-060 (header search: at most 40 results, no results page, "nothing found" always points to the Kitchen), MAK-061 (order history shows the last 5 orders; customers cannot edit their name or phone), MAK-071 (stock ledger traceability gaps; a reconciliation job is suggested), MAK-073 (the "Ask" button is a page search: relabel or hide), MAK-074 (Dashboard counts orders placed, Reports orders handed over: label the difference), MAK-075 (preview deployments must never use real data), MAK-079 (the account page hard-codes `America/Chicago`), MAK-080 (no CDN caching of menus because of the per-request CSP nonce; email throughput limits), MAK-081 (`zod` declared but unused; Actions pinned by tag, not commit; CI builds with the development environment).
+
+**Accepted by the owner (ADR-145):** MAK-008 (D-1), MAK-012 (D-2), MAK-013 (D-3, a staff procedure), MAK-020 (D-4), MAK-070 (D-7), MAK-032 (R-129), MAK-051 (R-65), MAK-076 (D-10).
+
+**Open question for the owner:** whether the Dashboard's sales panel should hide while Finance is locked. It reads the same figures as Reports, which now lock with Finance (ADR-121).

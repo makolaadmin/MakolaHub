@@ -1,6 +1,6 @@
 # Local Hardware and Kitchen Display System Architecture
 
-> Status: **Phase 0 specification, for review.** Created 2026-12-19 as part of the architecture review ([ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md)).
+> Status: **Phase 0 specification, for review.** Created 2026-12-19 as part of the architecture review (in git history).
 >
 > - **KDS:** design accepted (ADR-028). Built in Phase 2 (M2.6).
 > - **Device identity:** accepted (ADR-027).

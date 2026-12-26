@@ -1,6 +1,6 @@
 # Implementation Roadmap
 
-> Status: **Phase 0 complete when the owner approves the documentation set**, v2 (2026-12-19, after the [architecture review](ARCHITECTURE_REVIEW.md)). Milestones are mergeable units: each ends with passing CI, updated docs, and a demo on staging (once staging exists).
+> Status: **Phase 0 complete when the owner approves the documentation set**, v2 (2026-12-19, after the architecture review). Milestones are mergeable units: each ends with passing CI, updated docs, and a demo on staging (once staging exists).
 >
 > v2 changes:
 > - `admin.` host (ADR-042) and customer single sign-on with separate staff accounts (ADR-040);
@@ -22,7 +22,7 @@
 | M0.1 | Inspect both reference projects | ☑ |
 | M0.2 | Produce the ten authoritative documents in `docs/` | ☑ |
 | M0.3 | Owner review, first round: Q-01 to Q-14; the proposed ADRs 004, 013, 017, 018 | ◐ The owner decided Q-05, Q-06, Q-10 and Q-13 on 2026-12-19: ADR-013 and ADR-018 accepted; ADR-004 superseded by ADR-040; ADR-017 superseded by ADR-041. Still open: Q-01 to Q-04, Q-07 to Q-09, Q-11, Q-12, Q-14 |
-| M0.4 | Architecture review: local hardware, KDS with several order sources, the whole platform | ☑ 2026-12-19. [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md) (43 findings), [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md), ADR-024 to ADR-042, every document updated |
+| M0.4 | Architecture review: local hardware, KDS with several order sources, the whole platform | ☑ 2026-12-19. The review (43 findings; in git history), [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md), ADR-024 to ADR-042, every document updated |
 | M0.5 | Owner review, second round: Q-15 to Q-25; approve or reject ADR-029 (Local Bridge) and ADR-031 (registered POS terminals) | ☐ |
 | M0.6 | Offline-first proposal: evaluate cloud-only versus hybrid, data ownership, synchronization, offline POS limits, inventory rules, security, backups and costs; owner decides Q-26 to Q-33 and ADR-044 to ADR-046 | ☑ 2026-12-20: the owner approved the hybrid and chose to **build the local server after K1** (ADR-044 to 046 accepted; Q-26, Q-27 answered). Q-28 to Q-33 remain open ([OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md)) |
 | M0.7 | Unified staff identity, workspaces and cross-application sign-in (owner brief 2026-12-20) | ☑ Designed 2026-12-20: ADR-047, [SECURITY_AND_PERMISSIONS.md §12](SECURITY_AND_PERMISSIONS.md#12-unified-staff-identity-and-workspaces-adr-047); built in M1.8. Q-34 to Q-36 answered 2026-12-20 |

@@ -15,6 +15,7 @@ Contents:
 6. [Internet outage: the manual fallback (G-10, ADR-039)](#6-internet-outage-the-manual-fallback-g-10-adr-039)
 7. [Bot protection (Turnstile)](#7-bot-protection-turnstile)
 8. [Checks to run before launch](#8-checks-to-run-before-launch)
+9. [Production go / no-go](#9-production-go--no-go)
 
 ---
 
@@ -226,3 +227,40 @@ From a terminal in this repository, against the local stack (`pnpm db:start`, `p
 | `pnpm audit --prod` | Known vulnerabilities in dependencies |
 
 **Against staging** (once it exists): `MAKOLA_E2E_ROOT=staging.makolamarketplace.com MAKOLA_E2E_SCHEME=https pnpm test:deployed`, then the browser checks in [DOMAIN §7.8](DOMAIN_AND_ENVIRONMENT_SETUP.md#78-staging) step 34.
+
+---
+
+## 9. Production go / no-go
+
+Moved here from the final verification report of 2026-12-26 (kept in git history; last present in commit `9593fde`). Production is deployed only when every line is yes:
+- [ ] CI green on the release commit, with the full end-to-end suite.
+- [ ] Staging released through the Deploy workflow: smoke test passed, emails arrive (G-4), CAPTCHA works, the scheduled jobs run.
+- [ ] Restore drill (G-3, §3) and rollback rehearsal (G-8, §4) done on staging.
+- [ ] Sentry set, with alerts for new issues and error spikes sent to a phone; the uptime monitor set (§2). Treat `NEXT_PUBLIC_SENTRY_DSN` as required in production: error reports alert no one without it.
+- [x] The owner's decisions on the audit made and built (2026-12-26, ADR-145).
+- [ ] Privacy notice and terms finished and approved (§5): the open points filled in, a lawyer's review, then `placeholder: false` and `updated` in `apps/web/src/content/legal.ts`. Write the procedure for deleting or anonymising a customer on request: the notice promises it, and there is no tool yet.
+- [ ] The remaining gates G-1, G-6, G-7 and G-10 (§1).
+- [ ] The owner's explicit approval to deploy production.
+
+**Secrets.** `SUPABASE_SECRET_KEY` is server-only, and no secret goes in a `NEXT_PUBLIC_` variable. Preview deployments (`*.vercel.app`) never point at the production database (MAK-075). Rotate any key that was ever pasted into a chat, an issue or a file outside `.env.local`.
+
+**Recommended change to the Deploy workflow** (not made: release machinery is the owner's to approve). Build the app before `db push`, so a failed build stops the release before the schema changes. After a schema change, run the previous release's smoke test against staging.
+
+**Launch week.**
+- Each day for the first two weeks, check Admin's job warnings, the Unpaid list, the refund attempts in Finance, and `sync.failures` once a shop server exists.
+- If something goes wrong:
+  1. Check `/api/health` and Sentry.
+  2. If ordering is unsafe, pause online ordering in Admin → Location → Ordering; the menus tell customers.
+  3. If the platform is down, use the manual fallback (§6). Do not promise offline ordering.
+  4. If the release caused it, roll the app back (§4).
+  5. Write a short note: what happened, when, and what changes.
+- Keep a named person on call for launch week.
+
+**Before switching card payment on.** It is off for launch. First, on staging with Stripe test keys, set up the webhook and the payments job (DOMAIN §7.13) and run the `payments` end-to-end project. Check:
+- a paid order;
+- an abandoned payment, which expires and cancels;
+- a full refund and a part refund;
+- a refund that fails and is retried, never paid twice;
+- a late payment after a cancel, refunded automatically.
+
+Then check that Admin → Settings → Online payments names the right Stripe account and lists nothing missing. Only then, with live keys, place one small real order and refund it. An order is marked paid only after Stripe confirms it.

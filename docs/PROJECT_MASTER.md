@@ -3,7 +3,7 @@
 > **The authoritative project document.** Where another document conflicts with this one, this one wins until the conflict is resolved and both are updated.
 >
 > Status: **Phase 0 (discovery and specification) complete, with the architecture review done; pending the owner's second review round. Phase 1 has started (2026-12-19):** the workspace, hostname routing for all five hosts, the landing page reproduction and the database for the business structure, permissions, catalogue, inventory, customers and the order core (migrations 0001–0009), the UI foundations (themes, primitives, POS shell, component gallery) and authentication with unified staff identity (migration 0010; customer sign-in shared by Kitchen and Store, one staff sign-in across `admin.` and `pos.`, workspaces, handoff, TOTP; 351 pgTAP tests in total) are built and tested locally. Development runs on `localtest.me` (R-30). The deployment pipeline, launch gate and monitoring for staging and production are ready in the repository (M1.9, ADR-048) and wait on the owner's hosting accounts (DOMAIN §7, Q-37 to Q-39; the pipeline was reworked by the pre-deployment audit, ADR-081). The landing page was refreshed to the storefront look with real catalogue products that open Kitchen and Store product pages, and one cart shared by the landing page and both customer sites (ADR-049); online checkout is not built yet. M1.1–M1.9 are in progress; all wait on a first CI run, and M1.6 also on Safari and Linux hosting checks. See the [roadmap](IMPLEMENTATION_ROADMAP.md#progress-2026-12-20). **An offline-first hybrid architecture was approved on 2026-12-20** ([OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md), ADR-044 to ADR-046), to be built after K1 (Phase L). Until its pilot passes, the platform is cloud-dependent (ADR-039). **Unified staff identity** (one staff sign-in for every staff application, workspaces, ADR-047) was designed on the same day; its cloud part is built and verified locally (M1.8).
-> Last updated: 2026-12-19 (v2, after the [architecture review](ARCHITECTURE_REVIEW.md) and the owner decisions of that day).
+> Last updated: 2026-12-19 (v2, after the architecture review and the owner decisions of that day).
 
 ## 1. Document map
 
@@ -23,7 +23,6 @@
 | [BUSINESS_OPERATIONS_AND_PROCUREMENT_ARCHITECTURE.md](BUSINESS_OPERATIONS_AND_PROCUREMENT_ARCHITECTURE.md) | Placeholder: offline and ownership rules for procurement, receiving, assets and maintenance, pending their brief (Q-33) |
 | [DECISIONS.md](DECISIONS.md) | Architectural decisions (ADR-001 to ADR-080) and their status |
 | [KNOWN_ISSUES_AND_RISKS.md](KNOWN_ISSUES_AND_RISKS.md) | Questions for the owner, risks, lessons from the reference app |
-| [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md) | The 2026-12-19 review: 43 findings, their corrections, owner decisions, open questions |
 
 ## 2. Business objectives
 

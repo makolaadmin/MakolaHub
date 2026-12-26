@@ -2,7 +2,7 @@
 
 > Status: **Phase 0 specification, version 2** (2026-12-19). This is the target schema for the first migrations (M1.3–M1.5).
 >
-> Version 2 applies the corrections from [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md):
+> Version 2 applies the corrections from the architecture review of 2026-12-19 (in git history):
 > - multi-location readiness through division-locations;
 > - unique order references;
 > - a `held` fulfillment state with release times;

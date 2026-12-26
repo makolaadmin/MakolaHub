@@ -2978,13 +2978,13 @@ A failed advert read never breaks a page: the page then shows none. Customer pag
 
 ## ADR-137 — Shop-server sync: a site gets only its own staff's sign-in data and writes only its own rows
 
-**Status: Accepted (owner, 2026-12-26: the remediation brief, "fix the two critical sync vulnerabilities first … never weaken auth"; audit MAK-001, MAK-002 and MAK-014 in `MAKOLA_FULL_PROJECT_AUDIT.md`).** Amends ADR-133 points 2 and 9. Who may register a site does not change (OFFLINE_FIRST §13: a manager with `devices.manage` and two-step sign-in). Excluding platform admins is listed for the owner to confirm in `MAKOLA_OWNER_DECISIONS.md`.
+**Status: Accepted (owner, 2026-12-26: the remediation brief, "fix the two critical sync vulnerabilities first … never weaken auth"; audit MAK-001, MAK-002 and MAK-014; the audit is kept in git history; last present in commit `9593fde`).** Amends ADR-133 points 2 and 9. Who may register a site does not change (OFFLINE_FIRST §13: a manager with `devices.manage` and two-step sign-in). Excluding platform admins was confirmed by the owner on 2026-12-26 (D-5, ADR-145).
 
 **Context.** The audit found two critical defects in the cloud half of Phase L.
 - `private.staff_auth_rows()` sent every staff account in the business to any registered site: inactive staff, platform admins, recovery and change tokens included. OFFLINE_FIRST §13.3 says a site receives "the accounts of staff assigned to it"; ADR-133 §10 says "its own location only".
 - `sync.event_in_scope` judged only the incoming row. A site could overwrite or delete rows the cloud or another site owns, rewrite customers, remove audit history and queue email to anyone.
 
-No site was ever registered outside the local machine, and no hosted environment exists, so nothing was exposed (`MAKOLA_FIX_LOG.md`).
+No site was ever registered outside the local machine, and no hosted environment exists, so nothing was exposed (the remediation's fix log, in git history).
 
 **Decision.**
 1. **The staff a site receives** (`private.site_staff_users(location)`): active staff whose live roles or grants reach the site's location (`private.staff_member_grants`), never a holder of `staff.manage`. Platform admins always sign in through the cloud, where staff and authenticator management stays (ADR-073).
@@ -3026,7 +3026,7 @@ No site was ever registered outside the local machine, and no hosted environment
    A goodwill refund of a collected part therefore leaves the automatic refund of another part whole, in either order. A goodwill refund of a part that is then cancelled is not paid again. The cap of what the payment still holds is unchanged.
 5. **The sweep looks up a refund at Stripe by age alone:** after 23 hours, whatever the attempt count (`refundNeedsLookup`).
 
-**Not decided here.** Whether a refused refund may be given back at the counter while the customer has an open chargeback. No written rule covers it; see `MAKOLA_OWNER_DECISIONS.md` (D-6).
+**Not decided here.** Whether a refused refund may be given back at the counter while the customer has an open chargeback. No written rule covers it; the owner decided on 2026-12-26 to refuse it while the chargeback is open (D-6, ADR-145).
 
 **Consequences.** Finance → Refunds shows a refused refund until it is settled, as before. The order's "refundable" amount no longer includes it. No figure in reports changes: they count succeeded refunds.
 
@@ -3092,7 +3092,7 @@ A part of 3 with 2 taken out returned 3 (42 → 39 → 42, where it should end a
 
 **Decision.** One helper, `private.return_sold_stock(group, note)`, gives back for each line what it sold less what was taken out of it, once per line. The four paths call it in place of their own loop. Their bodies are otherwise unchanged: the migration restates them from the live definitions with only that loop replaced.
 
-**Not decided here.** Whether uncollected Store goods go back to stock (MAK-012, D-2 in `MAKOLA_OWNER_DECISIONS.md`). `expire_uncollected` is unchanged.
+**Not decided here.** Whether uncollected Store goods go back to stock (MAK-012, D-2). The owner kept the rule on 2026-12-26 (ADR-145): they stay out of stock until a shelf count. `expire_uncollected` is unchanged.
 
 **Built in:** migration 0157. **Tests:** pgTAP `80_cancel_returns` (7): staff cancel, customer cancel and an unpaid card order each give back sold minus taken out; nothing taken out gives back all, in one movement per line. Run before 0157, three of them fail with the audit's figures. `api.pos_void_unpaid` uses the same helper, and the existing till tests pass.
 
@@ -3175,7 +3175,7 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 
 ## ADR-145 — Four owner decisions from the audit: shop server setup, chargebacks, the online horizon, customer search
 
-**Status: Accepted (owner, 2026-12-26: MAKOLA_OWNER_DECISIONS.md D-5, D-6, D-8 and D-9 I-2).** The owner's other choices there are "keep as built" and change no code.
+**Status: Accepted (owner, 2026-12-26: decisions D-5, D-6, D-8 and D-9 I-2 of the ten put to the owner after the audit).** The other choices keep what is built; they are listed below, so this record stands without the decisions file (kept in git history; last present in commit `9593fde`).
 
 **Context.**
 - **D-5 (MAK-001 follow-up).** Any holder of `devices.manage` at a location, the location manager included, could register a shop server (`api.create_site`). The server then receives the staff accounts of that location, MFA secrets included (ADR-133 §9).
@@ -3192,6 +3192,15 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
    - then the first 50 matches, with no paging (the offset is ignored);
    - `search_only: true`, and `narrow: true` when more matched.
    Admin → Customers then says "Type at least 3 letters of a name, email or phone", and under the rows "More match: type more to narrow the search". Managers (`customers.manage`) keep the whole list with pages and export (ADR-126). The till's lookup (`api.pos_find_customers`: 2 characters, 8 results) was already a search and is unchanged.
+
+**Kept as built (no code).**
+- **D-1 (MAK-008):** a supervisor may still void, alone and with a reason, an unpaid till sale whose goods were handed over. The audit log records it.
+- **D-2 (MAK-012):** tracked Store goods in a part cancelled as not collected stay out of stock until a shelf count corrects them.
+- **D-3 (MAK-013):** shelves are counted only when no orders are open. This is a staff procedure for the staff instructions; the system does not enforce it.
+- **D-4 (MAK-020):** the charge kept on a part cancelled as not collected stays out of Reports' sales and tax figures (it shows under Cancellations), while Finance counts its payment. The two are reconciled by hand, with the accountant.
+- **D-7 (MAK-070):** a division manager may still raise, receive and pay a purchase order alone. The Finance payments list is reviewed each week; revisit once anyone other than the owner pays suppliers.
+- **D-9:** R-129 (the Finance and Reports code window is checked by the app only) is kept. R-65 (one shared limit on wrong pairing codes) is kept: every device is paired before the launch is announced; revisit before a second location opens.
+- **D-10 (MAK-076):** the greyed "Soon" labels stay: Delivery, Pay online while card payment is off, Admin modules not built yet, printers.
 
 **Consequences.**
 - Copying the customer list below manager now takes many searches.
