@@ -1,5 +1,6 @@
 import { paymentLabel } from "../payments";
-import { formatWeight, lineCents, type PosCartLine } from "./cart";
+import { countedSize } from "../catalogue/pieces";
+import { formatWeight, lineCents, lineSize, type PosCartLine } from "./cart";
 import type { PosItem, PosOrder } from "./types";
 
 /**
@@ -114,7 +115,7 @@ export function saleLines(lines: readonly PosCartLine[], items: readonly Photogr
   return [...lines].reverse().map((line) => {
     const item = items.find((i) => i.offering_id === line.offeringId);
     const only = item?.variants.length === 1 ? item.variants[0]!.name : null;
-    const size = line.unit ? formatWeight(line.quantity, line.unit) : (line.variantName ?? only);
+    const size = line.unit ? formatWeight(line.quantity, line.unit) : (lineSize(line) ?? only);
     return {
       key: line.key,
       name: line.name,
@@ -135,7 +136,9 @@ export function orderLines(order: PosOrder): ScreenLine[] {
         const ordered = Number(item.quantity);
         const left = ordered - Number(item.removed_quantity ?? 0);
         const size =
-          item.unit === "each" ? (item.variant === "Regular" ? null : item.variant) : formatWeight(left, item.unit);
+          item.unit === "each"
+            ? (countedSize(left, item.variant, item.pieces) ?? (item.variant === "Regular" ? null : item.variant))
+            : formatWeight(left, item.unit);
         return {
           key: `${group.id}-${index}`,
           name: item.name,

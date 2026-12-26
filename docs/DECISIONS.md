@@ -3199,3 +3199,25 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 - A disputed payment is settled once the dispute closes.
 
 **Built in:** migration 0160 (the four functions restated with only these lines added; no signature changes, so `check:migrations` passes); `devices/page.tsx`, `Devices.tsx`, `ShopServer.tsx`, `device-actions.ts`; `customers.ts`, `customers/page.tsx`, `CustomersTable.tsx`; `checkout/actions.ts`. **Tests:** pgTAP `83_owner_decisions` (17); `81_online_pickup_slots` (now 11: the 3-day refusal, and the till at 13 days); `73_sync_engine` (the location manager refused); `76_sync_security` (the admin registers the site); Vitest `customers.test.ts`; e2e `admin-customers` (Kitchen staff search), `admin-devices` (no **Set up** for the manager), `kitchen-checkout` (the new message).
+
+## ADR-146 — Pieces: a size says how many pieces it holds, and orders say the total
+
+**Status: Accepted (owner, 2026-12-26: "Yes, add it").** The idea is OrderDesk's Pieces field; no code was copied.
+
+**Context.** "2 Tilapia" can be read as two pieces or two plates. The kitchen and the counter need the number of plates and the number of pieces, without adding them up in their heads.
+
+**Decision.**
+1. A Kitchen size has an optional **Pieces** number, 1 to 999 (`product_variants.pieces`). Empty means it is not counted in pieces, and nothing changes on screen.
+2. It is only words. It never changes a price, a quantity, a limit or stock.
+3. An order line keeps the number it was placed with (`order_items.variant_pieces`), like its name and price. The database sets it in a trigger on insert; nothing the client sends is used. A line that arrives by sync keeps its number. Orders placed before 0161 have none.
+4. One wording, in `lib/catalogue/pieces.ts`: "1 Plate (2 pcs)", "2 Plates = 4 pcs", "3 × 8 Pieces = 24 pcs", and "2 orders = 4 pcs" when the size is the unnamed "Regular". Used on the till, the customer's screen, the kitchen screen and To make, orders in Admin, the menu, cart, checkout, the order page and the order emails. The email function has its own copy (it deploys alone); its test compares the two.
+5. To make shows an item's total in pieces only when all its sizes are counted.
+
+**Not built.**
+- A PCS column on the paper kitchen ticket: it comes with kitchen ticket printing.
+- Stock counted in pieces, and Pieces in the product import and export. An import keeps the number a size has.
+
+**Consequences.**
+- On the kitchen screen a container takes a plural: "2 Large Pans", not "2 Large Pan". Other words stay as typed ("2 Large").
+
+**Built in:** migration 0161 (two nullable columns, the trigger, and the functions and view restated with only the pieces added; no signature changes); `lib/catalogue/pieces.ts` and the screens above; `ProductEditor.tsx`. **Tests:** pgTAP `84_size_pieces` (19); Vitest `pieces`, `ticket`, `cart`, `shop`, `render`; e2e `admin-products`.

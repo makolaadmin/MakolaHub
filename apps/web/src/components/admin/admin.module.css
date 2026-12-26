@@ -1174,10 +1174,11 @@
 .sizes {
   display: grid;
   gap: 8px;
+  container-type: inline-size;
 }
 .sizeRow {
   display: grid;
-  grid-template-columns: 38px minmax(0, 1fr) 150px 40px;
+  grid-template: "photo name price pieces remove" / 38px minmax(0, 1fr) 130px 96px 40px;
   gap: 8px;
   align-items: end;
 }
@@ -1224,13 +1225,14 @@
   cursor: pointer;
 }
 .sizeRow[data-single] {
-  grid-template-columns: 200px;
+  grid-template: "price pieces" / 200px 110px;
+}
+/* Kitchen sizes: how many pieces are in one (ADR-146). */
+.sizePieces {
+  grid-area: pieces;
 }
 /* A Store pack (M5.1, ADR-089): name, price, what the price is per, barcode and SKU. One line
    where there is room; else the codes go under the name, so the name is never squeezed. */
-.sizes[data-packs] {
-  container-type: inline-size;
-}
 .packName {
   grid-area: name;
 }
@@ -1308,17 +1310,14 @@
   }
 }
 /* Sold by both divisions, with a new size: a price for each (ADR-100). A pack's codes go under it. */
-.sizes[data-both] {
-  container-type: inline-size;
-}
 .packOther {
   grid-area: other;
 }
 .sizeRow[data-other] {
-  grid-template: "photo name price other remove" / 38px minmax(0, 1fr) 120px 120px 40px;
+  grid-template: "photo name price other pieces remove" / 38px minmax(0, 1fr) 112px 112px 88px 40px;
 }
 .sizeRow[data-other][data-single] {
-  grid-template: "price other" / 200px 200px;
+  grid-template: "price other pieces" / 200px 200px 110px;
 }
 .sizeRow[data-pack][data-other] {
   grid-template:
@@ -1332,14 +1331,26 @@
     "barcode barcode sku sku" / minmax(0, 1fr) 112px 112px 88px;
 }
 @container (max-width: 559px) {
-  .sizeRow[data-other] {
+  .sizeRow:not([data-pack]) {
     grid-template:
       "photo name name remove"
-      ". price other ." / 38px minmax(0, 1fr) minmax(0, 1fr) 40px;
+      ". price pieces ." / 38px minmax(0, 1fr) minmax(0, 1fr) 40px;
     padding-bottom: 10px;
   }
-  .sizeRow[data-other][data-single] {
-    grid-template: "price other" / minmax(0, 1fr) minmax(0, 1fr);
+  .sizeRow[data-single]:not([data-pack]) {
+    grid-template: "price pieces" / minmax(0, 1fr) minmax(0, 1fr);
+    padding-bottom: 0;
+  }
+  .sizeRow[data-other]:not([data-pack]) {
+    grid-template:
+      "photo name name remove"
+      ". price other ."
+      ". pieces pieces ." / 38px minmax(0, 1fr) minmax(0, 1fr) 40px;
+  }
+  .sizeRow[data-other][data-single]:not([data-pack]) {
+    grid-template:
+      "price other"
+      "pieces pieces" / minmax(0, 1fr) minmax(0, 1fr);
   }
   .sizeRow[data-pack][data-other] {
     grid-template:

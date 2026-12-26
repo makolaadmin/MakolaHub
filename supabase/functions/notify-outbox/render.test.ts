@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { renderEmail, type Notification } from "./render.ts";
+import { countedSize } from "../../../apps/web/src/lib/catalogue/pieces.ts";
+import { renderEmail, sizeWords, type Notification } from "./render.ts";
 
 // The order emails notify-outbox sends (ADR-053, MAK-025). Run by Vitest; the function itself
 // runs on Deno, and these templates are plain TypeScript with no imports.
@@ -71,6 +72,30 @@ describe("renderEmail", () => {
     )!;
     expect(email.text).toContain("Pickup: Sun, Dec 27, 10:00 AM");
     expect(email.text).toContain("in time for your pickup");
+  });
+
+  it("says the pieces of a size counted in pieces (ADR-146)", () => {
+    const base = order();
+    const items = [
+      { name: "Tilapia", variant_name: "Plate", pieces: 2, quantity: 2, line_subtotal_cents: 3000 },
+      { name: "Kelewele", variant_name: "Regular", pieces: 6, quantity: 1, line_subtotal_cents: 500 },
+    ];
+    const email = renderEmail({ ...base, groups: [{ ...base.groups[0]!, items }] }, SITE)!;
+    expect(email.text).toContain("2 × Tilapia (2 Plates = 4 pcs)  $30.00");
+    expect(email.text).toContain("1 × Kelewele (1 order, 6 pcs)  $5.00");
+    expect(email.html).toContain("1 order (6 pcs)");
+  });
+
+  it("uses the site's words for pieces", () => {
+    for (const size of ["Plate", "8 Pieces", "Party Box", "Large", "Regular", "Glass", null]) {
+      for (const pieces of [2, 8]) {
+        for (const quantity of [1, 3]) {
+          expect(sizeWords(quantity, size, pieces)).toBe(countedSize(quantity, size, pieces));
+        }
+      }
+    }
+    expect(sizeWords(2, "Large", null)).toBe("Large");
+    expect(sizeWords(2, "Regular", 1)).toBeNull();
   });
 
   it("says ready and what is still owed", () => {

@@ -18,6 +18,8 @@ export interface OrderItem {
   readonly id?: string;
   readonly name: string;
   readonly variant_name: string | null;
+  /** Pieces in one of that size when it was ordered (ADR-146). */
+  readonly pieces?: number | null;
   readonly kitchen_name?: string | null;
   readonly quantity: number;
   readonly unit_of_measure?: string;

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, CircleDollarSign, LayoutList, Plus, User, X } from "lucide-react";
 import { Button, Dialog, Field, IconButton, Money, Notice, SegmentedControl, Textarea } from "@makola/ui";
 import { SearchField } from "@makola/ui/pos";
+import { countedSize, unbracketed } from "@/lib/catalogue/pieces";
 import { listOrders, voidOrder, voidWithApproval, type ManagerCredentials, type PosFailure } from "@/lib/pos/actions";
 import { ManagerFields, NO_MANAGER } from "./PosApproval";
 import { paymentDetails, paymentLabel } from "@/lib/payments";
@@ -314,11 +315,16 @@ export function PosOrders({
                     // Taken out (ADR-090): a whole line is struck through; some units say how many.
                     const removed = Number(item.removed_quantity ?? 0);
                     const gone = removed > 0 && removed >= Number(item.quantity);
+                    const counted =
+                      item.unit === "each"
+                        ? countedSize(gone ? item.quantity : item.quantity - removed, item.variant, item.pieces)
+                        : null;
+                    const size = counted ? unbracketed(counted) : item.variant === "Regular" ? null : item.variant;
                     const line = (
                       <>
                         {item.unit === "each" ? `${item.quantity}×` : formatWeight(item.quantity, item.unit)}{" "}
                         {item.name}
-                        {item.unit === "each" && item.variant && item.variant !== "Regular" ? ` (${item.variant})` : ""}
+                        {item.unit === "each" && size ? ` (${size})` : ""}
                       </>
                     );
                     return (

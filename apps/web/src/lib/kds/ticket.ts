@@ -1,4 +1,5 @@
 import type { KdsItem, KdsTicket } from "./types";
+import { amountWords, piecesOf } from "../catalogue/pieces";
 
 /**
  * What a display's card and its "To make" list say (ADR-102): the pickup time, the
@@ -40,26 +41,32 @@ export function dueText(iso: string, now: number, timeZone: string): DueText {
   };
 }
 
-function count(q: number): string {
-  return Number.isInteger(Number(q)) ? String(Number(q)) : Number(q).toFixed(2).replace(/0+$/, "");
-}
-
-/** "2 Large", or "2" when there is no size. "2 × 500 ml" when the size starts with a number. */
-export function amount(quantity: number, size: string | null): string {
-  if (!size) return count(quantity);
-  return /^\d/.test(size) ? `${count(quantity)} × ${size}` : `${count(quantity)} ${size}`;
-}
+/** "2 Large", "2 × 500 ml", "2" when there is no size, "2 Plates = 4 pcs" when it is counted in pieces (ADR-146). */
+export const amount = (item: Pick<KdsItem, "variant" | "quantity" | "pieces">) =>
+  amountWords(item.quantity, item.variant, piecesOf(item.quantity, item.pieces));
 
 /** The same line in one piece, for the list view. */
-export const lineText = (item: Pick<KdsItem, "name" | "variant" | "quantity">) =>
-  `${item.name}, ${amount(item.quantity, item.variant)}`;
+export const lineText = (item: Pick<KdsItem, "name" | "variant" | "quantity" | "pieces">) =>
+  `${item.name}, ${amount(item)}`;
+
+interface SizeTotal {
+  readonly size: string | null;
+  readonly quantity: number;
+  /** All the pieces of that size; null when one of its lines is not counted in pieces. */
+  readonly pieces: number | null;
+}
 
 export interface Total {
   readonly name: string;
   readonly quantity: number;
+  /** All its pieces, when every size is counted in pieces (ADR-146). */
+  readonly pieces: number | null;
   /** Largest first. One entry with a null size when the item has no sizes. */
-  readonly sizes: readonly { readonly size: string | null; readonly quantity: number }[];
+  readonly sizes: readonly SizeTotal[];
 }
+
+/** Pieces add up only while everything is counted in pieces. */
+const add = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
 
 /**
  * Everything still to make, added up by item and size: orders waiting or being prepared.
@@ -67,24 +74,28 @@ export interface Total {
  * count only with `scheduled` (a later day tab, to plan the prep: ADR-103).
  */
 export function toMake(groups: readonly KdsTicket[], { scheduled = false } = {}): Total[] {
-  const totals = new Map<string, Map<string | null, number>>();
+  const totals = new Map<string, Map<string | null, SizeTotal>>();
   for (const g of groups) {
     const open = g.status === "pending" || g.status === "accepted" || g.status === "preparing";
     if (!open && !(scheduled && g.status === "held")) continue;
     for (const item of g.items) {
       if (item.picked) continue;
-      const sizes = totals.get(item.name) ?? new Map<string | null, number>();
-      sizes.set(item.variant, (sizes.get(item.variant) ?? 0) + Number(item.quantity));
+      const sizes = totals.get(item.name) ?? new Map<string | null, SizeTotal>();
+      const sum = sizes.get(item.variant);
+      sizes.set(item.variant, {
+        size: item.variant,
+        quantity: (sum?.quantity ?? 0) + Number(item.quantity),
+        pieces: add(sum ? sum.pieces : 0, piecesOf(item.quantity, item.pieces)),
+      });
       totals.set(item.name, sizes);
     }
   }
   return [...totals.entries()]
     .map(([name, sizes]) => ({
       name,
-      quantity: [...sizes.values()].reduce((sum, n) => sum + n, 0),
-      sizes: [...sizes.entries()]
-        .map(([size, quantity]) => ({ size, quantity }))
-        .sort((a, b) => b.quantity - a.quantity || (a.size ?? "").localeCompare(b.size ?? "")),
+      quantity: [...sizes.values()].reduce((sum, s) => sum + s.quantity, 0),
+      pieces: [...sizes.values()].reduce<number | null>((sum, s) => add(sum, s.pieces), 0),
+      sizes: [...sizes.values()].sort((a, b) => b.quantity - a.quantity || (a.size ?? "").localeCompare(b.size ?? "")),
     }))
     .sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name));
 }

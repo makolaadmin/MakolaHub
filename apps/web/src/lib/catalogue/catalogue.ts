@@ -24,6 +24,8 @@ export interface CatalogueVariant {
   readonly unit: string;
   readonly isDefault: boolean;
   readonly isAvailable: boolean;
+  /** Pieces in one (ADR-146); null when it is not counted in pieces. */
+  readonly pieces?: number | null;
   /** How many are left, only when it runs low (0068); null otherwise. */
   readonly left: number | null;
   /** The size's own photo (0034); null shows the item's photo. */
@@ -119,6 +121,7 @@ interface SellableRow {
   variant_id: string;
   name: string;
   variant_name: string;
+  pieces: number | null;
   is_default_variant: boolean;
   sold_by: CatalogueVariant["soldBy"];
   unit_of_measure: string;
@@ -153,7 +156,7 @@ async function sellableRows(offeringIds?: readonly string[]): Promise<SellableRo
       .select(
         "offering_id, product_id, division_code, variant_id, name, variant_name, is_default_variant, sold_by, " +
           "unit_of_measure, price_cents, compare_at_cents, is_available, low_stock_left, image_path, category_ids, " +
-          "is_featured, sort_order, variant_sort_order, variant_image_path, offer_label, offer_unit_discount_cents",
+          "is_featured, sort_order, variant_sort_order, variant_image_path, offer_label, offer_unit_discount_cents, pieces",
       )
       .eq("available_online", true)
       .order("sort_order")
@@ -221,6 +224,7 @@ async function loadItems(offeringIds?: readonly string[]): Promise<CatalogueItem
         unit: row.unit_of_measure,
         isDefault: row.is_default_variant,
         isAvailable: row.is_available,
+        pieces: row.pieces,
         left: row.low_stock_left,
         imageUrl: productImageUrl(row.variant_image_path),
       });

@@ -135,7 +135,7 @@ select is((pg_temp.ticket('packing', (pg_temp.g('d2')).id) -> 'other_groups' -> 
           'the Store ticket says how far the Kitchen part is, and how many items, never which');
 select is(pg_temp.line_of(pg_temp.ticket('packing', (pg_temp.g('d2')).id), pg_temp.item('bottled-water'))
             - 'id' - 'name' - 'variant' - 'notes' - 'modifiers' - 'requires_preparation',
-          jsonb_build_object('quantity', 2, 'picked', false, 'category', 'Drinks', 'category_sort', 1),
+          jsonb_build_object('quantity', 2, 'pieces', null, 'picked', false, 'category', 'Drinks', 'category_sort', 1),
           'each line carries its tick and the shop''s category, for the pick order');
 
 -- ── Start packing, and ticks ─────────────────────────────────────────────────────────────

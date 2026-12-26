@@ -17,6 +17,7 @@ const variant = (over: Partial<AdminProduct["variants"][number]> = {}): AdminPro
   unit: "each",
   sku: null,
   barcode: null,
+  pieces: null,
   priceCents: 599,
   imageUrl: null,
   ...over,

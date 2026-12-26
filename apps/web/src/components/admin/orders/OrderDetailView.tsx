@@ -6,6 +6,7 @@ import { CalendarClock, Check, Phone, Undo2, UserRound, Wallet, X } from "lucide
 import { Badge, Button, Dialog, Field, Input, Money, Panel, Textarea, usePresence } from "@makola/ui";
 import type { OrderDetail, OrderItem, OrderPayments } from "@/lib/admin/orders";
 import { paymentDetails, paymentLabel } from "@/lib/payments";
+import { countedSize } from "@/lib/catalogue/pieces";
 import {
   changePickup,
   moveGroup,
@@ -139,7 +140,8 @@ export function OrderDetailView({
                 <span className={styles.itemText}>
                   <span className={styles.itemName}>{item.kitchen_name || item.name}</span>
                   {[
-                    item.variant_name !== "Regular" ? item.variant_name : null,
+                    countedSize(left(item) > 0 ? left(item) : item.quantity, item.variant_name, item.pieces) ??
+                      (item.variant_name !== "Regular" ? item.variant_name : null),
                     ...item.modifiers.map((m) => m.kitchen_name || m.option),
                   ]
                     .filter(Boolean)

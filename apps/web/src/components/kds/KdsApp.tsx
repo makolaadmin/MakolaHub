@@ -7,7 +7,8 @@ import { deviceBoard, deviceMove, devicePick, deviceStart, forgetScreen } from "
 import { boardDays } from "@/lib/kds/days";
 import { displayWords, withPicks } from "@/lib/kds/packing";
 import { stepSize, TEXT_SIZES, useRemembered } from "@/lib/kds/prefs";
-import { amount, toMake } from "@/lib/kds/ticket";
+import { toMake } from "@/lib/kds/ticket";
+import { amountWords } from "@/lib/catalogue/pieces";
 import type { BoardResult, KdsBoard, KdsItem, KdsTicket as Ticket, MoveResult } from "@/lib/kds/types";
 import { KdsDialog } from "./KdsDialog";
 import { KdsTicket, type Move } from "./KdsTicket";
@@ -714,16 +715,18 @@ export function KdsApp({ initial, realtime }: KdsAppProps) {
                     <span className={styles.total}>
                       <span>{item.name}</span>
                       <strong>
-                        {item.sizes.length > 1
-                          ? amount(item.quantity, null)
-                          : amount(item.quantity, item.sizes[0]!.size)}
+                        {item.sizes.length === 1
+                          ? amountWords(item.quantity, item.sizes[0]!.size, item.pieces)
+                          : item.pieces !== null
+                            ? `${item.pieces} pcs`
+                            : amountWords(item.quantity, null)}
                       </strong>
                     </span>
                     {item.sizes.length > 1
                       ? item.sizes.map((s) => (
                           <span key={s.size ?? ""} className={styles.totalSize}>
                             <span>{s.size ?? "No size"}</span>
-                            <span>{amount(s.quantity, null)}</span>
+                            <span>{`${amountWords(s.quantity, null)}${s.pieces ? ` (${s.pieces} pcs)` : ""}`}</span>
                           </span>
                         ))
                       : null}

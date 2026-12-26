@@ -14,4 +14,13 @@ describe("variantLabel", () => {
     expect(variantLabel(item("store", "Regular"), "Regular")).toBeNull();
     expect(variantLabel(item("kitchen", "Bowl"), "Bowl")).toBeNull();
   });
+  it("says the pieces of a size counted in pieces (ADR-146)", () => {
+    const counted = (...names: string[]) => ({
+      division: "kitchen" as const,
+      variants: names.map((name) => ({ variantId: name, name, pieces: 2 })),
+    });
+    expect(variantLabel(counted("Plate", "Tray"), "Plate")).toBe("Plate (2 pcs)");
+    expect(variantLabel(counted("Plate"), "Plate")).toBe("Plate (2 pcs)");
+    expect(variantLabel(counted("Regular"), "Regular")).toBe("2 pcs");
+  });
 });

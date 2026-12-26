@@ -1,3 +1,4 @@
+import { countedSize } from "../catalogue/pieces";
 import { nowCents } from "../catalogue/pricing";
 import type { DivisionCode, PosCustomer, PosItem, PosMethod, PosOutlet, PosVariant } from "./types";
 
@@ -17,6 +18,8 @@ export interface PosCartLine {
   readonly variantId: string;
   readonly name: string;
   readonly variantName: string | null;
+  /** Set for a size counted in pieces (ADR-146): its name, and the pieces in one. */
+  readonly counted?: { readonly size: string; readonly pieces: number } | null;
   readonly modifierIds: readonly string[];
   readonly modifierNames: readonly string[];
   readonly note: string | null;
@@ -88,6 +91,7 @@ export function lineFor({ item, variantId, modifierIds, note, quantity }: LineCh
     variantId: variant.variant_id,
     name: item.name,
     variantName: item.variants.length > 1 ? variant.name : null,
+    counted: variant.pieces && !unit ? { size: variant.name, pieces: variant.pieces } : null,
     modifierIds: [...modifierIds],
     modifierNames: options.map((o) => o.name),
     note: trimmed,
@@ -95,6 +99,11 @@ export function lineFor({ item, variantId, modifierIds, note, quantity }: LineCh
     unit,
     unitCents: variantNowCents(variant) + options.reduce((sum, o) => sum + o.price_delta_cents, 0),
   };
+}
+
+/** The size under a line's name: its name, or "2 Plates = 4 pcs" when it is counted in pieces. */
+export function lineSize(line: Pick<PosCartLine, "quantity" | "variantName" | "counted">): string | null {
+  return countedSize(line.quantity, line.counted?.size ?? null, line.counted?.pieces) ?? line.variantName;
 }
 
 export function clampQuantity(quantity: number): number {

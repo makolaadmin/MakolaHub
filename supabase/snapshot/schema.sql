@@ -6792,6 +6792,7 @@ begin
           'variants', jsonb_agg(jsonb_build_object(
             'variant_id', s.variant_id,
             'name', s.variant_name,
+            'pieces', s.pieces,
             'is_default', s.is_default_variant,
             'sold_by', s.sold_by,
             'unit', s.unit_of_measure,
@@ -11952,7 +11953,6 @@ begin
     raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: only a refund Stripe refused is given back another way'
       using errcode = 'P0001';
   end if;
-  if v_method is null or v_method not in ('cash', 'direct_pay', 'check') then
   -- D-6 (owner, 2026-12-26): no counter payout while the card payment has an open chargeback;
   -- the bank already returns that money. Closed as the order page counts it (0044, 0130).
   if exists (select 1 from public.payment_disputes d
@@ -11960,6 +11960,7 @@ begin
     raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: this payment has an open chargeback; wait for it to close'
       using errcode = 'P0001';
   end if;
+  if v_method is null or v_method not in ('cash', 'direct_pay', 'check') then
     raise exception 'MAKOLA_INVALID_INPUT: method: choose cash, direct pay or a check' using errcode = 'P0001';
   end if;
   -- The refused refund is replaced, not added (refund_committed already counts it): the
@@ -12140,8 +12141,8 @@ declare
   v_offset integer := greatest(coalesce(p_offset, 0), 0);
   v_rows jsonb;
   v_total integer;
-begin
   v_manager boolean;
+begin
   perform private.require_customer_viewer();
   v_outlets := private.my_outlets('orders.view');
   if v_query is not null and char_length(v_query) > 80 then
@@ -12150,7 +12151,6 @@ begin
   if p_kind is not null and p_kind not in ('account', 'guest', 'till', 'partner') then
     raise exception 'MAKOLA_INVALID_INPUT: unknown customer type' using errcode = 'P0001';
   end if;
-  v_like := '%' || replace(replace(replace(coalesce(v_query, ''), '\', ''), '%', ''), '_', '') || '%';
   -- D-9, I-2 (owner, 2026-12-26): below manager (customers.manage), a search only: nothing
   -- under 3 typed characters, and no paging, so the whole list cannot be paged through.
   v_manager := cardinality(private.my_outlets('customers.manage')) > 0;
@@ -12163,6 +12163,7 @@ begin
     end if;
     v_offset := 0;
   end if;
+  v_like := '%' || replace(replace(replace(coalesce(v_query, ''), '\', ''), '%', ''), '_', '') || '%';
   v_digits := regexp_replace(coalesce(v_query, ''), '[^0-9]', '', 'g');
 
   with matches as materialized (
@@ -16613,7 +16614,7 @@ CREATE OR REPLACE FUNCTION "private"."customer_order_view"("p_order_id" "uuid") 
                  'total_cents', g.total_cents, 'owed_cents', private.group_owed_cents(g),
                  'cancel_reason', case when g.status = 'cancelled' then g.cancel_reason end,
                  'items', (select jsonb_agg(jsonb_build_object(
-                             'name', i.product_name, 'variant_name', i.variant_name, 'quantity', i.quantity,
+                             'name', i.product_name, 'variant_name', i.variant_name, 'pieces', i.variant_pieces, 'quantity', i.quantity,
                              'line_subtotal_cents', i.line_subtotal_cents, 'line_total_cents', i.line_total_cents,
                              'removed', private.item_removed(i.id),
                              'modifiers', (select coalesce(jsonb_agg(m.option_name order by m.option_name), '[]')
@@ -17355,7 +17356,7 @@ CREATE OR REPLACE FUNCTION "private"."group_json"("p_group_id" "uuid", "p_staff"
     'delivery_address', g.delivery_address,
     'items', coalesce((
       select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-        'id', i.id, 'line_number', i.line_number, 'name', i.product_name, 'variant_name', i.variant_name,
+        'id', i.id, 'line_number', i.line_number, 'name', i.product_name, 'variant_name', i.variant_name, 'pieces', i.variant_pieces,
         'kitchen_name', case when p_staff then i.kitchen_name end, 'quantity', i.quantity,
         'unit_of_measure', i.unit_of_measure, 'unit_price_cents', i.unit_price_cents,
         'modifiers_unit_cents', i.modifiers_unit_cents, 'line_subtotal_cents', i.line_subtotal_cents,
@@ -18140,7 +18141,7 @@ CREATE OR REPLACE FUNCTION "private"."kds_ticket"("p_group" "public"."fulfillmen
       select jsonb_agg(jsonb_build_object(
         'id', i.id, 'quantity', i.quantity - (private.item_removed(i.id) ->> 'quantity')::numeric,
         'name', coalesce(i.kitchen_name, i.product_name),
-        'variant', i.variant_name, 'notes', i.notes, 'requires_preparation', i.requires_preparation,
+        'variant', i.variant_name, 'pieces', i.variant_pieces, 'notes', i.notes, 'requires_preparation', i.requires_preparation,
         -- Packing (ADR-095): ticked on a packing display, and the shop's first category, for the pick order.
         'picked', exists (select 1 from public.kds_item_picks p where p.order_item_id = i.id),
         'category', (select c.name from public.category_assignments ca join public.categories c on c.id = ca.category_id
@@ -18159,7 +18160,7 @@ CREATE OR REPLACE FUNCTION "private"."kds_ticket"("p_group" "public"."fulfillmen
         and i.quantity > (private.item_removed(i.id) ->> 'quantity')::numeric), '[]'::jsonb),
     -- Taken out while packing or cooking (ADR-090): shown so nobody makes or packs it.
     'removed', coalesce((
-      select jsonb_agg(jsonb_build_object('name', coalesce(i.kitchen_name, i.product_name), 'variant', i.variant_name,
+      select jsonb_agg(jsonb_build_object('name', coalesce(i.kitchen_name, i.product_name), 'variant', i.variant_name, 'pieces', i.variant_pieces,
                                           'quantity', r.quantity) order by r.created_at, r.id)
       from public.order_item_removals r join public.order_items i on i.id = r.order_item_id
       where r.fulfillment_group_id = p_group.id
@@ -18938,7 +18939,7 @@ CREATE OR REPLACE FUNCTION "private"."notification_view"("p_row" "public"."notif
                  'collection_deadline_minutes', dl.collection_deadline_minutes,
                  'alert_minutes', dl.kds_alert_minutes,
                  'items', (select coalesce(jsonb_agg(jsonb_build_object(
-                             'name', i.product_name, 'variant_name', i.variant_name, 'quantity', i.quantity,
+                             'name', i.product_name, 'variant_name', i.variant_name, 'pieces', i.variant_pieces, 'quantity', i.quantity,
                              'line_subtotal_cents', i.line_subtotal_cents,
                              'removed_quantity', (private.item_removed(i.id) ->> 'quantity')::numeric)
                              order by i.line_number), '[]'::jsonb)
@@ -18952,7 +18953,7 @@ CREATE OR REPLACE FUNCTION "private"."notification_view"("p_row" "public"."notif
     -- "Your order has changed" (ADR-090): what changed since the email was queued.
     'changes', case when p_row.kind = 'order_adjusted' then jsonb_build_object(
       'removed', (select coalesce(jsonb_agg(jsonb_build_object(
-                    'name', i.product_name, 'variant_name', i.variant_name, 'quantity', r.quantity,
+                    'name', i.product_name, 'variant_name', i.variant_name, 'pieces', i.variant_pieces, 'quantity', r.quantity,
                     'unit', i.unit_of_measure, 'total_cents', r.total_cents, 'reason', r.reason)
                     order by r.created_at, r.id), '[]'::jsonb)
                   from public.order_item_removals r join public.order_items i on i.id = r.order_item_id
@@ -19578,7 +19579,7 @@ CREATE OR REPLACE FUNCTION "private"."pos_order_json"("p_order_id" "uuid") RETUR
                  'status', g.status, 'hold_reason', g.hold_reason, 'scheduled_for', g.scheduled_for,
                  'ready_at', g.ready_at, 'cancel_reason', g.cancel_reason, 'division_location_id', g.division_location_id,
                  'items', (select coalesce(jsonb_agg(jsonb_build_object(
-                             'name', i.product_name, 'variant', i.variant_name, 'quantity', i.quantity,
+                             'name', i.product_name, 'variant', i.variant_name, 'pieces', i.variant_pieces, 'quantity', i.quantity,
                              'unit', i.unit_of_measure,
                              'removed_quantity', (private.item_removed(i.id) ->> 'quantity')::numeric,
                              'line_total_cents', i.line_total_cents, 'note', i.notes,
@@ -21525,12 +21526,12 @@ begin
                        or v_scheduled < now() + make_interval(mins => v_dl.prep_minutes_max) - interval '15 minutes') then
         raise exception 'MAKOLA_OUTLET_CLOSED: that pickup time is no longer offered' using errcode = 'P0001';
       end if;
-    end if;
       -- D-8 (owner, 2026-12-26): online, no further ahead than the checkout offers, which asks
       -- api.pickup_times for 3 days. The till keeps the 14 days above.
       if v_online and v_scheduled > now() + interval '3 days' then
         raise exception 'MAKOLA_OUTLET_CLOSED: that pickup time is no longer offered' using errcode = 'P0001';
       end if;
+    end if;
     if v_online and v_dl.ordering_paused_until > now() then
       raise exception 'MAKOLA_OUTLET_CLOSED: ordering is paused' using errcode = 'P0001';
     end if;
@@ -22295,7 +22296,7 @@ begin
     v_id := private.juuid(v, 'id');
     if v_id is null then
       insert into public.product_variants
-        (product_id, name, sku, barcode, sold_by, unit_of_measure, quantity_step, is_default, sort_order)
+        (product_id, name, sku, barcode, sold_by, unit_of_measure, quantity_step, is_default, sort_order, pieces)
       values (
         p_product_id,
         coalesce(private.jtext(v, 'name', 80), 'Regular'),
@@ -22305,7 +22306,8 @@ begin
         coalesce(private.jtext(v, 'unit_of_measure', 4)::public.uom, 'each'),
         coalesce(private.jnum(v, 'quantity_step'), 1),
         coalesce(private.jbool(v, 'is_default'), false),
-        coalesce(private.jint(v, 'sort_order'), 0)::integer
+        coalesce(private.jint(v, 'sort_order'), 0)::integer,
+        private.jint(v, 'pieces')::integer
       );
     else
       update public.product_variants pv set
@@ -22318,6 +22320,7 @@ begin
         quantity_step = case when v ? 'quantity_step' then private.jnum(v, 'quantity_step') else pv.quantity_step end,
         is_default = case when v ? 'is_default' then private.jbool(v, 'is_default') else pv.is_default end,
         sort_order = case when v ? 'sort_order' then private.jint(v, 'sort_order')::integer else pv.sort_order end,
+        pieces = case when v ? 'pieces' then private.jint(v, 'pieces')::integer else pv.pieces end,
         archived_at = case when v ? 'archived'
                            then case when private.jbool(v, 'archived') then coalesce(pv.archived_at, now()) end
                            else pv.archived_at end
@@ -22384,6 +22387,20 @@ $$;
 
 
 ALTER FUNCTION "private"."set_inventory_location_site"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."set_item_pieces"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  select v.pieces into new.variant_pieces from public.product_variants v where v.id = new.variant_id;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."set_item_pieces"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."set_price"("p_offering_id" "uuid", "p_variant_id" "uuid", "p_location_id" "uuid", "p_price_cents" bigint, "p_compare_at_cents" bigint DEFAULT NULL::bigint, "p_from" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS "uuid"
@@ -24448,6 +24465,7 @@ CREATE TABLE IF NOT EXISTS "public"."order_items" (
     "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
     "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
     "snap_cents" bigint DEFAULT 0 NOT NULL,
+    "variant_pieces" integer,
     CONSTRAINT "order_items_check" CHECK ((("unit_of_measure" <> 'each'::"public"."uom") OR (("quantity" = "trunc"("quantity")) AND (("quantity" >= (1)::numeric) AND ("quantity" <= (99)::numeric))))),
     CONSTRAINT "order_items_check1" CHECK ((("unit_price_cents" + "modifiers_unit_cents") >= 0)),
     CONSTRAINT "order_items_check2" CHECK (("taxable_cents" = (("line_subtotal_cents" - "line_discount_cents") - "order_discount_alloc_cents"))),
@@ -24462,7 +24480,8 @@ CREATE TABLE IF NOT EXISTS "public"."order_items" (
     CONSTRAINT "order_items_tax_cents_check" CHECK (("tax_cents" >= 0)),
     CONSTRAINT "order_items_tax_rate_bps_check" CHECK ((("tax_rate_bps" >= 0) AND ("tax_rate_bps" <= 10000))),
     CONSTRAINT "order_items_taxable_cents_check" CHECK (("taxable_cents" >= 0)),
-    CONSTRAINT "order_items_unit_price_cents_check" CHECK (("unit_price_cents" >= 0))
+    CONSTRAINT "order_items_unit_price_cents_check" CHECK (("unit_price_cents" >= 0)),
+    CONSTRAINT "order_items_variant_pieces_check" CHECK ((("variant_pieces" >= 1) AND ("variant_pieces" <= 999)))
 );
 
 
@@ -24478,6 +24497,10 @@ COMMENT ON COLUMN "public"."order_items"."origin" IS 'Where the row was made; ne
 
 
 COMMENT ON COLUMN "public"."order_items"."snap_cents" IS 'What EBT SNAP paid of this line; its tax is worked out on the rest (ADR-109).';
+
+
+
+COMMENT ON COLUMN "public"."order_items"."variant_pieces" IS 'product_variants.pieces when the order was placed (snapshot, set by order_items_pieces).';
 
 
 
@@ -25657,9 +25680,11 @@ CREATE TABLE IF NOT EXISTS "public"."product_variants" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "codes_held" boolean DEFAULT true NOT NULL,
+    "pieces" integer,
     CONSTRAINT "product_variants_barcode_check" CHECK (("barcode" ~ '^[0-9]{8,14}$'::"text")),
     CONSTRAINT "product_variants_check" CHECK (((("sold_by" = 'unit'::"public"."sold_by") AND ("unit_of_measure" = 'each'::"public"."uom") AND ("quantity_step" = "trunc"("quantity_step"))) OR (("sold_by" = 'weight'::"public"."sold_by") AND ("unit_of_measure" = ANY (ARRAY['lb'::"public"."uom", 'kg'::"public"."uom", 'oz'::"public"."uom", 'g'::"public"."uom"]))) OR (("sold_by" = 'volume'::"public"."sold_by") AND ("unit_of_measure" = ANY (ARRAY['l'::"public"."uom", 'ml'::"public"."uom"]))))),
     CONSTRAINT "product_variants_name_check" CHECK ((("char_length"("name") >= 1) AND ("char_length"("name") <= 80))),
+    CONSTRAINT "product_variants_pieces_check" CHECK ((("pieces" >= 1) AND ("pieces" <= 999))),
     CONSTRAINT "product_variants_quantity_step_check" CHECK ((("quantity_step" > (0)::numeric) AND ("quantity_step" <= (1000)::numeric))),
     CONSTRAINT "product_variants_sku_check" CHECK ((("char_length"("sku") >= 1) AND ("char_length"("sku") <= 64)))
 );
@@ -25673,6 +25698,10 @@ COMMENT ON COLUMN "public"."product_variants"."quantity_step" IS 'Smallest quant
 
 
 COMMENT ON COLUMN "public"."product_variants"."codes_held" IS 'False while every division has archived the product: its barcode and SKU are free (0090).';
+
+
+
+COMMENT ON COLUMN "public"."product_variants"."pieces" IS 'Pieces in one of this size, for clear orders ("2 Plates = 4 pcs"). Null: not counted. Never a price or stock.';
 
 
 
@@ -25913,7 +25942,8 @@ CREATE OR REPLACE VIEW "public"."sellable_items" WITH ("security_invoker"='true'
     "bo"."offer_id",
     "bo"."label" AS "offer_label",
     "bo"."unit_discount_cents" AS "offer_unit_discount_cents",
-    "private"."low_stock_left"("o"."inventory_mode", "ol"."inventory_location_id", "v"."id") AS "low_stock_left"
+    "private"."low_stock_left"("o"."inventory_mode", "ol"."inventory_location_id", "v"."id") AS "low_stock_left",
+    "v"."pieces"
    FROM (((((((((("public"."division_offerings" "o"
      JOIN "public"."divisions" "d" ON ((("d"."id" = "o"."division_id") AND "d"."is_active")))
      JOIN "public"."products" "p" ON ((("p"."id" = "o"."product_id") AND ("p"."archived_at" IS NULL))))
@@ -29376,6 +29406,10 @@ CREATE OR REPLACE TRIGGER "order_items_immutable" BEFORE DELETE OR UPDATE ON "pu
 
 
 CREATE OR REPLACE TRIGGER "order_items_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."order_items" FOR EACH ROW EXECUTE FUNCTION "private"."assert_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "order_items_pieces" BEFORE INSERT ON "public"."order_items" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."set_item_pieces"();
 
 
 
@@ -35030,6 +35064,10 @@ REVOKE ALL ON FUNCTION "private"."service_after"("p_day" "date", "p_count" integ
 
 
 REVOKE ALL ON FUNCTION "private"."set_inventory_location_site"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."set_item_pieces"() FROM PUBLIC;
 
 
 

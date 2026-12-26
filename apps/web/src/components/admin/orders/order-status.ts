@@ -1,5 +1,6 @@
 import type { BadgeTone } from "@makola/ui";
 import { PAYMENT_LABELS } from "../../../lib/payments";
+import { countedSize, unbracketed } from "../../../lib/catalogue/pieces";
 
 /** Order list and detail wording (M2.5, FR-S-03). Pure, so the rules are unit-tested. */
 
@@ -80,13 +81,15 @@ export function itemSummary(
     name: string;
     quantity: number;
     variant_name: string | null;
+    pieces?: number | null;
     modifiers: ReadonlyArray<{ option: string }>;
   }>,
 ): string {
   return items
     .map((i) => {
+      const counted = countedSize(i.quantity, i.variant_name, i.pieces);
       const options = [
-        i.variant_name && i.variant_name !== "Regular" ? i.variant_name : null,
+        counted ? unbracketed(counted) : i.variant_name && i.variant_name !== "Regular" ? i.variant_name : null,
         ...i.modifiers.map((m) => m.option),
       ]
         .filter(Boolean)

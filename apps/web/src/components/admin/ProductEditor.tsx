@@ -32,9 +32,21 @@ interface SizeRow {
   barcode: string;
   /** What the price is for: "pack", or "lb" for loose weight sold at the counter (ADR-089). */
   per: string;
+  /** Kitchen sizes only (ADR-146): pieces in one, or empty. */
+  pieces: string;
 }
 
-const NEW_SIZE = { id: "", name: "", price: "", otherPrice: "", photo: null, sku: "", barcode: "", per: "pack" };
+const NEW_SIZE = {
+  id: "",
+  name: "",
+  price: "",
+  otherPrice: "",
+  photo: null,
+  sku: "",
+  barcode: "",
+  per: "pack",
+  pieces: "",
+};
 
 const toPrice = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
 
@@ -91,6 +103,7 @@ export function ProductEditor({
           sku: v.sku ?? "",
           barcode: v.barcode ?? "",
           per: v.soldBy === "unit" ? "pack" : v.unit,
+          pieces: v.pieces === null ? "" : String(v.pieces),
         }))
       : [{ ...NEW_SIZE, key: 0, name: "Regular" }],
   );
@@ -117,11 +130,13 @@ export function ProductEditor({
         ? "sizeSku"
         : /(Kitchen|Store) price/.test(message)
           ? "sizeOtherPrice"
-          : "sizePrice";
+          : /^Pieces/.test(message)
+            ? "sizePieces"
+            : "sizePrice";
     const input = field === "sizes" ? (/name/i.test(message) ? "sizeName" : sizeInput) : field;
     const boxes = [...(form.current?.querySelectorAll<HTMLInputElement>(`input[name="${input}"]`) ?? [])];
     // A code may stay empty; a name or a price is what is missing.
-    const empty = /Barcode|Sku/.test(input) ? undefined : boxes.find((box) => !box.value.trim());
+    const empty = /Barcode|Sku|Pieces/.test(input) ? undefined : boxes.find((box) => !box.value.trim());
     (empty ?? boxes[0])?.focus();
   }, [state, flash]);
 
@@ -284,10 +299,7 @@ export function ProductEditor({
                       </label>
                     ) : null}
                     {named ? (
-                      <Field
-                        className={store || otherName ? styles.packName : undefined}
-                        label={label(index, store ? "Pack" : "Size")}
-                      >
+                      <Field className={styles.packName} label={label(index, store ? "Pack" : "Size")}>
                         <Input
                           name="sizeName"
                           value={!multiple && size.name === "Regular" ? "" : size.name}
@@ -300,7 +312,7 @@ export function ProductEditor({
                       <input type="hidden" name="sizeName" value={size.name || "Regular"} />
                     )}
                     <Field
-                      className={store || otherName ? styles.packPrice : undefined}
+                      className={styles.packPrice}
                       label={label(named ? index : 1, otherName ? `${words.name} price` : "Price")}
                     >
                       <Input
@@ -325,6 +337,20 @@ export function ProductEditor({
                         />
                       </Field>
                     ) : null}
+                    {store ? null : (
+                      <Field className={styles.sizePieces} label={label(named ? index : 0, "Pieces")}>
+                        <Input
+                          name="sizePieces"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          placeholder="Optional"
+                          title="How many pieces are in one, so an order says “2 Plates = 4 pcs”."
+                          value={size.pieces}
+                          maxLength={3}
+                          onChange={(e) => setSize(size.key, { pieces: e.target.value })}
+                        />
+                      </Field>
+                    )}
                     {store ? (
                       <>
                         <input type="hidden" name="sizePer" value={size.per} />

@@ -14,6 +14,7 @@ import {
   itemCount,
   lineCents,
   lineFor,
+  lineSize,
   methodFor,
   NO_DETAILS,
   replaceLine,
@@ -818,7 +819,7 @@ export function PosRegister({
                     : line.quantity > 1
                       ? `${formatCents(line.unitCents)} each`
                       : undefined;
-                  const options = [line.variantName, ...line.modifierNames].filter(Boolean).join(", ");
+                  const options = [lineSize(line), ...line.modifierNames].filter(Boolean).join(", ");
                   return (
                     <PhotoCartLine
                       key={line.key}

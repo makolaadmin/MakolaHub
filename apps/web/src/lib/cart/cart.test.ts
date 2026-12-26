@@ -6,6 +6,7 @@ vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("@/lib/catalogue/catalogue", () => ({ getModifierGroups: vi.fn(), getOfferings: vi.fn() }));
 // The app alias is not resolved under Vitest; these checks need none of them.
 vi.mock("@/lib/catalogue/paths", () => ({ DIVISION_LABEL: {}, productUrl: vi.fn() }));
+vi.mock("@/lib/catalogue/pieces", () => ({ countedSize: vi.fn() }));
 vi.mock("@/lib/catalogue/pricing", () => ({ nowCents: vi.fn() }));
 vi.mock("@/lib/catalogue/shop", () => ({ variantLabel: vi.fn() }));
 

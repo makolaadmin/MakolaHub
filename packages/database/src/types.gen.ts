@@ -4048,6 +4048,7 @@ export type Database = {
           unit_price_cents: number;
           variant_id: string;
           variant_name: string;
+          variant_pieces: number | null;
         };
         ComputedFields: never;
         Insert: {
@@ -4083,6 +4084,7 @@ export type Database = {
           unit_price_cents: number;
           variant_id: string;
           variant_name: string;
+          variant_pieces?: number | null;
         };
         Update: {
           created_at?: string;
@@ -4117,6 +4119,7 @@ export type Database = {
           unit_price_cents?: number;
           variant_id?: string;
           variant_name?: string;
+          variant_pieces?: number | null;
         };
         Relationships: [
           {
@@ -5025,6 +5028,7 @@ export type Database = {
           id: string;
           is_default: boolean;
           name: string;
+          pieces: number | null;
           product_id: string;
           quantity_step: number;
           sku: string | null;
@@ -5042,6 +5046,7 @@ export type Database = {
           id?: string;
           is_default?: boolean;
           name: string;
+          pieces?: number | null;
           product_id: string;
           quantity_step?: number;
           sku?: string | null;
@@ -5058,6 +5063,7 @@ export type Database = {
           id?: string;
           is_default?: boolean;
           name?: string;
+          pieces?: number | null;
           product_id?: string;
           quantity_step?: number;
           sku?: string | null;
@@ -6958,6 +6964,7 @@ export type Database = {
           offer_unit_discount_cents: number | null;
           offering_id: string;
           offering_price_id: string;
+          pieces: number | null;
           price_cents: number;
           product_id: string;
           quantity_step: number;

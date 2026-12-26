@@ -37,6 +37,8 @@ export interface Notification {
     items: Array<{
       name: string;
       variant_name: string | null;
+      /** Pieces in one of that size when it was ordered (ADR-146). */
+      pieces?: number | null;
       quantity: number;
       line_subtotal_cents: number;
       /** Units staff took out (ADR-090); a weighed line is taken out whole. */
@@ -48,6 +50,8 @@ export interface Notification {
     removed: Array<{
       name: string;
       variant_name: string | null;
+      /** Pieces in one of that size when it was ordered (ADR-146). */
+      pieces?: number | null;
       quantity: number;
       unit: string | null;
       total_cents: number;
@@ -77,7 +81,26 @@ type Item = Notification["groups"][number]["items"][number];
 /** How customers name an order's parts (as on the order page). */
 const PART_NAME: Record<string, string> = { kitchen: "Kitchen", store: "Groceries" };
 
-const variant = (name: string | null) => (name && name !== "Regular" ? name : null);
+const PLURAL =
+  /(^|\s)(bag|basket|bottle|bowl|box|bucket|can|carton|case|cup|dish|glass|jar|order|pack|pan|piece|plate|platter|portion|pot|roll|serving|skewer|slice|stick|tray|tub|wrap)$/i;
+
+/**
+ * The size under or beside a line: its name, or "2 Plates = 4 pcs" when it is counted in pieces
+ * (ADR-146). The same words as the site's lib/catalogue/pieces.ts; the test compares the two.
+ */
+export function sizeWords(quantity: number, size: string | null, pieces?: number | null): string | null {
+  const named = size && size !== "Regular" ? size : null;
+  const q = Number(quantity);
+  if (!pieces || pieces <= 1 || !Number.isInteger(q)) return named;
+  const name = named ?? "order";
+  const many = q > 1 && PLURAL.test(name) ? `${name}${/(x|s|sh)$/i.test(name) ? "es" : "s"}` : name;
+  const text = /\d/.test(name) ? `${q} × ${name}` : `${q} ${many}`;
+  if (q !== 1) return `${text} = ${q * pieces} pcs`;
+  return new RegExp(`(^|\\D)${pieces}(\\D|$)`).test(name) ? text : `${text} (${pieces} pcs)`;
+}
+
+/** The size in brackets after a name, or nothing: " (2 Plates = 4 pcs)", " (1 Plate, 2 pcs)". */
+const inBrackets = (words: string | null) => (words ? ` (${words.replace(/ \((\d+ pcs)\)$/, ", $1")})` : "");
 
 /**
  * What the customer collects (ADR-090): parts that are not cancelled, each line less what was
@@ -92,7 +115,9 @@ function itemsLeft(n: Notification): Array<{ label: string; variant: string | nu
       const left = quantity - Number(i.removed_quantity ?? 0);
       if (left <= 0) return [];
       const cents = left === quantity ? i.line_subtotal_cents : Math.round((i.line_subtotal_cents * left) / quantity);
-      return [{ label: `${Number(left.toFixed(3))} × ${i.name}`, variant: variant(i.variant_name), cents }];
+      return [
+        { label: `${Number(left.toFixed(3))} × ${i.name}`, variant: sizeWords(left, i.variant_name, i.pieces), cents },
+      ];
     });
 }
 
@@ -202,7 +227,7 @@ export function renderEmail(n: Notification, siteUrl: string): Email | null {
     "",
     ...facts.map(([k, v]) => `${k}: ${v}`),
     "",
-    ...items.map((i) => `${i.label}${i.variant ? ` (${i.variant})` : ""}  ${money(i.cents)}`),
+    ...items.map((i) => `${i.label}${inBrackets(i.variant)}  ${money(i.cents)}`),
     "",
     policy,
     link ? `\nYour order: ${link}` : "",
@@ -258,7 +283,7 @@ export function renderOrderAdjusted(n: Notification, siteUrl: string): Email | n
   };
   const rows = [
     ...changes.removed.map((r) => ({
-      text: `Taken out: ${amount(r.quantity, r.unit)} ${r.name}${variant(r.variant_name) ? ` (${variant(r.variant_name)})` : ""}`,
+      text: `Taken out: ${amount(r.quantity, r.unit)} ${r.name}${inBrackets(sizeWords(r.quantity, r.variant_name, r.pieces))}`,
       note: r.reason,
     })),
     ...changes.cancelled.map((c) => ({ text: `Cancelled: the ${partName(c.division)} part`, note: c.reason })),
@@ -308,7 +333,7 @@ export function renderMissedOrder(
   facts.push(["Location", n.location.name]);
   const items = group?.items ?? [];
   const label = (i: (typeof items)[number]) =>
-    `${Number(i.quantity)} × ${i.name}${i.variant_name && i.variant_name !== "Regular" ? ` (${i.variant_name})` : ""}`;
+    `${Number(i.quantity)} × ${i.name}${inBrackets(sizeWords(i.quantity, i.variant_name, i.pieces))}`;
   const note = `You get this because you are on the missed-order alert list for this Kitchen${group?.alert_minutes ? ` (after ${group.alert_minutes} minutes)` : ""}. A manager can change the list in Admin, Devices, Kitchen settings.`;
 
   const text = [lead, "", ...facts.map(([k, v]) => `${k}: ${v}`), "", ...items.map(label), "", note].join("\n");

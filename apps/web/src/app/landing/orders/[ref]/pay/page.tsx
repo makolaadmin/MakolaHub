@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { getCardPayment } from "@makola/database/admin";
+import { countedSize } from "@/lib/catalogue/pieces";
 import { isOrderRef } from "@/lib/checkout/checkout";
 import { loadCustomerOrder } from "@/lib/checkout/customer-order";
 import { ensurePaymentIntent, stripeConfig } from "@/lib/payments/stripe";
@@ -40,7 +41,11 @@ export default async function Page(props: PageProps<"/landing/orders/[ref]/pay">
   const lines = order.groups.flatMap((g) =>
     g.items.map((item) => ({
       name: item.name,
-      options: [item.variant_name !== "Regular" ? item.variant_name : null, ...item.modifiers]
+      options: [
+        countedSize(item.quantity, item.variant_name, item.pieces) ??
+          (item.variant_name !== "Regular" ? item.variant_name : null),
+        ...item.modifiers,
+      ]
         .filter(Boolean)
         .join(" · "),
       quantity: Number(item.quantity),

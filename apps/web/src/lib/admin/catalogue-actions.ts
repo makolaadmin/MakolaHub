@@ -75,6 +75,8 @@ interface Size {
   barcode?: string | null;
   /** A new Store row priced per lb (ADR-089). What a saved one is sold by never changes. */
   byWeight?: boolean;
+  /** Kitchen sizes only (ADR-146): pieces in one, or null when it is not counted. */
+  pieces?: number | null;
 }
 
 /** A code another product already has, as the packs' own error; null for any other failure. */
@@ -99,6 +101,7 @@ function readSizes(form: FormData, withCodes: boolean): Size[] | string {
   const skus = form.getAll("sizeSku").map((v) => String(v).trim());
   const barcodes = form.getAll("sizeBarcode").map((v) => String(v).replace(/[\s-]/g, ""));
   const per = form.getAll("sizePer").map(String);
+  const pieces = form.getAll("sizePieces").map((v) => String(v).trim());
   const what = withCodes ? "pack" : "size";
   if (names.length === 0 || names.length > 20) return "Add at least one price.";
   const sizes: Size[] = [];
@@ -115,6 +118,10 @@ function readSizes(form: FormData, withCodes: boolean): Size[] | string {
       size.barcode = barcodes[i] || null;
       if (size.sku && size.sku.length > 64) return "A SKU is at most 64 characters.";
       if (size.barcode && !/^\d{8,14}$/.test(size.barcode)) return "A barcode is 8 to 14 digits.";
+    } else {
+      const count = pieces[i] ?? "";
+      if (count && !/^[1-9]\d{0,2}$/.test(count)) return "Pieces is a whole number up to 999, or empty.";
+      size.pieces = count ? Number(count) : null;
     }
     sizes.push(size);
   }
@@ -253,7 +260,8 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
   };
 
   /** The pack's codes, when the form has them; left alone otherwise. */
-  const codes = (s: Size) => (store ? { sku: s.sku ?? null, barcode: s.barcode ?? null } : {});
+  const codes = (s: Size) =>
+    store ? { sku: s.sku ?? null, barcode: s.barcode ?? null } : { pieces: s.pieces ?? null };
 
   /** Loose weight: per lb, to the hundredth the scale shows (ADR-035). Fixed once saved, as its stock is in lb. */
   const measure = (s: Size) => (s.byWeight ? { sold_by: "weight", unit_of_measure: "lb", quantity_step: 0.01 } : {});
@@ -311,7 +319,7 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
         name !== current.name ||
         (description ?? null) !== (current.description ?? null) ||
         JSON.stringify(sizes.map((s) => [s.id, s.name, ...Object.values(codes(s))])) !==
-          JSON.stringify(current.variants.map((v) => [v.id, v.name, ...(store ? [v.sku, v.barcode] : [])]));
+          JSON.stringify(current.variants.map((v) => [v.id, v.name, ...(store ? [v.sku, v.barcode] : [v.pieces])]));
 
       // The brand is the product's, like its name, but changing it keeps this division's own name.
       const brandChanged = store && brand !== (current.brand ?? null);

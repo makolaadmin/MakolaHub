@@ -68,6 +68,8 @@ export interface PosVariant {
   readonly barcode: string | null;
   /** On hand minus reserved, for tracked stock; null when untracked. */
   readonly stock: number | null;
+  /** Pieces in one (ADR-146); null when it is not counted in pieces. */
+  readonly pieces?: number | null;
 }
 
 export interface PosModifierOption {
@@ -130,6 +132,8 @@ export interface PosOrderGroup {
   readonly items: ReadonlyArray<{
     readonly name: string;
     readonly variant: string;
+    /** Pieces in one of that size when it was ordered (ADR-146); null when not counted. */
+    readonly pieces?: number | null;
     readonly quantity: number;
     /** "each", or what the quantity weighs in ("lb"). */
     readonly unit: string;

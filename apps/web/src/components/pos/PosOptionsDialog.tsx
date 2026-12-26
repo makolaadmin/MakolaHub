@@ -14,6 +14,7 @@ import {
   type PosCartLine,
 } from "@/lib/pos/cart";
 import { formatCents } from "@/lib/catalogue/paths";
+import { sizeWithPieces } from "@/lib/catalogue/pieces";
 import type { PosModifierGroup } from "@/lib/pos/types";
 import { variantSellable } from "./catalogue";
 import type { PosTileItem } from "./PosMenuGrid";
@@ -250,7 +251,7 @@ function Body({
             type="radio"
             choices={item.variants.map((v) => ({
               id: v.variant_id,
-              name: v.name,
+              name: sizeWithPieces(v.name, v.pieces),
               price: variantSellable(v)
                 ? `${formatCents(variantNowCents(v))}${weighedIn(v) ? ` / ${weighedIn(v)}` : ""}`
                 : "Sold out",

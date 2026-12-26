@@ -413,7 +413,14 @@ test("the manager reads the invoice off its scan, and pays", async () => {
 
 test("a delivery recorded wrongly is taken back, and its stock comes off", async () => {
   await page.goto(admin("/stock"));
-  const onHand = page.getByRole("row").filter({ hasText: ITEM }).getByRole("cell").nth(1);
+  // Found by its header: the rows start with a tick box (ADR-126).
+  const stock = page.getByRole("table", { name: "Stock" });
+  const heads = await stock.getByRole("columnheader").allTextContents();
+  const onHand = stock
+    .getByRole("row")
+    .filter({ hasText: ITEM })
+    .getByRole("cell")
+    .nth(heads.findIndex((h) => h.trim() === "On hand"));
   const count = await onHand.textContent();
   await receiveItems(page, { supplier: `${NAME} two`, items: [{ name: "sobolo", quantity: "5" }] });
   await expect(onHand).not.toHaveText(count!);

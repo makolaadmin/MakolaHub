@@ -16,6 +16,7 @@ import {
 import { Notice } from "@makola/ui";
 import { cancelOrder } from "@/lib/checkout/actions";
 import type { DivisionCode } from "@/lib/catalogue/paths";
+import { countedSize } from "@/lib/catalogue/pieces";
 import { PART_NAME } from "@/lib/catalogue/shop";
 import { AutoRefresh } from "./AutoRefresh";
 import { ShowAll } from "./ShowAll";
@@ -82,6 +83,7 @@ export interface CustomerOrder {
     items: Array<{
       name: string;
       variant_name: string | null;
+      pieces?: number | null;
       quantity: number;
       line_subtotal_cents: number;
       line_total_cents?: number;
@@ -228,10 +230,11 @@ export function OrderView({ order, cancelBy, placed, cancelResult, collectionMin
               : null;
 
   const renderItem = (label: string, item: Item, index: number) => {
-    const options = [item.variant_name !== "Regular" ? item.variant_name : null, ...item.modifiers]
-      .filter(Boolean)
-      .join(" · ");
     const left = leftOf(item);
+    const size =
+      countedSize(left.gone ? item.quantity : left.quantity, item.variant_name, item.pieces) ??
+      (item.variant_name !== "Regular" ? item.variant_name : null);
+    const options = [size, ...item.modifiers].filter(Boolean).join(" · ");
     const reason = item.removed?.reason ? `: ${item.removed.reason}` : "";
     return (
       <li key={`${label}-${index}`} className={styles.item} data-removed={left.gone ? "" : undefined}>

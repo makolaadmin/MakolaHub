@@ -4,6 +4,7 @@ import { getAppUrl, isAppLive, readPublicEnv } from "@makola/config";
 import { getModifierGroups, getOfferings, type CatalogueItem, type ModifierGroup } from "@/lib/catalogue/catalogue";
 import { DIVISION_LABEL, productUrl, type DivisionCode } from "@/lib/catalogue/paths";
 import { nowCents } from "@/lib/catalogue/pricing";
+import { countedSize } from "@/lib/catalogue/pieces";
 import { variantLabel } from "@/lib/catalogue/shop";
 import { CART_COOKIE, CART_MAX_AGE, decodeCart, encodeCart, lineKey, type CartLine } from "./codec";
 
@@ -160,7 +161,7 @@ export async function viewCart(lines: readonly CartLine[]): Promise<CartView> {
     const viewLine: CartViewLine = {
       key: lineKey(line),
       name: item.name,
-      variantName: variantLabel(item, variant.variantId),
+      variantName: countedSize(line.quantity, variant.name, variant.pieces) ?? variantLabel(item, variant.variantId),
       modifiers: options.map((o) => o.name),
       quantity: line.quantity,
       unitCents,

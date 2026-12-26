@@ -230,6 +230,7 @@ Who may edit a product's identity, given that it is shared:
 | quantity_step | numeric(12,3) | `1` for each; e.g. `0.01` for weight |
 | is_default | boolean | Exactly one default per product (partial unique index) |
 | sort_order | int | |
+| pieces | int null | Pieces in one of this size, 1 to 999; null when it is not counted (0161, ADR-146). Words only: never a price or stock |
 | archived_at | timestamptz null | |
 
 Constraints:
@@ -625,6 +626,7 @@ erDiagram
 | product_id, variant_id, offering_id | uuid | Kept for reporting. FKs are `ON DELETE RESTRICT`; catalogue rows are archived, never deleted. |
 | offering_price_id | uuid FK → offering_prices | The exact price row used |
 | product_name, variant_name, kitchen_name | text | Snapshot (display and ticket names at order time) |
+| variant_pieces | int null | Snapshot of `product_variants.pieces`, set by the trigger `order_items_pieces`, never by the client (0161, ADR-146) |
 | sold_by, unit_of_measure | enum | Snapshot (ADR-035) |
 | quantity | numeric(12,3) | > 0. A whole number from 1 to 99 when `each`. For weighted lines this is the weight. |
 | unit_price_cents | bigint | Variant price per unit of measure at order time |

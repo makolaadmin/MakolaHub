@@ -1,7 +1,7 @@
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
 
@@ -31,6 +31,27 @@ const serial = `SN-${run}`.toUpperCase();
 const admin = (p: string) => `${origin("admin")}${p}`;
 
 let page: Page;
+
+/**
+ * Setup lists 50 a page, by name. Places this spec made on earlier runs stay (assets used them),
+ * so a new one can be on a later page: turn to the first page, then forward until it shows.
+ */
+async function turnTo(table: Locator, label: string): Promise<Locator> {
+  const pages = page.getByRole("navigation", { name: "Pages" });
+  const previous = pages.getByLabel("Previous page");
+  const next = pages.getByLabel("Next page");
+  const row = table.getByRole("button", { name: label, exact: true });
+  while ((await previous.count()) && (await previous.getAttribute("aria-disabled")) !== "true") await previous.click();
+  while (!(await row.count()) && (await next.count()) && (await next.getAttribute("aria-disabled")) !== "true") {
+    await next.click();
+  }
+  await expect(row).toBeVisible();
+  return row;
+}
+/** The number on the Places tab, which counts every page. */
+async function placeCount(): Promise<number> {
+  return Number((await page.getByRole("radio", { name: /^Places/ }).textContent())?.replace(/\D/g, ""));
+}
 let assetUrl = "";
 /** The admin role kmanager holds while this spec runs. */
 let adminRole = "";
@@ -91,8 +112,10 @@ test("a place and a supplier are added", async () => {
   await page.getByRole("button", { name: "New place" }).click();
   const panel = page.getByRole("dialog", { name: "New place" });
   await panel.getByLabel("Name").fill(place);
+  const before = await placeCount();
   await panel.getByRole("button", { name: "Add place" }).click();
-  await expect(page.getByRole("table", { name: "Places" })).toContainText(place);
+  await expect(page.getByRole("radio", { name: /^Places/ })).toContainText(String(before + 1));
+  await turnTo(page.getByRole("table", { name: "Places" }), place);
 
   // Suppliers are the whole business's, under Inventory (ADR-110).
   await page.getByRole("button", { name: "Inventory", exact: true }).click();
@@ -360,9 +383,11 @@ test("what was made by mistake is deleted; what was used says why not (ADR-129)"
   await page.getByRole("button", { name: "New place" }).click();
   const newPlace = page.getByRole("dialog", { name: "New place" });
   await newPlace.getByLabel("Name").fill(oops);
+  const before = await placeCount();
   await newPlace.getByRole("button", { name: "Add place" }).click();
+  await expect(page.getByRole("radio", { name: /^Places/ })).toContainText(String(before + 1));
   const places = page.getByRole("table", { name: "Places" });
-  await places.getByRole("button", { name: oops, exact: true }).click();
+  await (await turnTo(places, oops)).click();
   const placePanel = page.getByRole("dialog", { name: oops });
   await placePanel.getByRole("button", { name: "Delete", exact: true }).click();
   await placePanel.getByRole("button", { name: "Delete place" }).click();
@@ -370,7 +395,7 @@ test("what was made by mistake is deleted; what was used says why not (ADR-129)"
   await expect(places).not.toContainText(oops);
 
   // The place the mixers live in stays, and says to switch it off instead.
-  await places.getByRole("button", { name: place, exact: true }).click();
+  await (await turnTo(places, place)).click();
   const usedPlace = page.getByRole("dialog", { name: place });
   await usedPlace.getByRole("button", { name: "Delete", exact: true }).click();
   await usedPlace.getByRole("button", { name: "Delete place" }).click();

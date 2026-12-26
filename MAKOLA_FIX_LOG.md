@@ -689,9 +689,9 @@ The owner decided D-1 to D-10 in [`MAKOLA_OWNER_DECISIONS.md`](MAKOLA_OWNER_DECI
 |---|---|
 | Migration dry-run (rolled back), `migration up`, `db:types` (unchanged), `db:snapshot`, `db:lint`, `check:migrations` | Pass |
 | pgTAP `83_owner_decisions` (17, new), `81` (11), `18`, `23`, `57`, `77` | Pass |
-| Full `db:test` | Only environmental failures. The three known custom-role `kk` failures (06 #1, 55 #2, 58 #1). And 22, 73 and 76, which stop on a leftover local site row (`houston-bellfort`, provisioning, created at 11:45 by an earlier run): run with that row hidden inside their own rolled-back transaction, all three pass. The row was left in place |
+| Full `db:test` | Only environmental failures. The three known custom-role `kk` failures (06 #1, 55 #2, 58 #1). And 22, 73 and 76, which stop on a leftover local site row (`houston-bellfort`, provisioning, created at 11:45 by an earlier run): run with that row hidden inside their own rolled-back transaction, all three pass. The owner then had the row deleted (with its 6,478 queued copy rows and its revoked server device); 22, 73, 76 and 83 then pass as they are |
 | Vitest `customers.test.ts` (7); full `pnpm test` | 78 files, 1,051 tests pass |
 | e2e on a fresh dev server (:3101): `customers` | 8/8 pass, including Kitchen staff: prompt, no table, then the search finds the customer. A first run failed in the manager's email search: the email's digits (247) matched a phone of another spec's leftover customer. That search is unchanged for managers; the rerun passed |
 | e2e `kitchen-checkout` | 8/8 pass |
-| e2e `devices` | Not passable locally: the same leftover site row makes the location show "Setting up", not "Not set up". The refusal is covered by pgTAP 73 and 83 |
+| e2e `devices` | 3/3 pass, once the leftover site row was deleted (before that, the location showed "Setting up", not "Not set up") |
 | Root `typecheck`, ESLint, `format:check` | Pass |

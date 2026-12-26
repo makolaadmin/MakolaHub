@@ -7,6 +7,7 @@ import {
   itemCount,
   lineCents,
   lineFor,
+  lineSize,
   methodFor,
   orderPayload,
   parseWeight,
@@ -140,6 +141,21 @@ describe("POS cart", () => {
     const c = lineFor({ item: jollof, variantId: "v-reg", modifierIds: ["m-chicken"], note: null, quantity: 1 });
     const lines = addLine(addLine(addLine([], a), b), c);
     expect(lines.map((l) => l.quantity)).toEqual([3, 1]);
+  });
+
+  it("says the pieces of a size counted in pieces, for the quantity on the line (ADR-146)", () => {
+    const wings: PosItem = { ...jollof, variants: [{ ...jollof.variants[0]!, name: "Regular", pieces: 6 }] };
+    const line = lineFor({
+      item: wings,
+      variantId: wings.variants[0]!.variant_id,
+      modifierIds: [],
+      note: null,
+      quantity: 1,
+    });
+    expect(lineSize(line)).toBe("1 order (6 pcs)");
+    expect(lineSize({ ...line, quantity: 2 })).toBe("2 orders = 12 pcs");
+    const plain = lineFor({ item: jollof, variantId: "v-lg", modifierIds: [], note: null, quantity: 2 });
+    expect(lineSize(plain)).toBe("Large");
   });
 
   it("edits a line in place, merging when it now matches another", () => {

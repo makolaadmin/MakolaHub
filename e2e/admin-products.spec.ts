@@ -77,6 +77,7 @@ test("the products table lists the Kitchen menu", async () => {
 });
 
 test("Export gives only the picked products, with their division's price", async () => {
+  await page.getByRole("searchbox", { name: "Search products" }).last().fill("");
   await expect(page.getByRole("button", { name: "Export as CSV" })).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Select Jollof Rice", exact: true }).check();
   const { name, lines } = await exported(page);
@@ -115,6 +116,25 @@ test("editing the price saves and shows in the table", async () => {
   await expect(page).toHaveURL(/\/products\?show=kitchen&saved=[0-9a-f-]{36}$/);
   await expect(page.getByRole("status")).toHaveText(`“${name}” was saved.`);
   await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("$7.25");
+});
+
+test("Pieces: a size says how many it holds, on the menu too (ADR-146)", async ({ browser }) => {
+  await page.getByRole("link", { name, exact: true }).click();
+  const pieces = page.getByRole("textbox", { name: "Pieces" });
+  await expect(pieces).toHaveValue("");
+  await pieces.fill("0");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Pieces is a whole number" }).first()).toBeVisible();
+  await pieces.fill("6");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText(`“${name}” was saved.`);
+
+  const menu = await browser.newPage();
+  await menu.goto(`${origin("kitchen")}/#sides`);
+  const dish = menu.getByRole("region", { name: "Dishes" });
+  await expect(dish).toContainText(name);
+  await expect(dish).toContainText("6 pcs");
+  await menu.close();
 });
 
 test("archiving moves it to the Archived tab", async () => {

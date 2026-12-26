@@ -7,6 +7,7 @@ import { Reveal, useHoldPageScroll } from "@makola/ui";
 import type { CatalogueItem, ModifierGroup } from "@/lib/catalogue/catalogue";
 import { formatCents } from "@/lib/catalogue/paths";
 import { nowCents } from "@/lib/catalogue/pricing";
+import { sizeWithPieces } from "@/lib/catalogue/pieces";
 import { SHOP_WORDS, variantLabel } from "@/lib/catalogue/shop";
 import { cartRequest } from "@/components/storefront/cart-client";
 import { QuantityInput } from "@/components/storefront/QuantityInput";
@@ -375,7 +376,11 @@ function ItemSheet({
               id="variant"
               register={register}
               legend={words.size}
-              chosen={variant ? `${variant.name} ${formatCents(nowCents(variant))}` : "Sold out"}
+              chosen={
+                variant
+                  ? `${sizeWithPieces(variant.name, variant.pieces)} ${formatCents(nowCents(variant))}`
+                  : "Sold out"
+              }
               open={!folds || open === "variant"}
               onToggle={folds ? () => toggle("variant") : null}
               required
@@ -386,7 +391,7 @@ function ItemSheet({
                   key={v.variantId}
                   type="radio"
                   name="variant"
-                  label={v.name}
+                  label={sizeWithPieces(v.name, v.pieces)}
                   aside={v.isAvailable ? formatCents(nowCents(v)) : "Sold out"}
                   note={v.isAvailable && v.left ? `Only ${v.left} left` : null}
                   checked={v.variantId === variantId}

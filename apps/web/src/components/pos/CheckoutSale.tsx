@@ -8,6 +8,7 @@ import {
   formatWeight,
   lineCents,
   lineFor,
+  lineSize,
   MAX_LINE_QUANTITY,
   parseWeight,
   variantNowCents,
@@ -128,7 +129,7 @@ export function CheckoutSale({
     const only = item?.variants.length === 1 && item.variants[0]!.name !== "Regular" ? item.variants[0]!.name : null;
     return {
       bad: false,
-      text: [line.unit ? null : (line.variantName ?? only), ...line.modifierNames, line.note ? `“${line.note}”` : null]
+      text: [line.unit ? null : (lineSize(line) ?? only), ...line.modifierNames, line.note ? `“${line.note}”` : null]
         .filter(Boolean)
         .join(" · "),
     };

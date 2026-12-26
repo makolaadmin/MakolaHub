@@ -185,7 +185,7 @@ function useTicketState(props: TicketProps) {
 function ItemLine({ item }: { readonly item: KdsItem }) {
   return (
     <span className={styles.itemLine}>
-      <span>{item.name}</span> <span className={styles.amount}>{amount(item.quantity, item.variant)}</span>
+      <span>{item.name}</span> <span className={styles.amount}>{amount(item)}</span>
     </span>
   );
 }

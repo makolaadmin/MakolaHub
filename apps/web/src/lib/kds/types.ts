@@ -8,6 +8,8 @@ export interface KdsItem {
   readonly quantity: number;
   readonly name: string;
   readonly variant: string | null;
+  /** Pieces in one of that size (ADR-146); null when it is not counted in pieces. */
+  readonly pieces?: number | null;
   readonly notes: string | null;
   readonly requires_preparation: boolean;
   readonly modifiers: readonly string[];
@@ -59,7 +61,7 @@ export interface KdsTicket {
   };
   readonly items: readonly KdsItem[];
   /** Taken out of the order (ADR-090): shown so nobody makes or packs them. */
-  readonly removed?: readonly { readonly name: string; readonly variant: string | null; readonly quantity: number }[];
+  readonly removed?: readonly Pick<KdsItem, "name" | "variant" | "pieces" | "quantity">[];
   readonly other_station_items: number;
   readonly requires_preparation: boolean;
   readonly other_groups: readonly KdsOtherPart[];

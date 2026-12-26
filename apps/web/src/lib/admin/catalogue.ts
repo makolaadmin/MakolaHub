@@ -31,6 +31,8 @@ export interface AdminVariant {
   /** The shop's own code and the barcode on the pack (Store products, M5.1). */
   readonly sku: string | null;
   readonly barcode: string | null;
+  /** Pieces in one of it (ADR-146); null when it is not counted in pieces. */
+  readonly pieces: number | null;
   readonly priceCents: number | null;
   /** The size's own photo (0034), or null when it shows the product's photo. */
   readonly imageUrl: string | null;
@@ -123,7 +125,7 @@ const OFFERING_SELECT = `
   id, status, available_online, available_pos, is_featured, snap_eligible, display_name, short_description,
   image_id, tax_category_id, updated_at, inventory_mode,
   products!inner ( id, slug, name, description, brand,
-    product_variants ( id, name, is_default, sort_order, sold_by, unit_of_measure, sku, barcode, archived_at ),
+    product_variants ( id, name, is_default, sort_order, sold_by, unit_of_measure, sku, barcode, pieces, archived_at ),
     product_images ( id, storage_path, sort_order, variant_id, in_gallery, created_at ) ),
   category_assignments ( category_id ),
   offering_prices ( variant_id, price_cents, location_id, effective ),
@@ -160,6 +162,7 @@ interface OfferingRow {
       unit_of_measure: string;
       sku: string | null;
       barcode: string | null;
+      pieces: number | null;
       archived_at: string | null;
     }[];
     product_images: {
@@ -210,6 +213,7 @@ function toProduct(row: OfferingRow): AdminProduct {
       unit: v.unit_of_measure,
       sku: v.sku,
       barcode: v.barcode,
+      pieces: v.pieces,
       priceCents: prices.get(v.id) ?? null,
       imageUrl: sizePhoto(v.id),
     }));
