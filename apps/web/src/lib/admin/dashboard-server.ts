@@ -32,6 +32,7 @@ import { getPaymentsAttention, listOrders, type OrderRow } from "./orders";
 import { localToday, startOfLocalDay } from "./order-dates";
 import { divisionOutletSettings } from "./outlet-settings-server";
 import { addDays, type ReportDay, type ReportHour } from "./reports";
+import { loadPayRun } from "./pay-run-server";
 import { divisionOutlets, loadSalesReport } from "./reports-server";
 import { loadStockLevels, stockOutlets } from "./stock-server";
 
@@ -168,8 +169,8 @@ async function shopTimeZone(client: Client, instances: readonly WorkspaceInstanc
 }
 
 /**
- * What Needs attention looks at besides today's orders: payments, refunds, stock, devices and
- * service. Each part is null when the person may not read it.
+ * What Needs attention looks at besides today's orders: payments, refunds, stock, devices,
+ * service and invoices never scanned. Each part is null when the person may not read it.
  */
 async function attentionParts(
   client: Client,
@@ -178,7 +179,7 @@ async function attentionParts(
   now: Date,
 ) {
   const assets = has(instances, "admin.assets");
-  const [payments, stock, devices, maintenance, refunds] = await Promise.all([
+  const [payments, stock, devices, maintenance, refunds, invoices] = await Promise.all([
     orderOutlets.length
       ? quietly(async () => {
           const read = await Promise.all(orderOutlets.map((o) => getPaymentsAttention(client, o.id)));
@@ -213,8 +214,15 @@ async function attentionParts(
           return { count: attention, note: attention > 0 ? formatCents(attentionCents) : undefined };
         })
       : null,
+    // Deliveries with no invoice (ADR-134), for those who take deliveries in or pay them.
+    has(instances, "admin.kitchen").length || has(instances, "admin.store").length
+      ? quietly(async () => {
+          const run = await loadPayRun(client);
+          return run.ok ? { missing: run.value.counts.missing } : null;
+        })
+      : null,
   ]);
-  return { payments, stock, devices, maintenance, refunds };
+  return { payments, stock, devices, maintenance, refunds, invoices };
 }
 
 export interface Notifications {

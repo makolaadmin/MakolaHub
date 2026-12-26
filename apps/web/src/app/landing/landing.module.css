@@ -485,8 +485,12 @@
     opacity 0.25s ease,
     visibility 0s;
 }
+/* The links sit in the middle of the row (owner request, 2026-12-25), and give way sideways only
+   when Browse or the pickup address needs the room. */
 .navInner {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  justify-items: start;
   align-items: center;
   gap: clamp(20px, 3vw, 40px);
   min-height: 56px;
@@ -575,7 +579,7 @@
   position: relative;
   padding: 8px 0;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 700;
   color: var(--sf-text);
   transition: color 0.2s;
 }
@@ -599,7 +603,7 @@
   transform: scaleX(1);
 }
 .pickup {
-  margin-left: auto;
+  justify-self: end;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1282,6 +1286,10 @@
   .container,
   .wide {
     width: calc(100% - 32px);
+  }
+  /* No room for a middle: the links follow Browse and scroll sideways. */
+  .navInner {
+    display: flex;
   }
   .categoryTrigger {
     height: 38px;

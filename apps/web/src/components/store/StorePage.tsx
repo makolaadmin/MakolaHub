@@ -1,7 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
-import type { StoreCategory } from "./load";
-import type { ShelfLink } from "./ShelfBrowser";
+import { ChevronRight, House } from "lucide-react";
 import styles from "./store.module.css";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -15,34 +13,16 @@ export function toParams(params: SearchParams): URLSearchParams {
   return query;
 }
 
-/**
- * The categories down a shelf's side, led by All groceries, the whole shop (owner
- * request, 2026-12-24), as All dishes leads the Kitchen's. `current` is the
- * category shown, "all" for the whole shop, or null (search, On offer).
- */
-export function categoryLinks(
-  categories: readonly StoreCategory[],
-  current: string | null,
-  total: number,
-): ShelfLink[] {
-  return [
-    { href: "/", name: "All groceries", count: total, current: current === "all" },
-    ...categories.map((c) => ({
-      href: `/category/${c.slug}`,
-      name: c.name,
-      count: c.count,
-      current: c.id === current,
-    })),
-  ];
-}
-
 /** Home › … › the page. The last crumb is the page itself and is not a link. */
 export function Breadcrumbs({ trail }: { trail: readonly { href?: string; label: string }[] }) {
   return (
     <nav className={styles.crumbs} aria-label="Breadcrumb">
       <ol>
         <li>
-          <a href="/">Home</a>
+          <a href="/">
+            <House aria-hidden="true" />
+            Home
+          </a>
         </li>
         {trail.map((crumb) => (
           <li key={crumb.label}>

@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { openAllDay, resetThrottling, signInStaff, sql } from "./auth-helpers";
 import { origin } from "./env";
 import { deviceCode, id, returnStock, revokeDevices } from "./till-helpers";
+import { cancelOpenOrders } from "./order-helpers";
 
 /**
  * Checkout on the till (ADR-096): scanning, the shared cart, waiting sales, and a sale saved
@@ -80,6 +81,8 @@ test.afterAll(async () => {
     [id("c0091"), id("c00a1")],
   ]);
   await restoreHours?.();
+  // The run's open orders are cancelled the staff's way, so the Dashboard's figures do not climb.
+  await cancelOpenOrders("d.name = $1", [`Till ${stamp}`]);
   await returnStock(stamp);
   await context?.close();
   await revokeDevices(stamp);

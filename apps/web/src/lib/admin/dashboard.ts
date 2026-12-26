@@ -331,6 +331,8 @@ export interface AttentionInput {
   readonly devices: { readonly offline: number } | null;
   readonly maintenance: { readonly late: number; readonly due: number; readonly repair: number } | null;
   readonly refunds: { readonly count: number; readonly note?: string } | null;
+  /** Deliveries recorded with no invoice (ADR-134). */
+  readonly invoices?: { readonly missing: number } | null;
 }
 
 /**
@@ -343,7 +345,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     if (item.count > 0) all.push(item);
   };
   const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-  const { orders, payments, stock, devices, maintenance, refunds } = input;
+  const { orders, payments, stock, devices, maintenance, refunds, invoices } = input;
   if (orders) {
     add({
       key: "new",
@@ -392,6 +394,15 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   if (stock) {
     add({ key: "out", label: "Sold out", count: stock.out, tone: "warn", href: "/stock" });
     add({ key: "low", label: "Running low", count: stock.low, tone: "warn", href: "/stock" });
+  }
+  if (invoices) {
+    add({
+      key: "invoices",
+      label: "Invoice missing",
+      count: invoices.missing,
+      tone: "warn",
+      href: "/pay-run?tab=missing",
+    });
   }
   if (devices) {
     add({

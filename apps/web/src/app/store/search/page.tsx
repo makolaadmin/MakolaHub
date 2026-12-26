@@ -5,8 +5,7 @@ import { readFilters } from "@/lib/catalogue/store-shop";
 import { loadStore } from "@/components/store/load";
 import { ShelfBrowser } from "@/components/store/ShelfBrowser";
 import { StoreFrame } from "@/components/store/StoreFrame";
-import { Breadcrumbs, categoryLinks, PageBody, toParams } from "@/components/store/StorePage";
-import styles from "@/components/store/store.module.css";
+import { PageBody, toParams } from "@/components/store/StorePage";
 
 // What people search for stays out of search indexes.
 export const metadata: Metadata = { title: "Search | Makola Store", robots: { index: false } };
@@ -20,14 +19,10 @@ export default async function SearchPage({ searchParams }: PageProps<"/store/sea
   return (
     <StoreFrame>
       <PageBody>
-        <Breadcrumbs trail={[{ label: "Search" }]} />
-        <header className={styles.pageHead}>
-          <h1>Results for “{query}”</h1>
-        </header>
         <ShelfBrowser
           items={searchItems(items, query)}
           initial={readFilters(params, true)}
-          links={categoryLinks(categories, null, items.length)}
+          categories={categories.map(({ id, slug, name }) => ({ id, slug, name }))}
           query={query}
           empty="Nothing found. Try another word, or browse the categories."
         />

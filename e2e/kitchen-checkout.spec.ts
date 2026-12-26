@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling } from "./auth-helpers";
 import { IS_LOCAL, origin } from "./env";
 import { checkoutFromCart, checkoutReady, expectInCart } from "./cart-helpers";
+import { cancelOpenOrders } from "./order-helpers";
 
 /**
  * Checkout of a Kitchen order, on the main site (roadmap M2.4 and M5.3): guest and signed-in pickup orders, the
@@ -29,6 +30,19 @@ const place = (page: Page) => page.getByRole("button", { name: /^Place Order/ })
 // Guest orders from this machine count against one address's limit (ADR-130); start each run afresh.
 test.beforeAll(async () => {
   if (IS_LOCAL) await resetThrottling();
+});
+
+// The addresses a test orders with, cancelled after it the staff's way, so the Dashboard's figures
+// do not climb. Tests here run side by side: each worker cancels only its own test's orders.
+const ordered: string[] = [];
+let testStarted = new Date();
+test.beforeEach(() => {
+  testStarted = new Date();
+});
+test.afterEach(async () => {
+  const emails = ordered.splice(0);
+  if (IS_LOCAL && emails.length)
+    await cancelOpenOrders("o.contact_email = any($1) and o.placed_at >= $2", [emails, testStarted]);
 });
 
 test("a guest places a pickup order, sees it, and can cancel it", async ({ page }) => {
@@ -151,6 +165,7 @@ test("another browser cannot open a guest's order page", async ({ page, browser 
   await page.getByLabel("First name").fill("Kofi");
   await page.getByLabel("Last name").fill("Guest");
   await page.getByLabel("Phone").fill("713 555 0143");
+  ordered.push("kofi.guest@example.test");
   await page.getByLabel("Email").fill("kofi.guest@example.test");
   await place(page).click();
   await expect(page).toHaveURL(/\/orders\//, { timeout: 20_000 });
@@ -165,6 +180,7 @@ test("a signed-in customer: a changed total must be confirmed, and a double subm
   page,
 }) => {
   const email = `buyer-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
+  ordered.push(email);
   await page.goto(`${origin("kitchen")}/sign-up`);
   await page.getByLabel("First name").fill("Efua");
   await page.getByLabel("Last name").fill("Buyer");

@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import {
   ArrowLeftRight,
   BadgePercent,
+  Banknote,
   BookOpen,
   Building2,
   Boxes,
@@ -147,6 +148,14 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         alsoFrom: "admin.assets",
         opens: (permissions) =>
           ["inventory.view", "inventory.receive", "assets.edit"].some((key) => anywhere(key)(permissions)),
+      },
+      // The week's paying: what is owed, invoices that never came, checks waiting for their
+      // supplier (ADR-134). For those who pay, and those who take deliveries in.
+      {
+        label: "Pay run",
+        icon: Banknote,
+        href: "/pay-run",
+        opens: (permissions) => ["inventory.receive", "inventory.pay"].some((key) => anywhere(key)(permissions)),
       },
       // What was asked of a supplier, before it arrives; receiving works without one (ADR-115).
       { label: "Purchase orders", icon: ClipboardList, href: "/purchase-orders", opens: anywhere("inventory.view") },

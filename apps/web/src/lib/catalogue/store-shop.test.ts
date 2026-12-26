@@ -5,7 +5,9 @@ import {
   filtersQuery,
   NO_FILTERS,
   readFilters,
+  shelfAddress,
   shelfBrands,
+  shelfTopPrice,
   type ShelfItem,
 } from "./store-shop";
 
@@ -36,14 +38,23 @@ describe("store shelves", () => {
     expect(applyFilters(shelf, { ...NO_FILTERS, sort: "name" })).toEqual([chips, garri, rice, salt]);
   });
 
-  it("filters by price band, brand, offer and stock", () => {
-    expect(applyFilters(shelf, { ...NO_FILTERS, price: "5-10" })).toEqual([garri]);
-    expect(applyFilters(shelf, { ...NO_FILTERS, price: "10-25" })).toEqual([rice]);
-    expect(applyFilters(shelf, { ...NO_FILTERS, price: "0-5" })).toEqual([chips, salt]);
+  it("filters by price range, brand, offer and stock", () => {
+    expect(applyFilters(shelf, { ...NO_FILTERS, price: { min: 5, max: 10 } })).toEqual([garri]);
+    expect(applyFilters(shelf, { ...NO_FILTERS, price: { min: 10, max: null } })).toEqual([rice]);
+    expect(applyFilters(shelf, { ...NO_FILTERS, price: { min: 0, max: 5 } })).toEqual([chips, salt]);
     expect(applyFilters(shelf, { ...NO_FILTERS, brands: ["OLA"] })).toEqual([garri, chips]);
     expect(applyFilters(shelf, { ...NO_FILTERS, offer: true })).toEqual([garri]);
     expect(applyFilters(shelf, { ...NO_FILTERS, inStock: true })).toEqual([rice, garri, salt]);
     expect(applyFilters(shelf, { ...NO_FILTERS, brands: ["Ola"], inStock: true })).toEqual([garri]);
+  });
+
+  it("includes both ends of the price range, and tops it at the dearest product", () => {
+    const five = item("Five", 500);
+    const ten = item("Ten", 1000);
+    expect(applyFilters([five, ten], { ...NO_FILTERS, price: { min: 5, max: 10 } })).toEqual([five, ten]);
+    expect(shelfTopPrice(shelf)).toBe(19);
+    expect(shelfTopPrice([ten])).toBe(10);
+    expect(shelfTopPrice([])).toBe(0);
   });
 
   it("lists brands A to Z with counts, one entry whatever the capitals", () => {
@@ -56,14 +67,43 @@ describe("store shelves", () => {
   it("reads the address and writes it back", () => {
     const params = new URLSearchParams("sort=price&price=5-10&brand=Ola&brand=Ola&offer=1&stock=1&x=1");
     const filters = readFilters(params);
-    expect(filters).toEqual({ sort: "price", price: "5-10", brands: ["Ola"], offer: true, inStock: true });
+    expect(filters).toEqual({
+      sort: "price",
+      categories: [],
+      price: { min: 5, max: 10 },
+      brands: ["Ola"],
+      offer: true,
+      inStock: true,
+    });
     expect(filtersQuery(filters)).toBe("?sort=price&price=5-10&brand=Ola&offer=1&stock=1");
     expect(filterCount(filters)).toBe(4);
     expect(filtersQuery(NO_FILTERS)).toBe("");
   });
 
+  it("gives one category its own page, and keeps several in the query", () => {
+    const at = (categories: string[], path: string, words?: string) =>
+      shelfAddress({ ...NO_FILTERS, sort: words ? "match" : "price", categories }, path, words);
+    expect(at(["snacks"], "/")).toBe("/category/snacks?sort=price");
+    expect(at(["snacks", "drinks"], "/category/snacks")).toBe("/?sort=price&category=snacks&category=drinks");
+    expect(at([], "/category/snacks")).toBe("/?sort=price");
+    expect(at([], "/shop")).toBe("/shop?sort=price");
+    expect(at(["snacks"], "/search", "rice")).toBe("/search?q=rice&category=snacks");
+    expect(readFilters(new URLSearchParams("category=a&category=a&category=B!&category=c")).categories).toEqual([
+      "a",
+      "c",
+    ]);
+  });
+
   it("ignores what it does not know, and searches sort by match", () => {
-    expect(readFilters(new URLSearchParams("sort=cheap&price=1-2"))).toEqual(NO_FILTERS);
+    for (const price of ["abc", "10-5", "5-5", "0-", "-5", "1.555-3", "5", "999999-"]) {
+      expect(readFilters(new URLSearchParams({ sort: "cheap", price }))).toEqual(NO_FILTERS);
+    }
+    const cents = readFilters(new URLSearchParams("price=2.5-6.75"));
+    expect(cents.price).toEqual({ min: 2.5, max: 6.75 });
+    expect(filtersQuery(cents)).toBe("?price=2.5-6.75");
+    const open = readFilters(new URLSearchParams("price=25-"));
+    expect(open.price).toEqual({ min: 25, max: null });
+    expect(filtersQuery(open)).toBe("?price=25-");
     expect(readFilters(new URLSearchParams("sort=match"))).toEqual(NO_FILTERS);
     const search = readFilters(new URLSearchParams(""), true);
     expect(search.sort).toBe("match");

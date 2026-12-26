@@ -2,11 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { isSlug } from "@/lib/catalogue/paths";
 import { readFilters } from "@/lib/catalogue/store-shop";
-import { inCategory, loadStore } from "@/components/store/load";
+import { loadStore } from "@/components/store/load";
 import { ShelfBrowser } from "@/components/store/ShelfBrowser";
 import { StoreFrame } from "@/components/store/StoreFrame";
-import { Breadcrumbs, categoryLinks, PageBody, toParams } from "@/components/store/StorePage";
-import styles from "@/components/store/store.module.css";
+import { PageBody, toParams } from "@/components/store/StorePage";
 
 type Props = PageProps<"/store/category/[slug]">;
 
@@ -20,23 +19,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: category ? `${category.name} | Makola Store` : "Makola Store" };
 }
 
-/** One category's shelf (ADR-101), with sort and filters. */
+/** The shop with one category ticked (ADR-101): its own page, so it can be linked to. */
 export default async function CategoryPage({ params, searchParams }: Props) {
   const category = await find((await params).slug);
   if (!category) notFound();
   const { items, categories } = await loadStore();
-  const shelf = inCategory(items, category.id);
   return (
     <StoreFrame>
       <PageBody>
-        <Breadcrumbs trail={[{ label: category.name }]} />
-        <header className={styles.pageHead}>
-          <h1>{category.name}</h1>
-        </header>
         <ShelfBrowser
-          items={shelf}
-          initial={readFilters(toParams(await searchParams))}
-          links={categoryLinks(categories, category.id, items.length)}
+          items={items}
+          categories={categories.map(({ id, slug, name }) => ({ id, slug, name }))}
+          initial={{ ...readFilters(toParams(await searchParams)), categories: [category.slug] }}
           empty="Nothing in this category right now."
         />
       </PageBody>

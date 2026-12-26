@@ -70,19 +70,29 @@ export async function checkoutReady(page: Page) {
 /**
  * The list at the side stays 16px under the header on every painted frame, from the first
  * scroll to the page's end and back: at the header's shortest, its tallest and in between.
+ * Where what it stands beside ends, it goes up with it, and the footer never covers it.
  */
 export async function expectListFollows(page: Page, list: Locator) {
   // The header's script has started: it gives the page its height.
   await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--header-edge") !== "");
   const seen = await list.evaluate(async (list) => {
     const bar = document.querySelector<HTMLElement>("[class*=siteHeader]")!;
+    const footer = document.querySelector<HTMLElement>("footer")!;
+    const beside = list.parentElement!;
     const gaps: string[] = [];
+    let pushed = false;
     const heights = new Set<number>();
     const read = (at: string) => {
       const edge = bar.getBoundingClientRect().bottom;
-      const gap = list.getBoundingClientRect().top - edge;
+      const box = list.getBoundingClientRect();
+      const gap = box.top - edge;
+      const end = beside.getBoundingClientRect().bottom - parseFloat(getComputedStyle(beside).paddingBottom);
+      const room = Math.min(16, end - box.height - edge);
+      if (room < 15) pushed = true;
       heights.add(Math.round(edge));
-      if (Math.abs(gap - 16) > 1) gaps.push(`${at}: ${gap.toFixed(1)}px under a header of ${edge.toFixed(1)}px`);
+      if (Math.abs(gap - room) > 1) gaps.push(`${at}: ${gap.toFixed(1)}px under a header of ${edge.toFixed(1)}px`);
+      const over = box.bottom - footer.getBoundingClientRect().top;
+      if (over > -16) gaps.push(`${at}: ${over.toFixed(1)}px into the footer`);
     };
     // Every frame in which the header changes, read just before it is painted (after the page's
     // own observer). A timer reads too late on a busy computer: part of the next frame.
@@ -102,9 +112,11 @@ export async function expectListFollows(page: Page, list: Locator) {
       read(`at rest at ${y}`);
     }
     moving.disconnect();
-    return { gaps, frames, heights: [...heights].sort((a, b) => a - b) };
+    return { gaps, frames, pushed, heights: [...heights].sort((a, b) => a - b) };
   });
   expect(seen.gaps).toEqual([]);
+  // The page's end was reached, where the list goes up with it.
+  expect(seen.pushed).toBe(true);
   // The header really did shrink and come back, and was watched doing it.
   expect(seen.frames).toBeGreaterThan(10);
   expect(seen.heights.at(-1)! - seen.heights[0]!).toBeGreaterThan(50);

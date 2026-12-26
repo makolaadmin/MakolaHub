@@ -2,6 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
 import { returnSold } from "./receive-helpers";
+import { cancelOpenOrders } from "./order-helpers";
 
 /**
  * The Store's packing display (M5.5; ADR-083 §3, ADR-095). The Store manager (`smanager`,
@@ -77,6 +78,8 @@ test.afterAll(async () => {
      where name = any($1) and status <> 'revoked'`,
     [[bench, pass]],
   );
+  // The run's open orders are cancelled the staff's way, so the Dashboard's figures do not climb.
+  await cancelOpenOrders("o.contact_email = $1", [email]);
   await returnSold(customer);
   await forgetAuthenticator();
 });

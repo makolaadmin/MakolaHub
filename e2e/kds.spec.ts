@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
+import { cancelOpenOrders } from "./order-helpers";
 
 /**
  * Devices and the Kitchen Display System (M2.6; ADR-027, ADR-028, ADR-038;
@@ -109,6 +110,8 @@ test.afterAll(async () => {
   await screenA?.context.close();
   await screenB?.context.close();
   await manager?.close();
+  // The run's open orders are cancelled the staff's way: stock comes back, the Dashboard's figures do not climb.
+  await cancelOpenOrders("o.contact_email = 'kds@example.test' and o.contact_name like '% ' || $1", [stamp]);
 });
 
 test("a manager adds a Kitchen display and the screen pairs with its code", async ({ browser }) => {

@@ -118,7 +118,13 @@ and `pnpm test:hosts` (it reuses the running server).
 
 ## Cleaning up after test runs
 
-The tests leave orders (with `@example.test` contact emails), devices (names ending in a run stamp such as ` mxxrq251`) and customers with `@example.test` addresses (sign-ups and guests) in the local database. To remove them and everything that depends on them:
+Specs that place orders cancel the ones still open when they end, with `cancelOpenOrders`
+in `order-helpers.ts`: the same transition staff use, run as the seeded admin, so stock comes
+back and the Dashboard's figures (ADR-132) do not climb from run to run. Pick the run's orders
+by its till (`d.name`) or its own contact address, never by `@example.test` alone: other specs
+may be running at the same time. A part paid online by card is left alone.
+
+The tests still leave orders (with `@example.test` contact emails), devices (names ending in a run stamp such as ` mxxrq251`) and customers with `@example.test` addresses (sign-ups and guests) in the local database. To remove them and everything that depends on them:
 
 ```
 pnpm db:clean-test            # dry run: shows what would go

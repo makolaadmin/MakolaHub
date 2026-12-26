@@ -5,6 +5,8 @@ import { adminHome, allowedDivisions, currentDivision, visibleSections, type Div
 const MANAGER = [
   "catalogue.view",
   "customers.view",
+  "inventory.pay",
+  "inventory.receive",
   "inventory.view",
   "orders.view",
   "promotions.view",
@@ -62,9 +64,10 @@ describe("Admin sidebar, grouped by job, the same for both divisions (ADR-060, A
     expect(flat(store)).toEqual(
       expect.arrayContaining(["Orders", "Opening hours", "Ordering", "Promotions", "Rewards (soon)"]),
     );
-    // M3.7, M5.1: simple stock for both, and suppliers (ADR-110) and purchase orders (ADR-115) and transfers (ADR-119).
+    // M3.7, M5.1: simple stock for both, and suppliers (ADR-110), the pay run (ADR-134), purchase
+    // orders (ADR-115) and transfers (ADR-119).
     const inventory = (rows: ReturnType<typeof labels>) => rows.find(([g]) => g === "Inventory")?.[1];
-    expect(inventory(kitchen)).toEqual(["Stock", "Suppliers", "Purchase orders", "Transfers"]);
+    expect(inventory(kitchen)).toEqual(["Stock", "Suppliers", "Pay run", "Purchase orders", "Transfers"]);
     expect(inventory(store)).toEqual(inventory(kitchen));
   });
 
@@ -137,7 +140,7 @@ describe("Admin sidebar, grouped by job, the same for both divisions (ADR-060, A
     expect(labels(["admin.kitchen"], "kitchen", cashier)).toEqual([
       ["-", ["Dashboard"]],
       ["Marketing", ["Customers"]],
-      ["Inventory", ["Stock", "Suppliers", "Purchase orders", "Transfers"]],
+      ["Inventory", ["Stock", "Suppliers", "Pay run", "Purchase orders", "Transfers"]],
     ]);
     expect(adminHome(["admin.kitchen"], "kitchen", cashier)).toBe("/");
     // Coming from the Store changes nothing (ADR-093).

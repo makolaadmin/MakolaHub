@@ -3,7 +3,6 @@
    spacing (store.module.css), so nothing jumps between the two. Tokens only. */
 
 .site {
-  overflow: visible clip;
   background: var(--sf-bg);
 }
 .page {
@@ -71,13 +70,11 @@
 .sidebar {
   grid-area: 1 / 1 / -1 / 2;
   position: sticky;
-  /* Just under the header at every height it has (StickyHeader), until the page ends, where the
-     footer slides over it (.site clips it): the margin lets it reach past the dishes instead of
-     being dragged up with them. */
+  /* Just under the header at every height it has (StickyHeader). At the dishes' end it goes up
+     with them, so the footer never covers it (owner request, 2026-12-25). */
   top: calc(var(--header-edge) + 16px);
   align-self: start;
   max-height: calc(100dvh - var(--header-edge) - 32px);
-  margin-bottom: -300dvh;
   padding: 8px;
   overflow-y: auto;
   border: 1px solid var(--sf-border);

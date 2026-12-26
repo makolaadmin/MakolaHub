@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling, sql } from "./auth-helpers";
 import { IS_LOCAL, origin } from "./env";
 import { expectInCart } from "./cart-helpers";
+import { cancelOpenOrders } from "./order-helpers";
 
 /**
  * The joint checkout on the main site (roadmap M5.3; ADR-057, ADR-083, ADR-085): dishes and
@@ -13,6 +14,7 @@ test.describe.configure({ mode: "serial" });
 
 const main = origin(null);
 const run = Date.now().toString().slice(-4);
+const started = new Date();
 
 /**
  * The Kitchen applies the hash in the browser, so the pressed category says the page listens
@@ -78,6 +80,12 @@ const facts = async (ref: string) =>
 // Guest orders from this machine count against one address's limit (ADR-130); start each run afresh.
 test.beforeAll(async () => {
   if (IS_LOCAL) await resetThrottling();
+});
+
+// The run's open orders are cancelled the staff's way: stock comes back, the Dashboard's figures do not climb.
+test.afterAll(async () => {
+  if (IS_LOCAL)
+    await cancelOpenOrders("o.contact_email like $1 and o.placed_at >= $2", [`%-${run}@example.test`, started]);
 });
 
 test("dishes and groceries make one order, one payment and two parts", async ({ page }) => {

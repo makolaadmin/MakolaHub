@@ -44,7 +44,8 @@ test("Groceries opens the whole shop: every grocery, with the categories at the 
   await expect(products(page)).toContainText("Bottled Water");
   await expect(page.getByRole("main")).not.toContainText("Jollof Rice");
   const aside = page.getByRole("complementary", { name: "Filters" });
-  await expect(aside.getByRole("link", { name: /Snacks/ })).toHaveAttribute("href", "/category/snacks");
+  await expect(aside.getByLabel("All groceries")).toBeChecked();
+  await expect(aside.getByLabel("Snacks")).not.toBeChecked();
 
   // /shop is the same page, and the filters keep the main page's address.
   await shelfLive(page);
@@ -73,7 +74,7 @@ test("a category's shelf sorts and filters, and the address keeps them", async (
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("African pantry");
   await expect(page.getByRole("status").filter({ hasText: "products" })).toHaveText("2 products");
   const aside = page.getByRole("complementary", { name: "Filters" });
-  await expect(aside.getByRole("link", { name: /African pantry/ })).toHaveAttribute("aria-current", "page");
+  await expect(aside.getByLabel("African pantry")).toBeChecked();
 
   await shelfLive(page);
   await page.getByLabel("Sort by").selectOption("price-desc");
@@ -81,22 +82,25 @@ test("a category's shelf sorts and filters, and the address keeps them", async (
     "Evasda Tom Brown",
     "African Blends Roasted Peanuts",
   ]);
-  await aside.getByLabel("Under $5").check();
+  await aside.getByLabel("Highest price").fill("5");
   await expect(page).toHaveURL(`${store}/category/pantry?sort=price-desc&price=0-5`);
   await expect(products(page).getByRole("heading", { level: 3 })).toHaveText(["African Blends Roasted Peanuts"]);
 
   await page.reload();
-  await expect(aside.getByLabel("Under $5")).toBeChecked();
+  await expect(aside.getByLabel("Highest price")).toHaveValue("5");
   await expect(products(page).getByRole("heading", { level: 3 })).toHaveText(["African Blends Roasted Peanuts"]);
-  // At the page's end the footer lies over the filters; reached by keyboard, one comes back into sight.
+  // At the page's end the filters have gone up under the header; reached by keyboard, one comes back into sight.
   await shelfLive(page);
   await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
-  await aside.getByLabel("On offer").focus();
+  await aside.getByLabel("All groceries").focus();
   await expect(async () => {
-    const box = (await aside.getByLabel("On offer").boundingBox())!;
-    const footer = (await page.getByRole("contentinfo").boundingBox())!;
-    expect(box.y + box.height).toBeLessThan(footer.y);
+    const box = (await aside.getByLabel("All groceries").boundingBox())!;
+    const header = await page.evaluate(
+      () => document.querySelector("[class*=siteHeader]")!.getBoundingClientRect().bottom,
+    );
+    expect(box.y).toBeGreaterThan(header);
   }).toPass({ timeout: 5_000 });
+  await aside.getByLabel("On offer").focus();
   await page.keyboard.press("Space");
   await expect(page.getByText("Nothing matches these filters.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).first().click();
@@ -104,6 +108,92 @@ test("a category's shelf sorts and filters, and the address keeps them", async (
   await expect(page).toHaveURL(`${store}/category/pantry?sort=price-desc`);
 
   expect((await page.goto(`${store}/category/no-such-aisle`))?.status()).toBe(404);
+});
+
+test("categories are ticked, one or several, and the address keeps them", async ({ page }) => {
+  await page.goto(`${store}/category/pantry`);
+  await shelfLive(page);
+  const aside = page.getByRole("complementary", { name: "Filters" });
+  const title = page.getByRole("heading", { level: 1 });
+  const first = products(page).getByRole("listitem").first();
+  const top = (await first.boundingBox())!.y;
+
+  await aside.getByLabel("Snacks").check();
+  await expect(title).toHaveText("African pantry, Snacks");
+  await expect(page).toHaveTitle("African pantry, Snacks | Makola Store");
+  await expect(page).toHaveURL(`${store}/?category=pantry&category=snacks`);
+  await expect(products(page)).toContainText("Evasda Tom Brown");
+  await expect(products(page)).toContainText("Peace Chin Chin");
+  await expect(products(page)).not.toContainText("Bottled Water");
+
+  await page.reload();
+  await shelfLive(page);
+  await expect(aside.getByLabel("Snacks")).toBeChecked();
+  await aside.getByLabel("African pantry").uncheck();
+  await expect(page).toHaveURL(`${store}/category/snacks`);
+  await expect(products(page)).not.toContainText("Evasda Tom Brown");
+
+  await aside.getByLabel("All groceries").check();
+  await expect(aside.getByLabel("Snacks")).not.toBeChecked();
+  await expect(page).toHaveURL(`${store}/`);
+  await expect(products(page)).toContainText("Bottled Water");
+  // The title came and went, and the products stayed where they were.
+  expect((await first.boundingBox())!.y).toBeCloseTo(top, 0);
+});
+
+test("the price range is dragged by its handles or worked by keyboard, and all of it means any price", async ({
+  page,
+}) => {
+  await page.goto(`${store}/category/pantry`);
+  await shelfLive(page);
+  const aside = page.getByRole("complementary", { name: "Filters" });
+  const lowest = aside.getByLabel("Lowest price");
+  const highest = aside.getByLabel("Highest price");
+  const top = Number(await highest.inputValue());
+  const names = products(page).getByRole("heading", { level: 3 });
+  await expect(names).toHaveCount(2);
+
+  await highest.scrollIntoViewIfNeeded();
+  const line = (await highest.boundingBox())!;
+  const at = (dollars: number) => [line.x + (line.width * dollars) / top, line.y + line.height / 2] as const;
+  await page.mouse.move(...at(top));
+  await page.mouse.down();
+  // Between two prices the handle is still right under the pointer, not on the nearest step.
+  const handle = aside.locator('[data-end="hi"]');
+  for (const dollars of [6.1, 5.63, 5.38, 5.04]) {
+    await page.mouse.move(...at(dollars));
+    await expect
+      .poll(async () => {
+        const box = (await handle.boundingBox())!;
+        return Math.abs(box.x + box.width / 2 - at(dollars)[0]);
+      })
+      .toBeLessThan(1);
+  }
+  // The shelf waits until the handle is let go.
+  await expect(highest).toHaveValue("5");
+  await expect(names).toHaveCount(2);
+  await page.mouse.up();
+  await expect(names).toHaveText(["African Blends Roasted Peanuts"]);
+  await expect(page).toHaveURL(`${store}/category/pantry?price=0-5`);
+
+  await highest.focus();
+  await page.keyboard.press("End");
+  await expect(names).toHaveCount(2);
+  await expect(page).toHaveURL(`${store}/category/pantry`);
+  await lowest.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(lowest).toHaveValue("0.25");
+  await expect(page).toHaveURL(`${store}/category/pantry?price=0.25-`);
+});
+
+test("on a phone the title leads, and Filters and Sort by share the line under it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(`${store}/category/pantry`);
+  const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
+  const filters = (await page.getByRole("button", { name: "Filters" }).boundingBox())!;
+  const sort = (await page.getByLabel("Sort by").boundingBox())!;
+  expect(filters.y).toBeGreaterThan(title.y + title.height);
+  expect(sort.y).toBeCloseTo(filters.y, 0);
 });
 
 test("brands filter a shelf once products have them", async ({ page }) => {
@@ -349,6 +439,38 @@ test("a product has its own page; an unknown one is not found", async ({ page })
 
   expect((await page.goto(`${store}/products/no-such-thing`))?.status()).toBe(404);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("That's not on our shelves.");
+});
+
+test("the groceries under a product are one line that never scrolls sideways, at any width", async ({ page }) => {
+  // In no category, so it lists as many groceries as fit.
+  await page.goto(`${store}/products/chin-chin`);
+  const slugs = await page.evaluate(async () => {
+    const html = await (await fetch("/")).text();
+    return [...new Set([...html.matchAll(/href="\/products\/([a-z0-9-]+)"/g)].map((m) => m[1]!))];
+  });
+  const most: Record<number, number> = {};
+  for (const slug of ["chin-chin", ...slugs.filter((s) => s !== "chin-chin").slice(0, 5)]) {
+    await page.goto(`${store}/products/${slug}`);
+    const row = page.getByRole("region", { name: /^More / }).getByRole("list");
+    if ((await row.count()) === 0) continue;
+    for (const width of [1366, 1100, 900, 390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      const seen = await row.evaluate((list) => {
+        const box = list.getBoundingClientRect();
+        const cards = [...list.children].map((c) => c.getBoundingClientRect()).filter((c) => c.width > 0);
+        return {
+          cards: cards.length,
+          scrolls: list.scrollWidth > list.clientWidth || /auto|scroll/.test(getComputedStyle(list).overflowX),
+          outside: cards.filter((c) => c.right > box.right + 1 || c.left < box.left - 1).length,
+          page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+      expect(seen, `${slug} at ${width}`).toMatchObject({ scrolls: false, outside: 0, page: 0 });
+      most[width] = Math.max(most[width] ?? 0, seen.cards);
+    }
+  }
+  // One line of five or three; on phones two lines of two.
+  expect(most).toEqual({ 1366: 5, 1100: 5, 900: 3, 390: 4, 320: 4 });
 });
 
 test("extra photos show on the product's page", async ({ page }) => {

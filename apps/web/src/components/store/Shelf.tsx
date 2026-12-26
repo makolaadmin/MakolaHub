@@ -4,7 +4,7 @@ import styles from "./store.module.css";
 
 /**
  * A row of products with a title and View all (ADR-101): the home page's shelves
- * and "More from" under a product. The row scrolls sideways on a phone.
+ * and "More from" under a product. The cards wrap; they never scroll sideways.
  */
 export function Shelf({
   title,

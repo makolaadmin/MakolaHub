@@ -10,7 +10,7 @@ import { PageBody } from "@/components/store/StorePage";
 import styles from "@/components/store/store.module.css";
 
 /** Products on a home shelf; View all opens the rest. */
-const ON_SHELF = 10;
+const ON_SHELF = 5;
 
 /** Where a banner's button goes, when its product or category is still in the shop. */
 function bannerHref(banner: MenuBanner, items: readonly CatalogueItem[], categories: readonly StoreCategory[]) {

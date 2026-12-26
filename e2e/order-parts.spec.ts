@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { resetThrottling, signInStaff, sql } from "./auth-helpers";
 import { origin } from "./env";
+import { cancelOpenOrders } from "./order-helpers";
 
 /**
  * One order, two parts (roadmap M5.4; ADR-083, ADR-090). A guest orders dishes and three
@@ -48,6 +49,11 @@ test.beforeAll(async () => {
     id("d2"),
   ]);
   storeGroup = groups.rows[0].id;
+});
+
+// The run's open order is cancelled the staff's way: stock comes back, the Dashboard's figures do not climb.
+test.afterAll(async () => {
+  await cancelOpenOrders("o.contact_email = $1", [email]);
 });
 
 test("Store staff take a missing pack out of a mixed order", async ({ page }) => {

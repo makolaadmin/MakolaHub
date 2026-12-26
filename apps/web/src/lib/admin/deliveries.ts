@@ -73,6 +73,13 @@ export interface DeliveryPayment {
   readonly paidOn: string;
   readonly reference: string | null;
   readonly who: string;
+  /** A check kept at the shop until the supplier collects it (ADR-134). */
+  readonly waitingPickup: boolean;
+  readonly pickedUpAt: string | null;
+  /** Who took the check, as the person handing it over typed it. */
+  readonly pickedUpName: string | null;
+  /** The invoices one payment covered: more than 1 when one check paid several. */
+  readonly invoices: number;
 }
 
 export interface Delivery extends Omit<DeliveryRow, "items"> {
@@ -83,6 +90,9 @@ export interface Delivery extends Omit<DeliveryRow, "items"> {
   readonly cancelledReason: string | null;
   readonly canPay: boolean;
   readonly canCancel: boolean;
+  /** Its invoice may be scanned now: by those who take deliveries in or pay them (ADR-134). */
+  readonly canAddInvoice: boolean;
+  readonly outletId: string;
   readonly paidCents: number;
   /** The invoice's pages: storage paths. */
   readonly files: readonly string[];
@@ -137,6 +147,8 @@ export function toDelivery(raw: Raw): Delivery {
     cancelledReason: str(raw.cancelled_reason),
     canPay: raw.can_pay === true,
     canCancel: raw.can_cancel === true,
+    canAddInvoice: raw.can_add_invoice === true,
+    outletId: String(raw.outlet_id ?? ""),
     paidCents: cents(raw.paid_cents) ?? 0,
     files: (Array.isArray(raw.files) ? raw.files : []).map(String),
     lines: list(raw.lines).map((l) => ({
@@ -156,6 +168,10 @@ export function toDelivery(raw: Raw): Delivery {
       paidOn: String(p.paid_on),
       reference: str(p.reference),
       who: str(p.who) ?? "",
+      waitingPickup: p.waiting_pickup === true,
+      pickedUpAt: str(p.picked_up_at),
+      pickedUpName: str(p.picked_up_name),
+      invoices: Number(p.invoices ?? 1),
     })),
   };
 }

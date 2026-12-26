@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ExternalLink, FileText, X } from "lucide-react";
+import { ExternalLink, FileText, ScanLine, X } from "lucide-react";
 import { formatCents, toCents } from "@makola/domain";
 import { Badge, Button, Field, IconButton, Input, Money, Select } from "@makola/ui";
 import {
@@ -31,9 +31,10 @@ import { DIVISION_WORDS } from "@/lib/admin/division";
 import { formatQuantity } from "@/lib/admin/stock";
 import { DateField } from "../DateField";
 import { PanelSection, SidePanel } from "../SidePanel";
+import { AddInvoicePanel } from "./AddInvoicePanel";
 import styles from "./delivery.module.css";
 
-type Doing = "look" | "details" | "pay" | "take_back" | { remove: DeliveryPayment };
+type Doing = "look" | "details" | "pay" | "take_back" | "invoice" | { remove: DeliveryPayment };
 type Problems = Partial<Record<string, string>>;
 type Opened = { delivery: Delivery; links: Record<string, string> };
 
@@ -124,6 +125,19 @@ export function DeliveryPanel({
   // Each has its own fields, started afresh from what was saved.
   if (doing === "details") return <Details {...shared} />;
   if (doing === "pay") return <Pay {...shared} />;
+  if (doing === "invoice") {
+    return (
+      <AddInvoicePanel
+        deliveryId={id}
+        outletId={opened.delivery.outletId}
+        supplier={opened.delivery.supplier}
+        pagesThere={opened.delivery.files.length}
+        onBack={() => setDoing("look")}
+        onClose={onClose}
+        onSaved={saved}
+      />
+    );
+  }
   if (doing === "take_back") {
     return (
       <Reason
@@ -293,6 +307,20 @@ function Look({ onDo, ...shared }: Shared & { onDo: (doing: Doing) => void }) {
       }
     >
       {delivery.cancelledReason ? <p className={styles.quiet}>Taken back: {delivery.cancelledReason}</p> : null}
+      {active && delivery.files.length === 0 ? (
+        <div className={styles.noInvoice}>
+          <span>
+            Invoice missing
+            <small>No invoice was scanned when it came in.</small>
+          </span>
+          {delivery.canAddInvoice ? (
+            <Button onClick={() => onDo("invoice")}>
+              <ScanLine size={16} aria-hidden="true" />
+              Add invoice
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {canPay || delivery.invoiceNumber ? (
         <dl className={styles.sums}>
           <div>
@@ -356,10 +384,16 @@ function Look({ onDo, ...shared }: Shared & { onDo: (doing: Doing) => void }) {
                 <span>
                   <Money cents={payment.amountCents} /> {PAYMENT_METHOD_LABEL[payment.method]}
                   <small>
-                    {[day.format(new Date(`${payment.paidOn}T00:00:00Z`)), payment.reference, payment.who]
+                    {[
+                      day.format(new Date(`${payment.paidOn}T00:00:00Z`)),
+                      payment.reference,
+                      payment.who,
+                      payment.invoices > 1 && `one payment for ${payment.invoices} invoices`,
+                    ]
                       .filter(Boolean)
                       .join(" · ")}
                   </small>
+                  <Pickup payment={payment} timeZone={shared.timeZone} />
                 </span>
                 {canPay && active ? (
                   <IconButton
@@ -374,6 +408,18 @@ function Look({ onDo, ...shared }: Shared & { onDo: (doing: Doing) => void }) {
         </PanelSection>
       ) : null}
     </Frame>
+  );
+}
+
+/** Where a check stands (ADR-134): kept at the shop, or collected and by whom. */
+function Pickup({ payment, timeZone }: { payment: DeliveryPayment; timeZone: string }) {
+  if (payment.waitingPickup) return <small className={styles.waiting}>Waiting for pickup</small>;
+  if (!payment.pickedUpAt) return null;
+  const day = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" });
+  return (
+    <small>
+      Picked up{payment.pickedUpName ? ` by ${payment.pickedUpName}` : ""} on {day.format(new Date(payment.pickedUpAt))}
+    </small>
   );
 }
 

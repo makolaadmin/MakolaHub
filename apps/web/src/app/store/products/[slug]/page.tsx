@@ -11,7 +11,7 @@ import { Breadcrumbs, ProductBody } from "@/components/store/StorePage";
 type Props = { params: Promise<{ slug: string }> };
 
 /** More from the product's category under it. */
-const MORE = 10;
+const MORE = 5;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return productMetadata("store", (await params).slug);

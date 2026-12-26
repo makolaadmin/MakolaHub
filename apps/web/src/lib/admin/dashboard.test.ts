@@ -267,12 +267,14 @@ describe("needs attention", () => {
       devices: { offline: 1 },
       maintenance: { late: 1, due: 3, repair: 0 },
       refunds: { count: 1, note: "$12.00" },
+      invoices: { missing: 2 },
     });
     expect(items.map((i) => [i.key, i.count, i.href])).toEqual([
       ["late", 1, "/orders?tab=active"],
       ["refunds", 1, "/refunds?state=attention"],
       ["unknown", 2, "/orders?tab=unknown"],
       ["low", 3, "/stock"],
+      ["invoices", 2, "/pay-run?tab=missing"],
       ["devices", 1, "/devices"],
       ["service-late", 1, "/maintenance"],
       ["service-due", 2, "/maintenance"],

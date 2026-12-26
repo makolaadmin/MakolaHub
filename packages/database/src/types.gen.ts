@@ -13,6 +13,7 @@ export type Database = {
     Functions: {
       add_asset_file: { Args: { p: Json }; Returns: Json };
       add_customer_note: { Args: { p_body: string; p_customer_id: string }; Returns: string };
+      add_delivery_invoice: { Args: { p: Json }; Returns: undefined };
       add_product_image: {
         Args: {
           p_alt_text?: string;
@@ -73,6 +74,7 @@ export type Database = {
         Args: { p_details?: Json; p_display_name: string; p_roles: Json; p_username: string };
         Returns: undefined;
       };
+      check_picked_up: { Args: { p: Json }; Returns: undefined };
       claim_notifications: { Args: { p_limit?: number }; Returns: Json };
       claim_payment_work: { Args: { p_limit?: number }; Returns: Json };
       complete_notification: { Args: { p_error?: string; p_id: string }; Returns: undefined };
@@ -223,6 +225,8 @@ export type Database = {
       pause_online_ordering: { Args: { p_division_location_id: string; p_minutes: number }; Returns: Json };
       pay_codes: { Args: { p_location_id: string }; Returns: Json };
       pay_delivery: { Args: { p: Json }; Returns: Json };
+      pay_run: { Args: Record<PropertyKey, never>; Returns: Json };
+      pay_suppliers: { Args: { p: Json }; Returns: Json };
       payments_attention: { Args: { p_division_location_id: string }; Returns: Json };
       payments_status: { Args: Record<PropertyKey, never>; Returns: Json };
       pickup_times: { Args: { p_days?: number; p_division: string }; Returns: Json };
@@ -6422,6 +6426,7 @@ export type Database = {
       stock_delivery_payments: {
         Row: {
           amount_cents: number;
+          batch_id: string | null;
           created_at: string;
           delivery_id: string;
           id: string;
@@ -6429,15 +6434,20 @@ export type Database = {
           origin: Database["public"]["Enums"]["record_origin"];
           owner_site_id: string | null;
           paid_on: string;
+          picked_up_at: string | null;
+          picked_up_by: string | null;
+          picked_up_name: string | null;
           recorded_by: string | null;
           reference: string | null;
           removed_at: string | null;
           removed_by: string | null;
           removed_reason: string | null;
+          waiting_pickup: boolean;
         };
         ComputedFields: never;
         Insert: {
           amount_cents: number;
+          batch_id?: string | null;
           created_at?: string;
           delivery_id: string;
           id: string;
@@ -6445,14 +6455,19 @@ export type Database = {
           origin?: Database["public"]["Enums"]["record_origin"];
           owner_site_id?: string | null;
           paid_on: string;
+          picked_up_at?: string | null;
+          picked_up_by?: string | null;
+          picked_up_name?: string | null;
           recorded_by?: string | null;
           reference?: string | null;
           removed_at?: string | null;
           removed_by?: string | null;
           removed_reason?: string | null;
+          waiting_pickup?: boolean;
         };
         Update: {
           amount_cents?: number;
+          batch_id?: string | null;
           created_at?: string;
           delivery_id?: string;
           id?: string;
@@ -6460,11 +6475,15 @@ export type Database = {
           origin?: Database["public"]["Enums"]["record_origin"];
           owner_site_id?: string | null;
           paid_on?: string;
+          picked_up_at?: string | null;
+          picked_up_by?: string | null;
+          picked_up_name?: string | null;
           recorded_by?: string | null;
           reference?: string | null;
           removed_at?: string | null;
           removed_by?: string | null;
           removed_reason?: string | null;
+          waiting_pickup?: boolean;
         };
         Relationships: [
           {
@@ -6479,6 +6498,13 @@ export type Database = {
             columns: ["owner_site_id"];
             isOneToOne: false;
             referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_delivery_payments_picked_up_by_fkey";
+            columns: ["picked_up_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
             referencedColumns: ["id"];
           },
           {

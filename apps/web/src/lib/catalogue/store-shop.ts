@@ -1,7 +1,7 @@
 /**
  * Sorting and filtering on the Store's shelves (ADR-101): a category, all products
  * or search results. Pure, so the page renders the same list on the server and the
- * browser keeps it in step with the address (?sort=price&price=5-10&brand=Ola&offer=1).
+ * browser keeps it in step with the address (?sort=price&price=5-20&brand=Ola&offer=1).
  */
 
 export interface ShelfItem {
@@ -25,36 +25,54 @@ export const SEARCH_SORT = { value: "match", label: "Best match" } as const;
 
 export type SortKey = (typeof SORTS)[number]["value"] | typeof SEARCH_SORT.value;
 
-/** Price bands in cents, the upper bound excluded; null is open. */
-export const PRICE_BANDS = [
-  { value: "0-5", label: "Under $5", min: 0, max: 500 },
-  { value: "5-10", label: "$5 to $10", min: 500, max: 1000 },
-  { value: "10-25", label: "$10 to $25", min: 1000, max: 2500 },
-  { value: "25-", label: "$25 and over", min: 2500, max: null },
-] as const;
+/** A price range in dollars, both ends included; a null max is open. In the address: 2.5-20, or 5- when open. */
+export interface PriceFilter {
+  readonly min: number;
+  readonly max: number | null;
+}
 
-export type PriceBand = (typeof PRICE_BANDS)[number]["value"];
+function readPrice(text: string | null): PriceFilter | null {
+  const match = /^(\d{1,5}(?:\.\d{1,2})?)-(\d{1,5}(?:\.\d{1,2})?)?$/.exec(text ?? "");
+  if (!match) return null;
+  const min = Number(match[1]);
+  const max = match[2] === undefined ? null : Number(match[2]);
+  return (max === null ? min === 0 : max <= min) ? null : { min, max };
+}
+
+/** The top of a shelf's price range: its dearest product, up to the next whole dollar. 0 when it is empty. */
+export function shelfTopPrice(items: readonly ShelfItem[]): number {
+  return Math.ceil(items.reduce((top, item) => Math.max(top, item.fromPriceCents), 0) / 100);
+}
 
 export interface ShelfFilters {
   readonly sort: SortKey;
-  readonly price: PriceBand | null;
+  /** Slugs of the ticked categories; none is every product. */
+  readonly categories: readonly string[];
+  readonly price: PriceFilter | null;
   readonly brands: readonly string[];
   readonly offer: boolean;
   readonly inStock: boolean;
 }
 
-export const NO_FILTERS: ShelfFilters = { sort: "featured", price: null, brands: [], offer: false, inStock: false };
+export const NO_FILTERS: ShelfFilters = {
+  sort: "featured",
+  categories: [],
+  price: null,
+  brands: [],
+  offer: false,
+  inStock: false,
+};
 
 type Params = { get(name: string): string | null; getAll(name: string): string[] };
 
 /** Filters from the address. Anything unknown is ignored. */
 export function readFilters(params: Params, search = false): ShelfFilters {
   const sort = params.get("sort");
-  const price = params.get("price");
   const known = [...SORTS.map((s) => s.value), ...(search ? [SEARCH_SORT.value] : [])] as string[];
   return {
     sort: sort && known.includes(sort) ? (sort as SortKey) : search ? SEARCH_SORT.value : "featured",
-    price: PRICE_BANDS.some((b) => b.value === price) ? (price as PriceBand) : null,
+    categories: [...new Set(params.getAll("category").filter((c) => /^[a-z0-9-]{1,60}$/.test(c)))].slice(0, 40),
+    price: readPrice(params.get("price")),
     brands: [
       ...new Set(
         params
@@ -72,12 +90,24 @@ export function readFilters(params: Params, search = false): ShelfFilters {
 export function filtersQuery(filters: ShelfFilters, search = false, extra: Record<string, string> = {}): string {
   const query = new URLSearchParams(extra);
   if (filters.sort !== (search ? SEARCH_SORT.value : "featured")) query.set("sort", filters.sort);
-  if (filters.price) query.set("price", filters.price);
+  for (const category of filters.categories) query.append("category", category);
+  if (filters.price) query.set("price", `${filters.price.min}-${filters.price.max ?? ""}`);
   for (const brand of filters.brands) query.append("brand", brand);
   if (filters.offer) query.set("offer", "1");
   if (filters.inStock) query.set("stock", "1");
   const text = query.toString();
   return text ? `?${text}` : "";
+}
+
+/**
+ * The address of a shelf. One category is its own page, /category/<slug>; several, or a
+ * search's, are in the query (?category=a&category=b); none is the whole shop.
+ */
+export function shelfAddress(filters: ShelfFilters, path: string, words?: string): string {
+  if (words !== undefined) return `${path}${filtersQuery(filters, true, { q: words })}`;
+  const [only, more] = filters.categories;
+  if (only && !more) return `/category/${only}${filtersQuery({ ...filters, categories: [] })}`;
+  return `${path.startsWith("/category/") ? "/" : path}${filtersQuery(filters)}`;
 }
 
 export function isOnOffer(item: ShelfItem): boolean {
@@ -88,7 +118,7 @@ export function isInStock(item: ShelfItem): boolean {
   return item.variants.some((v) => v.isAvailable);
 }
 
-/** How many filters are chosen, for the Filters button on a phone. */
+/** How many filters are chosen, for the Filters button on a phone. The categories are in the title instead. */
 export function filterCount(filters: ShelfFilters): number {
   return (filters.price ? 1 : 0) + filters.brands.length + (filters.offer ? 1 : 0) + (filters.inStock ? 1 : 0);
 }
@@ -111,11 +141,13 @@ export function shelfBrands(items: readonly ShelfItem[]): { name: string; count:
  * those keep it.
  */
 export function applyFilters<Item extends ShelfItem>(items: readonly Item[], filters: ShelfFilters): Item[] {
-  const band = PRICE_BANDS.find((b) => b.value === filters.price);
+  const { price } = filters;
   const brands = new Set(filters.brands.map((b) => b.toLowerCase()));
   const kept = items.filter(
     (item) =>
-      (!band || (item.fromPriceCents >= band.min && (band.max === null || item.fromPriceCents < band.max))) &&
+      (!price ||
+        (item.fromPriceCents >= Math.round(price.min * 100) &&
+          (price.max === null || item.fromPriceCents <= Math.round(price.max * 100)))) &&
       (brands.size === 0 || (item.brand !== null && brands.has(item.brand.toLowerCase()))) &&
       (!filters.offer || isOnOffer(item)) &&
       (!filters.inStock || isInStock(item)),

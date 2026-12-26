@@ -15,7 +15,6 @@
 }
 
 .main {
-  overflow: visible clip;
   background: var(--sf-bg);
   min-height: 60vh;
 }
@@ -93,40 +92,54 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  margin: 0 0 18px;
+  gap: 10px;
+  margin: 0 0 20px;
   padding: 0;
   list-style: none;
-  font-size: 14px;
+  font-size: 15px;
   color: var(--sf-text-subdued);
 }
 .crumbs li {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 10px;
   min-width: 0;
 }
 .crumbs svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   flex: none;
   color: var(--sf-text-subtle);
+}
+.crumbs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.crumbs a svg {
+  width: 17px;
+  height: 17px;
+  color: inherit;
 }
 .crumbs a:hover {
   color: var(--sf-text);
   text-decoration: underline;
 }
 .crumbs [aria-current] {
+  font-weight: 500;
   color: var(--sf-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 40ch;
 }
-.pageHead {
-  margin-bottom: 20px;
+/* Beside the filters, over the products, with the count under it (owner request, 2026-12-25). */
+.shelfHead {
+  min-width: 0;
 }
-.pageHead h1 {
+.shelfHead h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
   font-size: clamp(1.6rem, 2.6vw, 2.1rem);
   font-weight: 600;
   line-height: 1.15;
@@ -415,21 +428,14 @@
 .viewAll:hover {
   background: var(--sf-chip-hover);
 }
+/* One line of five cards (owner, 2026-12-26). They never scroll sideways: no scrollbar here, ever (owner, 2026-12-25). */
 .row {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: calc((100% - 4 * 16px) / 5);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 16px;
   margin: 0;
-  padding: 2px 2px 10px;
+  padding: 0;
   list-style: none;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: thin;
-}
-.row > li {
-  scroll-snap-align: start;
 }
 
 /* Hero (no banners) and banners */
@@ -669,12 +675,10 @@
 }
 .filters {
   position: sticky;
-  /* Just under the header at every height it has (StickyHeader), until the page ends, where the
-     footer slides over it (.main clips it): the margin lets it reach past the products instead of
-     being dragged up with them. */
+  /* Just under the header at every height it has (StickyHeader). At the products' end it goes up
+     with them, so the footer never covers it (owner request, 2026-12-25). */
   top: calc(var(--header-edge) + 16px);
   /* Taller than the window (many brands): it scrolls inside, so its end is in reach. */
-  margin-bottom: -300dvh;
   max-height: calc(100dvh - var(--header-edge) - 32px);
   overflow-y: auto;
   scrollbar-width: thin;
@@ -688,8 +692,10 @@
   border: 1px solid var(--sf-border);
   border-radius: 14px;
 }
-.filterGroup h2,
 .filterGroup legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 0 0 6px;
   /* Level with the text of the rows below. */
   padding: 0 4px;
@@ -707,37 +713,12 @@
 .filterGroup legend + * {
   clear: both;
 }
-.filterLinks {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.filterGroup legend svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  stroke-width: 1.75;
 }
-/* Rows as on the Kitchen's sidebar (owner request, 2026-12-24): 15px/500 on
-   42px rows, the chosen one in red on the red tint. */
-.filterLinks a {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 42px;
-  padding: 0 12px;
-  margin-inline: -8px;
-  border-radius: 10px;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 20px;
-  color: var(--sf-text);
-}
-.filterLinks a:hover {
-  background: var(--sf-bg-subtle);
-}
-.filterLinks a[aria-current="page"] {
-  background: var(--sf-primary-tint);
-  color: var(--sf-primary-text);
-}
-.filterLinks small,
 .check small {
   font-size: 13px;
   color: var(--sf-text-subdued);
@@ -756,7 +737,6 @@
 }
 /* A short window: shorter rows, as on the Kitchen's sidebar. */
 @media (max-height: 700px) and (min-width: 761px) {
-  .filterLinks a,
   .check {
     min-height: 36px;
   }
@@ -771,6 +751,124 @@
   margin: 0;
   flex: none;
   accent-color: var(--sf-brand);
+}
+
+/* Price range: one line with two handles, the chosen part in red (owner request, 2026-12-25).
+   Everything that follows the pointer moves by transform alone, so a drag never waits for layout. */
+.range {
+  --thumb: 24px;
+  --glide: 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  padding: 0 4px 4px;
+}
+/* The whole height is pressable, well past the 6px line. */
+.rangeHit {
+  position: relative;
+  height: 48px;
+  padding: 0 calc(var(--thumb) / 2);
+  cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.rangeLine {
+  position: relative;
+  height: 100%;
+  container-type: inline-size;
+}
+.rangeHit::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 21px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--sf-chip-hover);
+}
+.rangeFill {
+  position: absolute;
+  top: 21px;
+  left: 0;
+  width: 100%;
+  height: 6px;
+  background: var(--sf-brand);
+  transform: translateX(calc(var(--lo) * 100cqw)) scaleX(calc(var(--hi) - var(--lo)));
+  transform-origin: 0 50%;
+  transition: transform var(--glide);
+}
+/* For the keyboard and screen readers; the pointer is read by .rangeHit. */
+.rangeLine input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.rangeThumb {
+  position: absolute;
+  top: 12px;
+  left: calc(var(--thumb) / -2);
+  width: var(--thumb);
+  height: var(--thumb);
+  border-radius: 50%;
+  transition: transform var(--glide);
+}
+.rangeThumb[data-end="lo"] {
+  transform: translateX(calc(var(--lo) * 100cqw));
+}
+.rangeThumb[data-end="hi"] {
+  transform: translateX(calc(var(--hi) * 100cqw));
+}
+/* The handle itself, inside what moves, so it can grow while held. */
+.rangeThumb::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 7px solid var(--sf-brand);
+  border-radius: 50%;
+  background: var(--sf-bg);
+  box-shadow:
+    0 0 0 2px var(--sf-bg),
+    var(--sf-shadow-float);
+  transition: transform 0.15s;
+}
+.rangeHit:hover .rangeThumb::before {
+  transform: scale(1.08);
+}
+.range[data-held] .rangeThumb::before {
+  transform: scale(1.16);
+}
+/* Under a moving pointer nothing lags; let go, it glides to the nearest price. */
+.range[data-moving] :is(.rangeFill, .rangeThumb) {
+  transition: none;
+  will-change: transform;
+}
+.range[data-held] .rangeHit {
+  cursor: grabbing;
+}
+.rangeLine input:focus-visible + .rangeThumb {
+  outline: 2px solid var(--sf-text);
+  outline-offset: 4px;
+}
+/* The two amounts in outlined tiles of one width, so nothing shifts as they change. */
+.rangeEnds {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 0;
+}
+.rangeEnds span {
+  min-width: 76px;
+  padding: 7px 10px;
+  border: 1px solid var(--sf-border-strong);
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--sf-text);
 }
 .moreLink,
 .clearLink {
@@ -788,14 +886,20 @@
 }
 .toolbar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
   min-height: 44px;
   margin-bottom: 16px;
 }
+/* Room for a title even when there is none, so ticking a category moves nothing. */
+@media (min-width: 1001px) {
+  .toolbar {
+    min-height: 66px;
+  }
+}
 .count {
-  margin: 0;
+  margin: 4px 0 0;
   font-size: 15px;
   color: var(--sf-text-subdued);
 }
@@ -962,7 +1066,6 @@
 }
 .productPage .row {
   gap: 12px;
-  grid-auto-columns: calc((100% - 4 * 12px) / 5);
 }
 .productPage .cardBody {
   padding: 10px 12px 12px;
@@ -1095,11 +1198,11 @@
 }
 .thumbs {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin: 0;
   padding: 2px;
   list-style: none;
-  overflow-x: auto;
 }
 .thumbs button {
   display: block;
@@ -1419,6 +1522,9 @@ legend.stepTitle + * {
   }
   .loupe,
   .zoomHint,
+  .rangeFill,
+  .rangeThumb,
+  .rangeThumb::before,
   .stepNumber {
     transition: none;
   }
@@ -1439,13 +1545,14 @@ legend.stepTitle + * {
     display: inline-flex;
   }
   .row {
-    grid-auto-columns: calc((100% - 2 * 16px) / 3);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  /* One line of three; View all has the rest. */
+  .row > li:nth-child(n + 4) {
+    display: none;
   }
   .productPage {
     width: min(100%, 560px);
-  }
-  .productPage .row {
-    grid-auto-columns: calc((100% - 2 * 12px) / 3);
   }
   .product {
     grid-template-columns: minmax(0, 1fr);
@@ -1479,20 +1586,18 @@ legend.stepTitle + * {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
-  .row {
-    grid-auto-columns: calc((100% - 10px) / 2.2);
+  .row,
+  .productPage .row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
-    margin-inline: -16px;
-    padding-inline: 16px;
-    scroll-padding-inline: 16px;
+  }
+  /* Two lines of two: one alone looks thin. */
+  .row > li:nth-child(4) {
+    display: block;
   }
   .cardBody,
   .productPage .cardBody {
     padding: 10px;
-  }
-  .productPage .row {
-    grid-auto-columns: calc((100% - 10px) / 2.2);
-    gap: 10px;
   }
   /* Two packs a row on a phone: the name over its price, so neither wraps. */
   .packList {
@@ -1531,10 +1636,19 @@ legend.stepTitle + * {
   .tileCount {
     display: none;
   }
+  /* The title, then Filters and Sort by on their own line, without the words "Sort by". */
   .toolbar {
     flex-wrap: wrap;
   }
-  .sort span {
+  .shelfHead,
+  .toolbarEnd {
+    width: 100%;
+  }
+  .toolbarEnd {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .sort > span:first-child {
     display: none;
   }
   .bannerSide {

@@ -284,3 +284,28 @@
 .ghost li span:first-child {
   width: 70%;
 }
+
+/* A check kept at the shop for its supplier (ADR-134). */
+.payments .waiting {
+  color: var(--a-warning);
+  font-weight: 500;
+}
+
+/* No invoice was scanned (ADR-134): said above what arrived, with Add invoice beside it. */
+.noInvoice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--a-border-strong);
+  border-radius: 12px;
+  font-weight: 500;
+}
+
+.noInvoice small {
+  display: block;
+  color: var(--a-muted);
+  font-size: 13px;
+  font-weight: 400;
+}

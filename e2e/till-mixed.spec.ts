@@ -2,6 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 import { openAllDay, resetThrottling, signInStaff, sql } from "./auth-helpers";
 import { origin } from "./env";
 import { deviceCode, id, returnStock, revokeDevices } from "./till-helpers";
+import { cancelOpenOrders } from "./order-helpers";
 
 /**
  * Till check (M5.6): one mixed order taken at the till reaches both displays and is paid
@@ -70,6 +71,8 @@ test.afterAll(async () => {
     `+1${phone}`,
   ]);
   await restoreHours?.();
+  // The run's open orders are cancelled the staff's way, so the Dashboard's figures do not climb.
+  await cancelOpenOrders("d.name = $1", [`Till ${stamp}`]);
   await returnStock(stamp);
   await till?.context().close();
   await kitchen?.context.close();

@@ -199,6 +199,14 @@ export default defineConfig({
       expect: { timeout: 15_000 },
     },
     {
+      // The pay run (ADR-134): kmanager enrols two-step sign-in, as the suppliers project does.
+      name: "pay-run",
+      testMatch: /admin-pay-run\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
       // Purchase orders (ADR-115): kmanager enrols two-step sign-in, as the suppliers project does.
       name: "purchasing",
       testMatch: /admin-purchasing\.spec\.ts/,

@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { DEV_PASSWORD, openAllDay, resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
 import { deviceCode, id, openRegister, returnStock, revokeDevices } from "./till-helpers";
+import { cancelOpenOrders } from "./order-helpers";
 
 /**
  * The POS register (M2.7; ADR-031, ADR-057; UI_UX §3). A till pairs with a
@@ -83,6 +84,8 @@ test.afterAll(async () => {
     "update public.customers set email = 'till-caller@example.test' where full_name = 'Till Caller' and email is null",
   );
   await restoreHours?.();
+  // The run's open orders are cancelled the staff's way, so the Dashboard's figures do not climb.
+  await cancelOpenOrders("d.name = $1", [`Till ${stamp}`]);
   await returnStock(stamp);
   await sql("update public.division_locations set auto_accept_pos = $2 where id = $1", [id("a0c1"), autoAcceptPos]);
   await till?.context.close();

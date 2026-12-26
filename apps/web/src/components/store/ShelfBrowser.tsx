@@ -1,20 +1,22 @@
 "use client";
 
-import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
-import { useId, useMemo, useRef, useState } from "react";
+import { Award, ChevronDown, CircleDollarSign, ListFilter, SlidersHorizontal, Store, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useHoldPageScroll } from "@makola/ui";
 import type { CatalogueItem } from "@/lib/catalogue/catalogue";
 import {
   applyFilters,
   filterCount,
-  filtersQuery,
   NO_FILTERS,
-  PRICE_BANDS,
   SEARCH_SORT,
+  shelfAddress,
   shelfBrands,
+  shelfTopPrice,
   SORTS,
   type ShelfFilters,
 } from "@/lib/catalogue/store-shop";
+import { PriceRange } from "./PriceRange";
+import { Breadcrumbs } from "./StorePage";
 import { StoreProductCard } from "./StoreProductCard";
 import { keepInSight } from "@/components/storefront/keep-in-sight";
 import styles from "./store.module.css";
@@ -25,75 +27,108 @@ const PAGE = 60;
 /** Brands listed before "Show all brands". */
 const BRANDS_SHOWN = 8;
 
-export interface ShelfLink {
-  readonly href: string;
+export interface ShelfCategory {
+  readonly id: string;
+  readonly slug: string;
   readonly name: string;
-  readonly count: number;
-  readonly current: boolean;
 }
 
 interface Props {
+  /** Every product of the shop, or every match of a search: the ticked categories narrow it here. */
   items: readonly CatalogueItem[];
+  categories: readonly ShelfCategory[];
   initial: ShelfFilters;
-  /** The categories down the side, as links. */
-  links: readonly ShelfLink[];
   /** The search words, on the search page (kept in the address). */
   query?: string;
-  /** Shown when the shelf itself is empty, before any filter. */
+  /** Shown when there is nothing at all, before any filter. */
   empty: string;
+}
+
+/** What the shelf shows, for its title. */
+function shelfTitle(names: readonly string[], offer: boolean): string {
+  if (names.length === 0) return offer ? "On offer" : "All groceries";
+  return names.length <= 2 ? names.join(", ") : `${names.length} categories`;
 }
 
 function FilterPanel({
   filters,
   change,
-  links,
+  categories,
+  total,
   brands,
-  idPrefix,
+  topPrice,
+  search,
 }: {
   filters: ShelfFilters;
-  change: (next: Partial<ShelfFilters>) => void;
-  links: readonly ShelfLink[];
+  change: (next: Partial<ShelfFilters>, settling?: boolean) => void;
+  categories: readonly (ShelfCategory & { count: number })[];
+  /** All the products, whatever is ticked. */
+  total: number;
   brands: { name: string; count: number }[];
-  idPrefix: string;
+  /** The dearest product, in whole dollars. */
+  topPrice: number;
+  search: boolean;
 }) {
   const [allBrands, setAllBrands] = useState(false);
   const shown = allBrands ? brands : brands.slice(0, BRANDS_SHOWN);
   return (
     <>
-      {links.length > 0 ? (
-        <section className={styles.filterGroup} aria-labelledby={`${idPrefix}-cats`}>
-          <h2 id={`${idPrefix}-cats`}>Categories</h2>
-          <ul className={styles.filterLinks}>
-            {links.map((link) => (
-              <li key={link.href}>
-                <a href={link.href} aria-current={link.current ? "page" : undefined}>
-                  <span>{link.name}</span>
-                  <small>{link.count}</small>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {categories.length > 0 ? (
+        <fieldset className={styles.filterGroup}>
+          <legend>
+            <Store aria-hidden="true" />
+            Categories
+          </legend>
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={filters.categories.length === 0}
+              onChange={() => change({ categories: [] })}
+            />
+            <span>{search ? "All results" : "All groceries"}</span>
+            <small>{total}</small>
+          </label>
+          {categories.map(({ slug, name, count }) => {
+            const on = filters.categories.includes(slug);
+            return (
+              <label key={slug} className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={() =>
+                    change({
+                      categories: on ? filters.categories.filter((c) => c !== slug) : [...filters.categories, slug],
+                    })
+                  }
+                />
+                <span>{name}</span>
+                <small>{count}</small>
+              </label>
+            );
+          })}
+        </fieldset>
       ) : null}
 
-      <fieldset className={styles.filterGroup}>
-        <legend>Price</legend>
-        {[{ value: null, label: "Any price" }, ...PRICE_BANDS].map((band) => (
-          <label key={band.value ?? "any"} className={styles.check}>
-            <input
-              type="radio"
-              name={`${idPrefix}-price`}
-              checked={filters.price === band.value}
-              onChange={() => change({ price: band.value })}
-            />
-            <span>{band.label}</span>
-          </label>
-        ))}
-      </fieldset>
+      {topPrice > 1 ? (
+        <fieldset className={styles.filterGroup}>
+          <legend>
+            <CircleDollarSign aria-hidden="true" />
+            Price range
+          </legend>
+          <PriceRange
+            max={topPrice}
+            value={filters.price}
+            onChange={(price, settling) => change({ price }, settling)}
+          />
+        </fieldset>
+      ) : null}
 
       {brands.length > 1 ? (
         <fieldset className={styles.filterGroup}>
-          <legend>Brand</legend>
+          <legend>
+            <Award aria-hidden="true" />
+            Brand
+          </legend>
           {shown.map((brand) => {
             const on = filters.brands.some((b) => b.toLowerCase() === brand.name.toLowerCase());
             return (
@@ -123,7 +158,10 @@ function FilterPanel({
       ) : null}
 
       <fieldset className={styles.filterGroup}>
-        <legend>Show</legend>
+        <legend>
+          <ListFilter aria-hidden="true" />
+          Show
+        </legend>
         <label className={styles.check}>
           <input type="checkbox" checked={filters.offer} onChange={() => change({ offer: !filters.offer })} />
           <span>On offer</span>
@@ -141,144 +179,206 @@ function FilterPanel({
  * A Store shelf (ADR-101): a category, all groceries or search results, with sort and
  * filters that stay in the address, so a link or Back shows the same shelf.
  */
-export function ShelfBrowser({ items, initial, links, query, empty }: Props) {
+export function ShelfBrowser({ items, categories, initial, query, empty }: Props) {
   const search = query !== undefined;
-  const [filters, setFilters] = useState(initial);
+  // Only categories with something here; a slug in the address that is not one of them is left out.
+  const aisles = useMemo(
+    () =>
+      categories
+        .map((c) => ({ ...c, count: items.filter((i) => i.categoryIds.includes(c.id)).length }))
+        .filter((c) => c.count > 0),
+    [categories, items],
+  );
+  const [filters, setFilters] = useState<ShelfFilters>(() => ({
+    ...initial,
+    categories: initial.categories.filter((slug) => aisles.some((c) => c.slug === slug)),
+  }));
   const [shown, setShown] = useState(PAGE);
   const [sheet, setSheet] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   useHoldPageScroll(sheet);
 
-  const brands = useMemo(() => shelfBrands(items), [items]);
-  const list = useMemo(() => applyFilters(items, filters), [items, filters]);
+  const within = (slugs: readonly string[]) => {
+    const ids = aisles.filter((c) => slugs.includes(c.slug)).map((c) => c.id);
+    return ids.length === 0 ? items : items.filter((i) => i.categoryIds.some((id) => ids.includes(id)));
+  };
+  const titleOf = ({ categories: slugs, offer }: ShelfFilters) =>
+    shelfTitle(
+      aisles.filter((c) => slugs.includes(c.slug)).map((c) => c.name),
+      offer,
+    );
+  const shelf = within(filters.categories);
+  const brands = shelfBrands(shelf);
+  const topPrice = shelfTopPrice(shelf);
+  const list = applyFilters(shelf, filters);
+  const title = search ? `Results for “${query}”` : titleOf(filters);
+  // The path above says the whole shop; no large title there (owner request, 2026-12-23).
+  const quietTitle = !search && filters.categories.length === 0;
   const chosen = filterCount(filters);
 
-  const change = (next: Partial<ShelfFilters>) => {
+  // While an arrow key is held on the price, the address waits: browsers limit how often it may change.
+  const addressTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(addressTimer.current), []);
+
+  const change = (next: Partial<ShelfFilters>, settling = false) => {
     const merged = { ...filters, ...next };
+    if (next.categories) {
+      // A brand that these categories do not have would hide everything, with no box to untick.
+      const here = new Set(shelfBrands(within(next.categories)).map((b) => b.name.toLowerCase()));
+      merged.brands = merged.brands.filter((b) => here.has(b.toLowerCase()));
+    }
     setFilters(merged);
     setShown(PAGE);
-    const extra: Record<string, string> = search && query ? { q: query } : {};
-    window.history.replaceState(null, "", `${window.location.pathname}${filtersQuery(merged, search, extra)}`);
+    const write = () => {
+      window.history.replaceState(null, "", shelfAddress(merged, window.location.pathname, query));
+      if (!search) document.title = `${titleOf(merged)} | Makola Store`;
+    };
+    clearTimeout(addressTimer.current);
+    if (settling) addressTimer.current = setTimeout(write, 200);
+    else write();
   };
-  const clear = () => change({ ...NO_FILTERS, sort: filters.sort });
+  const clear = () => change({ ...NO_FILTERS, sort: filters.sort, categories: filters.categories });
 
   const sorts = search ? [SEARCH_SORT, ...SORTS] : SORTS;
 
   return (
-    <div className={styles.shelf}>
-      <aside className={styles.filters} aria-label="Filters" onFocus={keepInSight}>
-        <FilterPanel filters={filters} change={change} links={links} brands={brands} idPrefix={`${id}-side`} />
-      </aside>
+    <>
+      <Breadcrumbs trail={[{ label: search ? "Search" : title }]} />
+      <div className={styles.shelf}>
+        <aside className={styles.filters} aria-label="Filters" onFocus={keepInSight}>
+          <FilterPanel
+            filters={filters}
+            change={change}
+            categories={aisles}
+            total={items.length}
+            brands={brands}
+            topPrice={topPrice}
+            search={search}
+          />
+        </aside>
 
-      <div className={styles.shelfMain}>
-        <div className={styles.toolbar}>
-          <p className={styles.count} role="status">
-            {list.length} {list.length === 1 ? "product" : "products"}
-          </p>
-          <div className={styles.toolbarEnd}>
-            {chosen > 0 ? (
-              <button type="button" className={styles.clearLink} onClick={clear}>
+        <div className={styles.shelfMain}>
+          <div className={styles.toolbar}>
+            <div className={styles.shelfHead}>
+              <h1 className={quietTitle ? styles.srOnly : undefined}>{title}</h1>
+              <p className={styles.count} role="status">
+                {list.length} {list.length === 1 ? "product" : "products"}
+              </p>
+            </div>
+            <div className={styles.toolbarEnd}>
+              {chosen > 0 ? (
+                <button type="button" className={styles.clearLink} onClick={clear}>
+                  Clear filters
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={styles.filterButton}
+                onClick={() => {
+                  dialog.current?.showModal();
+                  setSheet(true);
+                }}
+              >
+                <SlidersHorizontal aria-hidden="true" />
+                Filters{chosen > 0 ? ` (${chosen})` : ""}
+              </button>
+              <label className={styles.sort}>
+                <span>Sort by</span>
+                <span className={styles.sortBox}>
+                  <select
+                    aria-label="Sort by"
+                    value={filters.sort}
+                    onChange={(event) => change({ sort: event.target.value as ShelfFilters["sort"] })}
+                  >
+                    {sorts.map((sort) => (
+                      <option key={sort.value} value={sort.value}>
+                        {sort.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown aria-hidden="true" />
+                </span>
+              </label>
+            </div>
+          </div>
+
+          {items.length === 0 ? (
+            <p className={styles.emptyShelf}>{empty}</p>
+          ) : list.length === 0 ? (
+            <div className={styles.emptyShelf}>
+              <p>Nothing matches these filters.</p>
+              <button type="button" className={styles.secondaryButton} onClick={clear}>
                 Clear filters
               </button>
-            ) : null}
+            </div>
+          ) : (
+            <>
+              <ul className={styles.grid} aria-label="Products">
+                {list.slice(0, shown).map((item, i) => (
+                  <li key={item.offeringId}>
+                    <StoreProductCard item={item} eager={i < 8} />
+                  </li>
+                ))}
+              </ul>
+              {list.length > shown ? (
+                <div className={styles.showMore}>
+                  <p>
+                    Showing {shown} of {list.length}
+                  </p>
+                  <button type="button" className={styles.secondaryButton} onClick={() => setShown((n) => n + PAGE)}>
+                    Show more
+                  </button>
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+
+        <dialog
+          ref={dialog}
+          className={styles.sheet}
+          aria-labelledby={`${id}-sheet`}
+          onClose={() => setSheet(false)}
+          onClick={(event) => {
+            if (event.target === dialog.current) dialog.current?.close();
+          }}
+        >
+          <div className={styles.sheetHead}>
+            <h2 id={`${id}-sheet`}>Filters</h2>
             <button
               type="button"
-              className={styles.filterButton}
-              onClick={() => {
-                dialog.current?.showModal();
-                setSheet(true);
-              }}
+              className={styles.iconButton}
+              aria-label="Close filters"
+              onClick={() => dialog.current?.close()}
             >
-              <SlidersHorizontal aria-hidden="true" />
-              Filters{chosen > 0 ? ` (${chosen})` : ""}
-            </button>
-            <label className={styles.sort}>
-              <span>Sort by</span>
-              <span className={styles.sortBox}>
-                <select
-                  value={filters.sort}
-                  onChange={(event) => change({ sort: event.target.value as ShelfFilters["sort"] })}
-                >
-                  {sorts.map((sort) => (
-                    <option key={sort.value} value={sort.value}>
-                      {sort.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown aria-hidden="true" />
-              </span>
-            </label>
-          </div>
-        </div>
-
-        {items.length === 0 ? (
-          <p className={styles.emptyShelf}>{empty}</p>
-        ) : list.length === 0 ? (
-          <div className={styles.emptyShelf}>
-            <p>Nothing matches these filters.</p>
-            <button type="button" className={styles.secondaryButton} onClick={clear}>
-              Clear filters
+              <X aria-hidden="true" />
             </button>
           </div>
-        ) : (
-          <>
-            <ul className={styles.grid} aria-label="Products">
-              {list.slice(0, shown).map((item, i) => (
-                <li key={item.offeringId}>
-                  <StoreProductCard item={item} eager={i < 8} />
-                </li>
-              ))}
-            </ul>
-            {list.length > shown ? (
-              <div className={styles.showMore}>
-                <p>
-                  Showing {shown} of {list.length}
-                </p>
-                <button type="button" className={styles.secondaryButton} onClick={() => setShown((n) => n + PAGE)}>
-                  Show more
-                </button>
-              </div>
+          <div className={styles.sheetBody}>
+            {/* Only while open, so the page never holds two sets of the same filters. */}
+            {sheet ? (
+              <FilterPanel
+                filters={filters}
+                change={change}
+                categories={aisles}
+                total={items.length}
+                brands={brands}
+                topPrice={topPrice}
+                search={search}
+              />
             ) : null}
-          </>
-        )}
+          </div>
+          <div className={styles.sheetFoot}>
+            <button type="button" className={styles.secondaryButton} onClick={clear} disabled={chosen === 0}>
+              Clear
+            </button>
+            <button type="button" className={styles.primaryButton} onClick={() => dialog.current?.close()}>
+              Show {list.length} {list.length === 1 ? "product" : "products"}
+            </button>
+          </div>
+        </dialog>
       </div>
-
-      <dialog
-        ref={dialog}
-        className={styles.sheet}
-        aria-labelledby={`${id}-sheet`}
-        onClose={() => setSheet(false)}
-        onClick={(event) => {
-          if (event.target === dialog.current) dialog.current?.close();
-        }}
-      >
-        <div className={styles.sheetHead}>
-          <h2 id={`${id}-sheet`}>Filters</h2>
-          <button
-            type="button"
-            className={styles.iconButton}
-            aria-label="Close filters"
-            onClick={() => dialog.current?.close()}
-          >
-            <X aria-hidden="true" />
-          </button>
-        </div>
-        <div className={styles.sheetBody}>
-          {/* Only while open, so the page never holds two sets of the same filters. */}
-          {sheet ? (
-            <FilterPanel filters={filters} change={change} links={links} brands={brands} idPrefix={`${id}-sheet`} />
-          ) : null}
-        </div>
-        <div className={styles.sheetFoot}>
-          <button type="button" className={styles.secondaryButton} onClick={clear} disabled={chosen === 0}>
-            Clear
-          </button>
-          <button type="button" className={styles.primaryButton} onClick={() => dialog.current?.close()}>
-            Show {list.length} {list.length === 1 ? "product" : "products"}
-          </button>
-        </div>
-      </dialog>
-    </div>
+    </>
   );
 }

@@ -23,7 +23,8 @@ import { ImageRejected } from "./image";
  * is about.
  */
 
-export type DeliveryField = "supplier" | "invoice" | "total" | "amount" | "method" | "paid_on" | "reason";
+export type DeliveryField =
+  "supplier" | "invoice" | "total" | "amount" | "method" | "paid_on" | "reason" | "reference" | "name";
 
 export interface DeliveryActionResult {
   readonly ok: boolean;
@@ -41,7 +42,7 @@ const sentence = (value: string) => value.charAt(0).toUpperCase() + value.slice(
 function refusal(message: string): DeliveryActionResult {
   const [code, ...rest] = message.split(": ");
   const detail = rest.join(": ").trim();
-  const named = /^(supplier|invoice|total|amount|method|paid_on|reason): (.+)$/.exec(detail);
+  const named = /^(supplier|invoice|total|amount|method|paid_on|reason|reference|name): (.+)$/.exec(detail);
   switch (code) {
     case "MAKOLA_FORBIDDEN":
       return { ok: false, error: "You don't have permission to do this here." };
@@ -213,4 +214,59 @@ export async function cancelDelivery(input: { id: string; reason: string }): Pro
   if (error) return refusal(error.message);
   refreshDivisions();
   return { ok: true };
+}
+
+/** The invoice scanned after its delivery was recorded (ADR-134): its pages join any already there. */
+export async function addDeliveryInvoice(input: {
+  deliveryId: string;
+  files: readonly string[];
+}): Promise<DeliveryActionResult> {
+  if (!isId(input.deliveryId) || !Array.isArray(input.files) || input.files.length > MAX_INVOICE_PAGES) return reload;
+  const { error } = await (
+    await client()
+  ).rpc("add_delivery_invoice", { p: { delivery_id: input.deliveryId, files: input.files.map(String) } });
+  return error ? refusal(error.message) : { ok: true };
+}
+
+/**
+ * One payment, mostly one check, for several of a supplier's invoices (ADR-134): spread over
+ * them oldest first. Each invoice carries its total, known or read off it now. No money moves.
+ */
+export async function paySuppliers(input: {
+  id: string;
+  supplierId: string;
+  amountCents: number;
+  method: PaymentMethod;
+  paidOn: string;
+  reference: string;
+  invoices: ReadonlyArray<{ id: string; totalCents: number }>;
+}): Promise<DeliveryActionResult> {
+  if (!isId(input.id) || !isId(input.supplierId) || !Array.isArray(input.invoices)) return reload;
+  if (input.invoices.length === 0 || input.invoices.length > 100 || !input.invoices.every((i) => isId(i?.id))) {
+    return reload;
+  }
+  if (!PAYMENT_METHODS.includes(input.method)) return { ok: false, field: "method", error: "Say how it was paid" };
+  const { error } = await (
+    await client()
+  ).rpc("pay_suppliers", {
+    p: {
+      id: input.id,
+      supplier_id: input.supplierId,
+      amount_cents: input.amountCents,
+      method: input.method,
+      paid_on: String(input.paidOn).slice(0, 10),
+      reference: text(input.reference, 80),
+      deliveries: input.invoices.map((i) => ({ id: i.id, total_cents: i.totalCents })),
+    },
+  });
+  if (error) return refusal(error.message);
+  refreshDivisions();
+  return { ok: true };
+}
+
+/** A check waiting at the shop was collected: who took it (ADR-134). */
+export async function checkPickedUp(input: { id: string; name: string }): Promise<DeliveryActionResult> {
+  if (!isId(input.id)) return reload;
+  const { error } = await (await client()).rpc("check_picked_up", { p: { id: input.id, name: text(input.name, 80) } });
+  return error ? refusal(error.message) : { ok: true };
 }

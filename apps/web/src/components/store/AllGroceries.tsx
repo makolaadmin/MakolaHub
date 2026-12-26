@@ -2,8 +2,7 @@ import { readFilters } from "@/lib/catalogue/store-shop";
 import { loadStore } from "./load";
 import { ShelfBrowser } from "./ShelfBrowser";
 import { StoreFrame } from "./StoreFrame";
-import { Breadcrumbs, categoryLinks, PageBody, toParams } from "./StorePage";
-import styles from "./store.module.css";
+import { PageBody, toParams } from "./StorePage";
 
 /**
  * Every grocery sold online, with the categories, sort and filters at the side
@@ -12,18 +11,13 @@ import styles from "./store.module.css";
  */
 export async function AllGroceries({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
   const { items, categories } = await loadStore();
-  const filters = readFilters(toParams(searchParams));
-  const title = filters.offer ? "On offer" : "All groceries";
   return (
     <StoreFrame>
       <PageBody>
-        <Breadcrumbs trail={[{ label: title }]} />
-        {/* The path above says it; no large title (owner request, 2026-12-23). Screen readers keep the heading. */}
-        <h1 className={styles.srOnly}>{title}</h1>
         <ShelfBrowser
           items={items}
-          initial={filters}
-          links={categoryLinks(categories, filters.offer ? null : "all", items.length)}
+          categories={categories.map(({ id, slug, name }) => ({ id, slug, name }))}
+          initial={readFilters(toParams(searchParams))}
           empty="Nothing is available online right now. Please check back soon."
         />
       </PageBody>

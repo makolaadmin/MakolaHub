@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { DEV_PASSWORD, openAllDay, resetThrottling, signInStaff, sql } from "./auth-helpers";
 import { origin } from "./env";
 import { deviceCode, id, returnStock, revokeDevices } from "./till-helpers";
+import { cancelOpenOrders } from "./order-helpers";
 
 /**
  * The tender window (ADR-109): notes, the keypad and the keyboard, one sale paid in several ways,
@@ -96,6 +97,8 @@ test.afterAll(async () => {
     [id("c0091"), id("c00a1")],
   ]);
   await restoreHours?.();
+  // The run's open orders are cancelled the staff's way, so the Dashboard's figures do not climb.
+  await cancelOpenOrders("d.name = $1", [`Till ${stamp}`]);
   await returnStock(stamp);
   await context?.close();
   await revokeDevices(stamp);

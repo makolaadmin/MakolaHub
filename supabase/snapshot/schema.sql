@@ -559,6 +559,55 @@ $$;
 ALTER FUNCTION "api"."add_customer_note"("p_customer_id" "uuid", "p_body" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."add_delivery_invoice"("p" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.stock_deliveries;
+  v_files jsonb := case when jsonb_typeof(p -> 'files') = 'array' then p -> 'files' else '[]'::jsonb end;
+  v_path text;
+  v_at integer;
+  v_added integer := 0;
+begin
+  perform private.assert_keys(p, array['delivery_id', 'files'], 'an invoice');
+  select * into v from public.stock_deliveries where id = private.juuid(p, 'delivery_id') for update;
+  if not found or not (v.division_location_id = any (private.pay_run_hands())) then
+    raise exception 'MAKOLA_NOT_FOUND: there is no such delivery' using errcode = 'P0001';
+  end if;
+  if v.cancelled_at is not null then
+    raise exception 'MAKOLA_INVALID_INPUT: this delivery was taken back' using errcode = 'P0001';
+  end if;
+  if jsonb_array_length(v_files) = 0 then
+    raise exception 'MAKOLA_INVALID_INPUT: files: scan the invoice' using errcode = 'P0001';
+  end if;
+  select coalesce(max(f.position), 0) into v_at from public.stock_delivery_files f where f.delivery_id = v.id;
+  for v_path in select jsonb_array_elements_text(v_files) loop
+    -- Sent twice: a page already on this delivery is skipped.
+    continue when exists (select 1 from public.stock_delivery_files f where f.storage_path = v_path and f.delivery_id = v.id);
+    if private.outlet_of_invoice(v_path) is distinct from v.division_location_id
+       or not exists (select 1 from storage.objects o where o.bucket_id = 'stock-invoices' and o.name = v_path)
+       or exists (select 1 from public.stock_delivery_files f where f.storage_path = v_path) then
+      raise exception 'MAKOLA_INVALID_INPUT: files: the invoice was not uploaded' using errcode = 'P0001';
+    end if;
+    v_at := v_at + 1;
+    if v_at > 10 then
+      raise exception 'MAKOLA_INVALID_INPUT: files: an invoice has up to 10 pages' using errcode = 'P0001';
+    end if;
+    insert into public.stock_delivery_files (delivery_id, position, storage_path, content_type)
+    values (v.id, v_at, v_path, case when v_path like '%.pdf' then 'application/pdf' else 'image/webp' end);
+    v_added := v_added + 1;
+  end loop;
+  if v_added > 0 then
+    perform private.audit_delivery('inventory.delivery_invoice_added', v, jsonb_build_object('pages', v_added));
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."add_delivery_invoice"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."add_product_image"("p_product_id" "uuid", "p_storage_path" "text", "p_width" integer, "p_height" integer, "p_alt_text" "text" DEFAULT NULL::"text", "p_variant_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1909,6 +1958,52 @@ $$;
 ALTER FUNCTION "api"."check_new_staff"("p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."check_picked_up"("p" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_check uuid := private.juuid(p, 'id');
+  v_name text := private.jtext(p, 'name', 80);
+  v_hands uuid[] := private.pay_run_hands();
+  v_row record;
+begin
+  perform private.assert_keys(p, array['id', 'name'], 'a check picked up');
+  -- Locked, and only those the person may see; none at all ends as no such check.
+  perform 1 from public.stock_delivery_payments y
+  where coalesce(y.batch_id, y.id) = v_check and y.removed_at is null for update;
+  if not exists (
+    select 1 from public.stock_delivery_payments y join public.stock_deliveries d on d.id = y.delivery_id
+    where coalesce(y.batch_id, y.id) = v_check and y.removed_at is null and y.method = 'check'
+      and d.division_location_id = any (v_hands)) then
+    raise exception 'MAKOLA_NOT_FOUND: there is no such check' using errcode = 'P0001';
+  end if;
+  if exists (
+    select 1 from public.stock_delivery_payments y join public.stock_deliveries d on d.id = y.delivery_id
+    where coalesce(y.batch_id, y.id) = v_check and y.removed_at is null
+      and not (d.division_location_id = any (v_hands))) then
+    raise exception 'MAKOLA_FORBIDDEN: this check pays an outlet you do not work for' using errcode = 'P0001';
+  end if;
+  if v_name is null then
+    raise exception 'MAKOLA_INVALID_INPUT: name: say who took it' using errcode = 'P0001';
+  end if;
+  for v_row in
+    update public.stock_delivery_payments y
+    set waiting_pickup = false, picked_up_at = now(), picked_up_by = private.my_staff_id(), picked_up_name = v_name
+    where coalesce(y.batch_id, y.id) = v_check and y.removed_at is null and y.waiting_pickup
+    returning y.delivery_id, y.reference
+  loop
+    perform private.audit_delivery('inventory.check_picked_up', d,
+                                   jsonb_build_object('reference', v_row.reference, 'picked_up_by', v_name))
+    from public.stock_deliveries d where d.id = v_row.delivery_id;
+  end loop;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."check_picked_up"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."claim_notifications"("p_limit" integer DEFAULT 20) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -3103,6 +3198,7 @@ begin
   v_pays := v.division_location_id = any (private.my_outlets('inventory.pay'));
   return jsonb_build_object(
     'id', v.id, 'received_at', v.received_at, 'invoice_number', v.invoice_number, 'note', v.note,
+    'outlet_id', v.division_location_id,
     'supplier', (select s.name from public.suppliers s where s.id = v.supplier_id),
     'division', (select dv.code from public.division_locations dl join public.divisions dv on dv.id = dl.division_id
                  where dl.id = v.division_location_id),
@@ -3111,6 +3207,7 @@ begin
     'order', (select jsonb_build_object('id', o.id, 'number', o.number) from public.purchase_orders o
               where o.id = v.purchase_order_id),
     'can_pay', v_pays, 'can_cancel', v.division_location_id = any (private.my_outlets('inventory.adjust')),
+    'can_add_invoice', v.cancelled_at is null and v.division_location_id = any (private.pay_run_hands()),
     'status', case when v_pays or v.cancelled_at is not null then private.delivery_status(v) end,
     'total_cents', case when v_pays then v.total_cents end,
     'paid_cents', case when v_pays then private.delivery_paid(v.id) end,
@@ -3145,7 +3242,10 @@ begin
     'payments', case when v_pays then coalesce((
       select jsonb_agg(jsonb_build_object(
         'id', y.id, 'amount_cents', y.amount_cents, 'method', y.method, 'paid_on', y.paid_on, 'reference', y.reference,
-        'who', (select m.display_name from public.staff_members m where m.id = y.recorded_by))
+        'who', (select m.display_name from public.staff_members m where m.id = y.recorded_by),
+        'waiting_pickup', y.waiting_pickup, 'picked_up_at', y.picked_up_at, 'picked_up_name', y.picked_up_name,
+        'invoices', case when y.batch_id is null then 1 else (
+          select count(*) from public.stock_delivery_payments z where z.batch_id = y.batch_id and z.removed_at is null) end)
         order by y.paid_on, y.created_at)
       from public.stock_delivery_payments y where y.delivery_id = v.id and y.removed_at is null), '[]'::jsonb)
       else '[]'::jsonb end);
@@ -5794,6 +5894,189 @@ $$;
 
 
 ALTER FUNCTION "api"."pay_delivery"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."pay_run"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_pays uuid[] := private.my_outlets('inventory.pay');
+  v_hands uuid[] := private.pay_run_hands();
+begin
+  if cardinality(v_hands) = 0 then
+    raise exception 'MAKOLA_FORBIDDEN: the pay run is for those who take deliveries in or pay them' using errcode = 'P0001';
+  end if;
+  return (
+    with owed as (
+      select d.*, private.delivery_paid(d.id) as paid,
+             exists (select 1 from public.stock_delivery_files f where f.delivery_id = d.id) as has_invoice
+      from public.stock_deliveries d
+      where d.division_location_id = any (v_pays) and d.cancelled_at is null
+        and private.delivery_status(d) in ('unpaid', 'part_paid')),
+    missing as (
+      select d.* from public.stock_deliveries d
+      where d.division_location_id = any (v_hands) and d.cancelled_at is null
+        and not exists (select 1 from public.stock_delivery_files f where f.delivery_id = d.id)),
+    checks as (
+      select coalesce(y.batch_id, y.id) as id, min(y.paid_on) as paid_on, min(y.reference) as reference,
+             min(d.supplier_id::text)::uuid as supplier_id, count(*) as invoices, sum(y.amount_cents) as amount_cents,
+             bool_and(d.division_location_id = any (v_pays)) as pays, min(y.recorded_by::text)::uuid as recorded_by
+      from public.stock_delivery_payments y
+      join public.stock_deliveries d on d.id = y.delivery_id
+      where y.waiting_pickup and y.removed_at is null and d.division_location_id = any (v_hands)
+      group by coalesce(y.batch_id, y.id))
+    select jsonb_build_object(
+      'can_pay', cardinality(v_pays) > 0,
+      'counts', jsonb_build_object('to_pay', (select count(distinct supplier_id) from owed),
+                                   'missing', (select count(*) from missing),
+                                   'checks', (select count(*) from checks)),
+      'suppliers', coalesce((
+        select jsonb_agg(s.row order by s.oldest, s.name)
+        from (
+          select o.supplier_id, min(o.received_at) as oldest, sp.name, jsonb_build_object(
+            'id', o.supplier_id, 'name', sp.name, 'oldest', min(o.received_at),
+            'owed_cents', coalesce(sum(o.total_cents - o.paid) filter (where o.total_cents is not null), 0),
+            'unknown', count(*) filter (where o.total_cents is null),
+            'missing', count(*) filter (where not o.has_invoice),
+            'deliveries', jsonb_agg(jsonb_build_object(
+              'id', o.id, 'received_at', o.received_at, 'invoice_number', o.invoice_number,
+              'division', (select dv.code from public.division_locations dl join public.divisions dv on dv.id = dl.division_id
+                           where dl.id = o.division_location_id),
+              'total_cents', o.total_cents, 'paid_cents', o.paid, 'has_invoice', o.has_invoice)
+              order by o.received_at, o.id)) as row
+          from owed o join public.suppliers sp on sp.id = o.supplier_id
+          group by o.supplier_id, sp.name) s), '[]'::jsonb),
+      'missing', coalesce((
+        select jsonb_agg(x.row order by x.received_at desc, x.id desc)
+        from (
+          select m.id, m.received_at, jsonb_build_object(
+            'id', m.id, 'received_at', m.received_at, 'outlet_id', m.division_location_id,
+            'supplier', (select sp.name from public.suppliers sp where sp.id = m.supplier_id),
+            'division', (select dv.code from public.division_locations dl join public.divisions dv on dv.id = dl.division_id
+                         where dl.id = m.division_location_id),
+            'who', (select sm.display_name from public.staff_members sm where sm.id = m.received_by)) as row
+          from missing m order by m.received_at desc, m.id desc limit 200) x), '[]'::jsonb),
+      'checks', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id', c.id, 'paid_on', c.paid_on, 'reference', c.reference, 'invoices', c.invoices,
+          'supplier', (select sp.name from public.suppliers sp where sp.id = c.supplier_id),
+          'amount_cents', case when c.pays then c.amount_cents end,
+          'who', (select sm.display_name from public.staff_members sm where sm.id = c.recorded_by))
+          order by c.paid_on, c.id)
+        from checks c), '[]'::jsonb)));
+end;
+$$;
+
+
+ALTER FUNCTION "api"."pay_run"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."pay_suppliers"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_id uuid := private.juuid(p, 'id');
+  v_supplier uuid := private.juuid(p, 'supplier_id');
+  v_amount bigint := private.jint(p, 'amount_cents');
+  v_method text := private.jtext(p, 'method', 20);
+  v_on date := private.jdate(p, 'paid_on');
+  v_reference text := private.jtext(p, 'reference', 80);
+  v_rows jsonb := case when jsonb_typeof(p -> 'deliveries') = 'array' then p -> 'deliveries' else '[]'::jsonb end;
+  v public.stock_deliveries;
+  v_row record;
+  v_ids uuid[] := array[]::uuid[];
+  v_totals bigint[] := array[]::bigint[];
+  v_lefts bigint[] := array[]::bigint[];
+  v_paid bigint;
+  v_owed bigint := 0;
+  v_rest bigint;
+  v_part bigint;
+  v_count integer := 0;
+begin
+  perform private.assert_keys(p, array['id', 'supplier_id', 'amount_cents', 'method', 'paid_on', 'reference',
+                                       'deliveries'], 'a payment');
+  if v_id is null or v_supplier is null then
+    raise exception 'MAKOLA_INVALID_INPUT: a payment needs its id and supplier' using errcode = 'P0001';
+  end if;
+  -- Sent twice: the first one stands.
+  perform pg_advisory_xact_lock(hashtextextended(v_id::text, 0));
+  if exists (select 1 from public.stock_delivery_payments y where y.batch_id = v_id) then
+    return jsonb_build_object('paid', (select count(*) from public.stock_delivery_payments y where y.batch_id = v_id));
+  end if;
+  if jsonb_array_length(v_rows) = 0 or jsonb_array_length(v_rows) > 100 then
+    raise exception 'MAKOLA_INVALID_INPUT: choose the invoices this pays' using errcode = 'P0001';
+  end if;
+  if (select count(distinct x ->> 'id') from jsonb_array_elements(v_rows) x) <> jsonb_array_length(v_rows) then
+    raise exception 'MAKOLA_INVALID_INPUT: an invoice is listed twice' using errcode = 'P0001';
+  end if;
+  if v_method is null or v_method not in ('cash', 'check', 'card', 'bank', 'zelle', 'other') then
+    raise exception 'MAKOLA_INVALID_INPUT: method: say how it was paid' using errcode = 'P0001';
+  end if;
+  if v_method = 'check' and v_reference is null then
+    raise exception 'MAKOLA_INVALID_INPUT: reference: enter the check number' using errcode = 'P0001';
+  end if;
+  if v_amount is null or v_amount <= 0 then
+    raise exception 'MAKOLA_INVALID_INPUT: amount: enter what was paid' using errcode = 'P0001';
+  end if;
+
+  -- Oldest first, each locked and checked.
+  for v_row in
+    select d.id, private.jint(x, 'total_cents') as total
+    from jsonb_array_elements(v_rows) x
+    left join public.stock_deliveries d on d.id = private.juuid(x, 'id')
+    order by d.received_at, d.id
+  loop
+    v := private.delivery_for(v_row.id, 'inventory.pay');
+    if v.supplier_id <> v_supplier then
+      raise exception 'MAKOLA_INVALID_INPUT: these invoices are not all from this supplier' using errcode = 'P0001';
+    end if;
+    if v.cancelled_at is not null then
+      raise exception 'MAKOLA_INVALID_INPUT: a delivery was taken back' using errcode = 'P0001';
+    end if;
+    v_paid := private.delivery_paid(v.id);
+    if v_row.total is null or v_row.total < 0 or v_row.total > 99999999999 then
+      raise exception 'MAKOLA_INVALID_INPUT: total: enter each invoice''s total' using errcode = 'P0001';
+    end if;
+    if v_row.total < v_paid then
+      raise exception 'MAKOLA_INVALID_INPUT: total: more than an invoice''s total was paid already' using errcode = 'P0001';
+    end if;
+    if v_on is null or v_on > private.outlet_today(v.division_location_id) then
+      raise exception 'MAKOLA_INVALID_INPUT: paid_on: choose today or an earlier day' using errcode = 'P0001';
+    end if;
+    v_ids := v_ids || v.id;
+    v_totals := v_totals || v_row.total;
+    v_lefts := v_lefts || (v_row.total - v_paid);
+    v_owed := v_owed + v_row.total - v_paid;
+  end loop;
+  if v_amount > v_owed then
+    raise exception 'MAKOLA_INVALID_INPUT: amount: this is more than is owed' using errcode = 'P0001';
+  end if;
+
+  v_rest := v_amount;
+  for i in 1 .. cardinality(v_ids) loop
+    update public.stock_deliveries set total_cents = v_totals[i]
+    where id = v_ids[i] and total_cents is distinct from v_totals[i];
+    select * into v from public.stock_deliveries where id = v_ids[i];
+    v_part := least(v_lefts[i], v_rest);
+    continue when v_part <= 0;
+    insert into public.stock_delivery_payments (id, delivery_id, amount_cents, method, paid_on, reference, recorded_by,
+                                                batch_id)
+    values (public.uuid_v7(), v.id, v_part, v_method, v_on, v_reference, private.my_staff_id(), v_id);
+    perform private.audit_delivery('inventory.delivery_paid', v,
+                                   jsonb_build_object('amount_cents', v_part, 'method', v_method, 'paid_on', v_on,
+                                                      'total_cents', v_totals[i], 'reference', v_reference,
+                                                      'batch', v_id, 'batch_cents', v_amount));
+    v_rest := v_rest - v_part;
+    v_count := v_count + 1;
+  end loop;
+  return jsonb_build_object('paid', v_count);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."pay_suppliers"("p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."payments_attention"("p_division_location_id" "uuid") RETURNS "jsonb"
@@ -14592,7 +14875,7 @@ CREATE OR REPLACE FUNCTION "private"."can_write_invoice"("p_name" "text") RETURN
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select coalesce(private.outlet_of_invoice(p_name) = any (private.my_outlets('inventory.receive')), false);
+  select coalesce(private.outlet_of_invoice(p_name) = any (private.pay_run_hands()), false);
 $$;
 
 
@@ -15300,6 +15583,20 @@ $_$;
 
 
 ALTER FUNCTION "private"."check_tenders"("p_tenders" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."check_waits"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  new.waiting_pickup := new.method = 'check' and new.picked_up_at is null;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."check_waits"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."check_workspace_permissions"() RETURNS "trigger"
@@ -18649,6 +18946,18 @@ $_$;
 ALTER FUNCTION "private"."outlet_of_invoice"("p_name" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."outlet_today"("p_division_location_id" "uuid") RETURNS "date"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select (now() at time zone l.timezone)::date from public.division_locations dl
+  join public.locations l on l.id = dl.location_id where dl.id = p_division_location_id;
+$$;
+
+
+ALTER FUNCTION "private"."outlet_today"("p_division_location_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."owns_order"("p_order_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -18678,6 +18987,18 @@ $_$;
 
 
 ALTER FUNCTION "private"."page_of"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."pay_run_hands"() RETURNS "uuid"[]
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(array_agg(distinct x), '{}')
+  from unnest(private.my_outlets('inventory.receive') || private.my_outlets('inventory.pay')) x;
+$$;
+
+
+ALTER FUNCTION "private"."pay_run_hands"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."payment_work_due"() RETURNS boolean
@@ -25116,15 +25437,34 @@ CREATE TABLE IF NOT EXISTS "public"."stock_delivery_payments" (
     "removed_reason" "text",
     "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
     "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
+    "batch_id" "uuid",
+    "waiting_pickup" boolean DEFAULT false NOT NULL,
+    "picked_up_at" timestamp with time zone,
+    "picked_up_by" "uuid",
+    "picked_up_name" "text",
     CONSTRAINT "stock_delivery_payments_amount_cents_check" CHECK ((("amount_cents" >= 1) AND ("amount_cents" <= '99999999999'::bigint))),
     CONSTRAINT "stock_delivery_payments_check" CHECK ((("removed_at" IS NULL) = ("removed_reason" IS NULL))),
     CONSTRAINT "stock_delivery_payments_method_check" CHECK (("method" = ANY (ARRAY['cash'::"text", 'check'::"text", 'card'::"text", 'bank'::"text", 'zelle'::"text", 'other'::"text"]))),
+    CONSTRAINT "stock_delivery_payments_picked_up_name_check" CHECK ((("picked_up_name" = "btrim"("picked_up_name")) AND (("char_length"("picked_up_name") >= 1) AND ("char_length"("picked_up_name") <= 80)))),
+    CONSTRAINT "stock_delivery_payments_pickup_check" CHECK ((((NOT "waiting_pickup") OR (("method" = 'check'::"text") AND ("picked_up_at" IS NULL))) AND (("picked_up_at" IS NOT NULL) OR (("picked_up_by" IS NULL) AND ("picked_up_name" IS NULL))) AND (("picked_up_at" IS NULL) OR ("method" = 'check'::"text")))),
     CONSTRAINT "stock_delivery_payments_reference_check" CHECK ((("char_length"("reference") >= 1) AND ("char_length"("reference") <= 80))),
     CONSTRAINT "stock_delivery_payments_removed_reason_check" CHECK ((("char_length"("removed_reason") >= 1) AND ("char_length"("removed_reason") <= 300)))
 );
 
 
 ALTER TABLE "public"."stock_delivery_payments" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."stock_delivery_payments"."batch_id" IS 'The payment it was part of when one check paid several invoices (api.pay_suppliers); null for one invoice';
+
+
+
+COMMENT ON COLUMN "public"."stock_delivery_payments"."waiting_pickup" IS 'A check written and kept at the shop until the supplier collects it (ADR-134)';
+
+
+
+COMMENT ON COLUMN "public"."stock_delivery_payments"."picked_up_name" IS 'Who took the check, as the person handing it over typed it';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."stock_transfer_lines" (
@@ -27496,6 +27836,10 @@ CREATE INDEX "stock_delivery_lines_owner_site_idx" ON "public"."stock_delivery_l
 
 
 
+CREATE INDEX "stock_delivery_payments_batch" ON "public"."stock_delivery_payments" USING "btree" ("batch_id") WHERE ("batch_id" IS NOT NULL);
+
+
+
 CREATE INDEX "stock_delivery_payments_delivery_idx" ON "public"."stock_delivery_payments" USING "btree" ("delivery_id");
 
 
@@ -27504,11 +27848,19 @@ CREATE INDEX "stock_delivery_payments_owner_site_idx" ON "public"."stock_deliver
 
 
 
+CREATE INDEX "stock_delivery_payments_picked_up_by" ON "public"."stock_delivery_payments" USING "btree" ("picked_up_by");
+
+
+
 CREATE INDEX "stock_delivery_payments_recorded_by_idx" ON "public"."stock_delivery_payments" USING "btree" ("recorded_by");
 
 
 
 CREATE INDEX "stock_delivery_payments_removed_by_idx" ON "public"."stock_delivery_payments" USING "btree" ("removed_by");
+
+
+
+CREATE INDEX "stock_delivery_payments_waiting" ON "public"."stock_delivery_payments" USING "btree" ("delivery_id") WHERE "waiting_pickup";
 
 
 
@@ -28897,6 +29249,10 @@ CREATE OR REPLACE TRIGGER "stock_delivery_lines_sync_down" AFTER INSERT OR DELET
 
 
 CREATE OR REPLACE TRIGGER "stock_delivery_lines_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_delivery_lines" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_delivery_payments_check_waits" BEFORE INSERT ON "public"."stock_delivery_payments" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."check_waits"();
 
 
 
@@ -30340,6 +30696,11 @@ ALTER TABLE ONLY "public"."stock_delivery_payments"
 
 
 ALTER TABLE ONLY "public"."stock_delivery_payments"
+    ADD CONSTRAINT "stock_delivery_payments_picked_up_by_fkey" FOREIGN KEY ("picked_up_by") REFERENCES "public"."staff_members"("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_delivery_payments"
     ADD CONSTRAINT "stock_delivery_payments_recorded_by_fkey" FOREIGN KEY ("recorded_by") REFERENCES "public"."staff_members"("id");
 
 
@@ -31044,6 +31405,11 @@ GRANT ALL ON FUNCTION "api"."add_customer_note"("p_customer_id" "uuid", "p_body"
 
 
 
+REVOKE ALL ON FUNCTION "api"."add_delivery_invoice"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."add_delivery_invoice"("p" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."add_product_image"("p_product_id" "uuid", "p_storage_path" "text", "p_width" integer, "p_height" integer, "p_alt_text" "text", "p_variant_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."add_product_image"("p_product_id" "uuid", "p_storage_path" "text", "p_width" integer, "p_height" integer, "p_alt_text" "text", "p_variant_id" "uuid") TO "authenticated";
 
@@ -31188,6 +31554,11 @@ GRANT ALL ON FUNCTION "api"."check_delivery"("p" "jsonb") TO "authenticated";
 
 REVOKE ALL ON FUNCTION "api"."check_new_staff"("p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."check_new_staff"("p_username" "text", "p_display_name" "text", "p_roles" "jsonb", "p_details" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."check_picked_up"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."check_picked_up"("p" "jsonb") TO "authenticated";
 
 
 
@@ -31610,6 +31981,16 @@ GRANT ALL ON FUNCTION "api"."pay_codes"("p_location_id" "uuid") TO "authenticate
 
 REVOKE ALL ON FUNCTION "api"."pay_delivery"("p" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."pay_delivery"("p" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."pay_run"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."pay_run"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."pay_suppliers"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."pay_suppliers"("p" "jsonb") TO "authenticated";
 
 
 
@@ -32764,6 +33145,10 @@ REVOKE ALL ON FUNCTION "private"."check_tenders"("p_tenders" "jsonb") FROM PUBLI
 
 
 
+REVOKE ALL ON FUNCTION "private"."check_waits"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."check_workspace_permissions"() FROM PUBLIC;
 
 
@@ -33366,11 +33751,19 @@ GRANT ALL ON FUNCTION "private"."outlet_of_invoice"("p_name" "text") TO "authent
 
 
 
+REVOKE ALL ON FUNCTION "private"."outlet_today"("p_division_location_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."owns_order"("p_order_id" "uuid") FROM PUBLIC;
 
 
 
 REVOKE ALL ON FUNCTION "private"."page_of"("p" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."pay_run_hands"() FROM PUBLIC;
 
 
 
