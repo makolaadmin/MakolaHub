@@ -75,7 +75,7 @@ Keys use `module.action[.qualifier]`. **MFA** marks permissions that count only 
 | `pos.order.override_cutoff` | Place a POS order after the last-order cutoff | outlet | |
 | `pos.payment.record` | Record that an order was paid at the counter (cash with change, or card-present, full amount). P1. Also shows the till's Checkout side (ADR-096). Split tender and drawer linkage: Phase 6. | outlet | |
 | `pos.order.void_unpaid` | Void an unpaid POS order (supervisor) | outlet | |
-| `customers.view` | Look up customers and their history. Since ADR-072 it lists every customer (any outlet); the order history shown is still only the outlets where the caller has `orders.view` | outlet | |
+| `customers.view` | Look up customers and their history. Since ADR-072 it lists every customer (any outlet); the order history shown is still only the outlets where the caller has `orders.view`. Without `customers.manage` the list is a search only: 3 characters or more, the first 50 matches, no paging (ADR-145) | outlet | |
 | `customers.create` | Create customers (POS) | outlet | |
 | `customers.manage` | Edit, merge, block customers; write and remove staff notes (ADR-072). A block stops online orders only | outlet | ✔ |
 | `inventory.view` / `inventory.receive` / `inventory.adjust` | Stock, its history and suppliers / receive a delivery with its invoice (no MFA, ADR-060, ADR-112), add and change suppliers (ADR-110) / waste, corrections, counts, the low-stock line (ADR-080), taking a delivery back, and moving stock out of the outlet and undoing it (ADR-119) | outlet | / / ✔ |
@@ -90,7 +90,7 @@ Keys use `module.action[.qualifier]`. **MFA** marks permissions that count only 
 | `staff.view` | View staff within scope | outlet | |
 | `staff.manage` | Invite, suspend, reset passwords, assign roles. Since ADR-073 it counts only when held everywhere (all divisions and locations): only the admin manages staff | outlet | ✔ |
 | `devices.view` | Read devices, health and print status at a location. Needed by the two below; by itself it opens no page (ADR-091) | location | |
-| `devices.manage` | Create and pair devices, issue codes, rotate and revoke tokens, configure KDS screens | location | ✔ |
+| `devices.manage` | Create and pair devices, issue codes, rotate and revoke tokens, configure KDS screens. Registering a shop server (`api.create_site`) also needs the platform admin (ADR-145) | location | ✔ |
 | `displays.manage` | Add, pair, set up, revoke and delete the displays of an outlet (the Kitchen's, or the Store's packing displays, ADR-095); hide tickets from them (ADR-064) | outlet | ✔ |
 | `print.view` | View printers, routes and the print queue | location | |
 | `assets.view` | See a location's assets, their history, service and room checks (ADR-108) | location | |

@@ -36,7 +36,7 @@ const STATUS: Record<SiteRow["status"], { label: string; tone: "good" | "warn" |
 };
 
 /** Admin → Devices → Shop server (Phase L, ADR-133): one row on the page; the rest is in the side panel. */
-export function ShopServerRow(props: { site: SiteRow | null; onOpen: () => void }) {
+export function ShopServerRow(props: { site: SiteRow | null; canSetUp: boolean; onOpen: () => void }) {
   const status = props.site ? STATUS[props.site.status] : null;
   return (
     <section className={styles.panel} aria-label="Shop server">
@@ -45,9 +45,14 @@ export function ShopServerRow(props: { site: SiteRow | null; onOpen: () => void 
         <h2>Shop server</h2>
         {status ? <Badge tone={status.tone}>{status.label}</Badge> : <Badge>Not set up</Badge>}
         <span className={styles.statusActions}>
-          <Button aria-label={props.site ? "Manage shop server" : "Set up shop server"} onClick={props.onOpen}>
-            {props.site ? "Manage" : "Set up"}
-          </Button>
+          {props.site || props.canSetUp ? (
+            <Button aria-label={props.site ? "Manage shop server" : "Set up shop server"} onClick={props.onOpen}>
+              {props.site ? "Manage" : "Set up"}
+            </Button>
+          ) : (
+            // Owner decision D-5: only the platform admin registers one.
+            <span className={styles.hint}>The admin sets it up</span>
+          )}
         </span>
       </div>
     </section>
@@ -63,6 +68,7 @@ export function ShopServer(props: {
   locationCode: string;
   site: SiteRow | null;
   deviceId: string | null;
+  canSetUp: boolean;
   now: string;
   clock: (iso: string | null) => string;
 }) {
@@ -128,7 +134,8 @@ export function ShopServer(props: {
       ) : null}
 
       <div className={styles.serverActions}>
-        {!site ? (
+        {!site && !props.canSetUp ? <p className={styles.hint}>Only the admin sets up a shop server.</p> : null}
+        {!site && props.canSetUp ? (
           <Button
             variant="primary"
             disabled={pending}

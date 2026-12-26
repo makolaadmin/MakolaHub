@@ -212,11 +212,12 @@ async function submitOrder(form: FormData, entered: CheckoutEntered): Promise<Ch
         )
     : await placeGuestOrder(payload, await clientIpHash());
   if (!answer.ok) {
-    // MAK-009: the time was offered when the page was drawn and has since passed. The page
-    // reads the pickup times again, and the customer chooses another.
+    // MAK-009: the time was offered when the page was drawn and has since passed, or is past
+    // the 3 days the page offers (D-8, 0160). The page reads the pickup times again, and the
+    // customer chooses another.
     if (answer.message.includes("pickup time is no longer offered")) {
       refresh();
-      return { status: "error", fields: { when: "That pickup time has passed. Choose another." } };
+      return { status: "error", fields: { when: "That pickup time is no longer offered. Choose another." } };
     }
     if (makolaErrorCode(answer.message) === "PRICE_CHANGED") {
       const total = changedTotal(answer.message);

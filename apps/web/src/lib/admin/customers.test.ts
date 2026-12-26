@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { customerKind, customerName, displayPhone, listHref, listQuery, listType } from "./customers";
+import {
+  customerKind,
+  customerName,
+  displayPhone,
+  listHref,
+  listQuery,
+  listType,
+  SEARCH_MIN_LETTERS,
+  searchLetters,
+} from "./customers";
 
 describe("customers", () => {
   it("formats US phones and keeps others in E.164", () => {
@@ -38,5 +47,12 @@ describe("customers", () => {
     expect(listType("guest")).toBe("guest");
     expect(listType("staff")).toBeNull();
     expect(listType(undefined)).toBeNull();
+  });
+
+  it("counts the letters of a search as the database does (0160, D-9)", () => {
+    expect(SEARCH_MIN_LETTERS).toBe(3);
+    expect(searchLetters("  Efu ")).toBe(3);
+    expect(searchLetters("%%_")).toBe(0);
+    expect(searchLetters("a\\b_")).toBe(2);
   });
 });

@@ -666,3 +666,32 @@ Each failure was a test problem, not a product fault. No product code or permiss
 | e2e `finance`, `dashboard` (21), which use Finance's own code and refund codes through the shared helper | Pass |
 | Full `pnpm test` | 78 files, 1,050 tests pass |
 | `tsc` (apps/web), ESLint, Prettier on the changed files | Pass |
+
+## 8. The owner's four decisions, built (2026-12-26)
+
+The owner decided D-1 to D-10 in [`MAKOLA_OWNER_DECISIONS.md`](MAKOLA_OWNER_DECISIONS.md). Four need code; all four are in migration `0160_owner_decisions.sql` and ADR-145. Each function is restated from its live definition with only the new lines; no signature changes.
+
+| Decision | Database (0160) | App |
+|---|---|---|
+| **D-5 (C):** only the platform admin registers a shop server | `api.create_site` refuses anyone without platform-wide `staff.manage`: "only the admin sets up a shop server" | Devices: a manager sees "The admin sets it up" in place of **Set up**; the panel says "Only the admin sets up a shop server."; the action shows the same sentence if refused |
+| **D-6 (B):** no counter settlement during a chargeback | `api.settle_refund` refuses while the payment has an open dispute: "this payment has an open chargeback; wait for it to close" | Finance shows the database's sentence (no change needed) |
+| **D-8 (A):** online orders at most 3 days ahead | `private.resolve_cart` refuses an online time after now + 3 days, with the same "no longer offered" refusal as MAK-009. Till orders keep 14 days | Checkout's message is now "That pickup time is no longer offered. Choose another." (it was "…has passed…", which no longer fits a time too far ahead). §3's MAK-009 entry above quotes the old sentence as it was then |
+| **D-9 I-2 (B):** customer search only, below manager | `api.staff_customers` without `customers.manage`: nothing under 3 characters (like wildcards not counted), then the first 50 matches, no paging; `search_only` and `narrow` | Admin → Customers: "Type at least 3 letters of a name, email or phone"; "More match: type more to narrow the search" beside the count |
+
+**Tests changed.**
+- pgTAP `81_online_pickup_slots` asserted that an online order 13 days ahead is accepted; it now checks 2 days accepted, beyond 3 days refused, and the till at 13 days.
+- pgTAP `73_sync_engine` and `76_sync_security` registered sites as the location manager; they now use a platform admin, and 73 checks the manager is refused.
+- e2e `admin-devices` expects no **Set up** for the Kitchen manager; `kitchen-checkout` the new message; `admin-customers` the Kitchen staff search.
+
+**Verification.**
+
+| Step | Result |
+|---|---|
+| Migration dry-run (rolled back), `migration up`, `db:types` (unchanged), `db:snapshot`, `db:lint`, `check:migrations` | Pass |
+| pgTAP `83_owner_decisions` (17, new), `81` (11), `18`, `23`, `57`, `77` | Pass |
+| Full `db:test` | Only environmental failures. The three known custom-role `kk` failures (06 #1, 55 #2, 58 #1). And 22, 73 and 76, which stop on a leftover local site row (`houston-bellfort`, provisioning, created at 11:45 by an earlier run): run with that row hidden inside their own rolled-back transaction, all three pass. The row was left in place |
+| Vitest `customers.test.ts` (7); full `pnpm test` | 78 files, 1,051 tests pass |
+| e2e on a fresh dev server (:3101): `customers` | 8/8 pass, including Kitchen staff: prompt, no table, then the search finds the customer. A first run failed in the manager's email search: the email's digits (247) matched a phone of another spec's leftover customer. That search is unchanged for managers; the rerun passed |
+| e2e `kitchen-checkout` | 8/8 pass |
+| e2e `devices` | Not passable locally: the same leftover site row makes the location show "Setting up", not "Not set up". The refusal is covered by pgTAP 73 and 83 |
+| Root `typecheck`, ESLint, `format:check` | Pass |

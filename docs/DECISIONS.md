@@ -3172,3 +3172,30 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 **Not decided here.** Moving the build ahead of `db push` in the Deploy workflow would shorten the window and avoid a broken app after a failed build. That is a workflow change for the owner to approve (readiness plan). Running the previous release's end-to-end suite against the new schema in CI is also not built.
 
 **Built in:** `scripts/check-migration-compat.mjs`; `package.json`; `docs/LAUNCH_READINESS.md` §4. **Tested:** a folder of sample migrations. A drop of an `api` function, a renamed column and a dropped column are refused. A commented-out drop, a drop with `-- compat:` and a migration before 0160 pass. The repository passes.
+
+## ADR-145 — Four owner decisions from the audit: shop server setup, chargebacks, the online horizon, customer search
+
+**Status: Accepted (owner, 2026-12-26: MAKOLA_OWNER_DECISIONS.md D-5, D-6, D-8 and D-9 I-2).** The owner's other choices there are "keep as built" and change no code.
+
+**Context.**
+- **D-5 (MAK-001 follow-up).** Any holder of `devices.manage` at a location, the location manager included, could register a shop server (`api.create_site`). The server then receives the staff accounts of that location, MFA secrets included (ADR-133 §9).
+- **D-6 (MAK-006 follow-up).** A refund Stripe refused could be given back at the counter (`api.settle_refund`) while the card payment had an open chargeback. The bank already returns that money, so the customer could be paid twice.
+- **D-8 (MAK-009 follow-up).** The checkout offers pickup times for 3 days (`api.pickup_times` with 3). The database accepted online times up to 14 days ahead, so a changed form could book further than the page offers.
+- **D-9, I-2 (MAK-072).** `customers.view` (cashiers, division staff, POS supervisors) listed every customer, 50 a page, with email and phone. One staff account could page through the whole list.
+
+**Decision.**
+1. **D-5:** only the platform admin (`staff.manage` with no division or location) registers a shop server. `api.create_site` refuses others with `MAKOLA_FORBIDDEN: only the admin sets up a shop server`. Everything else on a shop server (pairing codes, going live, stopping) still needs `devices.manage`. What a shop server receives is unchanged (D-5 A). On Devices, a manager without the admin role sees "The admin sets it up" in place of **Set up**.
+2. **D-6:** `api.settle_refund` refuses while the payment has an open dispute, that is any `payment_disputes` row whose status is not `won`, `lost`, `warning_closed` or `prevented` (as the order page counts it): `MAKOLA_TRANSITION_NOT_ALLOWED: this payment has an open chargeback; wait for it to close`. Counter refunds of counter payments are not affected: a counter payment cannot be disputed.
+3. **D-8:** an online scheduled pickup is at most 3 days ahead (`now() + 3 days`). Further is refused like any time not offered: `MAKOLA_OUTLET_CLOSED: that pickup time is no longer offered`, and checkout reads the times again ("That pickup time is no longer offered. Choose another."). Till orders keep 14 days. No cap per item, no pay-now, no review list.
+4. **D-9, I-2:** below `customers.manage`, `api.staff_customers` is a search:
+   - nothing until the search has 3 characters, not counting the like wildcards `%`, `_` and `\`;
+   - then the first 50 matches, with no paging (the offset is ignored);
+   - `search_only: true`, and `narrow: true` when more matched.
+   Admin → Customers then says "Type at least 3 letters of a name, email or phone", and under the rows "More match: type more to narrow the search". Managers (`customers.manage`) keep the whole list with pages and export (ADR-126). The till's lookup (`api.pos_find_customers`: 2 characters, 8 results) was already a search and is unchanged.
+
+**Consequences.**
+- Copying the customer list below manager now takes many searches.
+- A location manager asks the admin to register the shop server.
+- A disputed payment is settled once the dispute closes.
+
+**Built in:** migration 0160 (the four functions restated with only these lines added; no signature changes, so `check:migrations` passes); `devices/page.tsx`, `Devices.tsx`, `ShopServer.tsx`, `device-actions.ts`; `customers.ts`, `customers/page.tsx`, `CustomersTable.tsx`; `checkout/actions.ts`. **Tests:** pgTAP `83_owner_decisions` (17); `81_online_pickup_slots` (now 11: the 3-day refusal, and the till at 13 days); `73_sync_engine` (the location manager refused); `76_sync_security` (the admin registers the site); Vitest `customers.test.ts`; e2e `admin-customers` (Kitchen staff search), `admin-devices` (no **Set up** for the manager), `kitchen-checkout` (the new message).

@@ -103,10 +103,12 @@ test("with every device to manage: tills and displays in one list, with a filter
   await shows(till, { Type: "POS till", Mode: "Order", Kiosk: "—" });
   if (process.env.MAKOLA_SHOTS) await page.screenshot({ path: `${process.env.MAKOLA_SHOTS}/devices-list.png` });
   await expect(row(screen)).toBeVisible();
-  // The location has no shop server yet (ADR-133); setting one up is covered by pgTAP 73.
+  // The location has no shop server yet (ADR-133). Only the platform admin sets one up (owner
+  // decision D-5, ADR-145); that, and the refusal, are covered by pgTAP 73 and 83.
   const server = page.getByRole("region", { name: "Shop server" });
   await expect(server).toContainText("Not set up");
-  await expect(server.getByRole("button", { name: "Set up shop server" })).toBeVisible();
+  await expect(server).toContainText("The admin sets it up");
+  await expect(server.getByRole("button", { name: "Set up shop server" })).toHaveCount(0);
 
   const filter = page.getByRole("radiogroup", { name: "Type of device" });
   const place = await filter.boundingBox();

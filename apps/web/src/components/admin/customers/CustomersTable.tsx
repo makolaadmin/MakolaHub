@@ -13,6 +13,8 @@ import {
   displayPhone,
   listHref,
   listType,
+  SEARCH_MIN_LETTERS,
+  searchLetters,
   type CustomerRow,
   type CustomerType,
 } from "@/lib/admin/customers";
@@ -35,10 +37,28 @@ interface Props {
   timeZone: string;
   /** A manager ticks customers to export them (ADR-126). */
   canExport: boolean;
+  /** Below manager: a search, never the whole list (owner decision D-9, I-2). */
+  searchOnly: boolean;
+  /** More matched than the 50 shown. */
+  narrow: boolean;
 }
 
-/** Every customer (FR-M-10): search by name, email or phone; Type and Blocked filters; 50 a page. */
-export function CustomersTable({ rows, query, blocked, type, page, total, timeZone, canExport }: Props) {
+/**
+ * Every customer (FR-M-10): search by name, email or phone; Type and Blocked filters; 50 a page.
+ * Below manager, a search of three letters or more and the first 50 matches.
+ */
+export function CustomersTable({
+  rows,
+  query,
+  blocked,
+  type,
+  page,
+  total,
+  timeZone,
+  canExport,
+  searchOnly,
+  narrow,
+}: Props) {
   const router = useRouter();
   const [text, setText] = useState(query);
   const sent = useRef(query);
@@ -68,6 +88,7 @@ export function CustomersTable({ rows, query, blocked, type, page, total, timeZo
 
   const date = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", year: "numeric" });
   const filtered = Boolean(query) || blocked || type !== null;
+  const tooShort = searchOnly && searchLetters(query) < SEARCH_MIN_LETTERS;
 
   return (
     <section className={`${adminStyles.productsCard} ${styles.list}`} aria-label="Customer list">
@@ -127,7 +148,13 @@ export function CustomersTable({ rows, query, blocked, type, page, total, timeZo
       </PickBar>
 
       {rows.length === 0 ? (
-        <EmptyList icon={<Users />}>{filtered ? "No customers match" : "No customers yet"}</EmptyList>
+        <EmptyList icon={tooShort ? <Search /> : <Users />}>
+          {tooShort
+            ? `Type at least ${SEARCH_MIN_LETTERS} letters of a name, email or phone`
+            : filtered
+              ? "No customers match"
+              : "No customers yet"}
+        </EmptyList>
       ) : (
         <div className={styles.tableScroll}>
           <table className={`${adminStyles.table} ${styles.customersTable}`} aria-label="Customers">
@@ -184,6 +211,7 @@ export function CustomersTable({ rows, query, blocked, type, page, total, timeZo
             page={page}
             size={CUSTOMERS_PER_PAGE}
             total={total}
+            note={narrow ? "More match: type more to narrow the search" : undefined}
             hrefFor={(to) => listHref(query, blocked, to, type)}
           />
         </div>

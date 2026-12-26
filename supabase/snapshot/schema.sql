@@ -2597,6 +2597,10 @@ begin
   v_location := private.juuid(p, 'location_id');
   v_code := lower(private.jtext(p, 'code', 31));
   v_staff := private.require_device_manager(v_location);
+  -- D-5 (owner, 2026-12-26): only the platform admin registers a shop server.
+  if not private.has_platform_permission('staff.manage') then
+    raise exception 'MAKOLA_FORBIDDEN: only the admin sets up a shop server' using errcode = 'P0001';
+  end if;
   if private.deployment_site_id() is not null then
     raise exception 'MAKOLA_FORBIDDEN: sites are registered in the online Admin' using errcode = 'P0001';
   end if;
@@ -11949,6 +11953,13 @@ begin
       using errcode = 'P0001';
   end if;
   if v_method is null or v_method not in ('cash', 'direct_pay', 'check') then
+  -- D-6 (owner, 2026-12-26): no counter payout while the card payment has an open chargeback;
+  -- the bank already returns that money. Closed as the order page counts it (0044, 0130).
+  if exists (select 1 from public.payment_disputes d
+             where d.payment_id = v_pay.id and d.status not in ('won', 'lost', 'warning_closed', 'prevented')) then
+    raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: this payment has an open chargeback; wait for it to close'
+      using errcode = 'P0001';
+  end if;
     raise exception 'MAKOLA_INVALID_INPUT: method: choose cash, direct pay or a check' using errcode = 'P0001';
   end if;
   -- The refused refund is replaced, not added (refund_committed already counts it): the
@@ -12130,6 +12141,7 @@ declare
   v_rows jsonb;
   v_total integer;
 begin
+  v_manager boolean;
   perform private.require_customer_viewer();
   v_outlets := private.my_outlets('orders.view');
   if v_query is not null and char_length(v_query) > 80 then
@@ -12139,6 +12151,18 @@ begin
     raise exception 'MAKOLA_INVALID_INPUT: unknown customer type' using errcode = 'P0001';
   end if;
   v_like := '%' || replace(replace(replace(coalesce(v_query, ''), '\', ''), '%', ''), '_', '') || '%';
+  -- D-9, I-2 (owner, 2026-12-26): below manager (customers.manage), a search only: nothing
+  -- under 3 typed characters, and no paging, so the whole list cannot be paged through.
+  v_manager := cardinality(private.my_outlets('customers.manage')) > 0;
+  if not v_manager then
+    -- Counted as searched: the like wildcards are taken out below.
+    if v_query is null
+       or char_length(replace(replace(replace(v_query, chr(92), ''), '%', ''), '_', '')) < 3 then
+      return jsonb_build_object('customers', '[]'::jsonb, 'total', 0, 'more', false, 'can_manage', false,
+                                'search_only', true, 'narrow', false);
+    end if;
+    v_offset := 0;
+  end if;
   v_digits := regexp_replace(coalesce(v_query, ''), '[^0-9]', '', 'g');
 
   with matches as materialized (
@@ -12184,9 +12208,12 @@ begin
 
   return jsonb_build_object(
     'customers', v_rows,
-    'total', v_total,
-    'more', v_total > v_offset + 50,
-    'can_manage', cardinality(private.my_outlets('customers.manage')) > 0
+    'total', case when v_manager then v_total else least(v_total, 50) end,
+    'more', v_manager and v_total > v_offset + 50,
+    'can_manage', v_manager,
+    -- Below manager: only the first 50 matches, and whether more match (type more to narrow).
+    'search_only', not v_manager,
+    'narrow', not v_manager and v_total > 50
   );
 end;
 $$;
@@ -21499,6 +21526,11 @@ begin
         raise exception 'MAKOLA_OUTLET_CLOSED: that pickup time is no longer offered' using errcode = 'P0001';
       end if;
     end if;
+      -- D-8 (owner, 2026-12-26): online, no further ahead than the checkout offers, which asks
+      -- api.pickup_times for 3 days. The till keeps the 14 days above.
+      if v_online and v_scheduled > now() + interval '3 days' then
+        raise exception 'MAKOLA_OUTLET_CLOSED: that pickup time is no longer offered' using errcode = 'P0001';
+      end if;
     if v_online and v_dl.ordering_paused_until > now() then
       raise exception 'MAKOLA_OUTLET_CLOSED: ordering is paused' using errcode = 'P0001';
     end if;

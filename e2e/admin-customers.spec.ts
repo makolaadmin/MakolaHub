@@ -230,6 +230,11 @@ test("Kitchen staff see customers read-only", async ({ page }) => {
   await expect(page.getByText("View only")).toBeVisible();
   // Names, emails and phones leave the system only with a manager (ADR-126).
   await expect(page.getByRole("button", { name: "Export as CSV" })).toHaveCount(0);
+  // Below manager, a search, not the whole list (owner decision D-9, ADR-145).
+  await expect(page.getByText("Type at least 3 letters of a name, email or phone")).toBeVisible();
+  await expect(page.getByRole("table", { name: "Customers" })).toHaveCount(0);
+  await page.getByLabel("Search customers").fill(NAME);
+  await expect(page.getByRole("table", { name: "Customers" }).getByRole("link", { name: NAME })).toBeVisible();
   await page.goto(`${origin("admin")}/customers/${customerId}`);
   await expect(page.getByRole("heading", { name: NAME, level: 1 })).toBeVisible();
   await expect(page.getByRole("region", { name: "Online ordering" })).toContainText("View only.");

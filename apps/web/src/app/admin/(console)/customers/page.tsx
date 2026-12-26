@@ -53,6 +53,8 @@ export default async function CustomersPage({ searchParams }: PageProps<"/admin/
             total={list.total}
             timeZone={timeZone}
             canExport={list.can_manage}
+            searchOnly={list.search_only === true}
+            narrow={list.narrow === true}
           />
         ) : (
           <Notice tone="warn">Customers are not available to you.</Notice>

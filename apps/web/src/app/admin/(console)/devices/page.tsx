@@ -83,6 +83,10 @@ export default async function DevicesPage() {
                 site:
                   ((sites.data as unknown as SiteRow[] | null) ?? []).find((x) => x.location_id === locationId) ?? null,
                 deviceId: listed.find((d) => d.kind === "site_server" && d.status !== "revoked")?.id ?? null,
+                // Only the platform admin registers one (owner decision D-5, 0160); the database decides.
+                canSetUp: (
+                  (access.data as { platform_permissions?: string[] } | null)?.platform_permissions ?? []
+                ).includes("staff.manage"),
               }
             : null
         }

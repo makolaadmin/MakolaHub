@@ -187,16 +187,22 @@ All must be yes:
 - [ ] Staging released through the Deploy workflow; smoke test passed; emails arrive (G-4); CAPTCHA works; cron jobs run
 - [ ] Restore rehearsal (G-3) and rollback rehearsal (G-8) done on staging
 - [ ] Sentry set, with alerts; uptime monitor set
-- [ ] Decisions D-1 to D-10 made, and any chosen change built and tested
+- [x] Decisions D-1 to D-10 made (2026-12-26)
+- [x] The four chosen changes built and tested: D-5 (only a platform admin registers a shop server), D-6 (no counter settlement during a chargeback), D-8 (3-day online horizon), D-9 I-2 (customer search only below manager). Migration 0160, ADR-145, fix log §8
 - [ ] Privacy and Terms approved, and a deletion procedure written
 - [ ] Remaining gates G-1, G-6, G-7 and G-10 (LAUNCH_READINESS §1)
 - [ ] Your explicit approval to deploy production
 
 ---
 
-## 5. Decisions waiting for you
+## 5. Decisions (made by the owner, 2026-12-26)
 
-Details and recommendations are in [`MAKOLA_OWNER_DECISIONS.md`](MAKOLA_OWNER_DECISIONS.md). None has been implemented.
+The owner decided all ten on 2026-12-26; each choice is recorded in [`MAKOLA_OWNER_DECISIONS.md`](MAKOLA_OWNER_DECISIONS.md).
+- **Kept as built:** D-1, D-2, D-4, D-7 and D-10. D-3 is also kept, as a staff procedure.
+- **D-9:** R-129 and R-65 kept; I-2 changes (below).
+- **Built 2026-12-26** (migration 0160, ADR-145, fix log §8): D-5 (C), D-6, D-8 (3 days) and D-9 (I-2, search only).
+
+The table below is the original recommendation for each.
 
 | # | Decision | Recommendation, in short |
 |---|---|---|

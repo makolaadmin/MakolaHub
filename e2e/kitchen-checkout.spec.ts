@@ -316,7 +316,7 @@ test("a pickup time the kitchen does not offer is refused, and the times are rea
   await page.locator('input[name="when"]').evaluate((input: HTMLInputElement, at) => (input.value = at), between);
   await page.locator("#checkout-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
 
-  await expect(page.getByText("That pickup time has passed. Choose another.")).toBeVisible();
+  await expect(page.getByText("That pickup time is no longer offered. Choose another.")).toBeVisible();
   const placed = await sql(
     "select count(*)::int as n from public.orders where contact_email = $1 and placed_at >= $2",
     ["yaa.slot@example.test", testStarted],

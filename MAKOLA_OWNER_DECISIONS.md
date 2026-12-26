@@ -1,6 +1,6 @@
 # Makola: decisions for the owner
 
-These items came out of the 2026-12-26 audit ([`MAKOLA_FULL_PROJECT_AUDIT.md`](MAKOLA_FULL_PROJECT_AUDIT.md)). Each one is a business rule rather than a bug: the code does what a written rule says, or no written rule covers the case. **None of them has been changed.** Each waits for your answer.
+These items came out of the 2026-12-26 audit ([`MAKOLA_FULL_PROJECT_AUDIT.md`](MAKOLA_FULL_PROJECT_AUDIT.md)). Each one is a business rule rather than a bug: the code does what a written rule says, or no written rule covers the case. **The owner decided all ten on 2026-12-26** (the last column of the table, and a note under each heading). Nothing was built before that. Four choices needed work: D-5 (C), D-6, D-8 and D-9 (I-2). **All four were built on 2026-12-26** (migration 0160, ADR-145; [`MAKOLA_FIX_LOG.md`](MAKOLA_FIX_LOG.md) §8).
 
 Every item gives:
 - what happens today;
@@ -12,22 +12,24 @@ Every item gives:
 
 Fixes already made are in [`MAKOLA_FIX_LOG.md`](MAKOLA_FIX_LOG.md).
 
-| # | Decision | Audit | Urgency |
-|---|---|---|---|
-| D-1 | Voiding a till sale after the goods were handed over | MAK-008 | Before the till is used with unpaid handovers |
-| D-2 | Uncollected Store goods and stock | MAK-012 | Before Store pickup volume grows |
-| D-3 | Shelf counts during trading hours | MAK-013 | Before staff count stock while orders are open |
-| D-4 | Kept charges in sales, tax and payment reports | MAK-020 | Before the first sales-tax filing; ask your accountant |
-| D-5 | Shop server: who receives staff sign-in data | MAK-001 follow-up | Before any shop server is installed |
-| D-6 | Giving back a refused refund while a chargeback is open | MAK-006 follow-up | Before online card payment is switched on |
-| D-7 | Purchasing: one person can order, receive and pay | MAK-070 | Before purchasing is used by more than the owner |
-| D-8 | How far ahead customers may order, and stock held by unpaid orders | MAK-009 follow-up, MAK-010 | Before the online Store opens to the public |
-| D-9 | Re-confirming three accepted risks | MAK-032 (R-129), MAK-072 (I-2), MAK-051 (R-65) | Before launch |
-| D-10 | What still says "Soon" on launch day | MAK-076 | Before launch |
+| # | Decision | Audit | Urgency | Owner's choice (2026-12-26) |
+|---|---|---|---|---|
+| D-1 | Voiding a till sale after the goods were handed over | MAK-008 | Before the till is used with unpaid handovers | A: keep as it is |
+| D-2 | Uncollected Store goods and stock | MAK-012 | Before Store pickup volume grows | A: keep as it is |
+| D-3 | Shelf counts during trading hours | MAK-013 | Before staff count stock while orders are open | A: keep, as a procedure |
+| D-4 | Kept charges in sales, tax and payment reports | MAK-020 | Before the first sales-tax filing; ask your accountant | C: keep as it is |
+| D-5 | Shop server: who receives staff sign-in data | MAK-001 follow-up | Before any shop server is installed | A + C: built (0160) |
+| D-6 | Giving back a refused refund while a chargeback is open | MAK-006 follow-up | Before online card payment is switched on | B: built (0160) |
+| D-7 | Purchasing: one person can order, receive and pay | MAK-070 | Before purchasing is used by more than the owner | A: keep for now |
+| D-8 | How far ahead customers may order, and stock held by unpaid orders | MAK-009 follow-up, MAK-010 | Before the online Store opens to the public | A (3 days): built (0160) |
+| D-9 | Re-confirming three accepted risks | MAK-032 (R-129), MAK-072 (I-2), MAK-051 (R-65) | Before launch | R-129 keep, I-2 search only (built, 0160), R-65 keep |
+| D-10 | What still says "Soon" on launch day | MAK-076 | Before launch | A: keep the labels |
 
 ---
 
 ## D-1. Voiding a till sale after the goods were handed over (MAK-008)
+
+> **Decided by the owner, 2026-12-26:** **A. Keep it as it is.** Supervisors may void handed-over unpaid sales alone. Nothing to build.
 
 **What happens today.**
 - When one of the outlets in a till cart cannot take payment there, the till places the order unpaid with "handed over at the counter". The goods leave, the part is marked completed, and the order appears on the Unpaid list.
@@ -57,6 +59,8 @@ Fixes already made are in [`MAKOLA_FIX_LOG.md`](MAKOLA_FIX_LOG.md).
 
 ## D-2. Uncollected Store goods and stock (MAK-012)
 
+> **Decided by the owner, 2026-12-26:** **A. Keep it.** Uncollected Store goods stay out of stock until a shelf count corrects them. Nothing to build.
+
 **What happens today.** When a pickup is not collected by its deadline, its parts are cancelled as "Not collected" and the charge is kept (ADR-090, ADR-103). No stock comes back, for the Kitchen or for the Store. Counter refunds never offer "return to stock".
 
 **The rule today.** ADR-052: "stock is not returned, because the food was made". It was written for the Kitchen before the Store existed.
@@ -76,6 +80,8 @@ Fixes already made are in [`MAKOLA_FIX_LOG.md`](MAKOLA_FIX_LOG.md).
 ---
 
 ## D-3. Shelf counts during trading hours (MAK-013)
+
+> **Decided by the owner, 2026-12-26:** **A. Keep it.** Count only when no orders are open; this is a staff procedure, not enforced by the system. Nothing to build; add it to the staff instructions.
 
 **What happens today.**
 - Stock comes off the system when an order is placed. Store goods stay on the shelf until they are packed.
@@ -98,6 +104,8 @@ Fixes already made are in [`MAKOLA_FIX_LOG.md`](MAKOLA_FIX_LOG.md).
 ---
 
 ## D-4. Kept charges in sales, tax and payment reports (MAK-020)
+
+> **Decided by the owner, 2026-12-26:** **C. Keep it as it is**, and reconcile by hand. Nothing to build.
 
 **What happens today.**
 - A part cancelled as "Not collected" keeps its charge, because the food was made (ADR-090, ADR-103).
@@ -123,6 +131,8 @@ Fixes already made are in [`MAKOLA_FIX_LOG.md`](MAKOLA_FIX_LOG.md).
 ---
 
 ## D-5. Shop server: who receives staff sign-in data (MAK-001 follow-up)
+
+> **Decided by the owner, 2026-12-26:** **A and C.** Keep what a shop server receives as built, and **only a platform admin may register a shop server**. Built 2026-12-26 (0160, ADR-145).
 
 **What was fixed (ADR-137).** A shop server now receives only the sign-in data of **active staff whose roles reach its location**:
 - password hashes;
@@ -151,6 +161,8 @@ Fixes already made are in [`MAKOLA_FIX_LOG.md`](MAKOLA_FIX_LOG.md).
 
 ## D-6. Giving back a refused refund while a chargeback is open (MAK-006 follow-up)
 
+> **Decided by the owner, 2026-12-26:** **B. Refuse** a counter settlement while the payment has an open dispute ("This payment has an open chargeback; wait for it to close."). Built 2026-12-26 (0160, ADR-145).
+
 **What happens today.**
 - When Stripe refuses a refund for good, Finance can give it back another way: cash, direct pay or check (ADR-114 point 4).
 - Since ADR-138, this can no longer exceed the payment.
@@ -170,6 +182,8 @@ Fixes already made are in [`MAKOLA_FIX_LOG.md`](MAKOLA_FIX_LOG.md).
 ---
 
 ## D-7. Purchasing: one person can order, receive and pay (MAK-070)
+
+> **Decided by the owner, 2026-12-26:** **A. Keep it for now.** Review the Finance payments list each week; revisit (B) once anyone other than the owner pays suppliers. Nothing to build.
 
 **What happens today.**
 - A division manager can do three things alone, with two-step sign-in but never a second person:
@@ -194,6 +208,8 @@ Fixes already made are in [`MAKOLA_FIX_LOG.md`](MAKOLA_FIX_LOG.md).
 ---
 
 ## D-8. How far ahead customers may order, and stock held by unpaid orders (MAK-009 follow-up, MAK-010)
+
+> **Decided by the owner, 2026-12-26:** **A only: one horizon of 3 days.** The database accepts online orders only as far ahead as the page offers. No cap per item (B), no pay-now (C), no review list (D). Built 2026-12-26 (0160, ADR-145).
 
 **What happens today.**
 - **Online scheduled times (since ADR-142):** an online pickup must be on the 15-minute grid and no sooner than the prep time allows.
@@ -228,6 +244,8 @@ Fixes already made are in [`MAKOLA_FIX_LOG.md`](MAKOLA_FIX_LOG.md).
 
 ## D-9. Re-confirming three accepted risks (MAK-032, MAK-072, MAK-051)
 
+> **Decided by the owner, 2026-12-26:** **R-129: A, keep** (app-only Finance and Reports window). **I-2: B, search only:** below manager, a customer result needs at least 3 typed characters and there is no paging; the full list stays with managers. Built 2026-12-26 (0160, ADR-145). **R-65: A, keep:** pair every device before the launch is announced; revisit before a second location opens.
+
 Each of these was accepted in an earlier decision. The audit found nothing that makes them worse, except MAK-047, which is now fixed. They are listed so that the acceptance is yours, made with the launch in view.
 
 **R-129 (MAK-032): the Finance code window is checked by the app only.**
@@ -253,6 +271,8 @@ Each of these was accepted in an earlier decision. The audit found nothing that 
 ---
 
 ## D-10. What still says "Soon" on launch day (MAK-076)
+
+> **Decided by the owner, 2026-12-26:** **A. Keep the labels.** Nothing to build.
 
 **What happens today.** These places show a greyed "Soon" label:
 - **Checkout:** *Delivery* (waits on FR-C-15 and Q-03), and *Pay online* when card payment is switched off for an outlet.

@@ -26,6 +26,12 @@ export interface CustomerList {
   /** How many match the search and filters, on every page. */
   readonly total: number;
   readonly can_manage: boolean;
+  /**
+   * Below manager (owner decision D-9, I-2; 0160): a search of at least SEARCH_MIN_LETTERS,
+   * the first 50 matches and no paging. `narrow` says more matched than were returned.
+   */
+  readonly search_only?: boolean;
+  readonly narrow?: boolean;
 }
 
 export interface CustomerOrder {
@@ -96,6 +102,14 @@ export function customerName(c: { name: string | null; email: string | null; pho
 
 /** Customers a page, as `api.staff_customers` returns them. */
 export const CUSTOMERS_PER_PAGE = 50;
+
+/** Below manager, the letters a search needs before it lists anyone (0160). */
+export const SEARCH_MIN_LETTERS = 3;
+
+/** The letters of a search as the database counts them: the like wildcards do not count. */
+export function searchLetters(query: string): number {
+  return query.trim().replace(/[\\%_]/g, "").length;
+}
 
 /** A search query as the database accepts it (trimmed, at most 80 characters). */
 export function listQuery(raw: unknown): string {

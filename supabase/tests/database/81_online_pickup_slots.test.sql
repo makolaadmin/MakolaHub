@@ -1,9 +1,11 @@
 -- MAK-009 (0158, ADR-142): an online scheduled pickup must be a time api.pickup_times offers:
 -- on the 15-minute grid and no sooner than the longest prep time (less one slot for the time on
--- the page). The 14-day horizon and the till are unchanged.
+-- the page). The till is unchanged.
+-- D-8 (0160, owner 2026-12-26): and no further ahead than the 3 days the checkout offers; the
+-- till keeps 14 days.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(9);
+select plan(11);
 
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
@@ -57,8 +59,11 @@ select throws_ok($$select api.quote_cart(pg_temp.cart(pg_temp.quarter(now())))$$
 select throws_ok($$select api.quote_cart(pg_temp.cart(pg_temp.first_slot() + interval '7 minutes'))$$,
                  'P0001', 'MAKOLA_OUTLET_CLOSED: that pickup time is no longer offered',
                  'a time between slots is refused');
-select lives_ok($$select api.quote_cart(pg_temp.cart(pg_temp.first_slot() + interval '13 days'))$$,
-                'the 14-day horizon is unchanged (owner decision D-8)');
+select lives_ok($$select api.quote_cart(pg_temp.cart(pg_temp.first_slot() + interval '2 days'))$$,
+                'two days ahead is accepted');
+select throws_ok($$select api.quote_cart(pg_temp.cart(pg_temp.quarter(now() + interval '3 days') + interval '15 minutes'))$$,
+                 'P0001', 'MAKOLA_OUTLET_CLOSED: that pickup time is no longer offered',
+                 'beyond the 3 days the checkout offers is refused (owner decision D-8)');
 reset role;
 
 -- A guest order through the server at an offered slot is placed (the server cannot read
@@ -86,6 +91,9 @@ select ok(private.has_permission('pos.order.create', pg_temp.id('a0c1')), 'the a
 select lives_ok($$select private.resolve_cart(pg_temp.cart(pg_temp.first_slot() + interval '7 minutes', 'phone'),
                                               jsonb_build_object('channel', 'phone', 'location_id', pg_temp.id('1')))$$,
                 'a till (phone) order between slots is not refused by the new rule');
+select lives_ok($$select private.resolve_cart(pg_temp.cart(pg_temp.first_slot() + interval '13 days', 'phone'),
+                                              jsonb_build_object('channel', 'phone', 'location_id', pg_temp.id('1')))$$,
+                'the till still books 13 days ahead');
 
 select * from finish();
 rollback;

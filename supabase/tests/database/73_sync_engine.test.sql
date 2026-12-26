@@ -6,7 +6,7 @@
 -- private.deployment is switched to the site for the last part.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(49);
+select plan(50);
 
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
@@ -80,8 +80,11 @@ $$;
 
 select pg_temp.add_user('syncmgr');
 select pg_temp.add_user('synckitchen');
+select pg_temp.add_user('syncadmin');
 select pg_temp.assign('syncmgr', 'location_manager', null);
 select pg_temp.assign('synckitchen', 'division_staff', 'kitchen');
+insert into public.staff_role_assignments (staff_member_id, role_id)
+select u.staff_id, r.id from t_users u, public.roles r where u.name = 'syncadmin' and r.key = 'platform_admin';
 
 create temp table t (name text primary key, value jsonb);
 grant select on t_users to anon, authenticated;
@@ -114,6 +117,12 @@ select throws_ok($$ select api.create_site(jsonb_build_object('location_id', pg_
                  'P0001', null, 'kitchen staff cannot register a site');
 reset role;
 select pg_temp.as_user('syncmgr');
+set local role authenticated;
+select throws_ok($$ select api.create_site(jsonb_build_object('location_id', pg_temp.id('1'), 'code', 'bellfort-t')) $$,
+                 'P0001', 'MAKOLA_FORBIDDEN: only the admin sets up a shop server',
+                 'nor the location manager: only the admin registers a site (0160, D-5)');
+reset role;
+select pg_temp.as_user('syncadmin');
 set local role authenticated;
 select throws_like($$ select api.create_site(jsonb_build_object('location_id', pg_temp.id('1'), 'code', 'Bell fort')) $$,
                    '%site code%', 'the code is checked');

@@ -228,7 +228,8 @@ export async function restoreTicket(groupId: string) {
 /**
  * The location's shop server (Phase L, ADR-133): registered here, it pairs once with the
  * code, copies the location's data, and goes live when a manager says so. Every step needs
- * devices.manage at the location, checked by the database.
+ * devices.manage at the location, and registering it the platform admin (owner decision D-5,
+ * 0160), checked by the database.
  */
 function shopServerError(message: string): DeviceActionResult {
   const text = message.split(": ").slice(1).join(": ");
@@ -238,6 +239,8 @@ function shopServerError(message: string): DeviceActionResult {
     case "INVALID_INPUT":
       return { ok: false, error: sentence || "Check the details." };
     case "FORBIDDEN":
+      if (message.includes("only the admin sets up"))
+        return { ok: false, error: "Only the admin sets up a shop server." };
       return {
         ok: false,
         error: "The shop server needs the location manager, signed in with two-step verification.",

@@ -75,6 +75,8 @@ export interface DevicesProps {
     readonly locationCode: string;
     readonly site: SiteRow | null;
     readonly deviceId: string | null;
+    /** The platform admin, who alone registers a shop server (owner decision D-5). */
+    readonly canSetUp: boolean;
   } | null;
   /** On a shop server: its own sync, in place of the registration above. */
   readonly siteHealth?: SiteHealthRow | null;
@@ -430,7 +432,11 @@ export function Devices(props: DevicesProps) {
 
         {props.siteHealth ? <SiteHealth health={props.siteHealth} clock={(iso) => clock(iso)} /> : null}
         {props.shopServer ? (
-          <ShopServerRow site={props.shopServer.site} onOpen={() => open({ kind: "server" })} />
+          <ShopServerRow
+            site={props.shopServer.site}
+            canSetUp={props.shopServer.canSetUp}
+            onOpen={() => open({ kind: "server" })}
+          />
         ) : null}
 
         {code ? (
@@ -550,6 +556,7 @@ export function Devices(props: DevicesProps) {
             locationCode={props.shopServer.locationCode}
             site={props.shopServer.site}
             deviceId={props.shopServer.deviceId}
+            canSetUp={props.shopServer.canSetUp}
             now={props.now}
             clock={(iso) => clock(iso)}
           />

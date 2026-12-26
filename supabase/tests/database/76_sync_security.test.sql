@@ -115,8 +115,8 @@ union all
 select gen_random_uuid(), auth_id, 'tablet', 'totp'::auth.factor_type, 'unverified'::auth.factor_status, now(), now(), 'HALFDONESECRET'
 from t_users where name = 'seccook';
 
--- The manager registers a site here; its server pairs.
-select pg_temp.as_user('secmgr');
+-- The admin registers a site here (only the admin: 0160, D-5); its server pairs.
+select pg_temp.as_user('secboss');
 insert into t select 'site', api.create_site(jsonb_build_object('location_id', pg_temp.id('1'), 'code', 'secsite-t'));
 select pg_temp.as_device('');
 insert into t select 'pair', api.device_pair(pg_temp.v('site') ->> 'pairing_code', '{}', 'site_server');
