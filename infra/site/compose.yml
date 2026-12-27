@@ -1,5 +1,5 @@
 # The shop server's own services (ADR-133), next to the self-hosted Supabase core
-# (the official supabase/docker bundle, pinned in README step 2, project name "supabase").
+# (the official supabase/docker bundle, pinned in docs/SHOP_SERVER_SETUP.md, project name "supabase").
 # Started at boot by makola-site.service.
 name: makola
 

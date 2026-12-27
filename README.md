@@ -78,7 +78,7 @@ pnpm db:test                    # pgTAP tests
 | `pnpm check:dns`, `pnpm check:uptime` | DNS hygiene for the real domain (read-only public DNS); `/api/health` on every host of the roots in `MAKOLA_UPTIME_ROOTS` or `--root` |
 | `pnpm test:deployed` | The host checks against a deployment (`MAKOLA_E2E_ROOT=staging.makolamarketplace.com MAKOLA_E2E_SCHEME=https`) |
 
-Schema changes go in new files in `supabase/migrations/` only; run `pnpm db:types` and `pnpm db:snapshot` afterwards. From 0160 on, a migration must keep the previous release working (ADR-144). The database and the shop server have their own notes: [supabase/README.md](supabase/README.md) and [infra/site/README.md](infra/site/README.md).
+Schema changes go in new files in `supabase/migrations/` only; run `pnpm db:types` and `pnpm db:snapshot` afterwards. From 0160 on, a migration must keep the previous release working (ADR-144). The database has its own notes: [supabase/README.md](supabase/README.md).
 
 ## Documentation
 
@@ -95,6 +95,7 @@ Schema changes go in new files in `supabase/migrations/` only; run `pnpm db:type
 | [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md](docs/LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md) | Displays, device pairing, print jobs and routing, Local Bridge, outage policy |
 | [OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](docs/OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md) | The shop server and cloud sync (Phase L) |
 | [DEPLOY.md](docs/DEPLOY.md) | **Deploy and set up**: accounts, staging, production, go / no-go, launch day, releases |
+| [SHOP_SERVER_SETUP.md](docs/SHOP_SERVER_SETUP.md) | Set up and look after the shop server PC (on trial) |
 | [DOMAIN_AND_ENVIRONMENT_SETUP.md](docs/DOMAIN_AND_ENVIRONMENT_SETUP.md) | Local development, every env var, Supabase settings, DNS, troubleshooting |
 | [LAUNCH_READINESS.md](docs/LAUNCH_READINESS.md) | Launch gates' status; uptime, restore, rollback and outage drills; privacy facts |
 | [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | Milestones and launch gates |

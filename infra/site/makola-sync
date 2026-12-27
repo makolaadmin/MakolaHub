@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# The sync agent's commands on the shop server (ADR-133), as Admin → Devices shows them:
+#   makola-sync pair <CODE>   makola-sync init   makola-sync status
+# Linked into /usr/local/bin by docs/SHOP_SERVER_SETUP.md. The token file must exist before
+# a container starts: Docker makes a folder in place of a missing one.
+set -euo pipefail
+token=/etc/makola/site.token
+[ -e "$token" ] || install -m 600 -o 1000 -g 1000 /dev/null "$token" # the image's node user
+cd /opt/makola
+exec docker compose -f infra/site/compose.yml run --rm --no-deps \
+  -v "$token:/run/makola/new.token" -e MAKOLA_SITE_TOKEN_FILE=/run/makola/new.token sync "$@"

@@ -17,6 +17,7 @@
 | [UI_UX_DESIGN_SYSTEM.md](UI_UX_DESIGN_SYSTEM.md) | The designs to reproduce (landing page, reference storefront, POS), the KDS, tokens, components |
 | [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md) | Kitchen Display System, device pairing, print jobs and routing, the Makola Local Bridge, outages, installation |
 | [DEPLOY.md](DEPLOY.md) | **How to deploy and set up:** accounts, staging, production, go / no-go, launch day, releases |
+| [SHOP_SERVER_SETUP.md](SHOP_SERVER_SETUP.md) | How to set up and look after the shop server PC (on trial) |
 | [DOMAIN_AND_ENVIRONMENT_SETUP.md](DOMAIN_AND_ENVIRONMENT_SETUP.md) | Local subdomains, env variables, DNS, HTTPS, Supabase redirects, location network, troubleshooting |
 | [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | Milestones, dependencies, acceptance criteria, launch gates |
 | [LAUNCH_READINESS.md](LAUNCH_READINESS.md) | Launch gates and who closes them; uptime monitor, restore drill, rollback, outage fallback runbooks; what the privacy notice must cover |

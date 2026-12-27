@@ -4,7 +4,7 @@ A small server in the shop that lets the till, displays and back office keep wor
 
 > **The software is built and on trial (ADR-133). The hardware checks and the pilot are open.** Until the pilot (L6) passes, ADR-039 applies: the shop uses the [paper plan](LAUNCH_READINESS.md#6-internet-outage-the-manual-fallback-g-10-adr-039) in an outage, and nobody is told that Makola works offline.
 
-Install, pair, update, restore: [infra/site/README.md](../infra/site/README.md). Decisions: ADR-044 to ADR-046, simplified by ADR-133. Displays and printing: [LOCAL_HARDWARE](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md).
+Install, pair, update, restore: [SHOP_SERVER_SETUP.md](SHOP_SERVER_SETUP.md). Decisions: ADR-044 to ADR-046, simplified by ADR-133. Displays and printing: [LOCAL_HARDWARE](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md).
 
 ## 1. How it works
 
@@ -58,7 +58,7 @@ No offline card payment is promised: use cash, or a standalone terminal with its
 
 ## 7. Backups and recovery
 
-An `age`-encrypted dump every hour (48 hourly and 14 daily kept; the key stays off the server). To recover, restore the dump on the spare, or pair a new server and copy everything back from the cloud; only changes never uploaded are lost. **Sync is not a backup.** Steps: [infra/site §6](../infra/site/README.md#6-backups-and-recovery).
+An `age`-encrypted dump every hour (48 hourly and 14 daily kept; the key stays off the server). To recover, restore the dump on the spare, or pair a new server and copy everything back from the cloud; only changes never uploaded are lost. **Sync is not a backup.** Steps: [SHOP_SERVER_SETUP §4](SHOP_SERVER_SETUP.md#4-look-after-it).
 
 ## 8. The sync engine
 
@@ -119,7 +119,7 @@ Devices paired online must be paired again on the shop server. When the print br
 | G-13 72 hours offline | Open: sell, cook, receive and count for 72 hours; on return, all synced within 15 minutes |
 | L6 pilot | Open: a week beside the online till, then switch over; the owner signs off |
 
-- **Not built:** switching off privileged actions after 72 hours without contact (R-143); flags for old prices and revoked permissions; changing a shop's order, or pausing online ordering from the shop, across the two sides (R-139, R-140); product photos on the shop server (R-141).
+- **Not built:** the staff apps packaged to run on the shop server, with their addresses and certificates (§10); switching off privileged actions after 72 hours without contact (R-143); flags for old prices and revoked permissions; changing a shop's order, or pausing online ordering from the shop, across the two sides (R-139, R-140); product photos on the shop server (R-141).
 - **The owner decides:** who looks after the server (Q-28), the card terminal (Q-30), remote support (Q-31), the separate domain (Q-32).
 
 The original proposal, with the options and costs in full: `git show 3a3b809:docs/OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md`.

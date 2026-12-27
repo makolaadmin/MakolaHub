@@ -144,7 +144,9 @@ export function ShopServer(props: {
             Get pairing code
           </Button>
         ) : null}
-        {site && site.status !== "retired" && props.deviceId && !paired ? (
+        {/* A paired server that is out of touch may be broken or stolen: its replacement pairs with a
+            new code, which also cuts the old one off. One that is in touch is never cut off here. */}
+        {site && site.status !== "retired" && props.deviceId && (!paired || !inTouch) ? (
           <Button disabled={pending} onClick={() => run(() => newPairingCode(props.deviceId!))}>
             New pairing code
           </Button>
