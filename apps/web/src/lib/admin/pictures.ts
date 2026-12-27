@@ -3,7 +3,7 @@ import { reportUnexpected } from "@/lib/observability/report";
 
 /**
  * Removes the files of pictures that were replaced, removed or never saved (ADR-148). The
- * storage lets a file go only when no product, category, banner or advert uses it (0163), so
+ * storage lets a file go only when no product, category, brand, banner or advert uses it (0163), so
  * asking for one still in use does nothing. A file left behind is only storage: what the
  * person did has been saved, so a failure is reported and never shown.
  */

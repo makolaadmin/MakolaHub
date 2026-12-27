@@ -303,7 +303,7 @@ The manager saves, then clicks Publish (status active). The item appears on `kit
 
 | ID | Requirement |
 |---|---|
-| FR-ST-01 | Store storefront at `store.`, sharing the customer account and session with the Kitchen (ADR-040). The Kitchen's customer design system and frame (ADR-084). **Built (M5.2):** home, categories, search, product links, packs, low stock. **Redesigned (ADR-101):** the landing frame, a page per category, product and search, sort and filters kept in the address (category, price, brand, on offer, in stock), brands, category photos and up to 8 extra photos per product. Left: a category tree. |
+| FR-ST-01 | Store storefront at `store.`, sharing the customer account and session with the Kitchen (ADR-040). The Kitchen's customer design system and frame (ADR-084). **Built (M5.2):** home, categories, search, product links, packs, low stock. **Redesigned (ADR-101):** the landing frame, a page per category, product and search, sort and filters kept in the address (category, price, brand, on offer, in stock), brands, category photos and up to 8 extra photos per product. **Brands (ADR-150, 2026-12-27):** a list in Admin with logos, a page for each brand and one for all of them. Left: a category tree. |
 | FR-ST-02 | Variant-rich products (sizes, packs) with SKU and barcode; weighed goods priced per unit of measure |
 | FR-ST-03 | Stock-tracked offerings; out-of-stock blocks sale; low-stock alerts |
 | FR-ST-04 | Store checkout through the same order core (pickup first; delivery later) |

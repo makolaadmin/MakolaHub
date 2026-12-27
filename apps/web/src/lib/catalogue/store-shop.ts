@@ -101,13 +101,30 @@ export function filtersQuery(filters: ShelfFilters, search = false, extra: Recor
 
 /**
  * The address of a shelf. One category is its own page, /category/<slug>; several, or a
- * search's, are in the query (?category=a&category=b); none is the whole shop.
+ * search's, are in the query (?category=a&category=b); none is the whole shop. A brand's page
+ * keeps its address while it shows only that brand.
  */
-export function shelfAddress(filters: ShelfFilters, path: string, words?: string): string {
+export function shelfAddress(filters: ShelfFilters, path: string, words?: string, page?: BrandPage): string {
   if (words !== undefined) return `${path}${filtersQuery(filters, true, { q: words })}`;
+  if (page && showsBrand(filters, page)) return `/brand/${page.slug}${filtersQuery({ ...filters, brands: [] })}`;
   const [only, more] = filters.categories;
   if (only && !more) return `/category/${only}${filtersQuery({ ...filters, categories: [] })}`;
-  return `${path.startsWith("/category/") ? "/" : path}${filtersQuery(filters)}`;
+  return `${/^\/(category|brand)\//.test(path) ? "/" : path}${filtersQuery(filters)}`;
+}
+
+/** The brand a page is about (ADR-150). */
+export interface BrandPage {
+  readonly slug: string;
+  readonly name: string;
+}
+
+/** Whether these filters are the brand's page: that brand alone, in every category. */
+export function showsBrand(filters: ShelfFilters, page: BrandPage): boolean {
+  return (
+    filters.categories.length === 0 &&
+    filters.brands.length === 1 &&
+    filters.brands[0]!.toLowerCase() === page.name.toLowerCase()
+  );
 }
 
 export function isOnOffer(item: ShelfItem): boolean {

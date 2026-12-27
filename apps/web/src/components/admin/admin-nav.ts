@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import {
   ArrowLeftRight,
+  Award,
   BadgePercent,
   Banknote,
   BookOpen,
@@ -113,6 +114,13 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         icon: FolderTree,
         href: "/categories",
         opens: anywhere("catalogue.view"),
+      },
+      {
+        // The makers of the Store's groceries (ADR-150); a dish has none.
+        label: "Brands",
+        icon: Award,
+        href: "/brands",
+        opens: (permissions) => permissions.store?.includes("catalogue.view") === true,
       },
       {
         label: "Options & extras",

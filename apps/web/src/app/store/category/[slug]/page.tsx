@@ -23,13 +23,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function CategoryPage({ params, searchParams }: Props) {
   const category = await find((await params).slug);
   if (!category) notFound();
-  const { items, categories } = await loadStore();
+  const { items, categories, brands } = await loadStore();
   return (
     <StoreFrame>
       <PageBody>
         <ShelfBrowser
           items={items}
           categories={categories.map(({ id, slug, name }) => ({ id, slug, name }))}
+          brands={brands.map((b) => b.name)}
           initial={{ ...readFilters(toParams(await searchParams)), categories: [category.slug] }}
           empty="Nothing in this category right now."
         />

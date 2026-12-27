@@ -115,6 +115,23 @@ export async function processLandingImage(file: File, place: "top" | "part"): Pr
 }
 
 /**
+ * A brand's logo (ADR-150): the same intake, kept whole and see-through where it was. Logos are
+ * often wide and short, so only the longer side has a least size.
+ */
+export async function processLogo(file: File): Promise<ProcessedImage> {
+  const { input, meta } = await read(file);
+  if (!meta.width || !meta.height || Math.max(meta.width, meta.height) < 200) {
+    throw new ImageRejected("Logos need to be at least 200px wide or tall.");
+  }
+
+  const { data, info } = await sharp(input, { limitInputPixels: 50_000_000 })
+    .rotate()
+    .resize({ width: 600, height: 600, fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 88 })
+    .toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
+}
+
 /** A code smaller than this has dots too fine to scan from a monitor. */
 const MIN_CODE = 200;
 

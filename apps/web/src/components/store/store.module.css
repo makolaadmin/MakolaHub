@@ -596,6 +596,14 @@
 .tile:hover .tilePhoto img {
   transform: scale(1.05);
 }
+/* A brand's logo is shown whole, on white (ADR-150). */
+.tilePhoto[data-logo] {
+  background: var(--sf-bg);
+}
+.tilePhoto[data-logo] img {
+  padding: 12px;
+  object-fit: contain;
+}
 .tileName {
   margin-top: 10px;
   font-size: 15px;
@@ -901,8 +909,30 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.brandLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
 .shelfMain {
   min-width: 0;
+}
+/* A brand page's logo, before its name. */
+.brandLogo {
+  flex: none;
+  width: 66px;
+  height: 66px;
+  padding: 6px;
+  border: 1px solid var(--sf-border);
+  border-radius: 14px;
+  object-fit: contain;
+}
+.brandLogo + .shelfHead {
+  flex: 1;
+  align-self: center;
+}
+.brandsHead {
+  margin-bottom: 20px;
 }
 .toolbar {
   display: flex;
@@ -1253,6 +1283,11 @@
   margin: 0 0 4px;
   font-size: 13px;
   color: var(--sf-text-subdued);
+}
+.productBrand a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .productName {
   font-size: 24px;

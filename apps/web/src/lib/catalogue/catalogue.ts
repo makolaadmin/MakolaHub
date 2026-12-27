@@ -92,6 +92,14 @@ export interface CatalogueCategory {
   readonly sortOrder: number;
 }
 
+/** A maker of the Store's groceries (ADR-150), when it is shown. */
+export interface CatalogueBrand {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly logoUrl: string | null;
+}
+
 /** A banner on a division's menu (ADR-079): at most three, in order. */
 export interface MenuBanner {
   readonly id: string;
@@ -311,6 +319,26 @@ export const listCategories = cache(async (division: DivisionCode): Promise<Cata
     imageUrl: productImageUrl(c.image_path),
     sortOrder: c.sort_order,
   }));
+});
+
+/** Shown brands of a division, A to Z. A product names its brand exactly as here (0167). */
+export const listBrands = cache(async (division: DivisionCode): Promise<CatalogueBrand[]> => {
+  const brands: CatalogueBrand[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await client()
+      .from("brands")
+      .select("id, slug, name, image_path, divisions!inner(code)")
+      .eq("divisions.code", division)
+      .eq("is_visible", true)
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(`catalogue: ${error.message}`);
+    for (const b of data ?? []) {
+      brands.push({ id: b.id, slug: b.slug, name: b.name, logoUrl: productImageUrl(b.image_path) });
+    }
+    if ((data?.length ?? 0) < PAGE) break;
+  }
+  return brands.sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 });
 
 /** The banners on a division's menu now (api.live_banners, readable by any visitor). */

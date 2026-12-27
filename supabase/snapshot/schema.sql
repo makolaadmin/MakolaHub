@@ -2915,6 +2915,32 @@ $$;
 ALTER FUNCTION "api"."delete_asset_category"("p" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."delete_brand"("p_brand_id" "uuid") RETURNS "text"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.brands;
+begin
+  select * into v from public.brands where id = p_brand_id for update;
+  if not found or not private.has_division_permission('catalogue.archive', v.division_id) then
+    raise exception 'MAKOLA_FORBIDDEN: catalogue.archive is required at every outlet of the division'
+      using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.products where brand_id = v.id) then
+    raise exception 'MAKOLA_IN_USE: products have this brand, archived ones too; hide it instead'
+      using errcode = 'P0001';
+  end if;
+  delete from public.brands where id = v.id;
+  perform private.audit('catalogue.brand_deleted', 'brand', v.id, to_jsonb(v) - 'updated_at', null, v.division_id, null);
+  return v.image_path;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."delete_brand"("p_brand_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."delete_category"("p_category_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -9511,6 +9537,64 @@ $$;
 ALTER FUNCTION "api"."save_banner"("p" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."save_brand"("p" "jsonb") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_id uuid := private.juuid(p, 'id');
+  v_old public.brands;
+  v_brand public.brands;
+  v_division uuid;
+  v_name text := btrim(regexp_replace(coalesce(private.jtext(p, 'name', 80), ''), '\s+', ' ', 'g'));
+  v_visible boolean := coalesce(private.jbool(p, 'is_visible'), true);
+begin
+  perform private.assert_keys(coalesce(p, '{}'), array['id', 'division_id', 'name', 'is_visible'], 'brand');
+  if v_id is not null then
+    select * into v_old from public.brands where id = v_id;
+    if not found then
+      raise exception 'MAKOLA_NOT_FOUND: no such brand' using errcode = 'P0001';
+    end if;
+    v_division := v_old.division_id;
+  else
+    v_division := private.juuid(p, 'division_id');
+  end if;
+  if v_division is null or not private.has_division_permission('catalogue.edit', v_division) then
+    raise exception 'MAKOLA_FORBIDDEN: catalogue.edit is required at every outlet of the division'
+      using errcode = 'P0001';
+  end if;
+  if v_name = '' then
+    raise exception 'MAKOLA_INVALID_INPUT: give the brand a name' using errcode = 'P0001';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('brands:' || v_division, 0));
+  if exists (select 1 from public.brands b
+             where b.division_id = v_division and lower(b.name) = lower(v_name) and b.id is distinct from v_id) then
+    raise exception 'MAKOLA_INVALID_INPUT: there is already a brand with that name' using errcode = 'P0001';
+  end if;
+
+  if v_id is null then
+    insert into public.brands (division_id, slug, name, is_visible)
+    values (v_division, private.brand_slug(v_division, v_name), v_name, v_visible)
+    returning * into v_brand;
+  else
+    update public.brands set name = v_name, is_visible = v_visible where id = v_id returning * into v_brand;
+    if v_brand.name <> v_old.name then
+      update public.products set brand = v_name where brand_id = v_id;
+    end if;
+  end if;
+
+  perform private.audit(case when v_id is null then 'catalogue.brand_created' else 'catalogue.brand_saved' end,
+    'brand', v_brand.id,
+    case when v_id is not null then jsonb_build_object('name', v_old.name, 'is_visible', v_old.is_visible) end,
+    jsonb_build_object('name', v_name, 'is_visible', v_visible), v_division, null);
+  return v_brand.id;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."save_brand"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."save_card_payments"("p_division_location_id" "uuid", "p_enabled" boolean, "p_minutes" integer) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -11579,6 +11663,37 @@ $_$;
 
 
 ALTER FUNCTION "api"."set_asset_photo"("p_id" "uuid", "p_path" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."set_brand_image"("p_brand_id" "uuid", "p_storage_path" "text") RETURNS "text"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v public.brands;
+begin
+  select * into v from public.brands where id = p_brand_id for update;
+  if not found then
+    raise exception 'MAKOLA_NOT_FOUND: no such brand' using errcode = 'P0001';
+  end if;
+  if not private.has_division_permission('catalogue.edit', v.division_id) then
+    raise exception 'MAKOLA_FORBIDDEN: catalogue.edit is required at every outlet of the division'
+      using errcode = 'P0001';
+  end if;
+  if p_storage_path is not null and (
+       p_storage_path !~ ('^brands/' || v.division_id::text || '/[0-9a-f-]{36}\.webp$')
+       or not exists (select 1 from storage.objects o where o.bucket_id = 'product-images' and o.name = p_storage_path)) then
+    raise exception 'MAKOLA_INVALID_INPUT: upload the logo again' using errcode = 'P0001';
+  end if;
+  update public.brands set image_path = p_storage_path where id = v.id;
+  perform private.audit('catalogue.brand_logo_set', 'brand', v.id, jsonb_build_object('image_path', v.image_path),
+    jsonb_build_object('image_path', p_storage_path), v.division_id, null);
+  return v.image_path;
+end;
+$_$;
+
+
+ALTER FUNCTION "api"."set_brand_image"("p_brand_id" "uuid", "p_storage_path" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."set_category_image"("p_category_id" "uuid", "p_storage_path" "text") RETURNS "text"
@@ -15296,6 +15411,30 @@ $$;
 ALTER FUNCTION "private"."best_offer"("p_division_id" "uuid", "p_offering_id" "uuid", "p_price_cents" bigint, "p_compare_at_cents" bigint) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."brand_slug"("p_division_id" "uuid", "p_name" "text") RETURNS "text"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_plain text := translate(lower(p_name), 'áàâäãåāçéèêëēíìîïīñóòôöõøōúùûüūýÿ''’', 'aaaaaaaceeeeeiiiiinooooooouuuuuyy');
+  v_base text := btrim(left(btrim(regexp_replace(v_plain, '[^a-z0-9]+', '-', 'g'), '-'), 80), '-');
+  v_slug text;
+  v_n integer := 1;
+begin
+  v_base := coalesce(nullif(v_base, ''), 'brand');
+  v_slug := v_base;
+  while exists (select 1 from public.brands where division_id = p_division_id and slug = v_slug) loop
+    v_n := v_n + 1;
+    v_slug := v_base || '-' || v_n;
+  end loop;
+  return v_slug;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."brand_slug"("p_division_id" "uuid", "p_name" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."can_delete_product_image"("p_name" "text") RETURNS boolean
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -15396,6 +15535,7 @@ CREATE OR REPLACE FUNCTION "private"."can_remove_picture"("p_name" "text") RETUR
   select case split_part(p_name, '/', 1)
            when 'products' then private.can_delete_product_image(p_name)
            when 'categories' then private.can_write_category_image(p_name)
+           when 'brands' then private.can_write_brand_image(p_name)
            when 'banners' then private.can_write_banner_image(p_name)
            when 'adverts' then private.can_write_advert_image(p_name)
            when 'landing' then private.can_write_landing_image(p_name)
@@ -15403,6 +15543,7 @@ CREATE OR REPLACE FUNCTION "private"."can_remove_picture"("p_name" "text") RETUR
          end
      and not exists (select 1 from public.product_images i where i.storage_path = p_name)
      and not exists (select 1 from public.categories c where c.image_path = p_name)
+     and not exists (select 1 from public.brands b where b.image_path = p_name)
      and not exists (select 1 from public.promo_banners b where b.image_path = p_name)
      and not exists (select 1 from public.adverts a where p_name in (a.wide_path, a.phone_path))
      and not exists (select 1 from public.landing_sections s where private.landing_uses(s.content, p_name));
@@ -15560,6 +15701,19 @@ $_$;
 
 
 ALTER FUNCTION "private"."can_write_banner_image"("p_name" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."can_write_brand_image"("p_name" "text") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+  select case when p_name ~ '^brands/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$'
+              then split_part(p_name, '/', 2)::uuid = any (private.my_divisions('catalogue.edit'))
+              else false end;
+$_$;
+
+
+ALTER FUNCTION "private"."can_write_brand_image"("p_name" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."can_write_category_image"("p_name" "text") RETURNS boolean
@@ -18439,6 +18593,37 @@ $$;
 
 
 ALTER FUNCTION "private"."kds_ticket"("p_group" "public"."fulfillment_groups", "p_station_ids" "uuid"[]) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."keep_product_brand"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_brand public.brands;
+begin
+  new.brand := nullif(btrim(regexp_replace(new.brand, '\s+', ' ', 'g')), '');
+  if new.brand is null or new.created_by_division_id is null then
+    new.brand_id := null;
+    return new;
+  end if;
+  -- Two saves may bring the same new brand at once: the second waits, then finds it.
+  perform pg_advisory_xact_lock(hashtextextended('brands:' || new.created_by_division_id, 0));
+  select * into v_brand from public.brands
+  where division_id = new.created_by_division_id and lower(name) = lower(new.brand);
+  if not found then
+    insert into public.brands (division_id, slug, name)
+    values (new.created_by_division_id, private.brand_slug(new.created_by_division_id, new.brand), new.brand)
+    returning * into v_brand;
+  end if;
+  new.brand_id := v_brand.id;
+  new.brand := v_brand.name;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."keep_product_brand"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."kick_notifications"() RETURNS "void"
@@ -25444,6 +25629,28 @@ COMMENT ON COLUMN "public"."audit_logs"."origin" IS 'Where the row was made; nev
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."brands" (
+    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "division_id" "uuid" NOT NULL,
+    "slug" "text" NOT NULL,
+    "name" "text" NOT NULL,
+    "image_path" "text",
+    "is_visible" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "brands_image_path_check" CHECK (("image_path" ~ (('^brands/'::"text" || ("division_id")::"text") || '/[0-9a-f-]{36}\.webp$'::"text"))),
+    CONSTRAINT "brands_name_check" CHECK (((("char_length"("name") >= 1) AND ("char_length"("name") <= 80)) AND ("name" = "btrim"("name")))),
+    CONSTRAINT "brands_slug_check" CHECK ((("slug" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::"text") AND ("char_length"("slug") <= 90)))
+);
+
+
+ALTER TABLE "public"."brands" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."brands" IS 'The makers of a division''s products, with a logo (ADR-150)';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."categories" (
     "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
     "division_id" "uuid" NOT NULL,
@@ -26240,6 +26447,7 @@ CREATE TABLE IF NOT EXISTS "public"."products" (
     "archived_at" timestamp with time zone,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "brand_id" "uuid",
     CONSTRAINT "products_brand_check" CHECK (("char_length"("brand") <= 80)),
     CONSTRAINT "products_description_check" CHECK (("char_length"("description") <= 2000)),
     CONSTRAINT "products_name_check" CHECK ((("char_length"("name") >= 1) AND ("char_length"("name") <= 120))),
@@ -26248,6 +26456,10 @@ CREATE TABLE IF NOT EXISTS "public"."products" (
 
 
 ALTER TABLE "public"."products" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."products"."brand_id" IS 'Kept by products_keep_brand from products.brand (ADR-150)';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."profiles" (
@@ -27183,6 +27395,16 @@ ALTER TABLE ONLY "public"."bank_deposits"
 
 ALTER TABLE ONLY "public"."bank_deposits"
     ADD CONSTRAINT "bank_deposits_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."brands"
+    ADD CONSTRAINT "brands_division_id_slug_key" UNIQUE ("division_id", "slug");
+
+
+
+ALTER TABLE ONLY "public"."brands"
+    ADD CONSTRAINT "brands_pkey" PRIMARY KEY ("id");
 
 
 
@@ -28230,6 +28452,10 @@ CREATE INDEX "bank_deposits_voided_by_idx" ON "public"."bank_deposits" USING "bt
 
 
 
+CREATE UNIQUE INDEX "brands_name_idx" ON "public"."brands" USING "btree" ("division_id", "lower"("name"));
+
+
+
 CREATE INDEX "categories_parent_idx" ON "public"."categories" USING "btree" ("parent_id");
 
 
@@ -28751,6 +28977,10 @@ CREATE INDEX "product_variants_product_idx" ON "public"."product_variants" USING
 
 
 CREATE UNIQUE INDEX "product_variants_sku_idx" ON "public"."product_variants" USING "btree" ("sku") WHERE (("sku" IS NOT NULL) AND ("archived_at" IS NULL) AND "codes_held");
+
+
+
+CREATE INDEX "products_brand_id_idx" ON "public"."products" USING "btree" ("brand_id");
 
 
 
@@ -29335,6 +29565,22 @@ CREATE OR REPLACE TRIGGER "bank_deposits_cloud_owner" BEFORE INSERT OR DELETE OR
 
 
 CREATE OR REPLACE TRIGGER "bank_deposits_no_delete" BEFORE DELETE ON "public"."bank_deposits" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
+
+
+
+CREATE OR REPLACE TRIGGER "brands_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."brands" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "brands_protect" BEFORE UPDATE ON "public"."brands" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."protect_columns"('division_id');
+
+
+
+CREATE OR REPLACE TRIGGER "brands_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."brands" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "brands_touch" BEFORE UPDATE ON "public"."brands" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
 
 
 
@@ -30190,6 +30436,10 @@ CREATE OR REPLACE TRIGGER "products_cloud_owner" BEFORE INSERT OR DELETE OR UPDA
 
 
 
+CREATE OR REPLACE TRIGGER "products_keep_brand" BEFORE INSERT OR UPDATE OF "brand", "brand_id", "created_by_division_id" ON "public"."products" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."keep_product_brand"();
+
+
+
 CREATE OR REPLACE TRIGGER "products_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."products" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
 
 
@@ -30939,6 +31189,11 @@ ALTER TABLE ONLY "public"."bank_deposits"
 
 
 
+ALTER TABLE ONLY "public"."brands"
+    ADD CONSTRAINT "brands_division_id_fkey" FOREIGN KEY ("division_id") REFERENCES "public"."divisions"("id");
+
+
+
 ALTER TABLE ONLY "public"."categories"
     ADD CONSTRAINT "categories_division_id_fkey" FOREIGN KEY ("division_id") REFERENCES "public"."divisions"("id");
 
@@ -31580,6 +31835,11 @@ ALTER TABLE ONLY "public"."product_variants"
 
 
 ALTER TABLE ONLY "public"."products"
+    ADD CONSTRAINT "products_brand_id_fkey" FOREIGN KEY ("brand_id") REFERENCES "public"."brands"("id");
+
+
+
+ALTER TABLE ONLY "public"."products"
     ADD CONSTRAINT "products_created_by_division_id_fkey" FOREIGN KEY ("created_by_division_id") REFERENCES "public"."divisions"("id");
 
 
@@ -32130,6 +32390,13 @@ CREATE POLICY "audit_logs_read" ON "public"."audit_logs" FOR SELECT TO "authenti
 
 
 ALTER TABLE "public"."bank_deposits" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."brands" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "brands_read" ON "public"."brands" FOR SELECT TO "authenticated", "anon" USING ((("is_visible" AND ("division_id" = ANY (( SELECT "private"."online_divisions"() AS "online_divisions")::"uuid"[]))) OR ("division_id" = ANY (( SELECT "private"."my_divisions"('catalogue.view'::"text") AS "my_divisions")::"uuid"[]))));
+
 
 
 ALTER TABLE "public"."categories" ENABLE ROW LEVEL SECURITY;
@@ -32922,6 +33189,11 @@ GRANT ALL ON FUNCTION "api"."delete_asset_category"("p" "jsonb") TO "authenticat
 
 
 
+REVOKE ALL ON FUNCTION "api"."delete_brand"("p_brand_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."delete_brand"("p_brand_id" "uuid") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."delete_category"("p_category_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."delete_category"("p_category_id" "uuid") TO "authenticated";
 
@@ -33568,6 +33840,11 @@ GRANT ALL ON FUNCTION "api"."save_banner"("p" "jsonb") TO "authenticated";
 
 
 
+REVOKE ALL ON FUNCTION "api"."save_brand"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."save_brand"("p" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."save_card_payments"("p_division_location_id" "uuid", "p_enabled" boolean, "p_minutes" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."save_card_payments"("p_division_location_id" "uuid", "p_enabled" boolean, "p_minutes" integer) TO "authenticated";
 
@@ -33715,6 +33992,11 @@ GRANT ALL ON FUNCTION "api"."set_advert_active"("p_id" "uuid", "p_active" boolea
 
 REVOKE ALL ON FUNCTION "api"."set_asset_photo"("p_id" "uuid", "p_path" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."set_asset_photo"("p_id" "uuid", "p_path" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."set_brand_image"("p_brand_id" "uuid", "p_storage_path" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."set_brand_image"("p_brand_id" "uuid", "p_storage_path" "text") TO "authenticated";
 
 
 
@@ -34160,6 +34442,10 @@ GRANT ALL ON FUNCTION "private"."best_offer"("p_division_id" "uuid", "p_offering
 
 
 
+REVOKE ALL ON FUNCTION "private"."brand_slug"("p_division_id" "uuid", "p_name" "text") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."can_delete_product_image"("p_name" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."can_delete_product_image"("p_name" "text") TO "authenticated";
 
@@ -34368,6 +34654,11 @@ GRANT ALL ON FUNCTION "private"."can_write_asset_file"("p_name" "text") TO "auth
 
 REVOKE ALL ON FUNCTION "private"."can_write_banner_image"("p_name" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."can_write_banner_image"("p_name" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "private"."can_write_brand_image"("p_name" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."can_write_brand_image"("p_name" "text") TO "authenticated";
 
 
 
@@ -34871,6 +35162,10 @@ REVOKE ALL ON FUNCTION "private"."kds_hideable"("p_group" "public"."fulfillment_
 
 
 REVOKE ALL ON FUNCTION "private"."kds_ticket"("p_group" "public"."fulfillment_groups", "p_station_ids" "uuid"[]) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."keep_product_brand"() FROM PUBLIC;
 
 
 
@@ -35996,6 +36291,12 @@ GRANT ALL ON TABLE "public"."asset_moves" TO "service_role";
 
 GRANT ALL ON TABLE "public"."audit_logs" TO "service_role";
 GRANT SELECT ON TABLE "public"."audit_logs" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."brands" TO "service_role";
+GRANT SELECT ON TABLE "public"."brands" TO "anon";
+GRANT SELECT ON TABLE "public"."brands" TO "authenticated";
 
 
 

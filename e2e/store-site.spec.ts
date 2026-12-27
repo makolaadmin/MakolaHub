@@ -256,6 +256,63 @@ test("brands filter a shelf once products have them", async ({ page }) => {
   }
 });
 
+test("a brand has its own page, found from its product and from Brands (ADR-150)", async ({ page }) => {
+  test.skip(!IS_LOCAL, "sets brands in the local database");
+  // Any three on sale, but not the products of the test above: the two may run side by side.
+  const before = (
+    await sql(
+      `select distinct p.slug, p.brand from public.products p join public.division_offerings o on o.product_id = p.id
+       join public.divisions d on d.id = o.division_id
+       where d.code = 'store' and o.status = 'active' and p.slug not in ('chin-chin', 'sweet-plantain-strips')
+       order by p.slug limit 3`,
+    )
+  ).rows;
+  const slugs = before.map((r) => r.slug);
+  const names = (await sql(`select name from public.brands`)).rows.map((r) => r.name);
+  const peace = `${store}/brand/e2e-peace`;
+  const title = page.getByRole("heading", { level: 1 });
+  try {
+    await sql(
+      `update public.products set brand = case slug when $2 then 'E2E Other' else 'E2E Peace' end
+               where slug = any($1)`,
+      [slugs, slugs[2]],
+    );
+    await page.goto(`${store}/products/${slugs[0]}`);
+    await page.getByRole("main").getByRole("link", { name: "E2E Peace" }).click();
+    await expect(page).toHaveURL(peace);
+    await expect(title).toHaveText("E2E Peace");
+    await expect(products(page).getByRole("article")).toHaveCount(2);
+
+    // The page's own brand is not a filter: Clear keeps it.
+    await shelfLive(page);
+    const filters = page.getByRole("complementary", { name: "Filters" });
+    const clear = page.getByRole("button", { name: "Clear filters" });
+    await expect(clear).toHaveCount(0);
+    await filters.getByLabel("In stock").check();
+    await expect(page).toHaveURL(`${peace}?stock=1`);
+    await clear.click();
+    await expect(page).toHaveURL(peace);
+    await expect(title).toHaveText("E2E Peace");
+
+    // Another brand beside it makes it a filter of the whole shop.
+    await filters.getByLabel("E2E Other").check();
+    await expect(page).toHaveURL(`${store}/?brand=E2E+Peace&brand=E2E+Other`);
+    await expect(products(page).getByRole("article")).toHaveCount(3);
+
+    await filters.getByRole("link", { name: "Shop by brand" }).click();
+    await expect(page).toHaveURL(`${store}/brands`);
+    await expect(title).toHaveText("Brands");
+    const tile = page.getByRole("list", { name: "Brands" }).getByRole("link", { name: /^E2E Peace/ });
+    await expect(tile).toContainText("2 products");
+    await tile.click();
+    await expect(page).toHaveURL(peace);
+    expect((await page.goto(`${store}/brand/no-such-brand`))!.status()).toBe(404);
+  } finally {
+    for (const row of before) await sql(`update public.products set brand = $1 where slug = $2`, [row.brand, row.slug]);
+    await sql(`delete from public.brands where name like 'E2E %' and name <> all($1)`, [names]);
+  }
+});
+
 test("the header's search finds groceries, and the results page lists every match", async ({ page }) => {
   await page.goto(`${store}/category/snacks`);
   const search = page.getByRole("banner").getByRole("searchbox", { name: "Search products" });

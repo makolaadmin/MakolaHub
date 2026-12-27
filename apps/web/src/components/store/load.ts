@@ -1,9 +1,11 @@
 import "server-only";
 import { cache } from "react";
 import {
+  listBrands,
   listCategories,
   listDivisionCatalogue,
   listLiveBanners,
+  type CatalogueBrand,
   type CatalogueCategory,
   type CatalogueItem,
   type MenuBanner,
@@ -16,10 +18,19 @@ export interface StoreCategory extends CatalogueCategory {
   readonly count: number;
 }
 
+/** A brand on the Store's site, with what its tile shows. */
+export interface StoreBrand extends CatalogueBrand {
+  /** The first of its products with a photo, for a brand with no logo yet. */
+  readonly photoUrl: string | null;
+  readonly count: number;
+}
+
 export interface StoreData {
   readonly items: CatalogueItem[];
   /** Only categories with something to show, in shop order. */
   readonly categories: StoreCategory[];
+  /** Only brands that are shown and have something here, A to Z. */
+  readonly brands: StoreBrand[];
   readonly banners: MenuBanner[];
 }
 
@@ -29,10 +40,15 @@ export interface StoreData {
  */
 export const loadStore = cache(async (): Promise<StoreData> => {
   try {
-    const [items, categories, banners] = await Promise.all([
+    const [items, categories, makers, banners] = await Promise.all([
       listDivisionCatalogue("store"),
       listCategories("store"),
-      // A banner problem never hides the shop.
+      // A brand problem never hides the shop.
+      listBrands("store").catch((error: unknown) => {
+        console.error("store: brands unavailable", error);
+        return [];
+      }),
+      // Nor does a banner problem.
       listLiveBanners("store").catch((error: unknown) => {
         console.error("store: banners unavailable", error);
         return [];
@@ -48,11 +64,17 @@ export const loadStore = cache(async (): Promise<StoreData> => {
         };
       })
       .filter((c) => c.count > 0);
-    return { items, categories: shown, banners };
+    const byBrand = new Map<string, CatalogueItem[]>();
+    for (const item of items) if (item.brand) byBrand.set(item.brand, [...(byBrand.get(item.brand) ?? []), item]);
+    const brands = makers.flatMap((brand) => {
+      const own = byBrand.get(brand.name);
+      return own ? [{ ...brand, photoUrl: own.find((i) => i.imageUrl)?.imageUrl ?? null, count: own.length }] : [];
+    });
+    return { items, categories: shown, brands, banners };
   } catch (error) {
     // The page must render even if the catalogue cannot be read; it then shows an empty shop.
     console.error("store: catalogue unavailable", error);
-    return { items: [], categories: [], banners: [] };
+    return { items: [], categories: [], brands: [], banners: [] };
   }
 });
 

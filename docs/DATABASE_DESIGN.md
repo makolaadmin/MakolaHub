@@ -168,6 +168,7 @@ A single-row table for platform-wide values: brand name, support email, and the 
 | Sellable forms (size, pack, SKU, barcode, unit of measure) | `product_variants` | Global |
 | Images | `product_images` | Global |
 | Customer-facing grouping | `categories` + `category_assignments` | Division |
+| Who makes it (name, logo, shown or hidden) | `brands` | Division |
 | Whether and how a division sells it (status, channels, tax, inventory mode) | `division_offerings` | Division |
 | Listed and available at an outlet; stock source | `offering_locations` | Outlet |
 | What it costs | `offering_prices` | Division default, optional location override |
@@ -206,7 +207,8 @@ erDiagram
 | name | text | 1–120 characters |
 | description | text null | ≤ 2000 characters |
 | kind | enum `product_kind` | `prepared_food`, `packaged_good`, `fresh_produce`, `beverage`, `household`, `other`. Used for defaults and reporting, **not** for pricing. |
-| brand | text null | Shown on the Store's cards and filters (ADR-101); set in the editor and by the import's Brand column (0092) |
+| brand | text null | Shown on the Store's cards and filters (ADR-101); set in the editor and by the import's Brand column (0092). A trigger keeps it equal to its brand's name (0167) |
+| brand_id | uuid FK → brands null | Set by the trigger `products_keep_brand` from `brand`, never by the app (0167, ADR-150) |
 | created_by_division_id | uuid FK → divisions | Which division's staff created it (audit only, not ownership) |
 | archived_at | timestamptz null | |
 
@@ -246,7 +248,7 @@ Constraints:
 - The first image by `sort_order` is primary.
 - Division offerings may override it with `division_offerings.image_id` (FK to `product_images`).
 - Rows are added only through `api.add_product_image` (migration 0011), after the server has stored the re-encoded file: the path must sit in the product's folder, the caller must pass `private.can_write_product_image`, and the storage object must exist. Each addition is audited (`catalogue.image_added`).
-- Files in `product-images` (all five folders: `products/`, `categories/`, `banners/`, `adverts/`, `landing/`) are removed under one pair of storage rules, `unused_pictures_read` and `unused_pictures_delete` (0163, ADR-148): `private.can_remove_picture` asks for the right to change that picture, and that no product, category, banner, advert or part of the landing page uses it.
+- Files in `product-images` (all six folders: `products/`, `categories/`, `brands/`, `banners/`, `adverts/`, `landing/`) are removed under one pair of storage rules, `unused_pictures_read` and `unused_pictures_delete` (0163, ADR-148): `private.can_remove_picture` asks for the right to change that picture, and that no product, category, brand, banner, advert or part of the landing page uses it.
 
 ### `division_offerings` [P1] — a division sells a product
 | Column | Type | Notes |
@@ -372,6 +374,11 @@ Migration `0004_catalogue.sql`. Decisions made while building it:
 - `category_assignments(category_id, offering_id, sort_order)`, primary key `(category_id, offering_id)`. A trigger requires the category and the offering to share a division.
 
 - `image_path` (0091, ADR-101): the category's photo, `categories/{division_id}/{uuid}.webp` (`categories_image_path_check`), readable by visitors, set only through `api.set_category_image(category, path)`. It needs `catalogue.edit` on the division and a stored file in that division's folder; it returns the previous path for the app to delete, and audits `catalogue.category_photo_set`.
+
+### `brands` [P1]
+- `brands(id, division_id, slug, name, image_path, is_visible)` (0167, ADR-150): the makers of a division's products, only used by the Store. A name is unique in its division, whatever the capitals; the slug is made once and never changes.
+- `products.brand` stays the text everyone reads. When it is written, `products_keep_brand` finds the brand or makes it, writes its name as the list has it, and sets `brand_id`. So the editor, the import and SQL all fill the list.
+- `image_path`: the logo, `brands/{division_id}/{uuid}.webp`, set only through `api.set_brand_image`. Visitors read the shown brands of online divisions; staff with `catalogue.view` read all of theirs.
 
 The POS shows a combined category list grouped by division.
 
@@ -1116,6 +1123,8 @@ Thirteen jobs exist after 0059; the rows marked P3 above come with printing.
 | `api.set_category_image(category, path)` | staff with `catalogue.edit` on the category's division | A category's photo, or none (0091, ADR-101) |
 | `api.add_product_photo(product, path, width, height, alt)`, `api.remove_product_photo(image)` | staff who may write the product's photos (`private.can_write_product_image`) | Up to 8 extra photos (0091, ADR-101) |
 | `api.remove_replaced_photos(product)` | the same staff; photos they may not write stay | Takes the product's replaced main and size photos off it and returns their files; keeps all that is shown (0163, ADR-148) |
+| `api.save_brand(p)`, `api.set_brand_image(brand, path)` | staff with `catalogue.edit` on the brand's division | Makes, renames (its products too), shows or hides a brand; its logo, or none. The second returns the old file (0167, ADR-150) |
+| `api.delete_brand(brand)` | staff with `catalogue.archive` there (MFA) | Deletes a brand no product has, archived ones included (`MAKOLA_IN_USE`), and returns its logo (0167, ADR-150) |
 | `api.landing_page()` | anyone | The landing page's saved parts with their versions, and the categories on show (0164, ADR-149) |
 | `api.save_landing_section(key, content, version)` | staff with platform-wide `platform.manage` (MFA) | Saves one part after checking every field; refuses an older version (`MAKOLA_STALE`); returns the new version and the pictures to remove; audited `landing.<key>_saved` (0164, ADR-149) |
 | `api.begin_staff_mfa_reset(staff_member_id)` | staff with `staff.manage` (MFA); never for the caller's own account | Step 1 of "Reset two-step sign-in" (0061): ends the employee's sessions, audits `staff.mfa_reset`, returns the auth user whose authenticator the server then removes |
@@ -1214,7 +1223,7 @@ Failures are counted in `private.rate_limits`.
 
 | Table group | anon | customer (authenticated, no staff role) | staff |
 |---|---|---|---|
-| `sellable_items` view, `categories`, `products`, `product_variants`, `product_images`, `division_offerings`, `offering_locations`, current `offering_prices`, modifiers | Active, visible rows for outlets with `online_ordering_enabled` | Same | Rows for outlets in `my_outlets('catalogue.view')`, drafts included. The POS reads rows for outlets in `my_outlets('pos.order.create')` with `pos_enabled`. |
+| `sellable_items` view, `categories`, `brands`, `products`, `product_variants`, `product_images`, `division_offerings`, `offering_locations`, current `offering_prices`, modifiers | Active, visible rows for outlets with `online_ordering_enabled` | Same | Rows for outlets in `my_outlets('catalogue.view')`, drafts included. The POS reads rows for outlets in `my_outlets('pos.order.create')` with `pos_enabled`. |
 | `division_locations` (customer-facing columns through column privileges), hours | Read | Read | Read; internal workflow columns (`auto_accept_*`, `require_payment_before_handover`, `delivery_fee_taxable`) through `api` with `settings.view` (M3.1); write via `api` with `settings.edit` |
 | `customers` | — | Own row (`auth_user_id = auth.uid()`) | Holders of `customers.view` in any outlet (customers are platform-wide) |
 | `customer_addresses` | — | Own rows, read and write | Read with `customers.view` |
@@ -1384,6 +1393,7 @@ Failures are counted in `private.rate_limits`.
 - `0057_first_admin.sql`: `api.first_admin_needed()` and `api.create_first_admin(…)`, executable by `service_role` only (§13).
 - `0152_adverts.sql` (ADR-136): the cloud-only table `adverts` (pop-up or flyer; landing, kitchen or both; a wide picture and an optional phone picture with their sizes; alt text; a link to a Kitchen dish, a category, a page or an `https` address; dates, switch, archive), one pop-up per page over its dates and three flyers per page (`private.assert_advert_room`), the APIs `adverts`, `save_advert`, `set_advert_active`, `archive_advert` and `live_adverts` (anon), and storage policies for `product-images/adverts/`.
 - `0164_landing_page.sql` (ADR-149): the cloud-only table `landing_sections(key, content, version, updated_by, updated_at)`, one row for each saved part (header, hero, categories, favorites, banner, footer, search, layout), RLS on with no direct access; its checks (`private.landing_content`); `api.landing_page` and `api.save_landing_section`; uploads to `product-images/landing/<uuid>.webp` for the admin only. Categories and links to them are kept as `division/slug`, which never changes. `0165_landing_links_stable.sql`: one helper marked stable. `0166_landing_photos.sql`: the top and the banner hold `photos` (up to 5), `transition` and `seconds`; the top also `background` (video or photos). pgTAP `87`.
+- `0167_brands.sql` (ADR-150): `brands`, `products.brand_id` and the trigger `products_keep_brand`, a brand for each name already on a product, `api.save_brand`, `api.set_brand_image`, `api.delete_brand`, the `brands/` storage policy. pgTAP `88`.
 - `0058_predeploy_hardening.sql`: the trigger `divisions_reward_program` (and a backfill; dropped by 0151, ADR-135), so every division has its `reward_programs` row and saving the programme works on a new database; column grants in place of table grants that hide `offering_prices.created_by` (anon, authenticated) and `orders.assisted_by_staff_id`, `order_events.actor_id`, `payments.collected_by_staff_id` (authenticated), because a staff id is half of a staff login address; the job `purge_cron_history`; the index `notification_outbox_pending_idx`.
 - `0059_lockout_and_retention.sql`: `private.login_throttled` rewritten with the known-address rule (§6) and its index; `private.purge_old_records()` and its daily job.
 - `0060_tax_admin.sql`: `private.tax_location_id()`, `private.require_tax_admin()`, `api.tax_rates_admin()`, `api.set_tax_rate(…)` (§10).

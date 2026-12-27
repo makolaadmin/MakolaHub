@@ -12,7 +12,9 @@ import {
   shelfAddress,
   shelfBrands,
   shelfTopPrice,
+  showsBrand,
   SORTS,
+  type BrandPage,
   type ShelfFilters,
 } from "@/lib/catalogue/store-shop";
 import { PriceRange } from "./PriceRange";
@@ -37,6 +39,10 @@ interface Props {
   /** Every product of the shop, or every match of a search: the chosen category narrows it here. */
   items: readonly CatalogueItem[];
   categories: readonly ShelfCategory[];
+  /** The brands to filter by: one hidden in Admin is not among them. */
+  brands: readonly string[];
+  /** On a brand's own page (ADR-150), the brand. */
+  page?: BrandPage & { readonly logoUrl: string | null };
   initial: ShelfFilters;
   /** The search words, on the search page (kept in the address). */
   query?: string;
@@ -72,7 +78,9 @@ function FilterPanel({
   const [allBrands, setAllBrands] = useState(false);
   // The side panel and the phone sheet each have their own group.
   const group = useId();
-  const shown = allBrands ? brands : brands.slice(0, BRANDS_SHOWN);
+  const ticked = (name: string) => filters.brands.some((b) => b.toLowerCase() === name.toLowerCase());
+  // A ticked brand is always listed, so it can be unticked.
+  const shown = allBrands ? brands : brands.filter((b, i) => i < BRANDS_SHOWN || ticked(b.name));
   return (
     <>
       {categories.length > 0 ? (
@@ -125,7 +133,7 @@ function FilterPanel({
             Brand
           </legend>
           {shown.map((brand) => {
-            const on = filters.brands.some((b) => b.toLowerCase() === brand.name.toLowerCase());
+            const on = ticked(brand.name);
             return (
               <label key={brand.name} className={styles.check}>
                 <input
@@ -144,11 +152,16 @@ function FilterPanel({
               </label>
             );
           })}
-          {brands.length > BRANDS_SHOWN ? (
-            <button type="button" className={styles.moreLink} onClick={() => setAllBrands((v) => !v)}>
-              {allBrands ? "Fewer brands" : `All ${brands.length} brands`}
-            </button>
-          ) : null}
+          <span className={styles.brandLinks}>
+            {brands.length > BRANDS_SHOWN ? (
+              <button type="button" className={styles.moreLink} onClick={() => setAllBrands((v) => !v)}>
+                {allBrands ? "Fewer brands" : `All ${brands.length} brands`}
+              </button>
+            ) : null}
+            <a className={styles.moreLink} href="/brands">
+              Shop by brand
+            </a>
+          </span>
         </fieldset>
       ) : null}
 
@@ -174,7 +187,7 @@ function FilterPanel({
  * A Store shelf (ADR-101): a category, all groceries or search results, with sort and
  * filters that stay in the address, so a link or Back shows the same shelf.
  */
-export function ShelfBrowser({ items, categories, initial, query, empty }: Props) {
+export function ShelfBrowser({ items, categories, brands: listedBrands, page, initial, query, empty }: Props) {
   const search = query !== undefined;
   // Only categories with something here; a slug in the address that is not one of them is left out.
   // One at a time (owner request, 2026-12-26): an old address with several opens the first.
@@ -199,19 +212,24 @@ export function ShelfBrowser({ items, categories, initial, query, empty }: Props
     const ids = aisles.filter((c) => slugs.includes(c.slug)).map((c) => c.id);
     return ids.length === 0 ? items : items.filter((i) => i.categoryIds.some((id) => ids.includes(id)));
   };
-  const titleOf = ({ categories: slugs, offer }: ShelfFilters) =>
-    shelfTitle(
-      aisles.filter((c) => slugs.includes(c.slug)).map((c) => c.name),
-      offer,
-    );
+  const titleOf = (shown: ShelfFilters) =>
+    page && showsBrand(shown, page)
+      ? page.name
+      : shelfTitle(
+          aisles.filter((c) => shown.categories.includes(c.slug)).map((c) => c.name),
+          shown.offer,
+        );
   const shelf = within(filters.categories);
-  const brands = shelfBrands(shelf);
+  const listed = useMemo(() => new Set(listedBrands), [listedBrands]);
+  const brands = shelfBrands(shelf).filter((b) => listed.has(b.name));
   const topPrice = shelfTopPrice(shelf);
   const list = applyFilters(shelf, filters);
   const title = search ? `Results for “${query}”` : titleOf(filters);
   // The path above says the whole shop; no large title there (owner request, 2026-12-23).
-  const quietTitle = !search && filters.categories.length === 0;
-  const chosen = filterCount(filters);
+  const onPage = page !== undefined && showsBrand(filters, page);
+  const quietTitle = !search && !onPage && filters.categories.length === 0;
+  // A brand's page is about that brand, as a category's is: it is not one of the filters to clear.
+  const chosen = filterCount(filters) - (onPage ? 1 : 0);
 
   // While an arrow key is held on the price, the address waits: browsers limit how often it may change.
   const addressTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -227,20 +245,28 @@ export function ShelfBrowser({ items, categories, initial, query, empty }: Props
     setFilters(merged);
     setShown(PAGE);
     const write = () => {
-      window.history.replaceState(null, "", shelfAddress(merged, window.location.pathname, query));
+      window.history.replaceState(null, "", shelfAddress(merged, window.location.pathname, query, page));
       if (!search) document.title = `${titleOf(merged)} | Makola Store`;
     };
     clearTimeout(addressTimer.current);
     if (settling) addressTimer.current = setTimeout(write, 200);
     else write();
   };
-  const clear = () => change({ ...NO_FILTERS, sort: filters.sort, categories: filters.categories });
+  const clear = () =>
+    change({
+      ...NO_FILTERS,
+      sort: filters.sort,
+      categories: filters.categories,
+      ...(onPage ? { brands: filters.brands } : {}),
+    });
 
   const sorts = search ? [SEARCH_SORT, ...SORTS] : SORTS;
 
   return (
     <>
-      <Breadcrumbs trail={[{ label: search ? "Search" : title }]} />
+      <Breadcrumbs
+        trail={[...(onPage ? [{ href: "/brands", label: "Brands" }] : []), { label: search ? "Search" : title }]}
+      />
       <div className={styles.shelf}>
         <aside className={styles.filters} aria-label="Filters" onFocus={keepInSight}>
           <FilterPanel
@@ -256,6 +282,10 @@ export function ShelfBrowser({ items, categories, initial, query, empty }: Props
 
         <div className={styles.shelfMain}>
           <div className={styles.toolbar}>
+            {onPage && page.logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img className={styles.brandLogo} src={page.logoUrl} alt="" width={66} height={66} />
+            ) : null}
             <div className={styles.shelfHead}>
               <h1 className={quietTitle ? styles.srOnly : undefined}>{title}</h1>
               <p className={styles.count} role="status">

@@ -21,10 +21,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ProductPage({ params }: Props) {
   const { slug } = await params;
   if (!isSlug(slug)) notFound();
-  const { items, categories } = await loadStore();
+  const { items, categories, brands } = await loadStore();
   const item = items.find((i) => i.slug === slug);
   if (!item) notFound();
   const category = homeCategory(item, categories);
+  const brand = brands.find((b) => b.name === item.brand);
   const more = (category ? inCategory(items, category.id) : items)
     .filter((i) => i.offeringId !== item.offeringId)
     .slice(0, MORE);
@@ -37,7 +38,7 @@ export default async function ProductPage({ params }: Props) {
             { label: item.name },
           ]}
         />
-        <ProductView item={item} />
+        <ProductView item={item} brandHref={brand ? `/brand/${brand.slug}` : null} />
         {more.length > 0 ? (
           <Shelf
             title={category ? `More from ${category.name}` : "More groceries"}

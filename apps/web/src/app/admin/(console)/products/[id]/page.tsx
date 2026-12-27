@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { ProductEditor } from "@/components/admin/ProductEditor";
+import { listBrandNames } from "@/lib/admin/brands";
 import {
   getAccess,
   getOtherSide,
@@ -31,9 +32,10 @@ export default async function EditProductPage({ params, searchParams }: PageProp
   // Not found also for a division the caller does not work in: an active product is public to read.
   const scope = scopes.find((s) => s.id === soldBy);
   if (!scope) notFound();
-  const [product, categories, taxCategories, access, optionGroups, attached] = await Promise.all([
+  const [product, categories, brands, taxCategories, access, optionGroups, attached] = await Promise.all([
     getProduct(context.client, scope.id, id),
     listAdminCategories(context.client, scope.id),
+    scope.code === "store" ? listBrandNames(context.client, scope.id) : [],
     listTaxCategories(context.client),
     getAccess(context.client, scope.id),
     listOptionGroups(context.client, scope.id),
@@ -59,6 +61,7 @@ export default async function EditProductPage({ params, searchParams }: PageProp
         product={product}
         alsoIn={alsoIn}
         categories={categories}
+        brands={brands}
         taxCategories={taxCategories}
         defaultTaxId={product.taxCategoryId}
         access={access}

@@ -131,6 +131,7 @@ export type Database = {
       customer_rewards: { Args: { p_customer_id: string }; Returns: Json };
       delete_asset: { Args: { p: Json }; Returns: Json };
       delete_asset_category: { Args: { p: Json }; Returns: Json };
+      delete_brand: { Args: { p_brand_id: string }; Returns: string };
       delete_category: { Args: { p_category_id: string }; Returns: Json };
       delete_customer_note: { Args: { p_note_id: string }; Returns: undefined };
       delete_device: { Args: { p_device_id: string }; Returns: undefined };
@@ -307,6 +308,7 @@ export type Database = {
       };
       save_auto_progress: { Args: { p_division_location_id: string; p_enabled: boolean }; Returns: undefined };
       save_banner: { Args: { p: Json }; Returns: string };
+      save_brand: { Args: { p: Json }; Returns: string };
       save_card_payments: {
         Args: { p_division_location_id: string; p_enabled: boolean; p_minutes: number };
         Returns: Json;
@@ -375,6 +377,7 @@ export type Database = {
       sell_at_counter: { Args: { p_order: Json; p_tenders: Json }; Returns: Json };
       set_advert_active: { Args: { p_active: boolean; p_id: string }; Returns: undefined };
       set_asset_photo: { Args: { p_id: string; p_path: string }; Returns: Json };
+      set_brand_image: { Args: { p_brand_id: string; p_storage_path: string }; Returns: string };
       set_category_image: { Args: { p_category_id: string; p_storage_path: string }; Returns: string };
       set_default_workspace: {
         Args: { p_division_id?: string; p_location_id?: string; p_staff_member_id: string; p_workspace_key: string };
@@ -1542,6 +1545,48 @@ export type Database = {
             columns: ["voided_by"];
             isOneToOne: false;
             referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      brands: {
+        Row: {
+          created_at: string;
+          division_id: string;
+          id: string;
+          image_path: string | null;
+          is_visible: boolean;
+          name: string;
+          slug: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          division_id: string;
+          id?: string;
+          image_path?: string | null;
+          is_visible?: boolean;
+          name: string;
+          slug: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          division_id?: string;
+          id?: string;
+          image_path?: string | null;
+          is_visible?: boolean;
+          name?: string;
+          slug?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "brands_division_id_fkey";
+            columns: ["division_id"];
+            isOneToOne: false;
+            referencedRelation: "divisions";
             referencedColumns: ["id"];
           },
         ];
@@ -5130,6 +5175,7 @@ export type Database = {
         Row: {
           archived_at: string | null;
           brand: string | null;
+          brand_id: string | null;
           created_at: string;
           created_by_division_id: string | null;
           description: string | null;
@@ -5143,6 +5189,7 @@ export type Database = {
         Insert: {
           archived_at?: string | null;
           brand?: string | null;
+          brand_id?: string | null;
           created_at?: string;
           created_by_division_id?: string | null;
           description?: string | null;
@@ -5155,6 +5202,7 @@ export type Database = {
         Update: {
           archived_at?: string | null;
           brand?: string | null;
+          brand_id?: string | null;
           created_at?: string;
           created_by_division_id?: string | null;
           description?: string | null;
@@ -5165,6 +5213,13 @@ export type Database = {
           updated_at?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "products_brand_id_fkey";
+            columns: ["brand_id"];
+            isOneToOne: false;
+            referencedRelation: "brands";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "products_created_by_division_id_fkey";
             columns: ["created_by_division_id"];

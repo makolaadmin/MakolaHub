@@ -120,6 +120,12 @@ function StepTitle({ done, children }: { done: boolean; children: ReactNode }) {
   );
 }
 
+interface ProductViewProps {
+  item: CatalogueItem;
+  /** Its brand's page (ADR-150); null when the brand is hidden or there is none. */
+  brandHref: string | null;
+}
+
 /**
  * The buying half of a Store product's page (ADR-101): the photos, then one card in
  * segments (UI_UX §5.10, P1): Pack when there are several, how many with the total,
@@ -127,7 +133,7 @@ function StepTitle({ done, children }: { done: boolean; children: ReactNode }) {
  * gives (pickup place and hours) and no stock line unless it is running low.
  * The server prices the cart; the price here is the catalogue's, the same one the cart shows.
  */
-export function ProductView({ item }: { item: CatalogueItem }) {
+export function ProductView({ item, brandHref }: ProductViewProps) {
   const cart = useStoreCart();
   const first = item.variants.find((v) => v.isAvailable && v.isDefault) ?? item.variants.find((v) => v.isAvailable);
   const [variantId, setVariantId] = useState((first ?? item.variants[0])!.variantId);
@@ -185,7 +191,9 @@ export function ProductView({ item }: { item: CatalogueItem }) {
       </div>
 
       <div className={styles.buy}>
-        {item.brand ? <p className={styles.productBrand}>{item.brand}</p> : null}
+        {item.brand ? (
+          <p className={styles.productBrand}>{brandHref ? <a href={brandHref}>{item.brand}</a> : item.brand}</p>
+        ) : null}
         <h1 className={styles.productName}>{item.name}</h1>
         <p className={styles.productPrice}>
           <span>{formatCents(nowCents(variant))}</span>

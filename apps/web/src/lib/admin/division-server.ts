@@ -74,6 +74,7 @@ export function refreshDivisions(): void {
     "/admin/store",
     "/admin/products",
     "/admin/categories",
+    "/admin/brands",
     "/admin/promotions",
     "/admin/stock",
     "/admin/suppliers",

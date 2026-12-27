@@ -155,6 +155,7 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
       (!category || p.categoryIds.includes(category)) &&
       (!term ||
         p.name.toLowerCase().includes(term) ||
+        p.brand?.toLowerCase().includes(term) ||
         // Scanning a pack into the search box finds it (M5.1).
         p.variants.some((v) => v.barcode === term || v.sku?.toLowerCase().includes(term))),
   );

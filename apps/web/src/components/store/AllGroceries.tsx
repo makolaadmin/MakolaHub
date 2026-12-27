@@ -10,13 +10,14 @@ import { PageBody, toParams } from "./StorePage";
  * Groceries on the marketplace opens the whole shop. "On offer" is ?offer=1.
  */
 export async function AllGroceries({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
-  const { items, categories } = await loadStore();
+  const { items, categories, brands } = await loadStore();
   return (
     <StoreFrame>
       <PageBody>
         <ShelfBrowser
           items={items}
           categories={categories.map(({ id, slug, name }) => ({ id, slug, name }))}
+          brands={brands.map((b) => b.name)}
           initial={readFilters(toParams(searchParams))}
           empty="Nothing is available online right now. Please check back soon."
         />

@@ -523,6 +523,94 @@ test("every photo of a product goes in one save, whatever its size", async () =>
   await expect.poll(() => storedPictures(files)).toEqual([]);
 });
 
+test("a brand is typed on a product, gets a logo, and has its page in the Store (ADR-150)", async ({ browser }) => {
+  const brand = `Test brand ${run.toString(36)}`;
+  const renamed = `Tasty brand ${run.toString(36)}`;
+  const slug = brand.toLowerCase().replace(/ /g, "-");
+  const table = page.getByRole("table", { name: "Brands" });
+  const row = (text: string) => table.getByRole("row").filter({ hasText: text });
+  const logo = async (): Promise<string | null> =>
+    (await sql("select image_path from public.brands where slug = $1", [slug])).rows[0].image_path;
+  const store = await browser.newPage();
+  const shelf = `${origin("store")}/brand/${slug}`;
+  try {
+    // Typed on the product: the box offers to add it, and the save makes it.
+    await page.goto(admin(`/products?q=${encodeURIComponent(name)}`));
+    await page.getByRole("table", { name: "Store products" }).getByRole("link", { name, exact: true }).click();
+    const box = page.getByRole("combobox", { name: "Brand" });
+    await expect(async () => {
+      await box.fill("");
+      await box.fill(brand);
+      await expect(page.getByRole("option", { name: `Add “${brand}”` })).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    await box.press("ArrowDown");
+    await box.press("Enter");
+    await expect(page.getByRole("listbox", { name: "Brands" })).toBeHidden();
+    await expect(box).toHaveValue(brand);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page).toHaveURL(/\/products\?saved=/);
+
+    await page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Brands" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Brands" })).toBeVisible();
+    await expect(async () => {
+      await page.getByRole("searchbox", { name: "Search brands" }).fill("");
+      await page.getByRole("searchbox", { name: "Search brands" }).fill(brand.toUpperCase());
+      await expect(table.getByRole("row")).toHaveCount(2, { timeout: 1_000 });
+    }).toPass();
+
+    // A logo and a new name, which the product takes; its address stays.
+    await row(brand).getByText(brand).click();
+    const panel = page.getByRole("dialog", { name: brand });
+    await expect(panel).toContainText("1 product");
+    await panel.getByLabel("Brand logo").setInputFiles(await phonePhoto(page));
+    await panel.getByRole("textbox", { name: "Name" }).fill(renamed);
+    await panel.getByRole("button", { name: "Save brand" }).click();
+    await expect(panel).toBeHidden();
+    const { rows } = await sql("select brand from public.products where name = $1", [name]);
+    expect(rows).toEqual([{ brand: renamed }]);
+    const picture = (await logo())!;
+    expect(await storedPictures([picture])).toEqual([picture]);
+
+    await store.goto(shelf);
+    await expect(store.getByRole("heading", { level: 1, name: renamed })).toBeVisible();
+    await expect(store.getByRole("main").locator(`img[src*="${picture}"]`)).toBeVisible();
+    await expect(store.getByRole("list", { name: "Products" }).getByRole("article")).toHaveCount(1);
+
+    // Hidden: no page, no tile. Its product stays for sale.
+    await page.getByRole("searchbox", { name: "Search brands" }).fill(renamed);
+    const shown = page.getByRole("switch", { name: `Show ${renamed} in the Store` });
+    await shown.click();
+    await expect(page.getByRole("status")).not.toContainText("wrong");
+    await expect
+      .poll(async () => (await sql("select is_visible from public.brands where slug = $1", [slug])).rows[0].is_visible)
+      .toBe(false);
+    expect((await store.goto(shelf))!.status()).toBe(404);
+    await store.goto(`${origin("store")}/brands`);
+    await expect(store.getByRole("link", { name: renamed })).toHaveCount(0);
+    await store.goto(`${origin("store")}/search?q=${encodeURIComponent(name)}`);
+    await expect(store.getByRole("article").filter({ hasText: name })).toBeVisible();
+
+    // With a product it cannot be deleted; without one it can, and its logo goes too.
+    const remove = async () => {
+      await row(renamed)
+        .getByRole("button", { name: `Actions for ${renamed}` })
+        .click();
+      await page.getByRole("menuitem", { name: "Delete…" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+    };
+    await remove();
+    await expect(page.getByRole("alert").filter({ hasText: "Products have this brand" })).toBeVisible();
+    await sql("update public.products set brand = null where name = $1", [name]);
+    await remove();
+    await expect(row(renamed)).toHaveCount(0);
+    expect(await storedPictures([picture])).toEqual([]);
+  } finally {
+    await store.close();
+    await sql("update public.products set brand = null where name = $1", [name]);
+    await sql("delete from public.brands where slug = $1", [slug]);
+  }
+});
+
 test("a new category is the Store's; then the test product is archived", async () => {
   const category = `Test grains ${run.toString(36)}`;
   await page.goto(admin("/store/categories"));

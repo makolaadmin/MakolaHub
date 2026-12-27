@@ -1,0 +1,75 @@
+/* Brands (ADR-150): the list's logo, the panel's logo box and the product's Brand box. */
+.logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--a-chip);
+  color: var(--a-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.logo[data-has-image] {
+  border: 1px solid var(--a-border);
+  background: var(--a-bg);
+}
+.logo img {
+  width: 100%;
+  height: 100%;
+  padding: 3px;
+  object-fit: contain;
+}
+label.logoPhoto {
+  aspect-ratio: 16 / 9;
+  max-width: 280px;
+  margin-bottom: 8px;
+}
+label.logoPhoto[data-has-image] {
+  background: var(--a-bg);
+}
+label.logoPhoto img {
+  padding: 16px;
+  object-fit: contain;
+}
+
+.box {
+  position: relative;
+}
+.list {
+  position: absolute;
+  z-index: 5;
+  inset: calc(100% + 4px) 0 auto;
+  max-height: 296px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+  box-shadow: var(--a-shadow-pop);
+  list-style: none;
+}
+.list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.list li:hover,
+.list li[data-at] {
+  background: var(--a-chip);
+}
+.list svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}

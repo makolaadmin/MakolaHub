@@ -3295,3 +3295,24 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 **Consequences.** The header's and footer's words change on the main site, the Kitchen and the Store together. `landing_sections` is cloud-only: on a shop server the editor is refused, like the other online settings.
 
 **Built in:** migrations 0164 to 0166; `lib/landing/`; `app/landing/_components/LandingBody.tsx` and `Slideshow.tsx`; `components/admin/landing/`. **Tests:** pgTAP `87_landing_page` (43); Vitest `landing` (9); e2e `admin-landing` (8).
+
+## ADR-150 — Brands of the Store's products
+
+**Status: Accepted (owner, 2026-12-27: "for store items, just like we have categories, we also need to have brands").** Extends ADR-101.
+
+**Context.** A brand was only text on a product. "Goya" and "GOYA" could be two brands, a brand had no logo or page, and correcting a name meant opening each product.
+
+**Decision.**
+1. **Admin → Catalogue → Brands, for the Store only.** The same list as Categories: name, number of products, a switch, and a panel with the name and logo. It is A to Z with a search, as there are about 150, so there is no order to set.
+2. **The product's text stays, and the database links it.** Writing `products.brand` finds the brand, whatever the capitals, or makes it. The editor, the import and the previous release all keep working, and nobody has to add a brand first.
+3. **The Brand box suggests brands as you type** and offers "Add" for a new one.
+4. **A new name shows on all the brand's products.** Its address in the Store stays the same.
+5. **Hidden takes away the page, the tile and the filter.** The products stay for sale and still show the name.
+6. **Only a brand with no products can be deleted,** counting archived ones; the rest are hidden.
+7. **In the Store:** `/brand/<slug>` is the shelf with that brand chosen, with the usual filters. `/brands` lists every brand that has something for sale. The product page and the Brand filter link to them. A brand with no logo shows one of its products.
+
+**Alternatives.** A brand picker that needs the brand to exist: an import would stop at each new name. A brand as a category: a product would need two kinds of category, and the category list would grow by 150.
+
+**Consequences.** A typing mistake makes a new brand; correct the product, then delete the empty brand. Two spellings of one brand ("Mama Choice", "Mama's Choice") are two brands until the products are changed: there is no merge.
+
+**Built in:** migration 0167; `lib/admin/brands.ts`, `lib/admin/brand-actions.ts`, `components/admin/BrandsManager.tsx`, `components/admin/BrandField.tsx`; `app/store/brand/[slug]`, `app/store/brands`, `components/store/ShelfBrowser.tsx`. **Tests:** pgTAP `88_brands` (34); Vitest `store-shop`; e2e `admin-store`, `store-site`, `a11y`.

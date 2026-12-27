@@ -12,6 +12,7 @@ import type { AdminOptionGroup } from "@/lib/admin/options";
 import type { AdminAccess, AdminCategory, AdminProduct, InventoryMode, TaxCategory } from "@/lib/admin/catalogue";
 import { saveProduct, type ProductFormState } from "@/lib/admin/catalogue-actions";
 import { useAdminFlash } from "./AdminFlash";
+import { BrandField } from "./BrandField";
 import { fitPhotos, PICTURE_UNREADABLE } from "@/lib/admin/shrink-photo";
 import { MorePhotos } from "./MorePhotos";
 import { PageHeader } from "./PageHeader";
@@ -63,6 +64,7 @@ export function ProductEditor({
   product,
   alsoIn = null,
   categories,
+  brands,
   taxCategories,
   defaultTaxId,
   access,
@@ -79,6 +81,8 @@ export function ProductEditor({
   /** The other division when it sells this too and the person prices both: a new size needs its price there. */
   alsoIn?: { division: DivisionCode; prices: Readonly<Record<string, number>> } | null;
   categories: AdminCategory[];
+  /** The Store's brands, for its Brand box; none for a dish. */
+  brands: readonly string[];
   taxCategories: TaxCategory[];
   defaultTaxId: string;
   access: AdminAccess;
@@ -232,7 +236,7 @@ export function ProductEditor({
                 </Field>
                 {store ? (
                   <Field label="Brand">
-                    <Input name="brand" defaultValue={product?.brand ?? ""} maxLength={80} autoComplete="off" />
+                    <BrandField brands={brands} initial={product?.brand ?? ""} />
                   </Field>
                 ) : null}
                 <Field label="Description">

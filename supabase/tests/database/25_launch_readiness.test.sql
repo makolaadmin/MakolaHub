@@ -26,7 +26,7 @@ select is(
   (select array_agg(c.relname::text order by c.relname)
    from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind in ('r', 'v', 'm') and has_any_column_privilege('anon', c.oid, 'SELECT')),
-  array['categories', 'category_assignments', 'delivery_fee_tiers', 'division_location_hours',
+  array['brands', 'categories', 'category_assignments', 'delivery_fee_tiers', 'division_location_hours',
         'division_location_special_hours', 'division_locations', 'division_offerings', 'divisions',
         'kitchen_offering_settings',
         'locations', 'modifier_groups', 'modifier_options', 'offering_locations', 'offering_modifier_groups',

@@ -94,6 +94,17 @@ describe("store shelves", () => {
     ]);
   });
 
+  it("keeps a brand's page while it shows only that brand", () => {
+    const page = { slug: "mama-gold", name: "Mama Gold" };
+    const at = (filters: Partial<typeof NO_FILTERS>) =>
+      shelfAddress({ ...NO_FILTERS, ...filters }, "/brand/mama-gold", undefined, page);
+    expect(at({ brands: ["Mama Gold"] })).toBe("/brand/mama-gold");
+    expect(at({ brands: ["mama gold"], inStock: true })).toBe("/brand/mama-gold?stock=1");
+    expect(at({ brands: ["Mama Gold", "Ola"] })).toBe("/?brand=Mama+Gold&brand=Ola");
+    expect(at({ brands: ["Mama Gold"], categories: ["rice"] })).toBe("/category/rice?brand=Mama+Gold");
+    expect(at({})).toBe("/");
+  });
+
   it("ignores what it does not know, and searches sort by match", () => {
     for (const price of ["abc", "10-5", "5-5", "0-", "-5", "1.555-3", "5", "999999-"]) {
       expect(readFilters(new URLSearchParams({ sort: "cheap", price }))).toEqual(NO_FILTERS);

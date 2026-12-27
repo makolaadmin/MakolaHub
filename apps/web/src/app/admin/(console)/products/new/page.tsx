@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { forbidden } from "next/navigation";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { ProductEditor } from "@/components/admin/ProductEditor";
+import { listBrandNames } from "@/lib/admin/brands";
 import { getAccess, listAdminCategories, listTaxCategories } from "@/lib/admin/catalogue";
 import { isDivision, showOf } from "@/lib/admin/division";
 import { ADMIN_DIVISION_KEYS, divisionScopes } from "@/lib/admin/division-server";
@@ -19,8 +20,9 @@ export default async function NewProductPage({ searchParams }: PageProps<"/admin
   );
   const scope = rights.find((s) => s.access.canEdit && (!isDivision(query.for) || s.code === query.for));
   if (!scope) forbidden();
-  const [categories, taxCategories, optionGroups] = await Promise.all([
+  const [categories, brands, taxCategories, optionGroups] = await Promise.all([
     listAdminCategories(context.client, scope.id),
+    scope.code === "store" ? listBrandNames(context.client, scope.id) : [],
     listTaxCategories(context.client),
     listOptionGroups(context.client, scope.id),
   ]);
@@ -36,6 +38,7 @@ export default async function NewProductPage({ searchParams }: PageProps<"/admin
         show={showOf(query.show, divisions)}
         product={null}
         categories={categories}
+        brands={brands}
         taxCategories={taxCategories}
         defaultTaxId={defaultTaxId}
         access={scope.access}
