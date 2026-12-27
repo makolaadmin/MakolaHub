@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { DivisionCode } from "@makola/config";
+import { LogoMark } from "@/components/brand/LogoMark";
 import { adminHome, type DivisionPermissions } from "./admin-nav";
 import { useCurrentDivision } from "./current-division";
 import styles from "./admin.module.css";
@@ -21,9 +22,7 @@ export function AdminBrand({
   const division = useCurrentDivision(divisions, remembered);
   return (
     <Link className={styles.brand} href={adminHome(allowed, division, permissions)}>
-      <span className={styles.mark} aria-hidden="true">
-        M
-      </span>
+      <LogoMark className={styles.mark} />
       <span className={styles.brandText}>
         <span className={styles.brandName}>Makola</span>
         <span className={styles.brandCaps}>Admin</span>

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { LogoMark } from "@/components/brand/LogoMark";
 import styles from "./staff.module.css";
 
 /**
@@ -25,9 +26,7 @@ export function StaffCard({
   return (
     <div className={styles.card}>
       <p className={styles.logo}>
-        <span className={styles.mark} aria-hidden="true">
-          M
-        </span>
+        <LogoMark className={styles.mark} />
         <span className={styles.logoText}>
           <span className={styles.logoName}>Makola</span>{" "}
           <span className={styles.logoApp}>{appLabel.replace(/^Makola /, "")}</span>

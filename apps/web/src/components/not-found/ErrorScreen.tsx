@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import "@makola/ui/tokens/not-found.css";
 import { sentryOptions } from "@/lib/observability/sentry-options";
+import { LogoMark } from "@/components/brand/LogoMark";
 import styles from "./not-found.module.css";
 
 export interface ErrorBoundaryProps {
@@ -35,9 +36,7 @@ export function ErrorScreen({
   return (
     <main className={`theme-not-found ${styles.page}`}>
       <a className={styles.brand} href="/">
-        <span className={styles.mark} aria-hidden="true">
-          M
-        </span>
+        <LogoMark className={styles.mark} />
         {brand}
       </a>
 

@@ -46,15 +46,9 @@
   text-decoration: none;
 }
 .mark {
-  display: grid;
-  place-items: center;
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: var(--a-brand);
-  color: var(--a-on-primary);
-  font-size: 20px;
-  font-weight: 800;
 }
 .brandText {
   display: grid;

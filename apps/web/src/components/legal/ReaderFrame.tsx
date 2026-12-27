@@ -4,6 +4,7 @@ import { business } from "@/app/landing/content";
 import { LocationMapProvider, MapLink } from "@/components/location/LocationMap";
 import { shopSchedule } from "@/lib/shop/shop";
 import { getShop } from "@/lib/shop/shop-server";
+import { LogoMark } from "@/components/brand/LogoMark";
 import styles from "./legal.module.css";
 
 const PAGES = [
@@ -30,9 +31,7 @@ export async function ReaderFrame({
       <div className={styles.frame}>
         <header className={styles.bar}>
           <a className={styles.brand} href="/">
-            <span className={styles.mark} aria-hidden="true">
-              M
-            </span>
+            <LogoMark className={styles.mark} />
             <span className={styles.brandName}>{business.name}</span>
           </a>
           <nav className={styles.switch} aria-label="Help and legal">

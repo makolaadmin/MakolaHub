@@ -1,5 +1,6 @@
 import "@makola/ui/tokens/not-found.css";
 import { APPS, getAppUrl, type AppId } from "@makola/config";
+import { LogoMark } from "@/components/brand/LogoMark";
 import styles from "./not-found.module.css";
 
 const HOME: Record<AppId, { label: string; heading: string }> = {
@@ -27,9 +28,7 @@ export function NotFound({ app }: { app: AppId | null }) {
   return (
     <main className={`theme-not-found ${styles.page}`}>
       <a className={styles.brand} href="/">
-        <span className={styles.mark} aria-hidden="true">
-          M
-        </span>
+        <LogoMark className={styles.mark} />
         {app ? APPS[app].label : "Makola Marketplace"}
       </a>
 

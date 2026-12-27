@@ -1,6 +1,7 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { ArrowLeft, ChefHat, KeyRound, ShoppingBasket } from "lucide-react";
+import { LogoMark } from "@/components/brand/LogoMark";
 import { accountFrame, business, MEDIA } from "../content";
 import styles from "./account.module.css";
 
@@ -16,9 +17,7 @@ export function AccountFrame({ children }: { children: ReactNode }) {
     <div className={styles.frame}>
       <header className={styles.bar}>
         <a className={styles.brand} href="/">
-          <span className={styles.mark} aria-hidden="true">
-            M
-          </span>
+          <LogoMark className={styles.mark} />
           {business.name}
         </a>
         <a className={styles.back} href="/">

@@ -1,4 +1,5 @@
 import "@makola/ui/tokens/placeholder.css";
+import { LogoMark } from "@/components/brand/LogoMark";
 import styles from "./placeholder.module.css";
 
 interface Props {
@@ -13,9 +14,7 @@ export function Placeholder({ title, body, link, extraLinks }: Props) {
   return (
     <main className={`theme-placeholder ${styles.page}`}>
       <div className={styles.card}>
-        <div className={styles.mark} aria-hidden="true">
-          M
-        </div>
+        <LogoMark className={styles.mark} />
         <h1 className={styles.title}>{title}</h1>
         <p className={styles.body}>{body}</p>
         {link ? (

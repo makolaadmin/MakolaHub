@@ -29,13 +29,7 @@
 .mark {
   width: 38px;
   height: 38px;
-  display: grid;
-  place-items: center;
   border-radius: 10px;
-  background: var(--sf-brand);
-  color: var(--sf-on-brand);
-  font-size: 22px;
-  line-height: 1;
 }
 .back {
   display: inline-flex;

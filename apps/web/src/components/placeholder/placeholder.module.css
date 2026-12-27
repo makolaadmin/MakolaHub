@@ -21,15 +21,10 @@
   padding: 32px 28px;
 }
 .mark {
+  display: block;
   width: 40px;
   height: 40px;
   border-radius: 8px;
-  display: grid;
-  place-items: center;
-  background: var(--ph-mark-bg);
-  color: var(--ph-mark-text);
-  font-weight: 700;
-  font-size: 20px;
   margin-bottom: 20px;
 }
 .title {

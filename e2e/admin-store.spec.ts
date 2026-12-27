@@ -1126,7 +1126,7 @@ test("the admin chooses the color of Admin, tries it first, and the logo stays r
       await expect(save).toBeEnabled({ timeout: 1_000 });
     }).toPass();
     await expect(save).toHaveCSS("background-color", BLUE);
-    await expect(page.getByText("M", { exact: true })).toHaveCSS("background-color", RED);
+    await expect(page.getByRole("banner").getByText("Makola", { exact: true })).toHaveCSS("color", RED);
     expect(await saved()).toBe("red");
 
     // Leaving without saving puts the old color back.

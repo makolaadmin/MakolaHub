@@ -6,6 +6,7 @@ import { CartButton } from "@/components/storefront/CartButton";
 import { localNow, openStatus } from "@/lib/shop/hours";
 import { shopHours, shopSchedule } from "@/lib/shop/shop";
 import { getShop } from "@/lib/shop/shop-server";
+import { LogoMark } from "@/components/brand/LogoMark";
 import { browseMenu, business, footer, navItems, pickupNote } from "../content";
 import { CurrentYear } from "./CurrentYear";
 import { SearchForm } from "./HeaderControls";
@@ -37,9 +38,7 @@ function Logo({ away }: { away: boolean }) {
   // No aria-label: the visible name is the accessible name (WCAG 2.5.3).
   return (
     <a className={styles.logo} href={marketLink("#", away)}>
-      <span className={styles.logoMark} aria-hidden="true">
-        M
-      </span>
+      <LogoMark className={styles.logoMark} />
       <span className={styles.logoName}>
         {business.name}
         <small>{business.tagline}</small>

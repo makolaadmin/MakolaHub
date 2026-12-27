@@ -86,14 +86,7 @@
 .logoMark {
   width: 46px;
   height: 46px;
-  display: grid;
-  place-items: center;
-  background: var(--sf-brand);
-  color: var(--sf-on-brand);
   border-radius: 12px;
-  font-size: 26px;
-  font-weight: 800;
-  line-height: 1;
 }
 .logoName {
   display: flex;
@@ -673,7 +666,6 @@
 .siteHeader.isCondensed .logoMark {
   width: 38px;
   height: 38px;
-  font-size: 22px;
 }
 .siteHeader.isCondensed .logoName {
   font-size: 18px;
