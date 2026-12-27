@@ -3230,3 +3230,42 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 - On the kitchen screen a container takes a plural: "2 Large Pans", not "2 Large Pan". Other words stay as typed ("2 Large").
 
 **Built in:** migration 0161 (two nullable columns, the trigger, and the functions and view restated with only the pieces added; no signature changes); `lib/catalogue/pieces.ts` and the screens above; `ProductEditor.tsx`. **Tests:** pgTAP `84_size_pieces` (19); Vitest `pieces`, `ticket`, `cart`, `shop`, `render`; e2e `admin-products`.
+
+## ADR-147 — Archived products that nothing ever used can be deleted
+
+**Status: Accepted (owner, 2026-12-27: "do you think i should be able delete archived products? especially when they have no record?"; then "yes, build it, including deleting several at once").** Extends ADR-126 and ADR-129 to products.
+
+**Context.** A product added by mistake could only be archived. It stayed in the Archived list for good, and it kept its category from being deleted, because archived products count as using it.
+
+**Decision.**
+1. **Archive first, then delete.** Only an archived product offers **Delete…**. One that both divisions list must be archived in both, and needs someone who holds `catalogue.archive` in both.
+2. **Only without a record.** `api.delete_products` (0162) keeps a product that was ever ordered, has a stock movement or stock, is on a purchase order, or is named by a promotion or an advert (archived ones too). An opening stock count is a record: stock history feeds the finance figures.
+3. **Several at once.** Up to 200 in a call. Each is decided alone: the unused ones go, the rest stay, and the answer names each with its reason. This differs from the bulk status change (ADR-127, all or none), because keeping some is the expected result here.
+4. **What goes with it:** prices, listings, sizes, category links, options links, sold-out switches, photos and their files. Prices still refuse every other delete.
+5. **Audited** as `catalogue.product_deleted`, once for each division that listed it, with the product and its sizes.
+6. **Not once a shop server has synced.** It may hold a sale or a count the cloud has not seen; that row would arrive for a product that is gone, and the upload would stop there. Then products are only archived (R-147).
+
+**Alternatives.** Deleting automatically after some time, or "delete anyway": both can lose something needed later, and an archived product costs almost nothing to keep. Deleting only this division's listing of a shared product: two rules to explain for a rare case.
+
+**Consequences.** Removing one of a product's extra photos now also removes its file: the storage had no read rule for the folder, so those deletes had silently found nothing. Replaced main and size photos, and category, banner and advert pictures, followed in ADR-148.
+
+**Built in:** migration 0162; `catalogue-actions.ts` (`deleteProducts`), `product-delete.ts`, `DeleteProducts.tsx`, `ProductsTable.tsx`. **Tests:** pgTAP `85_delete_unused_products` (31); Vitest `product-delete`; e2e `admin-products-delete` (3).
+
+## ADR-148 — A picture that was replaced or removed leaves the storage
+
+**Status: Accepted (owner, 2026-12-27: "fix the old photos issue").** Closes R-148. Extends ADR-101, ADR-136 and ADR-147.
+
+**Context.** Old pictures stayed in the storage for good, for three reasons. The storage only deletes files the caller may read, and nobody could read the category, banner and advert folders, so each delete found nothing and reported no error. A product's replaced main or size photo kept its row, so nothing asked for its file to go. Banners never asked either.
+
+**Decision.**
+1. **The database decides what may go.** One pair of storage rules covers all of `product-images` (`private.can_remove_picture`, 0163): whoever may change a picture may remove its file, and only while no product, category, banner or advert uses it. A mistaken or forged request for a picture in use removes nothing.
+2. **Each save removes what it replaced**, after the new picture is saved. If the removal fails, the save still stands and the failure is reported to us, not to the person.
+3. **A product's replaced photos come off it** through `api.remove_replaced_photos`. What customers see stays: a listing's chosen photo, the first photo while a listing has none chosen, the extra photos, and each size's newest. Each removal is audited.
+4. **A panel says keep, replace or remove; the server looks up the current picture.** Before, the panel sent the picture's path back. A panel left open while a colleague replaced the picture would now put back a deleted one.
+5. **Archived items keep their picture**, because their row still names it. Deleting a category or a product removes it.
+
+**Alternatives.** A nightly job that removes unused files: it needs the secret key and could take a picture uploaded a moment before its save. Removing files with the secret key at each save: one mistake could then delete a picture in use.
+
+**Consequences.** A replaced picture cannot be brought back; upload it again. Pictures replaced before this change are not removed by it. None were left in the local storage.
+
+**Built in:** migration 0163; `lib/admin/pictures.ts` (`removePictures`); `catalogue-actions.ts`, `category-actions.ts`, `promotion-actions.ts`, `advert-actions.ts`. **Tests:** pgTAP `86_remove_old_pictures` (20); Vitest `pictures` (2); e2e `admin-products`, `admin-promotions`, `admin-store`.

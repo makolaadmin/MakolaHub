@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
+import { PICTURE, storedPictures } from "./picture-helpers";
 import { receiveItems, removeDeliveries, returnSold } from "./receive-helpers";
 
 /**
@@ -488,6 +489,28 @@ test("a new category is the Store's; then the test product is archived", async (
     [category],
   );
   expect(rows).toEqual([{ code: "store" }]);
+
+  // Its tile photo: a replaced or removed one leaves the storage (ADR-148).
+  const photo = async (): Promise<string | null> =>
+    (await sql("select image_path from public.categories where name = $1", [category])).rows[0].image_path;
+  const save = async (change: (panel: Locator) => Promise<void>) => {
+    await row.getByRole("button", { name: `Actions for ${category}` }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    const panel = page.getByRole("dialog", { name: category });
+    await change(panel);
+    await panel.getByRole("button", { name: /^Save/ }).click();
+    await expect(panel).toBeHidden();
+  };
+  await save((panel) => panel.getByLabel("Category photo").setInputFiles(PICTURE));
+  const first = (await photo())!;
+  expect(await storedPictures([first])).toEqual([first]);
+  await save((panel) => panel.getByLabel("Category photo").setInputFiles(PICTURE));
+  const second = (await photo())!;
+  expect(await storedPictures([first, second])).toEqual([second]);
+  await save((panel) => panel.getByRole("button", { name: "Remove photo" }).click());
+  expect(await photo()).toBeNull();
+  expect(await storedPictures([first, second])).toEqual([]);
+
   await row.getByRole("button", { name: `Actions for ${category}` }).click();
   await page.getByRole("menuitem", { name: /^Archive/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Archive" }).click();

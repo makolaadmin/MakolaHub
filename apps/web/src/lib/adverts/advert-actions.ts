@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { ADMIN_DIVISION_KEYS } from "@/lib/admin/division-server";
 import { ImageRejected, processAdvertImage } from "@/lib/admin/image";
+import { removePictures } from "@/lib/admin/pictures";
+import { loadAdverts } from "./adverts-server";
 import { reportUnexpected } from "@/lib/observability/report";
 
 /**
@@ -88,12 +90,12 @@ export async function uploadAdvertPicture(
   }
 }
 
-/** Pictures uploaded for a save that did not happen do not stay behind. */
+/** Pictures uploaded for a save that did not happen do not stay behind; one in use is never removed. */
 export async function discardAdvertPictures(paths: readonly string[]): Promise<void> {
   const own = paths.filter((p) => typeof p === "string" && PATH.test(p));
   if (own.length === 0) return;
   const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
-  await context.client.storage.from("product-images").remove(own);
+  await removePictures(context.client, own);
 }
 
 export interface AdvertInput {
@@ -102,8 +104,9 @@ export interface AdvertInput {
   readonly style: "popup" | "flyer";
   readonly placement: "landing" | "kitchen" | "both";
   readonly altText: string;
-  readonly wide: UploadedPicture | null;
-  readonly phone: UploadedPicture | null;
+  /** A new picture, "keep" for the one the advert has now, or null for none. */
+  readonly wide: UploadedPicture | "keep" | null;
+  readonly phone: UploadedPicture | "keep" | null;
   readonly linkKind: "none" | "dish" | "category" | "page" | "url";
   readonly linkOfferingId: string | null;
   readonly linkCategoryId: string | null;
@@ -118,12 +121,22 @@ const picture = (p: UploadedPicture | null) =>
   p && PATH.test(p.path) ? { path: p.path, width: sizeOf(p.width), height: sizeOf(p.height) } : null;
 
 export async function saveAdvert(input: AdvertInput): Promise<AdvertActionResult> {
-  const wide = picture(input.wide);
-  const phone = picture(input.phone);
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
+  const id = idOrNull(input.id);
+  // Read here, never sent by the panel: one left open may name a picture that was replaced since.
+  let now: { wide: UploadedPicture | null; phone: UploadedPicture | null } = { wide: null, phone: null };
+  if (id) {
+    const loaded = await loadAdverts(context.client);
+    const advert = loaded.ok ? loaded.adverts.adverts.find((a) => a.id === id) : undefined;
+    if (!advert) return refusal(loaded.ok ? "MAKOLA_NOT_FOUND" : "MAKOLA_FORBIDDEN");
+    now = advert;
+  }
+  const wide = picture(input.wide === "keep" ? now.wide : input.wide);
+  const phone = picture(input.phone === "keep" ? now.phone : input.phone);
   const kind = ["dish", "category", "page", "url"].includes(input.linkKind) ? input.linkKind : "none";
-  return call("save_advert", {
+  const result = await call("save_advert", {
     p: {
-      id: idOrNull(input.id),
+      id,
       name: textOf(input.name, 60),
       style: input.style === "popup" ? "popup" : "flyer",
       placement: ["landing", "kitchen", "both"].includes(input.placement) ? input.placement : null,
@@ -144,6 +157,14 @@ export async function saveAdvert(input: AdvertInput): Promise<AdvertActionResult
       is_active: input.isActive === true,
     },
   });
+  if (result.ok) {
+    const used = [wide?.path, phone?.path];
+    await removePictures(
+      context.client,
+      [now.wide?.path, now.phone?.path].filter((path) => !used.includes(path)),
+    );
+  }
+  return result;
 }
 
 export async function setAdvertActive(id: string, active: boolean): Promise<AdvertActionResult> {

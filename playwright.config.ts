@@ -257,6 +257,14 @@ export default defineConfig({
       expect: { timeout: 15_000 },
     },
     {
+      // Deleting archived products (ADR-147): an admin of the spec's own (e2e-delete) and three
+      // products of its own, all gone at the end.
+      name: "products-delete",
+      testMatch: /admin-products-delete\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
       // Asset labels and room checks (ADR-128): an admin of the spec's own (e2e-checks), its own room,
       // store and three assets; a photo of a printed label as the camera.
       name: "room-checks",

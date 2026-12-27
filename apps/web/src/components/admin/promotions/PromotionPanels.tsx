@@ -630,7 +630,6 @@ export function BannerPanel({ banner, side, choices, both, onClose, onSaved }: P
     if (banner) form.set("id", banner.id);
     form.set("title", title);
     form.set("body", body);
-    form.set("imagePath", banner?.imagePath ?? "");
     if (photo) form.set("photo", photo);
     if (removePhoto) form.set("removePhoto", "1");
     form.set("linkKind", linkKind);

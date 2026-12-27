@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { adminDivision, refreshDivisions } from "./division-server";
 import { ImageRejected, processProductImage } from "./image";
+import { removePictures } from "./pictures";
 import { reportUnexpected } from "@/lib/observability/report";
 
 /**
@@ -79,7 +80,18 @@ export async function archiveCategory(division: string, id: string): Promise<Cat
 
 /** Delete a category made by mistake (ADR-129): only one nothing has ever used. */
 export async function deleteCategory(division: string, id: string): Promise<CategoryActionResult> {
-  return run(division, "delete_category", () => ({ p_category_id: id }));
+  const scope = await adminDivision(division);
+  if ("error" in scope) return { ok: false, error: scope.error };
+  // Read first: the row that names its photo goes with it.
+  const { data } = await scope.client
+    .schema("public")
+    .from("categories")
+    .select("image_path")
+    .eq("id", id)
+    .maybeSingle();
+  const result = await run(division, "delete_category", () => ({ p_category_id: id }));
+  if (result.ok) await removePictures(scope.client, [data?.image_path]);
+  return result;
 }
 
 /**
@@ -117,10 +129,10 @@ export async function setCategoryPhoto(division: string, form: FormData): Promis
   });
   if (error) {
     // A photo nobody uses does not stay behind.
-    if (uploaded) await scope.client.storage.from("product-images").remove([uploaded]);
+    await removePictures(scope.client, [uploaded]);
     return { ok: false, error: friendly(error.message) };
   }
-  if (typeof data === "string" && data) await scope.client.storage.from("product-images").remove([data]);
+  await removePictures(scope.client, [data]);
   refreshDivisions();
   return { ok: true };
 }

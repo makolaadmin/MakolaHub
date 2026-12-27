@@ -32,7 +32,7 @@
 | Quantities | `numeric(12,3)`. A CHECK requires a whole number when the unit of measure is `each` (ADR-035). |
 | Enumerations | Postgres `enum` types for closed sets that code switches on (statuses, channels). Lookup tables for sets the business edits (tax categories, roles, prep stations). |
 | Text limits | `CHECK (char_length(name) between 1 and 120)` and similar, so the database rejects oversized input even if application validation is bypassed. |
-| Soft delete | Catalogue rows, devices and printers are **archived or revoked** (`archived_at`, `revoked_at`), never deleted once referenced. Orders, payments, movements, print jobs and audit rows are never deleted. |
+| Soft delete | Catalogue rows, devices and printers are **archived or revoked** (`archived_at`, `revoked_at`), never deleted once referenced; an archived product nothing ever used can be (0162, ADR-147). Orders, payments, movements, print jobs and audit rows are never deleted. |
 | Foreign keys | Always declared and indexed. `ON DELETE RESTRICT` by default. `CASCADE` only for pure child rows (for example `product_images` when a never-sold draft product is deleted). `SET NULL` never on order snapshot links. |
 | Functions | `set search_path = ''`, fully qualified names. `SECURITY DEFINER` only in `api`/`private` and only when needed. `EXECUTE` revoked from `public` and granted explicitly. |
 | Scope columns | Every operational row carries the narrowest scope it belongs to: `location_id`, `division_id` or `division_location_id` (ADR-024). |
@@ -240,12 +240,13 @@ Constraints:
 ### `product_images` [P1]
 `(id, product_id, variant_id, storage_path, alt_text, width, height, sort_order, in_gallery)`.
 
-- `in_gallery` (0091, ADR-101): an extra photo shown on the product's page beside the main one, at most 8 (`private.gallery_limit()`). Never a size's photo (`product_images_gallery_check`). Added by `api.add_product_photo` and removed by `api.remove_product_photo`, which refuses the main photo of any offering. A replaced main photo keeps its row with `in_gallery` false, so it does not show.
+- `in_gallery` (0091, ADR-101): an extra photo shown on the product's page beside the main one, at most 8 (`private.gallery_limit()`). Never a size's photo (`product_images_gallery_check`). Added by `api.add_product_photo` and removed by `api.remove_product_photo`, which refuses the main photo of any offering. A replaced main or size photo is taken off the product, row and file, by `api.remove_replaced_photos` (0163, ADR-148).
 
 - `storage_path` must match `products/{product_id}/{uuid}.{webp|jpg|png}`.
 - The first image by `sort_order` is primary.
 - Division offerings may override it with `division_offerings.image_id` (FK to `product_images`).
 - Rows are added only through `api.add_product_image` (migration 0011), after the server has stored the re-encoded file: the path must sit in the product's folder, the caller must pass `private.can_write_product_image`, and the storage object must exist. Each addition is audited (`catalogue.image_added`).
+- Files in `product-images` (all four folders: `products/`, `categories/`, `banners/`, `adverts/`) are removed under one pair of storage rules, `unused_pictures_read` and `unused_pictures_delete` (0163, ADR-148): `private.can_remove_picture` asks for the right to change that picture, and that no product, category, banner or advert uses it.
 
 ### `division_offerings` [P1] — a division sells a product
 | Column | Type | Notes |
@@ -342,6 +343,7 @@ Migration `0004_catalogue.sql`. Decisions made while building it:
 - **Writes.**
   - `api.save_offering(payload)` creates or updates an offering. On creation it takes either `product_id` (an existing product, FR-M-03) or `product` (a new product with its variants, FR-M-01), so the form in FR-M-01 is one transaction. Products are never created without an offering, so no orphan products appear.
   - `api.set_offerings_status({ids, status})` (0133, ADR-127) is the Products bulk bar: it runs `api.save_offering` with that status for each id (at most 200) in one transaction, all or none, and a refusal names the product in the error's detail.
+  - `api.delete_products({ids})` (0162, ADR-147; `catalogue.archive`) deletes the products of those offerings (at most 200) that are archived in every division and that no order, stock movement, purchase order, promotion or advert names (`private.product_kept_because`). It answers `{deleted: [{id, name, photos}], kept: [{id, name, why}]}`. Prices, listings, sizes, photos and sold-out switches go with the product; the no-delete trigger on `offering_prices` lets through only the offering it names. Refused (`MAKOLA_IN_USE`) once any shop server has synced. The app removes the files afterwards (`private.can_delete_product_image`, now part of the rule in 0163).
   - On update, only keys present in the payload change. Prices in the payload name their variant by `variant_id` or `variant_name`. Variant names are unique per product among live variants.
   - Status is applied last, so an offering can be created `active` together with its prices.
   - `api.save_product(payload)` edits identity and variants only.
@@ -623,7 +625,7 @@ erDiagram
 | fulfillment_group_id | uuid FK | |
 | line_number | int | `UNIQUE (fulfillment_group_id, line_number)` |
 | division_id | uuid | Snapshot; equals the group's division (trigger) |
-| product_id, variant_id, offering_id | uuid | Kept for reporting. FKs are `ON DELETE RESTRICT`; catalogue rows are archived, never deleted. |
+| product_id, variant_id, offering_id | uuid | Kept for reporting. FKs are `ON DELETE RESTRICT`; catalogue rows an order names are archived, never deleted. |
 | offering_price_id | uuid FK → offering_prices | The exact price row used |
 | product_name, variant_name, kitchen_name | text | Snapshot (display and ticket names at order time) |
 | variant_pieces | int null | Snapshot of `product_variants.pieces`, set by the trigger `order_items_pieces`, never by the client (0161, ADR-146) |
@@ -1113,6 +1115,7 @@ Thirteen jobs exist after 0059; the rows marked P3 above come with printing.
 | `api.import_products(p)` | staff with `catalogue.edit` on the Store; prices need `catalogue.price` (MFA), stock `inventory.adjust` | Store products from a spreadsheet (0087, 0088, ADR-098) |
 | `api.set_category_image(category, path)` | staff with `catalogue.edit` on the category's division | A category's photo, or none (0091, ADR-101) |
 | `api.add_product_photo(product, path, width, height, alt)`, `api.remove_product_photo(image)` | staff who may write the product's photos (`private.can_write_product_image`) | Up to 8 extra photos (0091, ADR-101) |
+| `api.remove_replaced_photos(product)` | the same staff; photos they may not write stay | Takes the product's replaced main and size photos off it and returns their files; keeps all that is shown (0163, ADR-148) |
 | `api.begin_staff_mfa_reset(staff_member_id)` | staff with `staff.manage` (MFA); never for the caller's own account | Step 1 of "Reset two-step sign-in" (0061): ends the employee's sessions, audits `staff.mfa_reset`, returns the auth user whose authenticator the server then removes |
 | `api.staff_roles()`, `api.save_role(role_id, name, description, permission_keys)`, `api.archive_role(role_id)` | staff with platform-wide `staff.manage` (MFA); never a role the caller has | Roles and permissions (0062, ADR-082): lists every live role with its people; creates (null id) or changes a custom role with what its permissions need; archives one nobody has |
 | `api.save_staff_details(staff_member_id, details)` | staff with platform-wide `staff.manage` (MFA); their own too | Names, contact, work and personal details (0071, ADR-086): only the keys given change; audited by name, without values |

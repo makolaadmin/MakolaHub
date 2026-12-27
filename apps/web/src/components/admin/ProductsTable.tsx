@@ -17,6 +17,7 @@ import { DIVISION_WORDS, showOf, type Show } from "@/lib/admin/division";
 import { exportProducts } from "@/lib/admin/product-export-actions";
 import { productPath, productsPath } from "@/lib/admin/product-paths";
 import { EmptyList } from "./EmptyList";
+import { DeleteProducts } from "./DeleteProducts";
 import { DivisionFilter } from "./DivisionFilter";
 import { ExportButton } from "./ExportButton";
 import { useAdminFlash } from "./AdminFlash";
@@ -88,6 +89,8 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
   const [category, setCategory] = useState("");
   const [query, setQuery] = useState(initialQuery);
   const { flash, region } = useAdminFlash();
+  /** Archived products about to be deleted (ADR-147). */
+  const [deleting, setDeleting] = useState<readonly Row[] | null>(null);
   const [pending, startTransition] = useTransition();
   // Row changes show at once and save in the background; only that row waits, and a
   // failed save puts it back (owner request, 2026-12-21).
@@ -166,6 +169,8 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
   const pickableHere = onPage.map((p) => p.offeringId);
   const allChosen = pickableHere.length > 0 && pickableHere.every((id) => chosen.has(id));
   const someChosen = chosen.size > 0;
+  // Only archived rows picked: there is nothing left to archive, so the bar offers Delete there.
+  const allArchived = someChosen && chosenRows.every((p) => p.status === "archived");
   const setChosen = (next: ReadonlySet<string>) => setPicked(next);
   const toggle = (id: string) =>
     setPicked((current) => {
@@ -244,11 +249,18 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
     }
     if (access.canArchive) {
       items.push({ separator: true });
-      items.push(
-        p.status === "archived"
-          ? { label: "Restore as draft", onSelect: () => run(() => setProductStatus(p.offeringId, "draft")) }
-          : { label: "Archive", tone: "danger", onSelect: () => run(() => setProductStatus(p.offeringId, "archived")) },
-      );
+      if (p.status === "archived") {
+        items.push(
+          { label: "Restore as draft", onSelect: () => run(() => setProductStatus(p.offeringId, "draft")) },
+          { label: "Delete…", tone: "danger", onSelect: () => setDeleting([p]) },
+        );
+      } else {
+        items.push({
+          label: "Archive",
+          tone: "danger",
+          onSelect: () => run(() => setProductStatus(p.offeringId, "archived")),
+        });
+      }
     }
     return items;
   };
@@ -256,6 +268,12 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
   return (
     <>
       {region}
+      <DeleteProducts
+        products={deleting}
+        flash={flash}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => setPicked(new Set())}
+      />
       <section className={styles.productsCard} aria-label="Product list">
         {/* The filter bar and the selection bar share one slot: the selection bar
             fades in over the filters, so picking a row never moves the table
@@ -359,10 +377,10 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
                 <button
                   type="button"
                   className={`${styles.bulkButton} ${styles.bulkDanger}`}
-                  onClick={() => bulk("archived")}
+                  onClick={() => (allArchived ? setDeleting(chosenRows) : bulk("archived"))}
                   disabled={pending}
                 >
-                  Archive
+                  {allArchived ? "Delete…" : "Archive"}
                 </button>
               ) : null}
             </span>

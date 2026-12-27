@@ -137,6 +137,7 @@ export type Database = {
       delete_maintenance_plan: { Args: { p: Json }; Returns: Json };
       delete_modifier_group: { Args: { p_group_id: string }; Returns: Json };
       delete_place: { Args: { p: Json }; Returns: Json };
+      delete_products: { Args: { p: Json }; Returns: Json };
       delete_special_day: { Args: { p_date: string; p_division_location_id: string }; Returns: undefined };
       delete_supplier: { Args: { p: Json }; Returns: Json };
       delete_tax_category: { Args: { p_move_to: string; p_tax_category_id: string }; Returns: number };
@@ -271,6 +272,7 @@ export type Database = {
         Returns: Json;
       };
       remove_product_photo: { Args: { p_image_id: string }; Returns: string };
+      remove_replaced_photos: { Args: { p_product_id: string }; Returns: string[] };
       rename_device: { Args: { p_device_id: string; p_name: string }; Returns: undefined };
       rename_tax_category: {
         Args: { p_description: string; p_name: string; p_tax_category_id: string };

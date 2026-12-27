@@ -79,7 +79,7 @@ jobs:
           --project=settings --project=customers --project=staff --project=reports
           --project=promotions --project=stock --project=store-admin --project=devices --project=suppliers --project=purchasing --project=transfers
           --project=order-parts --project=store-display --project=admin-import --project=till-mixed --project=pos-checkout --project=pos-tender
-          --project=ask --project=assets --project=dashboard --project=finance --project=pay-run --project=products-bulk --project=room-checks
+          --project=ask --project=assets --project=dashboard --project=finance --project=pay-run --project=products-bulk --project=products-delete --project=room-checks
           --project=a11y --project=ui --project=video-chromium
       - uses: actions/upload-artifact@v4
         if: failure()

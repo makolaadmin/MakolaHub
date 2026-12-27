@@ -7,6 +7,8 @@ import { requireWorkspace } from "@/lib/auth/staff";
 import { getOtherSide, getProduct, type OfferingStatus } from "./catalogue";
 import { isDivision } from "./division";
 import { ADMIN_DIVISION_KEYS, adminDivision, refreshDivisions } from "./division-server";
+import { removePictures } from "./pictures";
+import { toDeletedProducts, type DeletedProducts } from "./product-delete";
 import { productsPath } from "./product-paths";
 import { ImageRejected, processProductImage, type ProcessedImage } from "./image";
 import { reportUnexpected } from "@/lib/observability/report";
@@ -40,6 +42,9 @@ function friendly(message: string): string {
       if (detail.includes("catalogue.shared.edit")) {
         return "The Kitchen and the Store both sell this. Only someone who manages both can change its name or packs.";
       }
+      if (detail.includes("catalogue.archive")) {
+        return "Archiving and deleting need a manager signed in with two-step verification.";
+      }
       return detail.includes("catalogue.price")
         ? "Prices need a manager signed in with two-step verification."
         : "You don't have permission to do that.";
@@ -52,6 +57,8 @@ function friendly(message: string): string {
     }
     case "MAKOLA_INVALID_INPUT":
       return detail ? detail.charAt(0).toUpperCase() + detail.slice(1) + "." : "Check the highlighted fields.";
+    case "MAKOLA_IN_USE":
+      return detail ? detail.charAt(0).toUpperCase() + detail.slice(1) + "." : "It is in use.";
     case "MAKOLA_CODE_TAKEN":
       return "Another product now uses one of its barcodes or SKUs. Open it and change that code first.";
     default:
@@ -186,7 +193,7 @@ async function addMorePhoto(client: ApiClient, productId: string, image: Process
       p_alt_text: alt,
     });
   } catch (error) {
-    await client.storage.from("product-images").remove([path]);
+    await removePictures(client, [path]);
     throw error;
   }
 }
@@ -194,8 +201,15 @@ async function addMorePhoto(client: ApiClient, productId: string, image: Process
 /** Takes an extra photo off the product, then its file. */
 async function removeMorePhoto(client: ApiClient, imageId: string) {
   const path = (await rpc(client, "remove_product_photo", { p_image_id: imageId })) as string;
-  // The row is gone; a file left behind is only storage.
-  await client.storage.from("product-images").remove([path]);
+  await removePictures(client, [path]);
+}
+
+/** Takes the main and size photos that new ones replaced off the product, then their files. */
+async function removeReplacedPhotos(client: ApiClient, productId: string) {
+  const { data, error } = await client.rpc("remove_replaced_photos", { p_product_id: productId });
+  // The new photo is saved and shown: an old one left behind is no reason to say it failed.
+  if (error) return reportUnexpected("admin/catalogue-actions", error.message);
+  await removePictures(client, data ?? []);
 }
 
 export async function saveProduct(_previous: ProductFormState, form: FormData): Promise<ProductFormState> {
@@ -377,6 +391,7 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
           await attachPhoto(client, productId, savedOfferingId!, sizeImage, `${name}, ${size.name}`, variant.id);
         }
       }
+      if (image || sizeImages.some(Boolean)) await removeReplacedPhotos(client, productId);
       for (const imageId of removePhotos) await removeMorePhoto(client, imageId);
       for (const image of moreImages) if (image) await addMorePhoto(client, productId, image, name);
     } catch {
@@ -433,6 +448,25 @@ export async function setProductsStatus(offeringIds: string[], status: OfferingS
     return { error: error.details ? `${error.details}: ${why}` : why };
   }
   return {};
+}
+
+/**
+ * Deletes archived products nothing ever used (ADR-147), one or several, then their photo files.
+ * The database keeps every product with a record and says why.
+ */
+export async function deleteProducts(
+  offeringIds: string[],
+): Promise<{ readonly ok: true; readonly result: DeletedProducts } | { readonly ok: false; readonly error: string }> {
+  const ids = [...new Set(Array.isArray(offeringIds) ? offeringIds : [])].filter((id) => UUID.test(id));
+  if (ids.length === 0) return { ok: false, error: "Choose the products again." };
+  if (ids.length > 200) return { ok: false, error: "Choose at most 200 products at a time." };
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
+  const { data, error } = await context.client.rpc("delete_products", { p: { ids } });
+  if (error) return { ok: false, error: friendly(error.message) };
+  const result = toDeletedProducts(data);
+  await removePictures(context.client, result.photos);
+  refreshDivisions();
+  return { ok: true, result };
 }
 
 /** Table switch: shows the product in the storefront's Popular / featured spots. */

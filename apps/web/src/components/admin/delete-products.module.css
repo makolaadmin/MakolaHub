@@ -1,0 +1,23 @@
+/* The products that were kept, and why (ADR-147). A long list scrolls inside the window. */
+.kept {
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.kept li {
+  padding: 10px 0;
+  border-top: 1px solid var(--a-border);
+}
+.kept li:first-child {
+  border-top: 0;
+}
+.kept strong {
+  display: block;
+  font: 600 14px/20px var(--ui-font);
+}
+.kept span {
+  color: var(--a-muted);
+  font: 500 13px/18px var(--ui-font);
+}

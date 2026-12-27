@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { requireWorkspace } from "@/lib/auth/staff";
 import { ADMIN_DIVISION_KEYS, adminDivision, refreshDivisions } from "./division-server";
 import { ImageRejected, processBannerImage } from "./image";
+import { removePictures } from "./pictures";
+import { loadPromotions } from "./promotions-server";
 import { reportUnexpected } from "@/lib/observability/report";
 
 /**
@@ -126,7 +128,15 @@ export async function saveBanner(division: string, form: FormData): Promise<Prom
   const field = (name: string, max: number) => textOf(form.get(name), max);
   const id = idOrNull(field("id", 36));
   const linkKind = field("linkKind", 10);
-  let imagePath: string | null = field("imagePath", 200) || null;
+  // Read here, never sent by the panel: one left open may name a photo that was replaced since.
+  let before: string | null = null;
+  if (id) {
+    const loaded = await loadPromotions(scope.client, scope.divisionId);
+    const banner = loaded.ok ? loaded.promotions.banners.find((b) => b.id === id) : undefined;
+    if (!banner) return { ok: false, error: friendly(loaded.ok ? "MAKOLA_NOT_FOUND" : "MAKOLA_FORBIDDEN") };
+    before = banner.imagePath;
+  }
+  let imagePath = before;
   let uploaded: string | null = null;
 
   const photo = form.get("photo");
@@ -163,8 +173,9 @@ export async function saveBanner(division: string, form: FormData): Promise<Prom
       is_active: field("isActive", 1) === "1",
     },
   });
-  // A photo nobody uses does not stay behind.
-  if (!result.ok && uploaded) await scope.client.storage.from("product-images").remove([uploaded]);
+  // A photo nobody uses does not stay behind: the new one after a refusal, else the one it replaced.
+  if (!result.ok) await removePictures(scope.client, [uploaded]);
+  else if (before !== imagePath) await removePictures(scope.client, [before]);
   return result;
 }
 

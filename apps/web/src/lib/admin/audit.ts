@@ -83,6 +83,7 @@ const ACTION_LABEL: Record<string, string> = {
   "catalogue.option_group_created": "Option group added",
   "catalogue.option_group_saved": "Option group saved",
   "catalogue.price_changed": "Price changed",
+  "catalogue.product_deleted": "Product deleted",
   "catalogue.product_updated": "Product details saved",
   "customer.blocked": "Customer blocked",
   "customer.contact_updated": "Customer contact changed",

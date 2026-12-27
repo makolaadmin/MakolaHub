@@ -105,21 +105,23 @@ export function AdvertPanel({
     if (!problems.check()) return;
     start(async () => {
       const uploaded: string[] = [];
-      const upload = async (picked: Picked, screen: "wide" | "phone"): Promise<UploadedPicture | null | string> => {
-        if (!picked) return null;
-        if ("saved" in picked) return picked.saved;
+      let failed: string | null = null;
+      const upload = async (picked: Picked, screen: "wide" | "phone"): Promise<UploadedPicture | "keep" | null> => {
+        if (!picked || failed) return null;
+        if ("saved" in picked) return "keep";
         const form = new FormData();
         form.set("picture", picked.file);
         form.set("screen", screen);
         const result = await uploadAdvertPicture(form);
-        if (!result.ok) return result.error;
+        if (!result.ok) {
+          failed = result.error;
+          return null;
+        }
         uploaded.push(result.picture.path);
         return result.picture;
       };
       const widePicture = await upload(wide.picked, "wide");
-      const phonePicture = typeof widePicture === "string" ? null : await upload(phone.picked, "phone");
-      const failed =
-        typeof widePicture === "string" ? widePicture : typeof phonePicture === "string" ? phonePicture : null;
+      const phonePicture = await upload(phone.picked, "phone");
       if (failed) {
         await discardAdvertPictures(uploaded);
         setError(failed);
@@ -131,8 +133,8 @@ export function AdvertPanel({
         style,
         placement,
         altText: alt,
-        wide: widePicture as UploadedPicture | null,
-        phone: phonePicture as UploadedPicture | null,
+        wide: widePicture,
+        phone: phonePicture,
         linkKind,
         linkOfferingId: dishId || null,
         linkCategoryId: categoryId || null,
@@ -142,8 +144,9 @@ export function AdvertPanel({
         endsAt: dates.endIso,
         isActive: on,
       });
-      if (result.ok) onSaved(advert ? `${name.trim()} was saved.` : `${name.trim()} was created.`);
-      else {
+      if (result.ok) {
+        onSaved(advert ? `${name.trim()} was saved.` : `${name.trim()} was created.`);
+      } else {
         await discardAdvertPictures(uploaded);
         setError(result.error ?? "Something went wrong.");
       }

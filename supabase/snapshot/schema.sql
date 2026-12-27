@@ -3088,6 +3088,101 @@ $$;
 ALTER FUNCTION "api"."delete_place"("p" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."delete_products"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_ids uuid[];
+  v_products uuid[];
+  v_product public.products;
+  v_offering public.division_offerings;
+  v_why text;
+  v_sizes text;
+  v_paths jsonb;
+  v_divisions uuid[];
+  v_division uuid;
+  v_deleted jsonb := '[]'::jsonb;
+  v_kept jsonb := '[]'::jsonb;
+begin
+  perform private.assert_keys(p, array['ids'], 'deleting products');
+  begin
+    select coalesce(array_agg(distinct x::uuid), '{}') into v_ids
+    from jsonb_array_elements_text(private.jarray(p, 'ids', 200)) x;
+  exception when invalid_text_representation then
+    raise exception 'MAKOLA_INVALID_INPUT: ids: products are named by their ids' using errcode = 'P0001';
+  end;
+  if cardinality(v_ids) = 0 then
+    raise exception 'MAKOLA_INVALID_INPUT: ids: choose the products' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.division_offerings o
+             where o.id = any (v_ids) and not private.has_division_permission('catalogue.archive', o.division_id)) then
+    raise exception 'MAKOLA_FORBIDDEN: catalogue.archive is required at every outlet of the division'
+      using errcode = 'P0001';
+  end if;
+  -- A shop server may hold sales or counts the cloud has not seen; they would arrive for a
+  -- product that is gone, and its upload would stop there.
+  if exists (select 1 from public.sites where status = 'active' or last_pull_at is not null) then
+    raise exception 'MAKOLA_IN_USE: products are only archived once a shop server is in use' using errcode = 'P0001';
+  end if;
+
+  -- Always in the same order, so two people deleting at once wait instead of deadlocking.
+  -- An id nobody has any more was deleted already: nothing to do.
+  select coalesce(array_agg(distinct product_id order by product_id), '{}') into v_products
+  from public.division_offerings where id = any (v_ids);
+
+  for i in 1 .. cardinality(v_products) loop
+    perform 1 from public.division_offerings where product_id = v_products[i] order by id for update;
+    select * into v_product from public.products where id = v_products[i] for update;
+    continue when not found;
+    v_why := private.product_kept_because(v_product.id);
+
+    if v_why is null then
+      select string_agg(name, ', ' order by sort_order, name) into v_sizes
+      from public.product_variants where product_id = v_product.id;
+      -- Only files in the product's own folder: the app deletes them after this.
+      select coalesce(jsonb_agg(storage_path), '[]') into v_paths
+      from public.product_images
+      where product_id = v_product.id and starts_with(storage_path, 'products/' || v_product.id || '/');
+      select array_agg(division_id order by division_id) into v_divisions
+      from public.division_offerings where product_id = v_product.id;
+      begin
+        for v_offering in select * from public.division_offerings where product_id = v_product.id loop
+          perform set_config('makola.delete_checked', 'offering:' || v_offering.id, true);
+          delete from public.offering_prices where offering_id = v_offering.id;
+          delete from public.offering_locations where offering_id = v_offering.id;
+          delete from public.division_offerings where id = v_offering.id;
+        end loop;
+        perform set_config('makola.delete_checked', '', true);
+        delete from public.inventory_levels
+        where variant_id in (select id from public.product_variants where product_id = v_product.id);
+        delete from public.products where id = v_product.id;
+      exception when foreign_key_violation then
+        -- Something began to use it since the check, or a later table names it: it stays whole.
+        v_why := 'in_use';
+      end;
+    end if;
+
+    if v_why is not null then
+      v_kept := v_kept || jsonb_build_object('id', v_product.id, 'name', v_product.name, 'why', v_why);
+      continue;
+    end if;
+    -- Once for each division that listed it, so each finds it in its log.
+    foreach v_division in array v_divisions loop
+      perform private.audit('catalogue.product_deleted', 'product', v_product.id,
+                            to_jsonb(v_product) - 'updated_at' || jsonb_build_object('sizes', v_sizes), null,
+                            v_division, null);
+    end loop;
+    v_deleted := v_deleted || jsonb_build_object('id', v_product.id, 'name', v_product.name, 'photos', v_paths);
+  end loop;
+  return jsonb_build_object('deleted', v_deleted, 'kept', v_kept);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."delete_products"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."delete_special_day"("p_division_location_id" "uuid", "p_date" "date") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -8245,6 +8340,49 @@ $$;
 
 
 ALTER FUNCTION "api"."remove_product_photo"("p_image_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."remove_replaced_photos"("p_product_id" "uuid") RETURNS "text"[]
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_division uuid;
+  v_image public.product_images;
+  v_paths text[] := '{}'::text[];
+begin
+  select created_by_division_id into v_division from public.products where id = p_product_id for update;
+  if not found then
+    raise exception 'MAKOLA_NOT_FOUND: no such product' using errcode = 'P0001';
+  end if;
+  for v_image in
+    select i.* from public.product_images i
+    where i.product_id = p_product_id and not i.in_gallery
+      and private.can_write_product_image(i.storage_path)
+      and not exists (select 1 from public.division_offerings o where o.image_id = i.id)
+      and case when i.variant_id is null then
+            exists (select 1 from public.division_offerings o where o.product_id = p_product_id)
+            and (not exists (select 1 from public.division_offerings o
+                             where o.product_id = p_product_id and o.image_id is null)
+                 or i.id <> (select f.id from public.product_images f
+                             where f.product_id = p_product_id and f.variant_id is null
+                             order by f.sort_order, f.created_at limit 1))
+          else
+            i.id <> (select n.id from public.product_images n where n.variant_id = i.variant_id
+                     order by n.created_at desc, n.sort_order desc limit 1)
+          end
+  loop
+    delete from public.product_images where id = v_image.id;
+    perform private.audit('catalogue.image_removed', 'product_image', v_image.id,
+      jsonb_build_object('product_id', p_product_id, 'storage_path', v_image.storage_path), null, v_division, null);
+    v_paths := v_paths || v_image.storage_path;
+  end loop;
+  return v_paths;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."remove_replaced_photos"("p_product_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."rename_device"("p_device_id" "uuid", "p_name" "text") RETURNS "void"
@@ -15103,6 +15241,25 @@ $$;
 ALTER FUNCTION "private"."best_offer"("p_division_id" "uuid", "p_offering_id" "uuid", "p_price_cents" bigint, "p_compare_at_cents" bigint) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."can_delete_product_image"("p_name" "text") RETURNS boolean
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+begin
+  if p_name !~ '^products/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(webp|jpg|png)$' then
+    return false;
+  end if;
+  if exists (select 1 from public.products where id = split_part(p_name, '/', 2)::uuid) then
+    return private.can_write_product_image(p_name);
+  end if;
+  return coalesce(cardinality(private.my_divisions('catalogue.archive')), 0) > 0;
+end;
+$_$;
+
+
+ALTER FUNCTION "private"."can_delete_product_image"("p_name" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."can_edit_location"("p_location_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -15175,6 +15332,27 @@ $$;
 
 
 ALTER FUNCTION "private"."can_read_invoice"("p_name" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."can_remove_picture"("p_name" "text") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select case split_part(p_name, '/', 1)
+           when 'products' then private.can_delete_product_image(p_name)
+           when 'categories' then private.can_write_category_image(p_name)
+           when 'banners' then private.can_write_banner_image(p_name)
+           when 'adverts' then private.can_write_advert_image(p_name)
+           else false
+         end
+     and not exists (select 1 from public.product_images i where i.storage_path = p_name)
+     and not exists (select 1 from public.categories c where c.image_path = p_name)
+     and not exists (select 1 from public.promo_banners b where b.image_path = p_name)
+     and not exists (select 1 from public.adverts a where p_name in (a.wide_path, a.phone_path));
+$$;
+
+
+ALTER FUNCTION "private"."can_remove_picture"("p_name" "text") OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."orders" (
@@ -19866,6 +20044,37 @@ $$;
 
 
 ALTER FUNCTION "private"."product_image_variant_check"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."product_kept_because"("p_product_id" "uuid") RETURNS "text"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select case
+    when exists (select 1 from public.division_offerings o
+                 where o.product_id = p_product_id and o.status <> 'archived') then 'not_archived'
+    when exists (select 1 from public.division_offerings o
+                 where o.product_id = p_product_id
+                   and not private.has_division_permission('catalogue.archive', o.division_id)) then 'other_division'
+    when exists (select 1 from public.order_items i where i.product_id = p_product_id) then 'ordered'
+    when exists (select 1 from public.inventory_movements m join public.product_variants v on v.id = m.variant_id
+                 where v.product_id = p_product_id)
+      or exists (select 1 from public.inventory_levels l join public.product_variants v on v.id = l.variant_id
+                 where v.product_id = p_product_id and (l.on_hand <> 0 or l.reserved <> 0))
+      or exists (select 1 from public.stock_allocations a join public.product_variants v on v.id = a.variant_id
+                 where v.product_id = p_product_id) then 'stock'
+    when exists (select 1 from public.purchase_order_lines l join public.product_variants v on v.id = l.variant_id
+                 where v.product_id = p_product_id) then 'purchase_order'
+    when exists (select 1 from public.division_offerings o
+                 where o.product_id = p_product_id
+                   and (exists (select 1 from public.offer_targets t where t.offering_id = o.id)
+                        or exists (select 1 from public.promo_banners b where b.link_offering_id = o.id)
+                        or exists (select 1 from public.adverts a where a.link_offering_id = o.id))) then 'promotion'
+  end;
+$$;
+
+
+ALTER FUNCTION "private"."product_kept_because"("p_product_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."promotion_amount"("p" "jsonb") RETURNS TABLE("kind" "text", "value" integer)
@@ -29325,7 +29534,7 @@ CREATE OR REPLACE TRIGGER "offering_prices_cloud_owner" BEFORE INSERT OR DELETE 
 
 
 
-CREATE OR REPLACE TRIGGER "offering_prices_no_delete" BEFORE DELETE ON "public"."offering_prices" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
+CREATE OR REPLACE TRIGGER "offering_prices_no_delete" BEFORE DELETE ON "public"."offering_prices" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_unchecked_delete"('offering', 'offering_id');
 
 
 
@@ -32407,6 +32616,11 @@ GRANT ALL ON FUNCTION "api"."delete_place"("p" "jsonb") TO "authenticated";
 
 
 
+REVOKE ALL ON FUNCTION "api"."delete_products"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."delete_products"("p" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."delete_special_day"("p_division_location_id" "uuid", "p_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."delete_special_day"("p_division_location_id" "uuid", "p_date" "date") TO "authenticated";
 
@@ -32884,6 +33098,11 @@ GRANT ALL ON FUNCTION "api"."remove_order_item"("p_item_id" "uuid", "p_quantity"
 
 REVOKE ALL ON FUNCTION "api"."remove_product_photo"("p_image_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."remove_product_photo"("p_image_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."remove_replaced_photos"("p_product_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."remove_replaced_photos"("p_product_id" "uuid") TO "authenticated";
 
 
 
@@ -33594,6 +33813,11 @@ GRANT ALL ON FUNCTION "private"."best_offer"("p_division_id" "uuid", "p_offering
 
 
 
+REVOKE ALL ON FUNCTION "private"."can_delete_product_image"("p_name" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."can_delete_product_image"("p_name" "text") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "private"."can_edit_location"("p_location_id" "uuid") FROM PUBLIC;
 
 
@@ -33613,6 +33837,11 @@ GRANT ALL ON FUNCTION "private"."can_read_asset_file"("p_name" "text") TO "authe
 
 REVOKE ALL ON FUNCTION "private"."can_read_invoice"("p_name" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."can_read_invoice"("p_name" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "private"."can_remove_picture"("p_name" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."can_remove_picture"("p_name" "text") TO "authenticated";
 
 
 
@@ -34574,6 +34803,10 @@ REVOKE ALL ON FUNCTION "private"."price_cart"("p_cart" "jsonb", "p_order_discoun
 
 
 REVOKE ALL ON FUNCTION "private"."product_image_variant_check"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."product_kept_because"("p_product_id" "uuid") FROM PUBLIC;
 
 
 

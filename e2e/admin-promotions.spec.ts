@@ -1,10 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openAllDay, resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
 import { checkoutFromCart, expectInCart } from "./cart-helpers";
+import { PICTURE, storedPictures } from "./picture-helpers";
 
 /**
  * Promotions (M3.5, FR-M-10, FR-C-23, ADR-079). The Kitchen manager, with the
@@ -23,11 +22,6 @@ const CODE = `E2E${tag}`;
 const BANNER = `E2E banner ${tag}`;
 const ADVERT = `E2E advert ${tag}`;
 const ADVERT_ALT = `E2E pop-up ${tag}: Jollof Friday`;
-// A seed photo, 900 × 900: big enough for an advert's wide picture.
-const PICTURE = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../supabase/seed/images/product-images/products/00000000-0000-4000-8000-0000000b0004/00000000-0000-4000-8000-0000000a1004.webp",
-);
 let manager: Page;
 let restore: (() => Promise<void>) | undefined;
 
@@ -123,6 +117,48 @@ test("the manager makes a $5 promo code and a menu banner", async () => {
   await manager.emulateMedia({ reducedMotion: "reduce" });
   const results = await new AxeBuilder({ page: manager }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(results.violations).toEqual([]);
+});
+
+test("a banner's photo leaves the storage when it is replaced or removed (ADR-148)", async () => {
+  const photo = async (): Promise<string | null> =>
+    (await sql("select image_path from public.promo_banners where title = $1", [BANNER])).rows[0].image_path;
+  const save = async (change: (panel: Locator) => Promise<void>) => {
+    await manager.getByRole("row").filter({ hasText: BANNER }).getByText(BANNER).click();
+    const panel = manager.getByRole("dialog", { name: BANNER });
+    await change(panel);
+    await panel.getByRole("button", { name: "Save banner" }).click();
+    await expect(panel).toBeHidden();
+  };
+  await save((panel) => panel.locator("input[type=file]").setInputFiles(PICTURE));
+  const first = (await photo())!;
+  expect(await storedPictures([first])).toEqual([first]);
+  await save((panel) => panel.locator("input[type=file]").setInputFiles(PICTURE));
+  const second = (await photo())!;
+  expect(second).not.toBe(first);
+  await expect.poll(() => storedPictures([first, second])).toEqual([second]);
+
+  // A panel opened before a colleague replaced the photo keeps the new one, not the deleted one.
+  const colleague = await manager.context().newPage();
+  await colleague.goto(`${origin("admin")}/promotions?tab=banners`);
+  const stale = colleague.getByRole("dialog", { name: BANNER });
+  await expect(async () => {
+    await colleague.getByRole("row").filter({ hasText: BANNER }).getByText(BANNER).click();
+    await expect(stale).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await save((panel) => panel.locator("input[type=file]").setInputFiles(PICTURE));
+  const third = (await photo())!;
+  await stale.getByRole("textbox", { name: "Text" }).fill("Cold drinks, all month.");
+  await stale.getByRole("button", { name: "Save banner" }).click();
+  await expect(stale).toBeHidden();
+  await colleague.close();
+  expect(await photo()).toBe(third);
+  expect(await storedPictures([first, second, third])).toEqual([third]);
+
+  await manager.reload();
+  await manager.getByRole("radio", { name: /^Banners/ }).click();
+  await save((panel) => panel.getByRole("button", { name: "Remove photo" }).click());
+  expect(await photo()).toBeNull();
+  await expect.poll(() => storedPictures([first, second, third])).toEqual([]);
 });
 
 test("switching tabs moves nothing, and a problem shows under its field without growing the panel", async () => {
@@ -251,7 +287,11 @@ test("the menu shows the banner and the offer, and checkout takes the code", asy
   await expect(page.getByRole("heading", { name: "Checkout", level: 1 })).toBeVisible();
   await expect(page.getByRole("region", { name: /^Your order/ })).toContainText(OFFER);
 
-  await page.getByRole("button", { name: "Add a promo code" }).click();
+  // Retried: a click before hydration is lost.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Add a promo code" }).click({ timeout: 1_000 });
+    await expect(page.getByLabel("Promo code")).toBeVisible({ timeout: 1_000 });
+  }).toPass();
   await page.getByLabel("Promo code").fill(CODE.toLowerCase());
   await page.getByRole("button", { name: "Apply" }).click();
   await expect(page.getByText(`${CODE} applied`)).toBeVisible();
@@ -320,6 +360,19 @@ test("a Kitchen manager puts a pop-up on the Kitchen menu, and a visitor sees it
     await expect(visitor.getByRole("region", { name: "Dishes" })).toBeVisible();
     await visitor.waitForTimeout(1_500);
     await expect(popup).toBeHidden();
+
+    // A replaced picture leaves the storage; the new one stays (ADR-148).
+    const wide = async (): Promise<string> =>
+      (await sql("select wide_path from public.adverts where name = $1", [ADVERT])).rows[0].wide_path;
+    const old = await wide();
+    await manager.getByRole("row").filter({ hasText: ADVERT }).getByText(ADVERT).click();
+    const edit = manager.getByRole("dialog", { name: ADVERT });
+    await edit.getByLabel("Replace the picture for wide screens").setInputFiles(PICTURE);
+    await edit.getByRole("button", { name: "Save advert" }).click();
+    await expect(manager.getByText(`${ADVERT} was saved.`)).toBeVisible();
+    const now = await wide();
+    expect(now).not.toBe(old);
+    expect(await storedPictures([old, now])).toEqual([now]);
   } finally {
     await visitor.context().close();
     await sql("update public.adverts set is_active = false where name = $1", [ADVERT]);

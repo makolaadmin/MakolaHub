@@ -1,9 +1,8 @@
 import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
+import { PICTURE, storedPictures } from "./picture-helpers";
 
 /**
  * Kitchen products in Makola Admin (M2.2: FR-M-01, FR-M-02, FR-M-07). Uses the
@@ -11,11 +10,6 @@ import { origin } from "./env";
  * kds.spec (its own project, run after this one) sign in
  * as, so its authenticator can be reset here without racing the auth tests.
  */
-
-const PHOTO = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../supabase/seed/images/product-images/products/00000000-0000-4000-8000-0000000b0004/00000000-0000-4000-8000-0000000a1004.webp",
-);
 
 test.describe.configure({ mode: "serial" });
 
@@ -94,7 +88,7 @@ test("a new product with a photo is created and appears on the Kitchen menu", as
   await page.getByRole("textbox", { name: "Name" }).fill(name);
   await page.getByRole("textbox", { name: "Price" }).fill("6.50");
   await page.getByLabel("Category").selectOption({ label: "Sides" });
-  await page.locator(`input[type=file][name=photo]`).setInputFiles(PHOTO);
+  await page.locator(`input[type=file][name=photo]`).setInputFiles(PICTURE);
   await page.getByRole("button", { name: "Create product" }).click();
 
   // A save returns to the table, which names what was created.
@@ -107,6 +101,26 @@ test("a new product with a photo is created and appears on the Kitchen menu", as
   await expect(menu.getByRole("region", { name: "Dishes" })).toContainText(name);
   await expect(menu.getByRole("region", { name: "Dishes" })).toContainText("$6.50");
   await menu.close();
+});
+
+test("a replaced main photo comes off the product, and its file leaves the storage (ADR-148)", async () => {
+  const photos = async (): Promise<string[]> =>
+    (
+      await sql(
+        `select i.storage_path from public.product_images i join public.products p on p.id = i.product_id
+         where p.name = $1`,
+        [name],
+      )
+    ).rows.map((r) => r.storage_path);
+  const [old] = await photos();
+  await page.getByRole("link", { name, exact: true }).click();
+  await page.locator("input[type=file][name=photo]").setInputFiles(PICTURE);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText(`“${name}” was saved.`);
+  const now = await photos();
+  expect(now).toHaveLength(1);
+  expect(now[0]).not.toBe(old);
+  expect(await storedPictures([old!, now[0]!])).toEqual(now);
 });
 
 test("editing the price saves and shows in the table", async () => {
