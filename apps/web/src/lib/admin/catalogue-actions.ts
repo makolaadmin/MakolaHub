@@ -77,9 +77,9 @@ interface Size {
   id: string | null;
   name: string;
   priceCents: number;
-  /** Store packs only (M5.1); undefined where the form does not ask for them. */
-  sku?: string | null;
-  barcode?: string | null;
+  /** The shop's own code and the barcode, of a dish as of a grocery (ADR-153). */
+  sku: string | null;
+  barcode: string | null;
   /** A new Store row priced per lb (ADR-089). What a saved one is sold by never changes. */
   byWeight?: boolean;
   /** Kitchen sizes only (ADR-146): pieces in one, or null when it is not counted. */
@@ -101,7 +101,7 @@ function priceCents(text: string): number | null {
   return /^\d{1,5}(\.\d{1,2})?$/.test(clean) ? Math.round(Number(clean) * 100) : null;
 }
 
-function readSizes(form: FormData, withCodes: boolean): Size[] | string {
+function readSizes(form: FormData, store: boolean): Size[] | string {
   const ids = form.getAll("sizeId").map(String);
   const names = form.getAll("sizeName").map((v) => String(v).trim().slice(0, 80));
   const prices = form.getAll("sizePrice").map(String);
@@ -109,22 +109,26 @@ function readSizes(form: FormData, withCodes: boolean): Size[] | string {
   const barcodes = form.getAll("sizeBarcode").map((v) => String(v).replace(/[\s-]/g, ""));
   const per = form.getAll("sizePer").map(String);
   const pieces = form.getAll("sizePieces").map((v) => String(v).trim());
-  const what = withCodes ? "pack" : "size";
+  const what = store ? "pack" : "size";
   if (names.length === 0 || names.length > 20) return "Add at least one price.";
   const sizes: Size[] = [];
   for (let i = 0; i < names.length; i++) {
     const cents = priceCents(prices[i] ?? "");
     if (cents === null) return "Enter each price like 12.99.";
-    const byWeight = withCodes && !ids[i] && per[i] === "lb";
+    const byWeight = store && !ids[i] && per[i] === "lb";
     const name = names[i] || (byWeight ? "Per lb" : names.length === 1 ? "Regular" : "");
     if (!name) return `Give each ${what} a name.`;
-    const size: Size = { id: ids[i] || null, name, priceCents: cents };
-    if (withCodes) {
+    const size: Size = {
+      id: ids[i] || null,
+      name,
+      priceCents: cents,
+      sku: skus[i] || null,
+      barcode: barcodes[i] || null,
+    };
+    if (size.sku && size.sku.length > 64) return "A product code is at most 64 characters.";
+    if (size.barcode && !/^\d{8,14}$/.test(size.barcode)) return "A barcode is 8 to 14 digits.";
+    if (store) {
       size.byWeight = byWeight;
-      size.sku = skus[i] || null;
-      size.barcode = barcodes[i] || null;
-      if (size.sku && size.sku.length > 64) return "A product code is at most 64 characters.";
-      if (size.barcode && !/^\d{8,14}$/.test(size.barcode)) return "A barcode is 8 to 14 digits.";
     } else {
       const count = pieces[i] ?? "";
       if (count && !/^[1-9]\d{0,2}$/.test(count)) return "Pieces is a whole number up to 999, or empty.";
@@ -133,7 +137,7 @@ function readSizes(form: FormData, withCodes: boolean): Size[] | string {
     sizes.push(size);
   }
   if (new Set(sizes.map((s) => s.name.toLowerCase())).size !== sizes.length)
-    return withCodes ? "Pack names must differ." : "Size names must differ.";
+    return store ? "Pack names must differ." : "Size names must differ.";
   return sizes;
 }
 
@@ -273,9 +277,8 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
       : {}),
   };
 
-  /** The pack's codes, when the form has them; left alone otherwise. */
-  const codes = (s: Size) =>
-    store ? { sku: s.sku ?? null, barcode: s.barcode ?? null } : { pieces: s.pieces ?? null };
+  /** Its codes and, for a dish, its pieces. */
+  const codes = (s: Size) => ({ sku: s.sku, barcode: s.barcode, ...(store ? {} : { pieces: s.pieces ?? null }) });
 
   /** Loose weight: per lb, to the hundredth the scale shows (ADR-035). Fixed once saved, as its stock is in lb. */
   const measure = (s: Size) => (s.byWeight ? { sold_by: "weight", unit_of_measure: "lb", quantity_step: 0.01 } : {});
@@ -333,7 +336,7 @@ export async function saveProduct(_previous: ProductFormState, form: FormData): 
         name !== current.name ||
         (description ?? null) !== (current.description ?? null) ||
         JSON.stringify(sizes.map((s) => [s.id, s.name, ...Object.values(codes(s))])) !==
-          JSON.stringify(current.variants.map((v) => [v.id, v.name, ...(store ? [v.sku, v.barcode] : [v.pieces])]));
+          JSON.stringify(current.variants.map((v) => [v.id, v.name, v.sku, v.barcode, ...(store ? [] : [v.pieces])]));
 
       // The brand is the product's, like its name, but changing it keeps this division's own name.
       const brandChanged = store && brand !== (current.brand ?? null);

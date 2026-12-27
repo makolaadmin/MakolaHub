@@ -1172,9 +1172,15 @@
 }
 .sizeRow {
   display: grid;
-  grid-template: "photo name price pieces remove" / 38px minmax(0, 1fr) 130px 96px 40px;
+  grid-template:
+    "photo name price pieces remove"
+    ". barcode sku sku ." / 38px minmax(0, 1fr) 130px 96px 40px;
   gap: 8px;
   align-items: end;
+}
+/* A dish's sizes, with their codes on a second line: room between one size and the next. */
+.sizeRow:not([data-pack], [data-single]) {
+  padding-bottom: 10px;
 }
 /* A size's own photo (0034): a 38px square at the start of its row. */
 .sizePhoto {
@@ -1248,9 +1254,23 @@
 .sizeRow[data-pack][data-single] {
   grid-template: "name price per barcode sku" / minmax(0, 1fr) 104px 88px 140px 136px;
 }
-/* A product with one price: no pack to name. */
-.sizeRow[data-pack][data-plain] {
-  grid-template: "price per barcode sku" / 130px 88px minmax(0, 1fr) minmax(0, 1fr);
+/* A product with one price: no pack to name, and its codes stand under its name (.codeFields). */
+.sizeRow[data-pack][data-single][data-plain] {
+  grid-template: "price per" / 200px 110px;
+}
+.sizeRow[data-pack][data-single][data-plain][data-other] {
+  grid-template: "price other per" / 200px 200px 110px;
+}
+.codeFields {
+  display: grid;
+  grid-template: "barcode sku" / minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 480px) {
+  .codeFields {
+    grid-template: "barcode" "sku" / minmax(0, 1fr);
+  }
 }
 /* Later packs read their column's label. */
 .packLabel {
@@ -1267,7 +1287,7 @@
   color: transparent;
 }
 @container (min-width: 720px) {
-  .sizeRow:not([data-other]) :is(.packBarcode, .packSku) input::placeholder {
+  .sizeRow[data-pack]:not([data-other]) :is(.packBarcode, .packSku) input::placeholder {
     color: transparent;
   }
 }
@@ -1283,11 +1303,6 @@
       "name price per"
       "barcode sku sku" / minmax(0, 1fr) 104px 88px;
     padding-bottom: 0;
-  }
-  .sizeRow[data-pack][data-plain] {
-    grid-template:
-      "price per"
-      "barcode sku" / minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 @container (max-width: 459px) {
@@ -1305,11 +1320,11 @@
       "barcode barcode"
       "sku sku" / minmax(0, 1fr) 104px;
   }
-  .sizeRow[data-pack][data-plain] {
-    grid-template:
-      "price per"
-      "barcode barcode"
-      "sku sku" / minmax(0, 1fr) 104px;
+  .sizeRow[data-pack][data-single][data-plain] {
+    grid-template: "price per" / minmax(0, 1fr) 104px;
+  }
+  .sizeRow[data-pack][data-single][data-plain][data-other] {
+    grid-template: "price other" "per per" / minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 /* Sold by both divisions, with a new size: a price for each (ADR-100). A pack's codes go under it. */
@@ -1317,7 +1332,9 @@
   grid-area: other;
 }
 .sizeRow[data-other] {
-  grid-template: "photo name price other pieces remove" / 38px minmax(0, 1fr) 112px 112px 88px 40px;
+  grid-template:
+    "photo name price other pieces remove"
+    ". barcode barcode sku sku ." / 38px minmax(0, 1fr) 112px 112px 88px 40px;
 }
 .sizeRow[data-other][data-single] {
   grid-template: "price other pieces" / 200px 200px 110px;
@@ -1337,7 +1354,8 @@
   .sizeRow:not([data-pack]) {
     grid-template:
       "photo name name remove"
-      ". price pieces ." / 38px minmax(0, 1fr) minmax(0, 1fr) 40px;
+      ". price pieces ."
+      ". barcode sku ." / 38px minmax(0, 1fr) minmax(0, 1fr) 40px;
     padding-bottom: 10px;
   }
   .sizeRow[data-single]:not([data-pack]) {
@@ -1348,7 +1366,8 @@
     grid-template:
       "photo name name remove"
       ". price other ."
-      ". pieces pieces ." / 38px minmax(0, 1fr) minmax(0, 1fr) 40px;
+      ". pieces pieces ."
+      ". barcode sku ." / 38px minmax(0, 1fr) minmax(0, 1fr) 40px;
   }
   .sizeRow[data-other][data-single]:not([data-pack]) {
     grid-template:

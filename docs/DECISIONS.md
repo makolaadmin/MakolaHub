@@ -2053,7 +2053,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 5. **Stock levels is `/stock` and Stock history is `/stock/history`,** each one list with the same filter and column. A product both divisions sell has a line for each, because each has its own stock; the item's panel says whose it is ("48 on hand in the Store"). On Stock history the division is `?show=` and the kind of change is now `?kind=`.
 6. **Two histories read as one.** Each outlet's changes come 50 at a time, so the joint list stops where the first cut-off page does and goes on from there: nothing is skipped or listed twice. This also ends the limit noted in ADR-092, where changes of one order could be lost between two pages.
 7. **Products is `/products`,** one list with the same filter and column. A product both divisions sell has a row for each, because its price, status and photo choice are each division's own. The category filter groups its choices by division and lists one division's when one is chosen.
-8. **A product still belongs to one division,** and the Kitchen's form (sizes, prep time, options) and the Store's (packs, SKU, barcode) stay different. So **New product** opens a menu, "Kitchen dish" or "Store product", while both are listed, and goes straight to the form when the filter names one. `/products/<id>` finds the division from the product and opens it only for staff of that division; a line under the title says whose it is. Cancel and Save return to the list with the same filter.
+8. **A product still belongs to one division,** and the Kitchen's form (sizes, prep time, options) and the Store's (packs) stay different (the codes were the Store's only until ADR-153). So **New product** opens a menu, "Kitchen dish" or "Store product", while both are listed, and goes straight to the form when the filter names one. `/products/<id>` finds the division from the product and opens it only for staff of that division; a line under the title says whose it is. Cancel and Save return to the list with the same filter.
 9. **Reports is `/reports`,** All, Kitchen or Store beside the range. All is worked out in the database, not by adding two reports in the browser: `api.sales_report_together(outlets, from, to)` (migration 0082) and `api.sales_report` share one body, `private.sales_report_for`, and `reports.view` is checked at every outlet asked for.
    - **Money adds up exactly:** every amount under All is the Kitchen's plus the Store's, to the cent.
    - **An order with two parts counts once,** so All can show fewer orders than the two sides added, and its average order is net sales over those orders. A line on By day says so.
@@ -3339,19 +3339,19 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 
 **Tests.** Vitest `barcode`, `scanner` (6); e2e `pos-scan` (8), `pos-checkout`, `pos-tender`.
 
-## ADR-153 — Barcodes are given by scanning, and a product code can be typed at the till
+## ADR-153 — Barcode and product code are fields of the product form
 
-**Status: Accepted (owner, 2026-12-27: "yes, build the barcode page"; "on a product page, i dont see the two plu or product code").**
+**Status: Accepted (owner, 2026-12-27: "you built a dedicated barcode page? no way. look at how ../cedipulse pos simply barcode and product code field on product creation"; "restaurant items may also have barcode and code").** Replaces the first version of the same day, a page for giving barcodes. Changes point 8 of ADR-093: the Kitchen's form has the codes too.
 
-**Context.** None of the Store's 444 sizes had a barcode, so a scan at the till found nothing, and giving each one its barcode meant opening its page. On that page, below 720px of card (a usual window), the two code boxes had no labels, only a grey "Barcode" and "SKU". And a SKU did nothing at the till, which never received it.
+**Context.** No product in the Store had a barcode, so a scan at the till found nothing. The two code boxes stood in the price row without labels at a usual window size, one was called SKU, and the Kitchen's form had none. A SKU did nothing at the till, which never received it.
 
 **Decision.**
-1. **Admin → Catalogue → Barcodes** (`/barcodes`), for who may edit the Store's products. Scan a pack, choose its product, and the page is ready for the next; or choose first, then scan. One box takes a scan, a barcode typed by hand and a product's name; Enter takes the only product that matches. Each choice is saved at once, and **Undo** takes the last one back.
-2. **A barcode is never given twice, in any of its forms** (ADR-152): the page says which product has it. One whose last digit does not fit is asked about before it is saved.
-3. **`api.set_barcode` changes the barcode and nothing else** (migration 0169), with the rights `api.save_product` asks for. It refuses to write over a barcode changed meanwhile, and the audit log says "Barcode changed".
-4. **SKU is called Product code (PLU)** on the product's page, and both boxes keep their labels at every width. It is the same field: the column, the export and the import still say SKU, and the import also reads "PLU" and "Product code".
-5. **A product code typed at the till adds its item**, for what has no barcode, such as loose plantain. Capitals and leading zeros do not matter. A barcode comes first, then a product code, then a name. `api.pos_catalogue` now carries each size's code.
+1. **Two plain fields, Barcode and Product code (PLU),** under the description on the product form, for dishes and groceries. A product with several sizes or packs has the two for each.
+2. **A scan fills the barcode, wherever the cursor is** (`useScanner`, ADR-152): the row in use, else the first with none. One already there is replaced only from inside its box, so a stray scan changes nothing.
+3. **It is saved with the product.** A code another product has is refused, under its box, with everything typed kept.
+4. **Product code (PLU) is the SKU column.** The export and the import still say SKU, and the import also reads "PLU" and "Product code".
+5. **A product code typed at the till adds its item**, for what has no barcode. Capitals and leading zeros do not matter. A barcode comes first, then a product code, then a name. `api.pos_catalogue` carries each size's code (0169).
 
-**Alternatives.** Giving a barcode at the till when a scan is unknown: a cashier in front of a customer would choose in a hurry, and may not edit products. A separate PLU column: two codes of the shop's own for one thing.
+**Alternatives.** A page to scan pack after pack: built, then removed at the owner's request; one more place for something that belongs to the product. Giving a barcode at the till: a cashier would choose in a hurry, and may not edit products.
 
-**Tests.** pgTAP `90_barcodes` (17); Vitest `barcode`, `checkout`; e2e `barcodes` (5), `pos-scan`.
+**Tests.** pgTAP `90_barcodes` (2); Vitest `barcode`, `checkout`; e2e `product-codes` (4), `pos-scan`.

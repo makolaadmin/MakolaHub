@@ -22,9 +22,9 @@ export async function phonePhoto(page: Page, name = "phone.jpg") {
     canvas.width = 4000;
     canvas.height = 3000;
     const context = canvas.getContext("2d")!;
-    for (let i = 0; i < 60_000; i++) {
+    for (let i = 0; i < 90_000; i++) {
       context.fillStyle = `hsl(${Math.random() * 360} 80% ${Math.random() * 100}%)`;
-      context.fillRect(Math.random() * 4000, Math.random() * 3000, 40, 40);
+      context.fillRect(Math.random() * 4000, Math.random() * 3000, 30, 30);
     }
     return canvas.toDataURL("image/jpeg", 0.98).split(",")[1]!;
   });

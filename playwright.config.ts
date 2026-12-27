@@ -274,9 +274,9 @@ export default defineConfig({
       expect: { timeout: 15_000 },
     },
     {
-      // Barcodes in Admin (ADR-153): an admin of the spec's own (e2e-barcodes) and three drafts it deletes.
-      name: "barcodes",
-      testMatch: /admin-barcodes\.spec\.ts/,
+      // The two codes on the product form (ADR-153): an admin of the spec's own (e2e-barcodes) and drafts it deletes.
+      name: "product-codes",
+      testMatch: /admin-product-codes\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
       expect: { timeout: 15_000 },
     },

@@ -11,6 +11,8 @@ import { productsPath } from "@/lib/admin/product-paths";
 import type { AdminOptionGroup } from "@/lib/admin/options";
 import type { AdminAccess, AdminCategory, AdminProduct, InventoryMode, TaxCategory } from "@/lib/admin/catalogue";
 import { saveProduct, type ProductFormState } from "@/lib/admin/catalogue-actions";
+import { soundRefused, useScanner } from "@/components/staff/useScanner";
+import { byBarcode } from "@/lib/barcode";
 import { useAdminFlash } from "./AdminFlash";
 import { BrandField } from "./BrandField";
 import { fitPhotos, PICTURE_UNREADABLE } from "@/lib/admin/shrink-photo";
@@ -29,7 +31,7 @@ interface SizeRow {
   otherPrice: string;
   /** The size's own photo: stored, or a local preview of a new file (0034). */
   photo: string | null;
-  /** Store packs only (M5.1). */
+  /** The product code (PLU) and the barcode, for either division (ADR-153). */
   sku: string;
   barcode: string;
   /** What the price is for: "pack", or "lb" for loose weight sold at the counter (ADR-089). */
@@ -57,8 +59,8 @@ const toPrice = (cents: number | null) => (cents === null ? "" : (cents / 100).t
 
 /**
  * Create or edit a product (FR-M-01, FR-M-02, FR-M-07). One form, one Save. The Kitchen
- * sells sizes of a dish, with a prep time and options; the Store sells products with a barcode
- * and a product code, in named packs only when someone adds them (M5.1, ADR-083).
+ * sells sizes of a dish, with a prep time and options; the Store sells products, in named packs
+ * only when someone adds them (M5.1, ADR-083). Both may have a barcode and a product code.
  */
 export function ProductEditor({
   division,
@@ -166,6 +168,68 @@ export function ProductEditor({
   const named = multiple || packs;
   const label = (index: number, text: string) =>
     index === 0 ? text : <span className={store ? styles.packLabel : "sr-only"}>{text}</span>;
+  // With one price, a refused code is said under its own box, not under the price.
+  const plain = !named;
+  const sizesError = state.fields?.sizes;
+  const codeError = plain && sizesError && /barcode|product code/i.test(sizesError) ? sizesError : undefined;
+
+  /** A scan, wherever the cursor is (ADR-153): the barcode of the box or pack in use, else of the first with none. */
+  function scanned(code: string) {
+    if (readOnly) return;
+    const at = document.activeElement;
+    const here = sizes.find((s) => String(s.key) === at?.closest<HTMLElement>("[data-size]")?.dataset.size);
+    const inBox = at instanceof HTMLInputElement && at.name === "sizeBarcode";
+    const size = here && (inBox || !here.barcode) ? here : sizes.find((s) => !s.barcode);
+    const refuse = (why: string) => {
+      flash(why, "bad");
+      soundRefused();
+    };
+    if (code.length < 8) return refuse("That scan is too short. Type the number under the bars.");
+    const has = byBarcode(sizes, (s) => s.barcode, code);
+    if (has && has !== size)
+      return refuse(named ? `${has.name || "Another pack"} has it already.` : "It is there already.");
+    if (!size) return refuse("There is a barcode already. Click its box, then scan.");
+    setSize(size.key, { barcode: code });
+  }
+  useScanner(scanned);
+
+  const codes = (size: SizeRow, index: number) => (
+    <>
+      <Field
+        className={styles.packBarcode}
+        label={label(index, "Barcode")}
+        error={codeError && /barcode/i.test(codeError) ? codeError : undefined}
+      >
+        <Input
+          name="sizeBarcode"
+          placeholder={plain ? "Scan or type" : "Barcode"}
+          inputMode="numeric"
+          autoComplete="off"
+          value={size.barcode}
+          maxLength={20}
+          onChange={(e) => setSize(size.key, { barcode: e.target.value })}
+          // A scanner types the code and presses Enter: that must not save the form.
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.preventDefault();
+          }}
+        />
+      </Field>
+      <Field
+        className={styles.packSku}
+        label={label(index, "Product code (PLU)")}
+        error={codeError && !/barcode/i.test(codeError) ? codeError : undefined}
+      >
+        <Input
+          name="sizeSku"
+          placeholder={plain ? "Optional" : "Product code (PLU)"}
+          autoComplete="off"
+          value={size.sku}
+          maxLength={64}
+          onChange={(e) => setSize(size.key, { sku: e.target.value })}
+        />
+      </Field>
+    </>
+  );
 
   return (
     <form
@@ -246,12 +310,17 @@ export function ProductEditor({
                 <Field label="Description">
                   <Textarea name="description" defaultValue={product?.description ?? ""} maxLength={500} rows={3} />
                 </Field>
+                {plain ? (
+                  <div className={styles.codeFields} data-size={sizes[0]!.key}>
+                    {codes(sizes[0]!, 0)}
+                  </div>
+                ) : null}
               </div>
             </Panel>
 
             <Panel
               className={styles.card}
-              title={store && named ? "Packs" : "Price"}
+              title={store && !plain ? "Packs" : "Price"}
               actions={
                 <>
                   {byWeight ? (
@@ -288,7 +357,8 @@ export function ProductEditor({
                     className={styles.sizeRow}
                     data-single={!multiple || undefined}
                     data-pack={store || undefined}
-                    data-plain={(store && !named) || undefined}
+                    data-size={size.key}
+                    data-plain={(store && plain) || undefined}
                     data-other={otherName ? "" : undefined}
                   >
                     <input type="hidden" name="sizeId" value={size.id} />
@@ -399,33 +469,9 @@ export function ProductEditor({
                             </option>
                           </Select>
                         </Field>
-                        <Field className={styles.packBarcode} label={label(index, "Barcode")}>
-                          <Input
-                            name="sizeBarcode"
-                            placeholder="Barcode"
-                            inputMode="numeric"
-                            autoComplete="off"
-                            value={size.barcode}
-                            maxLength={20}
-                            onChange={(e) => setSize(size.key, { barcode: e.target.value })}
-                            // A scanner types the code and presses Enter: that must not save the form.
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") e.preventDefault();
-                            }}
-                          />
-                        </Field>
-                        <Field className={styles.packSku} label={label(index, "Product code (PLU)")}>
-                          <Input
-                            name="sizeSku"
-                            placeholder="Product code (PLU)"
-                            autoComplete="off"
-                            value={size.sku}
-                            maxLength={64}
-                            onChange={(e) => setSize(size.key, { sku: e.target.value })}
-                          />
-                        </Field>
                       </>
                     ) : null}
+                    {named ? codes(size, index) : null}
                     {multiple ? (
                       <IconButton
                         label={`Remove ${size.name || words.size}`}
@@ -435,9 +481,9 @@ export function ProductEditor({
                     ) : null}
                   </div>
                 ))}
-                {state.fields?.sizes ? (
+                {sizesError && !codeError ? (
                   <p className={styles.fieldError} role="alert">
-                    {state.fields.sizes}
+                    {sizesError}
                   </p>
                 ) : null}
               </div>

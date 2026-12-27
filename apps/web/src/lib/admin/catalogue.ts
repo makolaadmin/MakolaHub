@@ -28,7 +28,7 @@ export interface AdminVariant {
   readonly soldBy: string;
   /** "each", or what the price is per: "lb". */
   readonly unit: string;
-  /** The shop's own code and the barcode on the pack (Store products, M5.1). */
+  /** The shop's own code and the barcode on it (M5.1, ADR-153). */
   readonly sku: string | null;
   readonly barcode: string | null;
   /** Pieces in one of it (ADR-146); null when it is not counted in pieces. */
