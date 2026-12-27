@@ -7,6 +7,7 @@ import { unlockRegister, type UnlockState } from "@/lib/pos/actions";
 import { signOutStaff } from "@/lib/auth/staff-actions";
 import { StaffCard } from "@/components/staff/StaffCard";
 import staff from "@/components/staff/staff.module.css";
+import { useScanner } from "@/components/staff/useScanner";
 import styles from "./register.module.css";
 
 /**
@@ -64,5 +65,7 @@ export function PosLock({ name, username, onUnlocked }: { name: string; username
 /** A register that was already locked when the page loaded: unlocking reloads it. */
 export function PosLockGate({ name, username }: { name: string; username: string }) {
   const router = useRouter();
+  // A scan is not a password, here as on the register (ADR-152).
+  useScanner(() => {});
   return <PosLock name={name} username={username} onUnlocked={() => router.refresh()} />;
 }

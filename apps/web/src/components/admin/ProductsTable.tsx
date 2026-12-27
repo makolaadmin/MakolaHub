@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, MoreVertical, Package, Search, ShoppingBasket, UtensilsCrossed } from "lucide-react";
 import type { DivisionCode } from "@makola/config";
 import { Badge, Menu, Money, type BadgeTone, type MenuEntry } from "@makola/ui";
+import { byBarcode } from "@/lib/barcode";
 import type { AdminAccess, AdminCategory, AdminProduct, OfferingStatus } from "@/lib/admin/catalogue";
 import {
   setProductFeatured,
@@ -149,6 +150,9 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
   // "All statuses" leaves archived products out, as the menu does.
   const inStatus = (p: Row, f: StatusFilter) => (f === "listed" ? p.status !== "archived" : p.status === f);
   const term = query.trim().toLowerCase();
+  // Scanning a pack into the search box finds it (M5.1), in whichever form its code is saved.
+  const packs = products.flatMap((p) => p.variants.map(({ barcode }) => ({ product: p, barcode })));
+  const scanned = byBarcode(packs, (pack) => pack.barcode, term)?.product;
   const rows = products.filter(
     (p) =>
       inStatus(p, status) &&
@@ -156,8 +160,8 @@ export function ProductsTable({ sides, initialQuery }: { sides: readonly Product
       (!term ||
         p.name.toLowerCase().includes(term) ||
         p.brand?.toLowerCase().includes(term) ||
-        // Scanning a pack into the search box finds it (M5.1).
-        p.variants.some((v) => v.barcode === term || v.sku?.toLowerCase().includes(term))),
+        p === scanned ||
+        p.variants.some((v) => v.sku?.toLowerCase().includes(term))),
   );
   const filtered = Boolean(term) || Boolean(category) || status !== "listed";
   const { rows: onPage, pager } = usePages(rows, [show, status, category, term].join("|"));

@@ -377,6 +377,7 @@ export type Database = {
       sell_at_counter: { Args: { p_order: Json; p_tenders: Json }; Returns: Json };
       set_advert_active: { Args: { p_active: boolean; p_id: string }; Returns: undefined };
       set_asset_photo: { Args: { p_id: string; p_path: string }; Returns: Json };
+      set_barcode: { Args: { p: Json }; Returns: undefined };
       set_brand_image: { Args: { p_brand_id: string; p_storage_path: string }; Returns: string };
       set_category_image: { Args: { p_category_id: string; p_storage_path: string }; Returns: string };
       set_default_workspace: {

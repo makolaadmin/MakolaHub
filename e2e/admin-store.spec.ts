@@ -139,7 +139,7 @@ test("a grocery product has packs with barcodes; a refused save keeps what was t
   // A scanner ends with Enter, which must not save the form.
   await page.getByRole("textbox", { name: "Barcode" }).nth(0).press("Enter");
   await page.getByRole("textbox", { name: "Barcode" }).nth(1).fill(barcodes[0]);
-  await page.getByRole("textbox", { name: "SKU" }).nth(0).fill(`RICE-${run}`);
+  await page.getByRole("textbox", { name: "Product code (PLU)" }).nth(0).fill(`RICE-${run}`);
   // The same rice, loose: priced per lb and sold at the till only (ADR-089).
   await page.getByRole("button", { name: "Add pack" }).click();
   await page.getByRole("combobox", { name: "Per" }).nth(2).selectOption("lb");

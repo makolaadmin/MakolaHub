@@ -6939,6 +6939,7 @@ begin
             'offer_unit_discount_cents', s.offer_unit_discount_cents,
             'is_available', s.is_available,
             'barcode', v.barcode,
+            'code', v.sku,
             'stock', (select lv.on_hand - lv.reserved
                       from public.offering_locations ol
                       join public.division_offerings o on o.id = ol.offering_id and o.inventory_mode = 'tracked'
@@ -11663,6 +11664,57 @@ $_$;
 
 
 ALTER FUNCTION "api"."set_asset_photo"("p_id" "uuid", "p_path" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."set_barcode"("p" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_id uuid := private.juuid(p, 'variant_id');
+  v_new text := private.jtext(p, 'barcode', 14);
+  v public.product_variants;
+  v_divisions uuid[];
+begin
+  perform private.assert_keys(coalesce(p, '{}'), array['variant_id', 'barcode', 'was'], 'barcode');
+  select * into v from public.product_variants where id = v_id and archived_at is null for update;
+  if not found then
+    raise exception 'MAKOLA_NOT_FOUND: no such product' using errcode = 'P0001';
+  end if;
+  -- As api.save_product: a product both divisions sell needs the right to edit it in each.
+  select coalesce(array_agg(distinct o.division_id), '{}') into v_divisions
+  from public.division_offerings o where o.product_id = v.product_id and o.archived_at is null;
+  if cardinality(v_divisions) = 0 or exists (
+       select 1 from unnest(v_divisions) d
+       where not private.has_division_permission(
+         case when cardinality(v_divisions) = 1 then 'catalogue.edit' else 'catalogue.shared.edit' end, d)) then
+    raise exception 'MAKOLA_FORBIDDEN: catalogue.edit is required in every division that sells it'
+      using errcode = 'P0001';
+  end if;
+  if v_new !~ '^[0-9]{8,14}$' then
+    raise exception 'MAKOLA_INVALID_INPUT: a barcode is 8 to 14 digits' using errcode = 'P0001';
+  end if;
+  -- Sent twice: done already.
+  if v.barcode is not distinct from v_new then
+    return;
+  end if;
+  if v.barcode is distinct from private.jtext(p, 'was', 14) then
+    raise exception 'MAKOLA_CONFLICT: its barcode was changed meanwhile' using errcode = 'P0001';
+  end if;
+  begin
+    update public.product_variants set barcode = v_new where id = v.id;
+  exception when unique_violation then
+    raise exception 'MAKOLA_CODE_TAKEN: another product has this barcode' using errcode = 'P0001';
+  end;
+  perform private.audit('catalogue.barcode_set', 'product', v.product_id,
+    jsonb_build_object('variant_id', v.id, 'barcode', v.barcode),
+    jsonb_build_object('variant_id', v.id, 'barcode', v_new),
+    case when cardinality(v_divisions) = 1 then v_divisions[1] end, null);
+end;
+$_$;
+
+
+ALTER FUNCTION "api"."set_barcode"("p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."set_brand_image"("p_brand_id" "uuid", "p_storage_path" "text") RETURNS "text"
@@ -33992,6 +34044,11 @@ GRANT ALL ON FUNCTION "api"."set_advert_active"("p_id" "uuid", "p_active" boolea
 
 REVOKE ALL ON FUNCTION "api"."set_asset_photo"("p_id" "uuid", "p_path" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."set_asset_photo"("p_id" "uuid", "p_path" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."set_barcode"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."set_barcode"("p" "jsonb") TO "authenticated";
 
 
 

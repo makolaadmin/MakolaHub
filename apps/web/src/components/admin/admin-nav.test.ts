@@ -3,6 +3,7 @@ import { adminHome, allowedDivisions, currentDivision, visibleSections, type Div
 
 // A manager's permissions: every page, and what is still to come.
 const MANAGER = [
+  "catalogue.edit",
   "catalogue.view",
   "customers.view",
   "inventory.pay",
@@ -54,7 +55,7 @@ describe("Admin sidebar, grouped by job, the same for both divisions (ADR-060, A
     expect(kitchen[1]).toEqual(["Catalogue", ["Products", "Categories", "Options & extras"]]);
     const store = labels(["admin.store"], "store", { store: MANAGER });
     // Options & extras are for dishes only, so Store staff do not see them (M5.1).
-    expect(store[1]).toEqual(["Catalogue", ["Products", "Categories", "Brands"]]);
+    expect(store[1]).toEqual(["Catalogue", ["Products", "Categories", "Brands", "Barcodes"]]);
     const finance = (rows: ReturnType<typeof labels>) => rows.find(([g]) => g === "Finance")?.[1];
     expect(finance(kitchen)).toContain("Reports");
     expect(finance(store)).toContain("Reports");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findBarcode, isBarcode, onlyWeighed, pressKey, toCents, type KeypadKey } from "./checkout";
+import { findCode, onlyWeighed, pressKey, toCents, type KeypadKey } from "./checkout";
 import type { PosItem, PosVariant } from "./types";
 
 const variant = (over: Partial<PosVariant> = {}): PosVariant => ({
@@ -68,16 +68,22 @@ describe("scanning", () => {
     item("Beans", [variant({ variant_id: "b", barcode: "4006381333931" })]),
   ];
   it("finds the size a code belongs to, with or without leading zeros", () => {
-    expect(findBarcode(items, "012345678905")?.variant.variant_id).toBe("5lb");
-    expect(findBarcode(items, "0012345678905")?.variant.variant_id).toBe("5lb");
-    expect(findBarcode(items, " 4006381333931 ")?.item.name).toBe("Beans");
-    expect(findBarcode(items, "4006381333932")).toBeNull();
-    expect(findBarcode(items, "00000000")).toBeNull();
+    expect(findCode(items, "012345678905")?.variant.variant_id).toBe("5lb");
+    expect(findCode(items, "0012345678905")?.variant.variant_id).toBe("5lb");
+    expect(findCode(items, " 4006381333931 ")?.item.name).toBe("Beans");
+    expect(findCode(items, "4006381333932")).toBeNull();
+    expect(findCode(items, "00000000")).toBeNull();
   });
-  it("tells a barcode from a search", () => {
-    expect(isBarcode("012345678905")).toBe(true);
-    expect(isBarcode("1234")).toBe(false);
-    expect(isBarcode("7up")).toBe(false);
+  it("finds a product code, after any barcode", () => {
+    const coded = [
+      item("Plantain", [variant({ variant_id: "plu", code: "4235" })]),
+      item("Yam", [variant({ variant_id: "own", code: "012345678905" })]),
+      ...items,
+    ];
+    expect(findCode(coded, "4235")?.item.name).toBe("Plantain");
+    expect(findCode(coded, "04235")?.item.name).toBe("Plantain");
+    expect(findCode(coded, "012345678905")?.variant.variant_id).toBe("5lb");
+    expect(findCode(coded, "423")).toBeNull();
   });
 });
 

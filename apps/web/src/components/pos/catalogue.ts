@@ -1,6 +1,6 @@
 // Relative, so the unit tests (no path aliases) can load it.
 import { lineFor, variantNowCents, weighedIn, type PosCartLine } from "../../lib/pos/cart";
-import { findBarcode } from "../../lib/pos/checkout";
+import { findCode } from "../../lib/pos/checkout";
 import type { DivisionCode, PosCategory, PosItem, PosQuote, PosVariant } from "@/lib/pos/types";
 
 /** Catalogue helpers for the register. Items sold by weight ask for it in the options dialog (ADR-088). */
@@ -117,12 +117,12 @@ export function menuItems<Item extends PosItem>(
     );
 }
 
-/** What a barcode asks for: add it, choose first (options, or a weight), or say why not. */
-export function readBarcode<Item extends PosItem>(
+/** What a barcode or a product code asks for: add it, choose first (options, or a weight), or say why not. */
+export function readCode<Item extends PosItem>(
   items: readonly Item[],
   code: string,
 ): { readonly line: PosCartLine } | { readonly choose: Item } | { readonly problem: string } {
-  const found = findBarcode(items, code);
+  const found = findCode(items, code);
   if (!found) return { problem: `No item has the barcode ${code}.` };
   const { item, variant } = found;
   if (!variantSellable(variant)) return { problem: `${item.name} is sold out.` };

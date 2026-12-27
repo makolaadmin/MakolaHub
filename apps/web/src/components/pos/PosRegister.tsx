@@ -23,7 +23,8 @@ import {
   type OrderDetails,
   type PosCartLine,
 } from "@/lib/pos/cart";
-import { isBarcode } from "@/lib/pos/checkout";
+import { isBarcode } from "@/lib/barcode";
+import { findCode } from "@/lib/pos/checkout";
 import { newKey } from "@/lib/pos/key";
 import {
   activeSale,
@@ -40,7 +41,7 @@ import { formatCents } from "@/lib/catalogue/paths";
 import { signOutStaff } from "@/lib/auth/staff-actions";
 import type { DivisionCode, PosAddon, PosCatalogue, PosOrder, PosRegisterInfo } from "@/lib/pos/types";
 import { CategoryIcon } from "@/components/kitchen/CategoryIcon";
-import { addsDirectly, menuItems, readBarcode, topCategories, soldOut, variantSellable } from "./catalogue";
+import { addsDirectly, menuItems, readCode, topCategories, soldOut, variantSellable } from "./catalogue";
 import { PosCheckout, type CheckoutHandle, type PaidSale } from "./PosCheckout";
 import { PosLock } from "./PosLock";
 import { PosMenuGrid, type PosTileItem } from "./PosMenuGrid";
@@ -54,6 +55,7 @@ import { CustomerFeedContext } from "./customer-feed";
 import { PayPlaceContext, type LeavePayment } from "./pay-place";
 import { SIDE_COOKIE, sideCookie, type Side } from "./till-side";
 import { useLive, type LiveSource } from "./useLive";
+import { soundRefused, useScanner } from "@/components/staff/useScanner";
 import frame from "./checkout.module.css";
 import styles from "./register.module.css";
 
@@ -79,6 +81,7 @@ type DivisionFilter = "all" | DivisionCode;
 /** One list, so the row above the menu is not redrawn for a new empty one. */
 const NOTHING_WRONG: readonly DetailField[] = [];
 const NO_CODES = {};
+const SCAN_WHILE_PAYING = "Finish the payment first.";
 
 /** Activity is reported to the server at most this often (the lock itself is server-side). */
 const TOUCH_EVERY_MS = 60_000;
@@ -161,7 +164,8 @@ export function PosRegister({
       setPaying(false);
     };
   }, []);
-  const payPlace = useMemo(() => ({ host: payHost, claim }), [payHost, claim]);
+  const payNote = notice === SCAN_WHILE_PAYING ? notice : null;
+  const payPlace = useMemo(() => ({ host: payHost, claim, note: payNote }), [payHost, claim, payNote]);
   const away = (then: () => void) => (leavePayment.current ? leavePayment.current(then) : then());
   // ── The customer's screen (ADR-111) ───────────────────────────────────────
   const [feed] = useState(() => new CustomerFeed());
@@ -347,30 +351,60 @@ export function PosRegister({
     if (text && orders) setOrders(null);
   }
 
-  /** Enter: a scanned code adds its item; a name adds the first match, so no mouse is needed. */
+  /** Enter: a typed code adds its item; a name adds the first match, so no mouse is needed. */
   function enter() {
     const text = search.trim();
     if (!text) return;
-    if (!isBarcode(text)) {
-      const first = shown.find((i) => !soldOut(i));
-      if (!term || !first) return;
-      setSearch("");
-      tap(first);
+    if (isBarcode(text) || findCode(items, text)) {
+      scanToOrder(text);
       return;
     }
+    const first = shown.find((i) => !soldOut(i));
+    if (!term || !first) return;
     setSearch("");
-    if (sending.current) return;
-    const read = readBarcode(items, text);
+    tap(first);
+  }
+
+  /** A code on the Order side. False when it added nothing. */
+  function scanToOrder(code: string): boolean {
+    setSearch("");
+    if (sending.current) {
+      setNotice("The order is being sent. Scan it again after.");
+      return false;
+    }
+    const read = readCode(items, code);
     if ("problem" in read) {
       setNotice(read.problem);
-    } else if ("choose" in read) {
+      return false;
+    }
+    setNotice(null);
+    setOrders(null);
+    if ("choose" in read) {
       tap(read.choose);
     } else {
-      setNotice(null);
       startEditing();
       setLines((current) => addLine(current, read.line));
     }
+    return true;
   }
+
+  /** A scan, wherever the cursor was (ADR-152). It adds to the sale in view, or says that it did not. */
+  function scanned(code: string) {
+    if (locked) return;
+    const refuse = (why: string) => {
+      setNotice(why);
+      return false;
+    };
+    const added = document.querySelector("dialog[open]")
+      ? refuse("Close the window, then scan again.")
+      : paying
+        ? refuse(SCAN_WHILE_PAYING)
+        : side === "checkout"
+          ? (checkout.current?.scan(code) ?? false)
+          : scanToOrder(code);
+    if (!added) soundRefused();
+  }
+  useScanner(scanned);
 
   // ── Order details ─────────────────────────────────────────────────────────
   const changeDetails = useCallback(
@@ -553,7 +587,7 @@ export function PosRegister({
         if (text) away(show);
         else show();
       }}
-      onScan={() => (side === "checkout" ? checkout.current?.scan() : enter())}
+      onEnter={() => (side === "checkout" ? checkout.current?.enter() : enter())}
       ordersRef={ordersButton}
       ordersOpen={orders !== null}
       onOrders={() =>

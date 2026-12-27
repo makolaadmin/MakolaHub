@@ -8,7 +8,7 @@ The devices in the shop: what is built, the rules they follow, and the design fo
 |---|---|---|
 | Kitchen and Store displays | A web page on any screen, `admin.…/kds` | Built |
 | Tills | `pos.` on a paired computer or tablet, with an optional customer screen (ADR-111) | Built |
-| Barcode scanner | USB; types into the till and sends Enter | Built |
+| Barcode scanner | USB or Bluetooth, in keyboard mode; no set-up (ADR-152) | Built |
 | Card machine | Standalone; the cashier records the payment | Not connected, on purpose |
 | Local Bridge | A small service that will drive the printers | Not built (§8) |
 

@@ -104,7 +104,7 @@ Each is a web page in Chrome or Edge: sleep off, full screen. Admin → Devices 
 | Device | Set up |
 |---|---|
 | Display | Open `admin.makolamarketplace.com/kds/pair`, type the code, tap **Tap to start** |
-| Till | Open `pos.makolamarketplace.com/pair`, type the code, sign in. The scanner must send Enter after each code |
+| Till | Open `pos.makolamarketplace.com/pair`, type the code, sign in. Scan a pack: it is added, or the till says it does not know the barcode |
 | Customer screen | Extend the desktop. Till → your initials → **Customer screen**, drag it over, click once on the till |
 
 The network needs only outbound port 443. Then turn on **Registered tills only** in Administration → Settings.

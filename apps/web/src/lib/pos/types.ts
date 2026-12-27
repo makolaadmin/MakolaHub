@@ -66,6 +66,8 @@ export interface PosVariant {
   readonly is_available: boolean;
   /** 8 to 14 digits, or null for what has none (ADR-096). */
   readonly barcode: string | null;
+  /** The shop's own code or PLU, which a cashier can type (ADR-153). */
+  readonly code?: string | null;
   /** On hand minus reserved, for tracked stock; null when untracked. */
   readonly stock: number | null;
   /** Pieces in one (ADR-146); null when it is not counted in pieces. */

@@ -23,6 +23,7 @@ import {
   Package,
   PanelsTopLeft,
   ReceiptText,
+  ScanBarcode,
   ScanLine,
   ScrollText,
   Settings,
@@ -121,6 +122,13 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         icon: Award,
         href: "/brands",
         opens: (permissions) => permissions.store?.includes("catalogue.view") === true,
+      },
+      {
+        // Scan a pack, choose what it is (ADR-153).
+        label: "Barcodes",
+        icon: ScanBarcode,
+        href: "/barcodes",
+        opens: (permissions) => permissions.store?.includes("catalogue.edit") === true,
       },
       {
         label: "Options & extras",

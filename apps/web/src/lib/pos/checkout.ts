@@ -1,3 +1,4 @@
+import { byBarcode, sameCode } from "../barcode";
 import { weighedIn } from "./cart";
 import type { PosItem, PosVariant } from "./types";
 
@@ -25,25 +26,19 @@ export function pressKey(text: string, key: KeypadKey, kind: KeypadKind): string
   return whole.length < WHOLE_DIGITS[kind] ? text + key : text;
 }
 
-/** A barcode without its leading zeros: a 12-digit UPC and the same code with 13 digits are one. */
-const bare = (code: string) => code.replace(/^0+/, "");
-
 export interface Scanned<Item extends PosItem> {
   readonly item: Item;
   readonly variant: PosVariant;
 }
 
-/** Digits only, as a scanner types them. */
-export const isBarcode = (text: string) => /^\d{8,14}$/.test(text.trim());
-
-export function findBarcode<Item extends PosItem>(items: readonly Item[], code: string): Scanned<Item> | null {
-  const wanted = bare(code.trim());
-  if (!wanted) return null;
-  for (const item of items) {
-    const variant = item.variants.find((v) => v.barcode !== null && bare(v.barcode) === wanted);
-    if (variant) return { item, variant };
-  }
-  return null;
+/** The size a barcode belongs to or, without one, the size with that product code. */
+export function findCode<Item extends PosItem>(items: readonly Item[], code: string): Scanned<Item> | null {
+  const sizes = items.flatMap((item) => item.variants.map((variant) => ({ item, variant })));
+  return (
+    byBarcode(sizes, ({ variant }) => variant.barcode, code) ??
+    sizes.find(({ variant }) => sameCode(variant.code, code)) ??
+    null
+  );
 }
 
 /** Sold by weight with nothing else to choose: the keypad asks for the weight. */

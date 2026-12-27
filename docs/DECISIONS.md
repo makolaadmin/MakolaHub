@@ -2118,7 +2118,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 2. **Checkout lists no products.** The left holds the sale, newest item first; the right holds the total, a keypad and two buttons, **Card** and **Cash**. There is no Pay step. ~~Six quick items without a barcode sit at the foot (Featured ones first, then Admin's order), and **All** opens the menu.~~ **Since 2026-12-23 (owner request) Checkout keeps the Order side's sidebar**: a category or **All** opens its items over the sale, and a second tap, X or adding an item goes back. The quick items are gone, and so is "Goes to the kitchen when paid" on each line (the paid screen says what the kitchen is making).
 3. **A sale and its payment are saved together** (migration 0084, `api.sell_at_counter`): it calls `api.place_order`, then `api.record_counter_payment`, in one transaction. If the payment is refused, no order is left behind. Prices, permissions and the total are still the server's. The till's retry key is per sale, so a lost answer never makes a second sale or a second payment.
 4. **Walk-in groceries are always paid in Checkout.** On the Order side, a walk-in cart with Store items has a **Checkout** button in place of Submit. Kitchen-only orders and phone orders keep Submit and can be paid later. Kitchen food sold in Checkout goes to the kitchen when it is paid.
-5. **Scanners are keyboards.** Digits typed anywhere on the page go to the scan box, and Enter after them looks up the barcode (8 to 14 digits, leading zeros ignored, so a 12-digit UPC matches its 13-digit form). No bridge and no driver. An unknown code says so and changes nothing.
+5. **Scanners are keyboards** (how a scan is read changed in ADR-152). Digits typed anywhere on the page go to the scan box, and Enter after them looks up the barcode (8 to 14 digits, leading zeros ignored, so a 12-digit UPC matches its 13-digit form). No bridge and no driver. An unknown code says so and changes nothing.
 6. **Waiting sales.** Up to six sales as tabs; **+** holds one and starts another. They live in the till's memory only.
 7. **Earlier unpaid orders** are paid on the same keypad, from Orders (it opens on Unpaid).
 8. **Cards** are charged on the separate card machine; the cashier confirms "Card approved" and the till records it.
@@ -2127,7 +2127,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 
 **Not included.** Receipts by print or email, a card machine that talks to the till, a customer-facing screen, the cash drawer, and counting the cash at the end of a shift. ~~Split payments and EBT/SNAP~~: built in ADR-109.
 
-**Consequences.** `api.pos_catalogue` now carries each size's barcode. A waiting sale is lost when the page is reloaded or the cashier signs out (R-82). A scanner must send Enter after the code (the usual factory setting). Migration 0084 must be applied before this version of the app is deployed.
+**Consequences.** `api.pos_catalogue` now carries each size's barcode. A waiting sale is lost when the page is reloaded or the cashier signs out (R-82). ~~A scanner must send Enter after the code (the usual factory setting).~~ Enter, Tab or nothing (ADR-152). Migration 0084 must be applied before this version of the app is deployed.
 
 **Tests.** pgTAP `41_sell_at_counter` (24); Vitest `checkout.test.ts`, `sales.test.ts`; e2e `pos-checkout` (scanning, weights, a waiting sale, change, a lost answer, card, an earlier order, five screen sizes, axe) and `pos` (groceries on the Order side go through Checkout).
 
@@ -3316,3 +3316,42 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 **Consequences.** A typing mistake makes a new brand; correct the product, then delete the empty brand. Two spellings of one brand ("Mama Choice", "Mama's Choice") are two brands until the products are changed: there is no merge.
 
 **Built in:** migration 0167; `lib/admin/brands.ts`, `lib/admin/brand-actions.ts`, `components/admin/BrandsManager.tsx`, `components/admin/BrandField.tsx`; `app/store/brand/[slug]`, `app/store/brands`, `components/store/ShelfBrowser.tsx`. **Tests:** pgTAP `88_brands` (34); Vitest `store-shop`; e2e `admin-store`, `store-site`, `a11y`.
+
+## ADR-152 — The till reads a scan wherever the cursor is
+
+**Status: Accepted (owner, 2026-12-27: "on the pos interface, i am not sure the scan works. can we work on the scan?", with CediPulse POS as the till to learn from).** Replaces point 5 of ADR-096; a scanner is still a keyboard, with no driver and no bridge.
+
+**Context.** A scan worked when nothing else had the cursor and the scanner sent Enter. Otherwise it failed quietly: scanned from the order note, the code was typed into the note and its Enter closed the Customer window; from the customer's name on the Order side it became part of the name; on the locked till it was tried as a password; a scanner that sends Tab, or nothing, added nothing. Small packs carry a short UPC (UPC-E) that never matched the long one saved in Admin.
+
+**Decision.**
+1. **The till knows a scanner by its speed.** One listener for the whole till (`useScanner`) takes 6 to 14 digits that arrive faster than a hand can type them: 75 ms a key on average for 8 or more, 35 ms for 6 or 7. A key held down does not count, nor does anything with a letter in it.
+2. **Enter, Tab or silence ends a scan.** After 150 ms of silence only a whole barcode counts (8, 12, 13 or 14 digits, the last one right), so a number filled in by a program stays where it is. The Enter or Tab of a scan presses no button and leaves no field.
+3. **A code never stays in a field.** Whatever field had the cursor gets back what it held.
+4. **A scan adds to the sale in view, or the till says that it did not.** An unknown or sold-out item, an open window ("Close the window, then scan again.") and a payment ("Finish the payment first.") add nothing: two low notes sound, since the scanner beeps for every code it reads. On the locked till a scan does nothing.
+5. **One code, all its forms** (`lib/barcode.ts`): leading zeros, UPC-E and its long form, and a code sent without its last digit. The code as it was read comes first; another reading counts only when it points to one item. Admin's product search and Receive items match the same way.
+6. **Typed by hand, nothing changes:** a code or a name in the box, then Enter.
+
+**Taken from CediPulse** (ideas, no code): telling a scanner by its speed, one listener for the whole till, cleaning the field, and the forms of a UPC. **Not taken:** scanners on a serial port (a browser cannot read one without the bridge, ADR-029), a prefix set in the scanner (speed is enough), and ignoring the same code twice within 150 ms (scanners have their own setting for it, and two equal packs are two).
+
+**Not included.** Labels from a weighing scale with the price or weight in the code (they start with 2). Letters: a barcode here is digits only.
+
+**Consequences.** A scan finds only what has its barcode in Admin. Someone who typed eight digits at 75 ms a key would be taken for a scanner. Not yet tried with the shop's own scanner (R-149).
+
+**Tests.** Vitest `barcode`, `scanner` (6); e2e `pos-scan` (8), `pos-checkout`, `pos-tender`.
+
+## ADR-153 — Barcodes are given by scanning, and a product code can be typed at the till
+
+**Status: Accepted (owner, 2026-12-27: "yes, build the barcode page"; "on a product page, i dont see the two plu or product code").**
+
+**Context.** None of the Store's 444 sizes had a barcode, so a scan at the till found nothing, and giving each one its barcode meant opening its page. On that page, below 720px of card (a usual window), the two code boxes had no labels, only a grey "Barcode" and "SKU". And a SKU did nothing at the till, which never received it.
+
+**Decision.**
+1. **Admin → Catalogue → Barcodes** (`/barcodes`), for who may edit the Store's products. Scan a pack, choose its product, and the page is ready for the next; or choose first, then scan. One box takes a scan, a barcode typed by hand and a product's name; Enter takes the only product that matches. Each choice is saved at once, and **Undo** takes the last one back.
+2. **A barcode is never given twice, in any of its forms** (ADR-152): the page says which product has it. One whose last digit does not fit is asked about before it is saved.
+3. **`api.set_barcode` changes the barcode and nothing else** (migration 0169), with the rights `api.save_product` asks for. It refuses to write over a barcode changed meanwhile, and the audit log says "Barcode changed".
+4. **SKU is called Product code (PLU)** on the product's page, and both boxes keep their labels at every width. It is the same field: the column, the export and the import still say SKU, and the import also reads "PLU" and "Product code".
+5. **A product code typed at the till adds its item**, for what has no barcode, such as loose plantain. Capitals and leading zeros do not matter. A barcode comes first, then a product code, then a name. `api.pos_catalogue` now carries each size's code.
+
+**Alternatives.** Giving a barcode at the till when a scan is unknown: a cashier in front of a customer would choose in a hurry, and may not edit products. A separate PLU column: two codes of the shop's own for one thing.
+
+**Tests.** pgTAP `90_barcodes` (17); Vitest `barcode`, `checkout`; e2e `barcodes` (5), `pos-scan`.

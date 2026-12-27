@@ -12,6 +12,8 @@ export interface PayPlace {
   readonly host: HTMLElement | null;
   /** The payment says it is there; the answer takes it away again. */
   readonly claim: (leave: LeavePayment) => () => void;
+  /** What the till has to say meanwhile: a scan is not an item while a payment is open. */
+  readonly note: string | null;
 }
 
-export const PayPlaceContext = createContext<PayPlace>({ host: null, claim: () => () => {} });
+export const PayPlaceContext = createContext<PayPlace>({ host: null, claim: () => () => {}, note: null });

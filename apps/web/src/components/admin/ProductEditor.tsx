@@ -137,7 +137,7 @@ export function ProductEditor({
     if (!field) return;
     const sizeInput = /barcode/i.test(message)
       ? "sizeBarcode"
-      : /SKU/.test(message)
+      : /product code/i.test(message)
         ? "sizeSku"
         : /(Kitchen|Store) price/.test(message)
           ? "sizeOtherPrice"
@@ -414,10 +414,10 @@ export function ProductEditor({
                             }}
                           />
                         </Field>
-                        <Field className={styles.packSku} label={label(index, "SKU")}>
+                        <Field className={styles.packSku} label={label(index, "Product code (PLU)")}>
                           <Input
                             name="sizeSku"
-                            placeholder="SKU"
+                            placeholder="Product code (PLU)"
                             autoComplete="off"
                             value={size.sku}
                             maxLength={64}

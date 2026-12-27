@@ -1,0 +1,138 @@
+/* Barcodes (ADR-153): one big box, one line that says what comes next, and the products to choose from. */
+.scan {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+  box-shadow: var(--a-shadow-card);
+}
+.box {
+  position: relative;
+}
+.box svg {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  width: 22px;
+  height: 22px;
+  color: var(--a-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.box input {
+  width: 100%;
+  height: 52px;
+  padding: 0 16px 0 48px;
+  border: 2px solid var(--a-text);
+  border-radius: 12px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font: inherit;
+  font-size: 17px;
+}
+.box input:focus {
+  border-color: var(--a-primary);
+  outline: none;
+}
+/* Always as tall as its buttons, so nothing below moves from one scan to the next. */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 40px;
+  padding: 0 4px;
+  color: var(--a-muted);
+  font-size: 14px;
+}
+.line strong,
+.line .code {
+  color: var(--a-text);
+  font-weight: 600;
+}
+.line a {
+  color: var(--a-text);
+  font-weight: 600;
+  text-decoration: underline;
+}
+.line svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.good {
+  color: var(--a-positive-ink);
+}
+.bad {
+  color: var(--a-primary);
+}
+.code {
+  font-variant-numeric: tabular-nums;
+}
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.list li + li {
+  border-top: 1px solid var(--a-border);
+}
+.list :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: var(--a-text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.list :is(a, button):hover {
+  background: var(--a-subtle);
+}
+.list button[aria-pressed="true"] {
+  background: var(--a-chip);
+  box-shadow: inset 3px 0 0 var(--a-primary);
+}
+.list :is(a, button):focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: -2px;
+}
+.photo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--a-chip);
+  color: var(--a-muted);
+}
+.photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo svg {
+  width: 20px;
+  height: 20px;
+}
+.name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.name small {
+  color: var(--a-muted);
+  font-size: 13px;
+}

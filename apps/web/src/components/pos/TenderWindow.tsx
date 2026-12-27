@@ -27,6 +27,7 @@ import {
 import { ConfirmDialog, Menu, Money } from "@makola/ui";
 import { formatCents } from "@/lib/catalogue/paths";
 import { paymentDetails, paymentLabel } from "@/lib/payments";
+import { isScanPace, LONGEST_GAP_MS } from "@/lib/scanner";
 import {
   addNote,
   balanceAfter,
@@ -110,8 +111,9 @@ const FIELD: Record<TenderMethod, string> = {
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 /** The database takes ten payments at once; the last one must settle the sale. */
 const MOST_TENDERS = 9;
-/** Keys this close together come from a scanner, not from a hand. */
-const SCANNER_MS = 40;
+/** Keys that came from a scanner, not from a hand. */
+const scanning = (keys: { count: number; first: number; last: number }) =>
+  isScanPace(keys.count, (keys.last - keys.first) / (keys.count - 1));
 
 /** A cheque with its signature: Lucide has none. */
 function CheckIcon() {
@@ -336,7 +338,7 @@ function Body({
   };
 
   // ── The keyboard: the number keys, Space for the exact amount, Enter to accept ──
-  const burst = useRef({ count: 0, last: 0, before: EMPTY });
+  const burst = useRef({ count: 0, first: 0, last: 0, before: EMPTY });
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target instanceof HTMLElement ? event.target : document.body;
     if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
@@ -354,19 +356,18 @@ function Body({
     const digit = /^[\d.]$/.test(event.key);
     // A scan while the window is open is not an amount, and its Enter accepts nothing.
     const b = burst.current;
-    const quick = event.timeStamp - b.last < SCANNER_MS;
+    const at = event.timeStamp;
+    const quick = at - b.last <= LONGEST_GAP_MS;
     if (digit && !typing) {
-      burst.current = quick
-        ? { ...b, count: b.count + 1, last: event.timeStamp }
-        : { count: 1, last: event.timeStamp, before: entry };
-      if (burst.current.count >= 6) {
+      burst.current = quick ? { ...b, count: b.count + 1, last: at } : { count: 1, first: at, last: at, before: entry };
+      if (scanning(burst.current)) {
         event.preventDefault();
         setEntry(burst.current.before);
         return;
       }
     }
-    if (event.key === "Enter" && quick && b.count >= 6) {
-      burst.current = { count: 0, last: 0, before: EMPTY };
+    if (event.key === "Enter" && quick && scanning(b)) {
+      burst.current = { count: 0, first: 0, last: 0, before: EMPTY };
       event.preventDefault();
       return;
     }
@@ -402,7 +403,8 @@ function Body({
 
   const percent = percentOf(entry, balance);
   const shown = `$${entryText(entry)}`;
-  const status = offline ? "No connection. Nothing can be saved." : (error ?? problem ?? "");
+  const { note } = use(PayPlaceContext);
+  const status = offline ? "No connection. Nothing can be saved." : (error ?? note ?? problem ?? "");
 
   return (
     <>

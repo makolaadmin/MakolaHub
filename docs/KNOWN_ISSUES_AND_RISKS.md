@@ -220,6 +220,7 @@
 | R-146 | Phase L: online orders placed in the 2 minutes before the cloud notices a shop server has gone quiet are handed to a server that cannot yet see them, and stock sold online in that window can oversell (no allocations, ADR-133 §7) | The order reaches the shop when the server is back (verified in the end-to-end run); an oversell is flagged for review. The window is the 2-minute contact limit |
 | R-147 | Phase L: once a shop server has synced, products can no longer be deleted, only archived (ADR-147). It may hold a sale or a count the cloud has not seen, which would arrive for a product that is gone and stop its upload | Archive instead. Before the pilot (L6), decide whether deleting is worth a safe way to do it with a shop server |
 | ~~R-148~~ | Pictures of products, categories, banners and adverts that were replaced or removed stayed in the storage. | **Closed 2026-12-27 (ADR-148, 0163):** each save removes the picture it replaced, and the storage lets a file go only when nothing uses it. |
+| R-149 | Scanning (ADR-152) was tested with keys sent at a scanner's speed, not with the shop's own scanner, and most Store products have no barcode saved yet. | Scan a pack at the till: it is added, or the till names the barcode it does not know. Barcodes are given in Admin → Catalogue → Barcodes (ADR-153). |
 
 ## 7. Unresolved business questions (non-blocking)
 Kitchen display hardware, printers and rewards were on this list; they are now Q-17, Q-15/Q-16 and Q-23.

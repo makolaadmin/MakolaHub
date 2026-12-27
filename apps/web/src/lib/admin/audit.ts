@@ -71,6 +71,7 @@ const ACTION_LABEL: Record<string, string> = {
   "export.reports": "Report exported",
   "approval.granted": "Manager approval given",
   "catalogue.availability_changed": "Availability changed",
+  "catalogue.barcode_set": "Barcode changed",
   "catalogue.brand_created": "Brand added",
   "catalogue.brand_deleted": "Brand deleted",
   "catalogue.brand_logo_set": "Brand logo changed",

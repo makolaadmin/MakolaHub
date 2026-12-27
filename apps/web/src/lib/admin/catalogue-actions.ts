@@ -60,7 +60,7 @@ function friendly(message: string): string {
     case "MAKOLA_IN_USE":
       return detail ? detail.charAt(0).toUpperCase() + detail.slice(1) + "." : "It is in use.";
     case "MAKOLA_CODE_TAKEN":
-      return "Another product now uses one of its barcodes or SKUs. Open it and change that code first.";
+      return "Another product now uses one of its barcodes or product codes. Open it and change that code first.";
     default:
       reportUnexpected("admin/catalogue-actions", message);
       return "Something went wrong. Please try again.";
@@ -89,9 +89,9 @@ interface Size {
 /** A code another product already has, as the packs' own error; null for any other failure. */
 function duplicateCode(message: string): string | null {
   if (message.includes("product_variants_barcode")) return "Another product already has that barcode.";
-  if (message.includes("product_variants_sku")) return "Another product already has that SKU.";
+  if (message.includes("product_variants_sku")) return "Another product already has that product code.";
   return message.includes("SKU, barcode or variant name is already used")
-    ? "Another product already has that barcode or SKU."
+    ? "Another product already has that barcode or product code."
     : null;
 }
 
@@ -123,7 +123,7 @@ function readSizes(form: FormData, withCodes: boolean): Size[] | string {
       size.byWeight = byWeight;
       size.sku = skus[i] || null;
       size.barcode = barcodes[i] || null;
-      if (size.sku && size.sku.length > 64) return "A SKU is at most 64 characters.";
+      if (size.sku && size.sku.length > 64) return "A product code is at most 64 characters.";
       if (size.barcode && !/^\d{8,14}$/.test(size.barcode)) return "A barcode is 8 to 14 digits.";
     } else {
       const count = pieces[i] ?? "";

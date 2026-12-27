@@ -1243,10 +1243,10 @@
   grid-area: sku;
 }
 .sizeRow[data-pack] {
-  grid-template: "photo name price per barcode sku remove" / 38px minmax(0, 1fr) 104px 88px 148px 116px 40px;
+  grid-template: "photo name price per barcode sku remove" / 38px minmax(0, 1fr) 104px 88px 140px 136px 40px;
 }
 .sizeRow[data-pack][data-single] {
-  grid-template: "name price per barcode sku" / minmax(0, 1fr) 104px 88px 148px 116px;
+  grid-template: "name price per barcode sku" / minmax(0, 1fr) 104px 88px 140px 136px;
 }
 /* A product with one price: no pack to name. */
 .sizeRow[data-pack][data-plain] {
@@ -1261,9 +1261,13 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* Under a label that shows, the code boxes stay empty; elsewhere they name themselves. */
+/* The first row's code boxes have a label that shows, at every width; a later row's name themselves
+   once its columns no longer stand under those labels. */
+.sizeRow:first-child :is(.packBarcode, .packSku) input::placeholder {
+  color: transparent;
+}
 @container (min-width: 720px) {
-  .sizeRow:is(:not([data-other]), :first-child) :is(.packBarcode, .packSku) input::placeholder {
+  .sizeRow:not([data-other]) :is(.packBarcode, .packSku) input::placeholder {
     color: transparent;
   }
 }
@@ -1280,16 +1284,6 @@
       "barcode sku sku" / minmax(0, 1fr) 104px 88px;
     padding-bottom: 0;
   }
-  /* On the second line the boxes name themselves; the labels stay for screen readers. */
-  .packBarcode > label,
-  .packSku > label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-}
   .sizeRow[data-pack][data-plain] {
     grid-template:
       "price per"

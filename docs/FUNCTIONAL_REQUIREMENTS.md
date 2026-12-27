@@ -184,7 +184,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-HW-10 | Test print from the dashboard and from the bridge's local status page | A | 3b |
 | FR-HW-11 | Print queue page: retry, reprint, mark as printed (for unknown), cancel, dismiss expired | A | 3b |
 | FR-HW-12 | Cash drawer opens on recorded cash payments and on an audited "No sale" | B | Phase 6 |
-| FR-HW-13 | Barcode scanners work as keyboard input on the POS. **Built in Checkout (ADR-096)**; not yet tried with a real scanner | B | Phase 5 |
+| FR-HW-13 | Barcode scanners work as keyboard input on the POS. **Built on both sides of the till (ADR-096, ADR-152)**: read wherever the cursor is, with Enter, Tab or nothing after the code; not yet tried with a real scanner | B | Phase 5 |
 | FR-HW-14 | Several bridges and printers per location; works for several locations | B | Designed for; used when needed |
 
 ## 8. Kitchen manager features (`admin.makolamarketplace.com/kitchen`)
@@ -210,6 +210,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-M-17 | Promotions: automatic offers, promo codes and up to three banners in each division, the Kitchen's and the Store's in one list (ADR-093); the rewards programme's settings; points on the customer page with manual adjustments. Managers and the admin change them with the authenticator code; Kitchen staff see them (ADR-079) | Owner | Built 2026-12-22 (M3.5) |
 | FR-M-18 | Import Store products from a spreadsheet (CSV): one row per pack, with price, barcode, SKU, category, tax and stock; checked first, nothing imported while a row has a problem; products already in the Store skipped. **Built 2026-12-23 (M5.7, ADR-098)** | B | K1 |
 | FR-M-19 | **Admin Dashboard**: the business today for whoever opens Admin, each part only for those who may see it: the shops open or closed, sales today, this week and this month against the same time last time, orders today, net sales over 14 days, what needs attention, the five orders next due and the five best sellers; each figure opens the page it comes from. **Built 2026-12-24 (ADR-125).** | A | K1 |
+| FR-M-20 | Give Store products their barcodes by scanning: scan a pack, choose its product, go on to the next, with undo; a barcode in use is refused (ADR-153). **Built** | A | K1 |
 
 ## 9. Platform administrator and location manager features
 

@@ -87,6 +87,15 @@ export default defineConfig({
       expect: { timeout: 15_000 },
     },
     {
+      // Scanning on the till (ADR-152): its own till. It opens both outlets all day and lends two packs
+      // a barcode, so it never runs beside pos-checkout or pos-tender.
+      name: "pos-scan",
+      testMatch: /pos-scan\.spec\.ts/,
+      dependencies: ["pos-tender"],
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1366, height: 768 } },
+      expect: { timeout: 15_000 },
+    },
+    {
       // The Store in Admin (M5.1): smanager enrols two-step sign-in, and no other spec uses it.
       name: "store-admin",
       testMatch: /admin-store\.spec\.ts/,
@@ -261,6 +270,13 @@ export default defineConfig({
       // products of its own, all gone at the end.
       name: "products-delete",
       testMatch: /admin-products-delete\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
+      // Barcodes in Admin (ADR-153): an admin of the spec's own (e2e-barcodes) and three drafts it deletes.
+      name: "barcodes",
+      testMatch: /admin-barcodes\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
       expect: { timeout: 15_000 },
     },

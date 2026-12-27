@@ -5,10 +5,11 @@ import { Plus, X } from "lucide-react";
 import { IconButton } from "@makola/ui";
 import type { PosFailure } from "@/lib/pos/actions";
 import { itemCount, lineFor, type OrderDetails, type PosCartLine } from "@/lib/pos/cart";
-import { isBarcode, onlyWeighed } from "@/lib/pos/checkout";
+import { isBarcode } from "@/lib/barcode";
+import { findCode, onlyWeighed } from "@/lib/pos/checkout";
 import { activeSale, isEmpty, MAX_SALES, type Sales } from "@/lib/pos/sales";
 import type { PosAddon, PosCategory, PosRegisterInfo } from "@/lib/pos/types";
-import { addsDirectly, menuItems, readBarcode, soldOut, variantSellable } from "./catalogue";
+import { addsDirectly, menuItems, readCode, soldOut, variantSellable } from "./catalogue";
 import { ChangeScreen, type PaidSale } from "./ChangeScreen";
 import { CheckoutSale, type Entry } from "./CheckoutSale";
 import { PosMenuGrid, type PosTileItem } from "./PosMenuGrid";
@@ -20,8 +21,10 @@ export type { PaidSale } from "./ChangeScreen";
 
 /** What the top bar asks of the sale. */
 export interface CheckoutHandle {
-  /** Enter in the scan box, or the end of a scan. */
-  readonly scan: () => void;
+  /** Enter in the scan box. */
+  readonly enter: () => void;
+  /** A scanned code, or one typed whole. False when it added nothing. */
+  readonly scan: (code: string) => boolean;
   /** Close the menu, for Orders to open. */
   readonly rest: () => void;
 }
@@ -157,23 +160,31 @@ export function PosCheckout({
     }
   }
 
-  function scan() {
+  function enter() {
     const text = search.trim();
     if (!text) return;
-    onSearch("");
-    if (busy()) return;
-    if (!isBarcode(text)) {
-      const first = menuItems(items, categories, { division: "all", category: "all", search: text }).find(
-        (i) => !soldOut(i),
-      );
-      if (first) choose(first);
-      else onNotice(`Nothing matches “${text}”.`);
+    if (isBarcode(text) || findCode(items, text)) {
+      scan(text);
       return;
     }
-    const read = readBarcode(items, text);
+    onSearch("");
+    if (busy()) return;
+    const first = menuItems(items, categories, { division: "all", category: "all", search: text }).find(
+      (i) => !soldOut(i),
+    );
+    if (first) choose(first);
+    else onNotice(`Nothing matches “${text}”.`);
+  }
+
+  function scan(code: string): boolean {
+    onSearch("");
+    if (busy()) return false;
+    const read = readCode(items, code);
     if ("problem" in read) {
       onNotice(read.problem);
-    } else if ("choose" in read) {
+      return false;
+    }
+    if ("choose" in read) {
       choose(read.choose);
     } else {
       toSale();
@@ -181,9 +192,11 @@ export function PosCheckout({
       setEntry(null);
       onAdd(read.line);
     }
+    return true;
   }
 
   useImperativeHandle(ref, () => ({
+    enter,
     scan,
     rest: () => onBrowse(null),
   }));

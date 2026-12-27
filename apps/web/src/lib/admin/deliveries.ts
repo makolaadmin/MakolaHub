@@ -1,4 +1,5 @@
 import type { DivisionCode } from "@makola/config";
+import { byBarcode } from "../barcode";
 import { isDivision } from "./division";
 import type { StockItem } from "./stock";
 
@@ -180,7 +181,7 @@ export function toDelivery(raw: Raw): Delivery {
 export function itemByCode(items: readonly StockItem[], code: string): StockItem | undefined {
   const text = code.trim().toLowerCase();
   if (!text) return undefined;
-  return items.find((i) => i.barcode === text || i.sku?.toLowerCase() === text);
+  return byBarcode(items, (i) => i.barcode, text) ?? items.find((i) => i.sku?.toLowerCase() === text);
 }
 
 /** The items to offer while someone types: every word is in the name or the size. */

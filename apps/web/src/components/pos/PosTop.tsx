@@ -16,8 +16,8 @@ interface Props {
   readonly scanRef: RefObject<HTMLInputElement | null>;
   readonly search: string;
   readonly onSearch: (text: string) => void;
-  /** Enter, or the end of a scan. */
-  readonly onScan: () => void;
+  /** Enter after something typed. A scan goes to the till itself (useScanner). */
+  readonly onEnter: () => void;
   readonly ordersRef: RefObject<HTMLButtonElement | null>;
   readonly ordersOpen: boolean;
   readonly onOrders: () => void;
@@ -42,8 +42,8 @@ const initials = (name: string) => {
 /**
  * The top of the till, one bar for both sides (ADR-097): what Order and Checkout share stands
  * here and never moves, so the cashier's hand finds the switch, the search and Orders in the same
- * place. A scanner types like a keyboard: any key outside a field goes to the box, and with a mouse
- * the box takes the cursor back after each click, so it always looks as ready as it is.
+ * place. Any key outside a field goes to the box, and with a mouse the box takes the cursor back
+ * after each click, so it always looks as ready as it is. A scan needs neither (useScanner).
  */
 export function PosTop({
   side,
@@ -51,7 +51,7 @@ export function PosTop({
   scanRef,
   search,
   onSearch,
-  onScan,
+  onEnter,
   ordersRef,
   ordersOpen,
   onOrders,
@@ -136,7 +136,7 @@ export function PosTop({
         className={styles.scan}
         onSubmit={(event) => {
           event.preventDefault();
-          onScan();
+          onEnter();
         }}
       >
         <label>
