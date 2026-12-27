@@ -50,12 +50,15 @@ const NEW_SIZE = {
   pieces: "",
 };
 
+/** Names nobody typed: a product sold in one size only, or loose by the lb. */
+const isUnnamed = (name: string) => !name || name === "Regular" || name === "Per lb";
+
 const toPrice = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
 
 /**
  * Create or edit a product (FR-M-01, FR-M-02, FR-M-07). One form, one Save. The Kitchen
- * sells sizes of a dish, with a prep time and options; the Store sells packs, each with
- * its own SKU and barcode (M5.1, ADR-083).
+ * sells sizes of a dish, with a prep time and options; the Store sells products with a barcode
+ * and a product code, in named packs only when someone adds them (M5.1, ADR-083).
  */
 export function ProductEditor({
   division,
@@ -158,8 +161,9 @@ export function ProductEditor({
   const title = product ? product.name : "New product";
   const setSize = (key: number, change: Partial<SizeRow>) =>
     setSizes((rows) => rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
-  // The Store names its one pack too ("5 lb bag"); a dish's one size needs no name.
-  const named = multiple || store;
+  // One price needs no name. The Store may name its one pack too ("5 lb bag"), but only when asked to.
+  const [packs, setPacks] = useState(() => store && sizes.some((s) => !isUnnamed(s.name)));
+  const named = multiple || packs;
   const label = (index: number, text: string) =>
     index === 0 ? text : <span className={store ? styles.packLabel : "sr-only"}>{text}</span>;
 
@@ -247,7 +251,7 @@ export function ProductEditor({
 
             <Panel
               className={styles.card}
-              title={store ? "Packs" : "Price"}
+              title={store && named ? "Packs" : "Price"}
               actions={
                 <>
                   {byWeight ? (
@@ -260,15 +264,17 @@ export function ProductEditor({
                     size="sm"
                     variant="ghost"
                     icon={<Plus aria-hidden="true" />}
-                    onClick={() =>
+                    onClick={() => {
+                      // The Store's first press names the price already there; the next ones add packs.
+                      if (store && !named) return setPacks(true);
                       setSizes((rows) => [
                         // A dish keeps "Regular" beside its new size; a pack needs a name of its own.
                         ...rows.map((r) =>
                           store && rows.length === 1 && r.name === "Regular" ? { ...r, name: "" } : r,
                         ),
                         { ...NEW_SIZE, key: nextKey() },
-                      ])
-                    }
+                      ]);
+                    }}
                   >
                     Add {words.size}
                   </Button>
@@ -282,6 +288,7 @@ export function ProductEditor({
                     className={styles.sizeRow}
                     data-single={!multiple || undefined}
                     data-pack={store || undefined}
+                    data-plain={(store && !named) || undefined}
                     data-other={otherName ? "" : undefined}
                   >
                     <input type="hidden" name="sizeId" value={size.id} />
@@ -320,6 +327,8 @@ export function ProductEditor({
                           value={!multiple && size.name === "Regular" ? "" : size.name}
                           placeholder={store && index === 0 ? "5 lb bag" : undefined}
                           maxLength={80}
+                          // Just asked for: ready to type in.
+                          autoFocus={store && !multiple && isUnnamed(size.name)}
                           onChange={(e) => setSize(size.key, { name: e.target.value })}
                         />
                       </Field>
@@ -328,7 +337,7 @@ export function ProductEditor({
                     )}
                     <Field
                       className={styles.packPrice}
-                      label={label(named ? index : 1, otherName ? `${words.name} price` : "Price")}
+                      label={label(named || store ? index : 1, otherName ? `${words.name} price` : "Price")}
                     >
                       <Input
                         name="sizePrice"
@@ -378,11 +387,13 @@ export function ProductEditor({
                             aria-describedby={size.per === "pack" ? undefined : "weight-note"}
                             onChange={(e) => {
                               const per = e.target.value;
-                              const unnamed = !size.name || size.name === "Regular" || size.name === "Per lb";
-                              setSize(size.key, { per, ...(unnamed ? { name: per === "lb" ? "Per lb" : "" } : {}) });
+                              setSize(size.key, {
+                                per,
+                                ...(isUnnamed(size.name) ? { name: per === "lb" ? "Per lb" : "" } : {}),
+                              });
                             }}
                           >
-                            <option value="pack">pack</option>
+                            <option value="pack">{named ? "pack" : "each"}</option>
                             <option value={size.per === "pack" ? "lb" : size.per}>
                               {size.per === "pack" ? "lb" : size.per}
                             </option>

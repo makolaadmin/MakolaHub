@@ -124,9 +124,14 @@ test("a grocery product has packs with barcodes; a refused save keeps what was t
   await expect(page.getByRole("combobox", { name: "Tax" }).locator("option:checked")).toContainText(/grocer/i);
 
   await page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
-  await page.getByRole("button", { name: "Add pack" }).click();
+  // One price to start with, and nothing about packs (owner, 2026-12-27); the first press names it.
   const pack = page.getByRole("textbox", { name: "Pack" });
+  await expect(page.getByRole("heading", { name: "Price", exact: true })).toBeVisible();
+  await expect(pack).toHaveCount(0);
+  await page.getByRole("button", { name: "Add pack" }).click();
+  await expect(pack).toBeFocused();
   await pack.nth(0).fill("5 lb bag");
+  await page.getByRole("button", { name: "Add pack" }).click();
   await pack.nth(1).fill("10 lb bag");
   await page.getByRole("textbox", { name: "Price" }).nth(0).fill("8.99");
   await page.getByRole("textbox", { name: "Price" }).nth(1).fill("15.49");

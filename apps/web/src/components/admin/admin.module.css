@@ -1248,6 +1248,10 @@
 .sizeRow[data-pack][data-single] {
   grid-template: "name price per barcode sku" / minmax(0, 1fr) 104px 88px 148px 116px;
 }
+/* A product with one price: no pack to name. */
+.sizeRow[data-pack][data-plain] {
+  grid-template: "price per barcode sku" / 130px 88px minmax(0, 1fr) minmax(0, 1fr);
+}
 /* Later packs read their column's label. */
 .packLabel {
   position: absolute;
@@ -1285,6 +1289,11 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+}
+  .sizeRow[data-pack][data-plain] {
+    grid-template:
+      "price per"
+      "barcode sku" / minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 @container (max-width: 459px) {
@@ -1298,6 +1307,12 @@
   .sizeRow[data-pack][data-single] {
     grid-template:
       "name name"
+      "price per"
+      "barcode barcode"
+      "sku sku" / minmax(0, 1fr) 104px;
+  }
+  .sizeRow[data-pack][data-plain] {
+    grid-template:
       "price per"
       "barcode barcode"
       "sku sku" / minmax(0, 1fr) 104px;
