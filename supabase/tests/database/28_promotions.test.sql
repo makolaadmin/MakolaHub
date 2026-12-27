@@ -12,6 +12,11 @@ grant execute on function pg_temp.guest_order(jsonb, text) to anon, authenticate
 create function pg_temp.id(p text) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-' || lpad(p, 12, '0'))::uuid;
 $$;
+-- The Beef category as the seed has it, whatever the owner's menu is grouped by now.
+update public.categories set archived_at = null where id = pg_temp.id('e0005');
+insert into public.category_assignments (category_id, offering_id)
+select pg_temp.id('e0005'), o.id from public.division_offerings o join public.products p on p.id = o.product_id
+where o.division_id = pg_temp.id('d1') and p.slug in ('beef-stew', 'beef-stew-rice', 'suya') on conflict do nothing;
 
 -- The Kitchen outlet (a0c1) opens 09:00–21:00 every day; nothing else is on offer.
 delete from public.division_location_special_hours where division_location_id = pg_temp.id('a0c1');

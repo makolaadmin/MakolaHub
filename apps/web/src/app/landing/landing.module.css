@@ -775,6 +775,127 @@
   }
 }
 
+/* An uploaded photo in its frame, as next/image's `fill` lays out the site's own (ADR-149). */
+.photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Photos that follow one another (Slideshow.tsx). The one before stays under the new one while
+   it arrives, so the page never shows through. */
+.slides {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+.slide {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.slide img {
+  object-fit: cover;
+}
+.slide[data-slide] {
+  visibility: visible;
+}
+.slide[data-slide="now"] {
+  z-index: 1;
+}
+.slide[data-slide="now"][data-moved] {
+  animation: slideFade 1.2s ease both;
+}
+.slides[data-transition="slide"] .slide[data-slide="now"][data-moved] {
+  animation: slideIn 0.9s cubic-bezier(0.45, 0, 0.15, 1) both;
+}
+.slides[data-transition="slide"] .slide[data-slide="before"] {
+  animation: slideOut 0.9s cubic-bezier(0.45, 0, 0.15, 1) both;
+}
+/* Closer, slowly, for as long as the photo stays. */
+.slides[data-transition="zoom"] .slide[data-slide] img {
+  animation: slideZoom var(--slide-stay) linear both;
+}
+@keyframes slideFade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes slideIn {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes slideOut {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes slideZoom {
+  to {
+    transform: scale(1.1);
+  }
+}
+.slideControls {
+  position: absolute;
+  right: max(32px, calc((100% - var(--lp-max)) / 2));
+  bottom: 24px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: var(--lp-scrim-strong);
+  color: var(--lp-hero-text);
+}
+.marketImage .slideControls {
+  right: 16px;
+  bottom: 16px;
+}
+.slideDot,
+.slidePause {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+}
+.slideDot::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lp-glass-line);
+  content: "";
+  transition:
+    transform 0.2s,
+    background 0.2s;
+}
+.slideDot[aria-current]::before {
+  background: var(--lp-hero-text);
+  transform: scale(1.4);
+}
+.slideControls button:focus-visible {
+  outline: 2px solid var(--lp-hero-text);
+  outline-offset: -2px;
+}
+.slidePause svg {
+  width: 14px;
+  height: 14px;
+}
+/* Nothing moves by itself, so there is nothing to pause. */
+@media (prefers-reduced-motion: reduce) {
+  .slidePause {
+    display: none;
+  }
+}
+
 /* Hero */
 .hero {
   position: relative;
@@ -797,6 +918,9 @@
   height: 100%;
   max-width: none;
   object-fit: cover;
+}
+.heroVideo,
+.heroPoster {
   transform: scale(1.06);
 }
 .heroPoster,
@@ -1046,6 +1170,9 @@
 }
 .favorite:hover img {
   transform: scale(1.05);
+}
+.favorite[data-crop="close"] img {
+  transform: scale(1.3);
 }
 .favorite::after {
   content: "";
@@ -1386,6 +1513,12 @@
     justify-content: flex-end;
     width: calc(100% - 32px);
     padding-block: 40px 32px;
+  }
+  /* At the top, clear of the words and the buttons. */
+  .hero .slideControls {
+    top: 14px;
+    right: 16px;
+    bottom: auto;
   }
   .hero p {
     font-size: 16px;

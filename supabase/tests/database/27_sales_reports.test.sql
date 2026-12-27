@@ -203,14 +203,14 @@ select pg_temp.add_group('e92', 'f09', 'a0c2', 'cancelled', 500, 0, 0, 0, 0, nul
                          '2026-04-02T15:30:00Z', 'Out of stock');
 select pg_temp.add_item('e91', 1, 'Beef Stew', 1, 1000, 0, 0, 0);
 select pg_temp.add_item('e92', 1, (select p.name from public.division_offerings o join public.products p on p.id = o.product_id
-                                   where o.division_id = pg_temp.id('d2') order by p.name limit 1), 1, 500, 0, 0, 0);
+                                   where o.division_id = pg_temp.id('d2') and o.status = 'active' order by p.name limit 1), 1, 500, 0, 0, 0);
 select pg_temp.add_payment('b09', 'f09', 'card_online', 1500, null);
 select pg_temp.add_refund('b09', 'f09', 501, '2026-04-02T16:00:00Z');
 select pg_temp.add_order('f10', 'pos', 910, pg_temp.staff('kcash'), 700, 0, 0, 0, 0);
 select pg_temp.add_group('e10', 'f10', 'a0c2', 'completed', 700, 0, 0, 0, 0,
                          '2026-04-02T17:00:00Z', '2026-04-02T17:30:00Z', '2026-04-02T17:40:00Z');
 select pg_temp.add_item('e10', 1, (select p.name from public.division_offerings o join public.products p on p.id = o.product_id
-                                   where o.division_id = pg_temp.id('d2') order by p.name limit 1), 1, 700, 0, 0, 0);
+                                   where o.division_id = pg_temp.id('d2') and o.status = 'active' order by p.name limit 1), 1, 700, 0, 0, 0);
 select pg_temp.add_payment('b10', 'f10', 'cash', 700, pg_temp.staff('kcash'));
 
 set constraints all immediate;

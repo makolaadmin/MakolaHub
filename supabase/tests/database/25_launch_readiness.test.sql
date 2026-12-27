@@ -51,7 +51,7 @@ select is(
    where n.nspname = 'public' and c.relkind in ('r', 'v', 'm') and not has_any_column_privilege('authenticated', c.oid, 'SELECT')),
   array['adverts', 'allocation_reservations', 'asset_categories', 'asset_check_codes', 'asset_check_lines', 'asset_check_scans',
         'asset_checks', 'asset_files', 'asset_moves', 'assets', 'bank_deposits', 'customer_notes', 'devices', 'kds_hidden_groups',
-        'kds_item_picks', 'kds_screens', 'kitchen_alert_recipients', 'location_pay_codes', 'maintenance_plans', 'maintenance_records',
+        'kds_item_picks', 'kds_screens', 'kitchen_alert_recipients', 'landing_sections', 'location_pay_codes', 'maintenance_plans', 'maintenance_records',
         'notification_outbox', 'offer_targets', 'offers', 'order_item_removals', 'order_savings',
         'payment_disputes', 'payment_events', 'places', 'promo_banners', 'promo_codes', 'purchase_order_lines', 'purchase_orders', 'refunds', 'review_flags',
         'reward_ledger', 'reward_programs', 'sites', 'stock_allocations',
@@ -64,10 +64,10 @@ select is(
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'api' and has_function_privilege('anon', p.oid, 'EXECUTE')),
   array['cancel_order_by_token', 'card_payments_offered', 'device_pair', 'device_rotate_token', 'get_order_by_token',
-        'health', 'kds_board', 'kds_pick', 'kds_start', 'kds_transition', 'live_adverts', 'live_banners', 'my_access', 'pickup_times', 'quote_cart',
+        'health', 'kds_board', 'kds_pick', 'kds_start', 'kds_transition', 'landing_page', 'live_adverts', 'live_banners', 'my_access', 'pickup_times', 'quote_cart',
         -- site servers, with their device token (0140, ADR-133)
         'sync_hello', 'sync_ingest', 'sync_pull', 'sync_staff_auth'],
-  'anonymous visitors call only ordering, guest tracking, menu banners and adverts, device, sync and health functions');
+  'anonymous visitors call only ordering, guest tracking, menu banners, adverts and the landing page, device, sync and health functions');
 
 select is(
   (select array_agg(p.proname::text order by p.proname)

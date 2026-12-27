@@ -4872,6 +4872,22 @@ $$;
 ALTER FUNCTION "api"."kitchen_settings"("p_division_location_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."landing_page"() RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_build_object(
+    'sections', coalesce((select jsonb_object_agg(s.key, jsonb_build_object('content', s.content, 'version', s.version))
+                          from public.landing_sections s), '{}'::jsonb),
+    'categories', coalesce((select jsonb_agg(d.code || '/' || c.slug order by d.code, c.sort_order, c.slug)
+                            from public.categories c join public.divisions d on d.id = c.division_id and d.is_active
+                            where c.is_visible and c.archived_at is null), '[]'::jsonb));
+$$;
+
+
+ALTER FUNCTION "api"."landing_page"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."list_devices"("p_location_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -9861,6 +9877,45 @@ $$;
 
 
 ALTER FUNCTION "api"."save_kitchen_settings"("p_division_location_id" "uuid", "p_auto_accept_online" boolean, "p_auto_accept_pos" boolean, "p_warning_minutes" integer, "p_late_minutes" integer, "p_scheduled_lead_minutes" integer, "p_alert_minutes" integer, "p_alert_recipients" "uuid"[], "p_sound_on_new" boolean, "p_show_upcoming" boolean, "p_ready_visible_minutes" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."save_landing_section"("p_key" "text", "p_content" "jsonb", "p_version" integer) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_before public.landing_sections;
+  v_content jsonb;
+  v_version integer;
+begin
+  if cardinality(private.my_locations('platform.manage')) = 0 then
+    raise exception 'MAKOLA_FORBIDDEN: only the admin changes the landing page' using errcode = 'P0001';
+  end if;
+  v_content := private.landing_content(p_key, p_content);
+  -- One save at a time, the first one of a part too (there is no row to lock yet).
+  perform pg_advisory_xact_lock(hashtext('landing_sections'), hashtext(p_key));
+  select * into v_before from public.landing_sections where key = p_key;
+  if coalesce(v_before.version, 0) is distinct from p_version then
+    raise exception 'MAKOLA_STALE: this part was changed by someone else' using errcode = 'P0001';
+  end if;
+  if v_before.content = v_content then
+    return jsonb_build_object('version', v_before.version, 'removed', '[]'::jsonb);
+  end if;
+  insert into public.landing_sections as s (key, content, updated_by)
+  values (p_key, v_content, private.my_staff_id())
+  on conflict (key) do update
+  set content = excluded.content, version = s.version + 1, updated_by = excluded.updated_by, updated_at = now()
+  returning s.version into v_version;
+  perform private.audit('landing.' || p_key || '_saved', 'landing_section', null, v_before.content, v_content, null, null);
+  return jsonb_build_object('version', v_version, 'removed', coalesce((
+    select jsonb_agg(distinct old #>> '{}')
+    from jsonb_path_query(v_before.content, '$.** ? (@.type() == "string" && @ starts with "landing/")') old
+    where not private.landing_uses(v_content, old #>> '{}')), '[]'::jsonb));
+end;
+$_$;
+
+
+ALTER FUNCTION "api"."save_landing_section"("p_key" "text", "p_content" "jsonb", "p_version" integer) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."save_location_details"("p_division_location_id" "uuid", "p_details" "jsonb") RETURNS "void"
@@ -15343,12 +15398,14 @@ CREATE OR REPLACE FUNCTION "private"."can_remove_picture"("p_name" "text") RETUR
            when 'categories' then private.can_write_category_image(p_name)
            when 'banners' then private.can_write_banner_image(p_name)
            when 'adverts' then private.can_write_advert_image(p_name)
+           when 'landing' then private.can_write_landing_image(p_name)
            else false
          end
      and not exists (select 1 from public.product_images i where i.storage_path = p_name)
      and not exists (select 1 from public.categories c where c.image_path = p_name)
      and not exists (select 1 from public.promo_banners b where b.image_path = p_name)
-     and not exists (select 1 from public.adverts a where p_name in (a.wide_path, a.phone_path));
+     and not exists (select 1 from public.adverts a where p_name in (a.wide_path, a.phone_path))
+     and not exists (select 1 from public.landing_sections s where private.landing_uses(s.content, p_name));
 $$;
 
 
@@ -15527,6 +15584,18 @@ $$;
 
 
 ALTER FUNCTION "private"."can_write_invoice"("p_name" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."can_write_landing_image"("p_name" "text") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+  select p_name ~ '^landing/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$'
+         and cardinality(private.my_locations('platform.manage')) > 0;
+$_$;
+
+
+ALTER FUNCTION "private"."can_write_landing_image"("p_name" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."can_write_product_image"("p_name" "text") RETURNS boolean
@@ -18446,6 +18515,233 @@ $$;
 
 
 ALTER FUNCTION "private"."kitchen_alert_candidates"("p_division_location_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."landing_cards"("p" "jsonb", "p_max" integer) RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_card jsonb;
+  v_category text;
+  v_all jsonb := '[]'::jsonb;
+begin
+  for v_card in select e from jsonb_array_elements(private.landing_list(p, 'items', 1, p_max, 'categories')) e loop
+    perform private.assert_keys(v_card, array['category', 'photo', 'zoom'], 'a category');
+    v_category := private.landing_required(v_card, 'category', 80, 'choose a category in each row');
+    if not exists (select 1 from public.categories c join public.divisions d on d.id = c.division_id
+                   where d.code || '/' || c.slug = v_category) then
+      raise exception 'MAKOLA_INVALID_INPUT: choose a category in each row' using errcode = 'P0001';
+    end if;
+    if v_all @> jsonb_build_array(jsonb_build_object('category', v_category)) then
+      raise exception 'MAKOLA_INVALID_INPUT: a category can be in the list once' using errcode = 'P0001';
+    end if;
+    v_all := v_all || jsonb_build_object('category', v_category, 'photo', private.landing_picture(v_card, 'photo'),
+                                         'zoom', coalesce(private.jbool(v_card, 'zoom'), false));
+  end loop;
+  return v_all;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."landing_cards"("p" "jsonb", "p_max" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."landing_content"("p_key" "text", "p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_lines jsonb := '[]'::jsonb;
+  v_line jsonb;
+  c_middle constant jsonb := '["banner", "categories", "favorites"]'::jsonb;
+begin
+  case p_key
+    when 'header' then
+      perform private.assert_keys(p, array['tagline', 'links'], 'the header');
+      return jsonb_build_object('tagline', private.jtext(p, 'tagline', 40), 'links', private.landing_links(p, 'links', 6, 24));
+    when 'hero' then
+      perform private.assert_keys(p, array['background', 'photos', 'transition', 'seconds', 'label', 'title', 'accent',
+                                           'line', 'buttons'], 'the top');
+      if coalesce(p ->> 'background', '') not in ('video', 'photos') then
+        raise exception 'MAKOLA_INVALID_INPUT: choose the video or photos' using errcode = 'P0001';
+      end if;
+      return private.landing_photos(p, case when p ->> 'background' = 'photos' then 1 else 0 end) || jsonb_build_object(
+        'background', p ->> 'background', 'label', private.jtext(p, 'label', 50),
+        'title', private.landing_required(p, 'title', 60, 'enter the heading'), 'accent', private.jtext(p, 'accent', 40),
+        'line', private.jtext(p, 'line', 140), 'buttons', private.landing_links(p, 'buttons', 2, 24));
+    when 'categories' then
+      perform private.assert_keys(p, array['title', 'items'], 'the categories');
+      return jsonb_build_object('title', private.landing_required(p, 'title', 50, 'enter the heading'),
+                                'items', private.landing_cards(p, 12));
+    when 'favorites' then
+      perform private.assert_keys(p, array['title', 'line', 'items'], 'the favorites');
+      return jsonb_build_object('title', private.landing_required(p, 'title', 50, 'enter the heading'),
+                                'line', private.jtext(p, 'line', 90), 'items', private.landing_cards(p, 8));
+    when 'banner' then
+      perform private.assert_keys(p, array['title', 'points', 'buttons', 'photos', 'transition', 'seconds', 'alt'], 'the banner');
+      for v_line in select e from jsonb_array_elements(private.landing_list(p, 'points', 0, 8, 'points')) e loop
+        v_lines := v_lines || jsonb_build_array(
+          private.landing_required(jsonb_build_object('point', v_line), 'point', 30, 'fill in each point'));
+      end loop;
+      return private.landing_photos(p, 1) || jsonb_build_object(
+        'title', private.landing_required(p, 'title', 50, 'enter the heading'), 'points', v_lines,
+        'buttons', private.landing_links(p, 'buttons', 1, 24),
+        'alt', private.landing_required(p, 'alt', 140, 'say what the picture shows'));
+    when 'footer' then
+      perform private.assert_keys(p, array['line', 'links', 'closing'], 'the footer');
+      return jsonb_build_object('line', private.jtext(p, 'line', 100), 'links', private.landing_links(p, 'links', 8, 30),
+                                'closing', private.jtext(p, 'closing', 60));
+    when 'search' then
+      perform private.assert_keys(p, array['title', 'description'], 'the search result');
+      return jsonb_build_object('title', private.landing_required(p, 'title', 70, 'enter the title'),
+                                'description', private.landing_required(p, 'description', 170, 'enter the description'));
+    when 'layout' then
+      -- The three parts that move and can be switched off; the top and the footer always show.
+      perform private.assert_keys(p, array['order', 'off'], 'the layout');
+      if coalesce((select jsonb_agg(e order by e #>> '{}') from jsonb_array_elements(p -> 'order') e), 'null') <> c_middle
+         or not c_middle @> coalesce(p -> 'off', '[]'::jsonb) or jsonb_typeof(coalesce(p -> 'off', '[]'::jsonb)) <> 'array' then
+        raise exception 'MAKOLA_INVALID_INPUT: the order names each part once' using errcode = 'P0001';
+      end if;
+      return jsonb_build_object('order', p -> 'order', 'off', coalesce(
+        (select jsonb_agg(distinct e) from jsonb_array_elements(p -> 'off') e), '[]'::jsonb));
+    else
+      raise exception 'MAKOLA_INVALID_INPUT: the page has no such part' using errcode = 'P0001';
+  end case;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."landing_content"("p_key" "text", "p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."landing_links"("p" "jsonb", "k" "text", "p_max" integer, "p_label_max" integer) RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_link jsonb;
+  v_to text;
+  v_all jsonb := '[]'::jsonb;
+begin
+  for v_link in select e from jsonb_array_elements(private.landing_list(p, k, 0, p_max, 'links')) e loop
+    perform private.assert_keys(v_link, array['label', 'to'], 'a link');
+    v_to := private.landing_required(v_link, 'to', 500, 'choose what each link opens');
+    if v_to !~ '^(page:(kitchen|store|faq|sign-up)|section:(categories|favorites|banner|visit)|category:(kitchen|store)/[a-z0-9]+(-[a-z0-9]+)*)$'
+       and v_to !~ '^https://[^[:space:]]+\.[^[:space:]]+$' then
+      raise exception 'MAKOLA_INVALID_INPUT: a web address starts with https://' using errcode = 'P0001';
+    end if;
+    v_all := v_all || jsonb_build_object(
+      'label', private.landing_required(v_link, 'label', p_label_max, 'give each link its words'), 'to', v_to);
+  end loop;
+  return v_all;
+end;
+$_$;
+
+
+ALTER FUNCTION "private"."landing_links"("p" "jsonb", "k" "text", "p_max" integer, "p_label_max" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."landing_list"("p" "jsonb", "k" "text", "p_min" integer, "p_max" integer, "p_what" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  v jsonb := coalesce(p -> k, '[]'::jsonb);
+begin
+  if jsonb_typeof(v) <> 'array' or jsonb_array_length(v) not between p_min and p_max then
+    raise exception 'MAKOLA_INVALID_INPUT: choose % to % %', p_min, p_max, p_what using errcode = 'P0001';
+  end if;
+  return v;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."landing_list"("p" "jsonb", "k" "text", "p_min" integer, "p_max" integer, "p_what" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."landing_photos"("p" "jsonb", "p_min" integer) RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_photo jsonb;
+  v_name text;
+  v_all jsonb := '[]'::jsonb;
+begin
+  for v_photo in select e from jsonb_array_elements(private.landing_list(p, 'photos', p_min, 5, 'photos')) e loop
+    v_name := private.landing_picture(jsonb_build_object('photo', v_photo), 'photo');
+    if v_name is null then
+      raise exception 'MAKOLA_INVALID_INPUT: upload the picture again' using errcode = 'P0001';
+    end if;
+    if v_all @> jsonb_build_array(v_name) then
+      raise exception 'MAKOLA_INVALID_INPUT: a photo can be in the list once' using errcode = 'P0001';
+    end if;
+    v_all := v_all || jsonb_build_array(v_name);
+  end loop;
+  if coalesce(p ->> 'transition', '') not in ('fade', 'slide', 'zoom') then
+    raise exception 'MAKOLA_INVALID_INPUT: choose how the photos change' using errcode = 'P0001';
+  end if;
+  if coalesce(p ->> 'seconds', '') not in ('4', '6', '8', '10') then
+    raise exception 'MAKOLA_INVALID_INPUT: choose how long each photo stays' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object('photos', v_all, 'transition', p ->> 'transition', 'seconds', (p ->> 'seconds')::integer);
+end;
+$$;
+
+
+ALTER FUNCTION "private"."landing_photos"("p" "jsonb", "p_min" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."landing_picture"("p" "jsonb", "k" "text") RETURNS "text"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v text := private.jtext(p, k, 200);
+begin
+  if v is null or v ~ '^media:[a-z0-9-]+\.(jpg|jpeg|webp)$' then
+    return v;
+  end if;
+  if v !~ '^landing/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$'
+     or not exists (select 1 from storage.objects o where o.bucket_id = 'product-images' and o.name = v) then
+    raise exception 'MAKOLA_INVALID_INPUT: upload the picture again' using errcode = 'P0001';
+  end if;
+  return v;
+end;
+$_$;
+
+
+ALTER FUNCTION "private"."landing_picture"("p" "jsonb", "k" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."landing_required"("p" "jsonb", "k" "text", "p_max" integer, "p_what" "text") RETURNS "text"
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  v text := private.jtext(p, k, p_max);
+begin
+  if v is null then
+    raise exception 'MAKOLA_INVALID_INPUT: %', p_what using errcode = 'P0001';
+  end if;
+  return v;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."landing_required"("p" "jsonb", "k" "text", "p_max" integer, "p_what" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."landing_uses"("p_content" "jsonb", "p_name" "text") RETURNS boolean
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $_$
+  select jsonb_path_exists(p_content, '$.** ? (@ == $name)', jsonb_build_object('name', p_name));
+$_$;
+
+
+ALTER FUNCTION "private"."landing_uses"("p_content" "jsonb", "p_name" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."limit_order_rate"() RETURNS "trigger"
@@ -25471,6 +25767,25 @@ CREATE TABLE IF NOT EXISTS "public"."kitchen_offering_settings" (
 ALTER TABLE "public"."kitchen_offering_settings" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."landing_sections" (
+    "key" "text" NOT NULL,
+    "content" "jsonb" NOT NULL,
+    "version" integer DEFAULT 1 NOT NULL,
+    "updated_by" "uuid",
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "landing_sections_content_check" CHECK (("jsonb_typeof"("content") = 'object'::"text")),
+    CONSTRAINT "landing_sections_key_check" CHECK (("key" = ANY (ARRAY['header'::"text", 'hero'::"text", 'categories'::"text", 'favorites'::"text", 'banner'::"text", 'footer'::"text", 'search'::"text", 'layout'::"text"]))),
+    CONSTRAINT "landing_sections_version_check" CHECK (("version" > 0))
+);
+
+
+ALTER TABLE "public"."landing_sections" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."landing_sections" IS 'The landing page''s words, pictures and links, set in Admin (ADR-149); reached only through api functions';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."location_pay_codes" (
     "location_id" "uuid" NOT NULL,
     "app" "text" NOT NULL,
@@ -27051,6 +27366,11 @@ ALTER TABLE ONLY "public"."kitchen_offering_settings"
 
 
 
+ALTER TABLE ONLY "public"."landing_sections"
+    ADD CONSTRAINT "landing_sections_pkey" PRIMARY KEY ("key");
+
+
+
 ALTER TABLE ONLY "public"."location_pay_codes"
     ADD CONSTRAINT "location_pay_codes_pkey" PRIMARY KEY ("location_id", "app");
 
@@ -28095,6 +28415,10 @@ CREATE INDEX "kds_screens_owner_site_idx" ON "public"."kds_screens" USING "btree
 
 
 CREATE INDEX "kitchen_alert_recipients_staff_idx" ON "public"."kitchen_alert_recipients" USING "btree" ("staff_member_id");
+
+
+
+CREATE INDEX "landing_sections_updated_by_idx" ON "public"."landing_sections" USING "btree" ("updated_by");
 
 
 
@@ -29367,6 +29691,10 @@ CREATE OR REPLACE TRIGGER "kitchen_offering_settings_sync_down" AFTER INSERT OR 
 
 
 CREATE OR REPLACE TRIGGER "kitchen_offering_settings_touch" BEFORE UPDATE ON "public"."kitchen_offering_settings" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."touch_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "landing_sections_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."landing_sections" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
 
 
 
@@ -30866,6 +31194,11 @@ ALTER TABLE ONLY "public"."kitchen_offering_settings"
 
 
 
+ALTER TABLE ONLY "public"."landing_sections"
+    ADD CONSTRAINT "landing_sections_updated_by_fkey" FOREIGN KEY ("updated_by") REFERENCES "public"."staff_members"("id");
+
+
+
 ALTER TABLE ONLY "public"."location_pay_codes"
     ADD CONSTRAINT "location_pay_codes_location_id_fkey" FOREIGN KEY ("location_id") REFERENCES "public"."locations"("id");
 
@@ -31938,6 +32271,9 @@ CREATE POLICY "kitchen_offering_settings_read" ON "public"."kitchen_offering_set
 
 
 
+ALTER TABLE "public"."landing_sections" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."location_pay_codes" ENABLE ROW LEVEL SECURITY;
 
 
@@ -32796,6 +33132,12 @@ GRANT ALL ON FUNCTION "api"."kitchen_settings"("p_division_location_id" "uuid") 
 
 
 
+REVOKE ALL ON FUNCTION "api"."landing_page"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."landing_page"() TO "anon";
+GRANT ALL ON FUNCTION "api"."landing_page"() TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."list_devices"("p_location_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."list_devices"("p_location_id" "uuid") TO "authenticated";
 
@@ -33253,6 +33595,11 @@ GRANT ALL ON FUNCTION "api"."save_kds_screen"("p_device_id" "uuid", "p_allow_com
 
 REVOKE ALL ON FUNCTION "api"."save_kitchen_settings"("p_division_location_id" "uuid", "p_auto_accept_online" boolean, "p_auto_accept_pos" boolean, "p_warning_minutes" integer, "p_late_minutes" integer, "p_scheduled_lead_minutes" integer, "p_alert_minutes" integer, "p_alert_recipients" "uuid"[], "p_sound_on_new" boolean, "p_show_upcoming" boolean, "p_ready_visible_minutes" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."save_kitchen_settings"("p_division_location_id" "uuid", "p_auto_accept_online" boolean, "p_auto_accept_pos" boolean, "p_warning_minutes" integer, "p_late_minutes" integer, "p_scheduled_lead_minutes" integer, "p_alert_minutes" integer, "p_alert_recipients" "uuid"[], "p_sound_on_new" boolean, "p_show_upcoming" boolean, "p_ready_visible_minutes" integer) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."save_landing_section"("p_key" "text", "p_content" "jsonb", "p_version" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."save_landing_section"("p_key" "text", "p_content" "jsonb", "p_version" integer) TO "authenticated";
 
 
 
@@ -34034,6 +34381,11 @@ GRANT ALL ON FUNCTION "private"."can_write_invoice"("p_name" "text") TO "authent
 
 
 
+REVOKE ALL ON FUNCTION "private"."can_write_landing_image"("p_name" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."can_write_landing_image"("p_name" "text") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "private"."can_write_product_image"("p_name" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."can_write_product_image"("p_name" "text") TO "authenticated";
 
@@ -34531,6 +34883,38 @@ REVOKE ALL ON FUNCTION "private"."kick_payments_sweep"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "private"."kitchen_alert_candidates"("p_division_location_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."landing_cards"("p" "jsonb", "p_max" integer) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."landing_content"("p_key" "text", "p" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."landing_links"("p" "jsonb", "k" "text", "p_max" integer, "p_label_max" integer) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."landing_list"("p" "jsonb", "k" "text", "p_min" integer, "p_max" integer, "p_what" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."landing_photos"("p" "jsonb", "p_min" integer) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."landing_picture"("p" "jsonb", "k" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."landing_required"("p" "jsonb", "k" "text", "p_max" integer, "p_what" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."landing_uses"("p_content" "jsonb", "p_name" "text") FROM PUBLIC;
 
 
 
@@ -35740,6 +36124,10 @@ GRANT ALL ON TABLE "public"."kitchen_alert_recipients" TO "service_role";
 GRANT ALL ON TABLE "public"."kitchen_offering_settings" TO "service_role";
 GRANT SELECT ON TABLE "public"."kitchen_offering_settings" TO "anon";
 GRANT SELECT ON TABLE "public"."kitchen_offering_settings" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."landing_sections" TO "service_role";
 
 
 

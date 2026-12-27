@@ -4,8 +4,8 @@ import styles from "../landing.module.css";
 export function MainNav({ links }: { links: ReadonlyArray<{ label: string; href: string }> }) {
   return (
     <nav className={styles.nav} aria-label="Main navigation">
-      {links.map((item) => (
-        <a key={item.label} href={item.href}>
+      {links.map((item, i) => (
+        <a key={`${i}-${item.href}`} href={item.href}>
           {item.label}
         </a>
       ))}

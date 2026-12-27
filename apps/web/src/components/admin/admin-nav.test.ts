@@ -174,6 +174,14 @@ describe("Admin sidebar, grouped by job, the same for both divisions (ADR-060, A
     expect(flat(["admin.kitchen"])).not.toContain("Roles and permissions");
   });
 
+  it("opens the Landing page for the admin only (ADR-149)", () => {
+    const flat = (allowed: string[]) => visibleSections(allowed, "kitchen", {}).flatMap((s) => s.modules);
+    expect(flat(["admin.kitchen", "admin.platform"]).find((m) => m.label === "Landing page")?.href).toBe(
+      "/landing-page",
+    );
+    expect(flat(["admin.kitchen"]).map((m) => m.label)).not.toContain("Landing page");
+  });
+
   it("opens Settings for the admin only (ADR-107)", () => {
     const flat = (allowed: string[]) => labels(allowed, "kitchen").flatMap(([, m]) => m);
     expect(flat(["admin.kitchen", "admin.platform"])).toContain("Settings");

@@ -9,6 +9,12 @@ export const PICTURE = path.join(
   "../supabase/seed/images/product-images/products/00000000-0000-4000-8000-0000000b0004/00000000-0000-4000-8000-0000000a1004.webp",
 );
 
+/** One of the site's own photos, wide enough to fill the top of the landing page. */
+export const LARGE = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../apps/web/public/media/landing/cat3.jpg",
+);
+
 /** A photo as a phone takes it: 12 megapixels, and more than a save may weigh. Any open page draws it. */
 export async function phonePhoto(page: Page, name = "phone.jpg") {
   const encoded = await page.evaluate(() => {

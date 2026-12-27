@@ -20,6 +20,7 @@ import {
   MapPin,
   MonitorSmartphone,
   Package,
+  PanelsTopLeft,
   ReceiptText,
   ScanLine,
   ScrollText,
@@ -230,6 +231,8 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     group: { label: "Administration", icon: Settings },
     modules: [
       { label: "Settings", icon: Settings, href: "/platform", workspace: "admin.platform" },
+      // The main site's words, pictures, links and order (ADR-149).
+      { label: "Landing page", icon: PanelsTopLeft, href: "/landing-page", workspace: "admin.platform" },
       // People are not per division: one list for the location. The admin manages;
       // managers see their outlets' staff (M3.3, ADR-073).
       { label: "Staff", icon: UserCog, href: "/staff", opens: anywhere("staff.view") },

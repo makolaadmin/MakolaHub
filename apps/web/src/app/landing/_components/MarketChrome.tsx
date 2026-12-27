@@ -7,7 +7,9 @@ import { localNow, openStatus } from "@/lib/shop/hours";
 import { shopHours, shopSchedule } from "@/lib/shop/shop";
 import { getShop } from "@/lib/shop/shop-server";
 import { LogoMark } from "@/components/brand/LogoMark";
-import { browseMenu, business, footer, navItems, pickupNote } from "../content";
+import { resolveLinks } from "@/lib/landing/landing";
+import { getLanding, landingPlaces } from "@/lib/landing/landing-server";
+import { browseMenu, business, footer, pickupNote } from "../content";
 import { CurrentYear } from "./CurrentYear";
 import { SearchForm } from "./HeaderControls";
 import { AccountMenu, BrowseMenu } from "./HeaderMenus";
@@ -22,7 +24,8 @@ import styles from "../landing.module.css";
  * and the Kitchen show the same ones, so the brand, the search and the menus never
  * change on the way from one to the other. On the landing page (`away` false) every link is
  * written as before; anywhere else the marketplace's own links (the logo, Home,
- * the #anchors, the legal pages) go back to the landing page.
+ * the #anchors, the legal pages) go back to the landing page. The words under the name, the
+ * links and the footer's lines are set in Admin → Landing page (ADR-149), here for every site.
  * The address opens the map window (ADR-106), so every frame sits inside a
  * <LocationMapProvider>: MapLink throws without one.
  */
@@ -34,14 +37,14 @@ function marketLink(href: string, away: boolean): string {
   return href;
 }
 
-function Logo({ away }: { away: boolean }) {
+function Logo({ away, tagline }: { away: boolean; tagline: string | null }) {
   // No aria-label: the visible name is the accessible name (WCAG 2.5.3).
   return (
     <a className={styles.logo} href={marketLink("#", away)}>
       <LogoMark className={styles.logoMark} />
       <span className={styles.logoName}>
         {business.name}
-        <small>{business.tagline}</small>
+        {tagline ? <small>{tagline}</small> : null}
       </span>
     </a>
   );
@@ -59,16 +62,19 @@ interface ChromeProps {
 }
 
 export async function MarketHeader({ away = false, division, next }: ChromeProps) {
-  const shop = await getShop();
+  const [shop, landing] = await Promise.all([getShop(), getLanding()]);
+  const { header, layout } = landing.sections;
   const schedule = shopSchedule(shop, division);
   const status = openStatus(schedule, localNow(new Date(), schedule.timeZone));
   const restaurantUrl = getAppUrl("kitchen");
-  const browseItems = browseMenu.items.map((item) => ({
+  // "Trending" is the Market favorites, so it goes with them.
+  const listed = browseMenu.items.filter((item) => item.icon !== "trending" || !layout.off.includes("favorites"));
+  const browseItems = listed.map((item) => ({
     label: item.label,
     icon: item.icon,
     href: appUrl(item.href, away),
   }));
-  const links = navItems.map((item) => ({ label: item.label, href: appUrl(item.href, away) }));
+  const links = resolveLinks(header.links, landing, landingPlaces(), away);
 
   return (
     <>
@@ -92,7 +98,7 @@ export async function MarketHeader({ away = false, division, next }: ChromeProps
         <header className={styles.header}>
           <div className={styles.headRow}>
             <div className={`${styles.wide} ${styles.head}`}>
-              <Logo away={away} />
+              <Logo away={away} tagline={header.tagline} />
               <SearchForm menuUrl={restaurantUrl} />
               <div className={styles.headActions}>
                 <AccountMenu
@@ -124,14 +130,16 @@ export async function MarketHeader({ away = false, division, next }: ChromeProps
 }
 
 export async function MarketFooter({ away = false, division }: ChromeProps) {
-  const shop = await getShop();
+  const [shop, landing] = await Promise.all([getShop(), getLanding()]);
+  const { header, footer: own } = landing.sections;
+  const links = resolveLinks(own.links, landing, landingPlaces(), away);
   return (
     <footer className={styles.footer} id="footer">
       <div className={styles.container}>
         <div className={styles.footerMain} id="visit" data-reveal="up">
           <div className={styles.footerBrand}>
-            <Logo away={away} />
-            <p>{business.footerTagline}</p>
+            <Logo away={away} tagline={header.tagline} />
+            {own.line ? <p>{own.line}</p> : null}
           </div>
           <div className={styles.footerCol}>
             <h3>{footer.visitTitle}</h3>
@@ -172,18 +180,18 @@ export async function MarketFooter({ away = false, division }: ChromeProps) {
               </dl>
             ))}
           </div>
-          <div className={styles.footerCol}>
-            <h3>{footer.exploreTitle}</h3>
-            <div className={styles.footerLinks}>
-              <a href={getAppUrl("kitchen")}>Makola Kitchen</a>
-              <a href={getAppUrl("store")}>Makola Store</a>
-              {footer.explore.map((link) => (
-                <a key={link.label} href={marketLink(link.href, away)}>
-                  {link.label}
-                </a>
-              ))}
+          {links.length > 0 ? (
+            <div className={styles.footerCol}>
+              <h3>{footer.exploreTitle}</h3>
+              <div className={styles.footerLinks}>
+                {links.map((link, i) => (
+                  <a key={`${i}-${link.href}`} href={link.href}>
+                    {link.label}
+                  </a>
+                ))}
+              </div>
             </div>
-          </div>
+          ) : null}
         </div>
         <div className={styles.copyright}>
           <span>
@@ -194,7 +202,7 @@ export async function MarketFooter({ away = false, division }: ChromeProps) {
             <a href={marketLink("/privacy", away)}>Privacy notice</a>
             <a href={marketLink("/terms", away)}>Terms of service</a>
           </span>
-          <span>{footer.madeWith}</span>
+          {own.closing ? <span>{own.closing}</span> : null}
         </div>
       </div>
     </footer>

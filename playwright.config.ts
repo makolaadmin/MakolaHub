@@ -265,6 +265,14 @@ export default defineConfig({
       expect: { timeout: 15_000 },
     },
     {
+      // The landing page set in Admin (ADR-149): an admin of the spec's own (e2e-landing). What was
+      // saved before is put back at the end, and its photos are gone.
+      name: "landing-admin",
+      testMatch: /admin-landing\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
       // Asset labels and room checks (ADR-128): an admin of the spec's own (e2e-checks), its own room,
       // store and three assets; a photo of a printed label as the camera.
       name: "room-checks",

@@ -140,7 +140,8 @@ select pg_temp.as_user('kmgr');
 select pg_temp.keepid('ccat', api.save_category(jsonb_build_object('division_id', pg_temp.id('d1'), 'name', 'T70 Pastries')));
 select pg_temp.keepid('opts', api.save_modifier_group(jsonb_build_object('division_id', pg_temp.id('d1'), 'name', 'T70 Sauces',
   'max_select', 2, 'options', jsonb_build_array(jsonb_build_object('name', 'Shito'), jsonb_build_object('name', 'Pepper')))));
-select throws_like($$ select api.delete_category((select category_id from public.category_assignments limit 1)) $$,
+select throws_like($$ select api.delete_category((select a.category_id from public.category_assignments a
+                      join public.categories c on c.id = a.category_id where c.division_id = pg_temp.id('d1') limit 1)) $$,
                    'MAKOLA_IN_USE: products are in this category%', 'a category with products is kept');
 select is(api.delete_category(pg_temp.i('ccat')) ->> 'name', 'T70 Pastries', 'an empty category is deleted');
 select throws_like($$ select api.delete_modifier_group((select group_id from public.offering_modifier_groups limit 1)) $$,

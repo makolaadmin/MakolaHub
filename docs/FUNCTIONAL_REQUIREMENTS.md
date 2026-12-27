@@ -41,6 +41,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-L-05 | Opening hours and phone number shown on the landing page come from the database (outlet hours) instead of hard-coded copy | A | Phase 3 (optional) |
 | FR-L-06 | Lighthouse ≥ 90 for performance, accessibility and best practices on mobile, with no visual change | A | Phase 1 |
 | FR-L-07 | The hero video loads on case-sensitive hosting and plays in Chrome, Edge, Firefox and Safari. All media files have lowercase names in `apps/web/public/media/landing/`. The HEVC original is transcoded to H.264 MP4 and VP9 WebM (UI_UX §2.6). **Verified locally 2026-12-19:** plays in Chrome, Edge, Firefox and Playwright WebKit. Safari (macOS, iOS) and Linux hosting are still to be checked (M1.6, M1.9). | B | Phase 1 (M1.6) |
+| FR-L-08 | The admin changes the landing page's words, pictures, links, categories, order and what is on or off in Admin → Administration → Landing page, without code. **Built 2026-12-27 (ADR-149).** | A (owner) | Phase 5 |
 
 ## 3. Customer features (Kitchen storefront, reference storefront style, ADR-041)
 

@@ -1,0 +1,424 @@
+/* Admin → Landing page (ADR-149): the parts in one card, and beside it the page itself, small. */
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 20px;
+  align-items: start;
+}
+
+/* The parts */
+.parts {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+  list-style: none;
+}
+
+.part {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 68px;
+  padding: 10px 16px;
+}
+
+.part + .part {
+  border-top: 1px solid var(--a-border);
+}
+
+.part:hover {
+  background: var(--a-subtle);
+}
+
+.partText {
+  min-width: 0;
+}
+
+/* The name opens the panel, and so does the rest of the row. */
+.partName {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--a-text);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.partName::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.partName:focus-visible {
+  outline: 0;
+}
+
+.partName:focus-visible::after {
+  outline: 2px solid var(--a-text);
+  outline-offset: -3px;
+}
+
+.partLine {
+  display: block;
+  overflow: hidden;
+  color: var(--a-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.part[data-off] .partLine {
+  opacity: 0.6;
+}
+
+.order,
+.onOff {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+}
+
+/* The page itself, small */
+.page {
+  position: sticky;
+  top: 84px;
+  max-height: calc(100vh - 108px);
+  overflow: hidden auto;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+  scrollbar-width: thin;
+}
+
+.frame {
+  /* As wide as its place, never as the page inside it. */
+  contain: inline-size;
+  overflow: hidden;
+}
+
+/* Shown once its size is known, so nothing jumps. */
+.frame:not([data-ready]) {
+  min-height: 480px;
+}
+
+.frame:not([data-ready]) .scaled {
+  visibility: hidden;
+}
+
+/* As the site's own <body>. */
+.scaled {
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.shown {
+  position: relative;
+}
+
+.shownEdit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.shownEdit:hover {
+  box-shadow: inset 0 0 0 6px var(--a-text);
+}
+
+/* In a panel: the part being changed, as customers will see it. */
+.partPreview {
+  /* `clip`, not `hidden`: a scrolling panel would squeeze a `hidden` box to nothing. */
+  overflow: clip;
+  border: 1px solid var(--a-border);
+  border-radius: 10px;
+}
+
+.partPreview .frame:not([data-ready]) {
+  min-height: 160px;
+}
+
+/* It stays in view while the fields scroll under it, so a change is seen as it is made; a phone
+   has no room for that. A field reached by keyboard stops below it. */
+@media (width > 1000px) {
+  .partPreview {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--a-bg);
+    box-shadow: 0 0 0 20px var(--a-bg);
+  }
+
+  .partPreview ~ section :is(input, select, textarea, button) {
+    scroll-margin-top: 250px;
+  }
+}
+
+/* Fields */
+.fields {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+
+.rows {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--a-border);
+}
+
+.row:first-child {
+  padding-top: 0;
+}
+
+/* The section ends with its own line. */
+.rows:last-child .row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.rowLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.rowTools {
+  display: flex;
+}
+
+.problem {
+  margin: 0;
+  color: var(--a-danger);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.add {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--a-border-strong);
+  color: var(--a-text);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.add:hover {
+  background: var(--a-subtle);
+}
+
+.add:focus-visible,
+.add:focus-within {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+.add svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* A category: its photo, its name and what can be done with the photo. */
+.card {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px 12px;
+}
+
+.thumb {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--a-chip);
+  color: var(--a-muted);
+}
+
+.thumb svg {
+  width: 20px;
+  height: 20px;
+}
+
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumb[data-zoom] img {
+  transform: scale(1.3);
+}
+
+.cardBody {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.photoTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 24px;
+  font-size: 13px;
+}
+
+.textButton {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--a-text);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.textButton:hover {
+  color: var(--a-muted);
+}
+
+.textButton:focus-visible,
+.textButton:focus-within {
+  border-radius: 4px;
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+.zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.zoom input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--a-text);
+}
+
+.photoRow {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  font-size: 13px;
+}
+
+.photoRow label {
+  justify-self: start;
+}
+
+.photoThumb {
+  height: 54px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--a-chip);
+}
+
+.photoThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.choice {
+  display: grid;
+  gap: 8px;
+}
+
+.choiceName {
+  font: var(--ui-label-font);
+}
+
+.photoLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.photoHint {
+  color: var(--a-muted);
+  font-size: 13px;
+}
+
+/* A search result, in the words a search engine is given. */
+.result {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--a-border);
+  border-radius: 10px;
+}
+
+.resultTitle {
+  overflow: hidden;
+  color: var(--a-text);
+  font-size: 17px;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resultText {
+  display: -webkit-box;
+  overflow: hidden;
+  min-height: 40px;
+  margin: 0;
+  color: var(--a-muted);
+  font-size: 13px;
+  line-height: 20px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (width <= 1000px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page {
+    position: static;
+    max-height: none;
+  }
+}

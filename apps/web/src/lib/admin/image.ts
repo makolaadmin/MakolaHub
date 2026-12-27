@@ -91,6 +91,30 @@ export async function processAdvertImage(file: File, screen: "wide" | "phone"): 
   return { data, width: info.width, height: info.height };
 }
 
+/**
+ * A photo of the landing page (ADR-149): the same intake, kept whole, as the page crops it to its
+ * frame. The top of the page fills the screen, so that one is larger.
+ */
+export async function processLandingImage(file: File, place: "top" | "part"): Promise<ProcessedImage> {
+  const { input, meta } = await read(file);
+  const top = place === "top";
+  if (!meta.width || !meta.height || Math.min(meta.width, meta.height) < MIN_EDGE) {
+    throw new ImageRejected(`Photos need to be at least ${MIN_EDGE}px on each side.`);
+  }
+  if (top && Math.max(meta.width, meta.height) < 1000) {
+    throw new ImageRejected("The photo at the top fills the screen: it needs to be at least 1000px wide.");
+  }
+
+  const edge = top ? 2000 : 1400;
+  const { data, info } = await sharp(input, { limitInputPixels: 50_000_000 })
+    .rotate()
+    .resize({ width: edge, height: edge, fit: "inside", withoutEnlargement: true })
+    .webp({ quality: top ? 78 : 82 })
+    .toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
+}
+
+/**
 /** A code smaller than this has dots too fine to scan from a monitor. */
 const MIN_CODE = 200;
 

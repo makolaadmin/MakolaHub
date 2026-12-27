@@ -3269,3 +3269,29 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 **Consequences.** A replaced picture cannot be brought back; upload it again. Pictures replaced before this change are not removed by it. None were left in the local storage.
 
 **Built in:** migration 0163; `lib/admin/pictures.ts` (`removePictures`); `catalogue-actions.ts`, `category-actions.ts`, `promotion-actions.ts`, `advert-actions.ts`. **Tests:** pgTAP `86_remove_old_pictures` (20); Vitest `pictures` (2); e2e `admin-products`, `admin-promotions`, `admin-store`.
+
+## ADR-149 — The landing page is set in Admin
+
+**Status: Accepted (owner, 2026-12-27: "most items change on landing page requires code, i want to make the landing page configurable from administration -> landing"; then "i hope to also be able to set banner images and choose their transitions").** Extends ADR-049, ADR-104 and ADR-107.
+
+**Context.** The landing page's words, pictures, links and categories were in `landing/content.ts`. Each change needed a developer and a release.
+
+**Decision.**
+1. **Admin → Administration → Landing page (`/landing-page`), for the admin only** (`platform.manage`, with the authenticator code).
+2. **Parts, not a page builder.** Header, top of the page, categories, favorites, banner, footer, and what search engines show. Each has its own fields, with limits the design has room for. Categories, favorites and the banner also move and switch off. The top and the footer always show.
+3. **Never colour, size or layout,** as for adverts (ADR-136): the page decides.
+4. **One row for each part** (`landing_sections`, 0164). A part nobody saved shows `ORIGINAL` in `lib/landing/landing.ts`, and so does the whole page while the database cannot be read.
+5. **A link opens something we know:** a page, a part of this page, a category, or an `https://` address. It is left out while its part is off or its category is hidden, so there are no dead links.
+6. **A category card takes its name from Admin → Categories.** Its picture is the one uploaded for the page; else the category's own photo; else the one the site came with; else one of its products'. A category that is hidden or has nothing for sale is left out.
+7. **The top plays the video or shows one to five photos; the banner shows one to five.** With two or more, the admin chooses the transition (fade, slide or zoom) and how long each stays (4, 6, 8 or 10 seconds). Visitors get a dot for each photo and a pause button (WCAG 2.2.2). With reduced motion nothing changes by itself. Only the first photo loads with the page. The words stay the same over every photo. Uploading a video is not offered: a file must fit in 4 MB, and a video needs four encodes made for it.
+8. **Nobody's work is written over.** Each part has a version; a save made from an older one is refused.
+9. **A replaced picture leaves the storage** (ADR-148). Each save is audited as `landing.<part>_saved`.
+10. **What you see is the page.** Admin's small copy and the panels' previews use the site's own components (`LandingBody.tsx`) and styles.
+
+**Not in it.** The phone, address and hours (Settings, Opening hours), flyers and pop-ups (Promotions), the Browse menu, and the FAQ and legal pages. Browse drops "Trending" while favorites are off.
+
+**Alternatives.** Drafts and a publish step: a second state to explain; the preview shows the result before the save. Free blocks of text and pictures: anyone could break the design, on phones above all.
+
+**Consequences.** The header's and footer's words change on the main site, the Kitchen and the Store together. `landing_sections` is cloud-only: on a shop server the editor is refused, like the other online settings.
+
+**Built in:** migrations 0164 to 0166; `lib/landing/`; `app/landing/_components/LandingBody.tsx` and `Slideshow.tsx`; `components/admin/landing/`. **Tests:** pgTAP `87_landing_page` (43); Vitest `landing` (9); e2e `admin-landing` (8).

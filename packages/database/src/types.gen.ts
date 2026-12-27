@@ -201,6 +201,7 @@ export type Database = {
       };
       kitchen_queue: { Args: { p_location_id: string }; Returns: Json };
       kitchen_settings: { Args: { p_division_location_id: string }; Returns: Json };
+      landing_page: { Args: Record<PropertyKey, never>; Returns: Json };
       list_devices: { Args: { p_location_id: string }; Returns: Json };
       list_sites: { Args: Record<PropertyKey, never>; Returns: Json };
       live_adverts: { Args: { p_place: string }; Returns: Json };
@@ -344,6 +345,7 @@ export type Database = {
         };
         Returns: undefined;
       };
+      save_landing_section: { Args: { p_content: Json; p_key: string; p_version: number }; Returns: Json };
       save_location_details: { Args: { p_details: Json; p_division_location_id: string }; Returns: undefined };
       save_maintenance_plan: { Args: { p: Json }; Returns: Json };
       save_modifier_group: { Args: { p: Json }; Returns: string };
@@ -3028,6 +3030,39 @@ export type Database = {
             isOneToOne: true;
             referencedRelation: "sellable_items";
             referencedColumns: ["offering_id"];
+          },
+        ];
+      };
+      landing_sections: {
+        Row: {
+          content: NonNullable<Json>;
+          key: string;
+          updated_at: string;
+          updated_by: string | null;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          content: NonNullable<Json>;
+          key: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+        };
+        Update: {
+          content?: NonNullable<Json>;
+          key?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "landing_sections_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
           },
         ];
       };
