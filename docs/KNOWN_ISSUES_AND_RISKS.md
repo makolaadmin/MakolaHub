@@ -137,7 +137,7 @@
 | R-16 | Windows/Node cannot resolve `*.localhost` (verified: `dns.lookup` → `ENOTFOUND`) | No server self-fetches; curl and Chromium do resolve; documented. Development moved to `localtest.me` in M1.8 (R-30), which Node resolves |
 | R-17 | Safari `*.localhost` resolution varies by version | Documented hosts-file fallback. Moot since M1.8: development uses `localtest.me` (R-30) |
 | R-18 | Supabase built-in SMTP is rate-limited | Custom SMTP (Resend) before launch |
-| R-19 | Vercel 4.5 MB request body limit | 4 MB upload cap; direct-to-Storage signed uploads if larger images are needed |
+| R-19 | Vercel 4.5 MB request body limit | 4 MB upload cap. Pictures in Admin are made smaller in the browser first, all of a product's for one save (`lib/admin/shrink-photo.ts`, 2026-12-27); direct-to-Storage signed uploads if larger images are needed |
 | R-20 | Next.js 16 APIs differ from older docs (`proxy.ts`, caching APIs) | Engineers consult the docs bundled in `node_modules/next/dist/docs` for the installed version; pin `next` exactly |
 | R-39 | Order emails link to the order page but carry no guest tracking token (only its hash is stored, ADR-053); a guest on another device cannot open the order from the email | Decide whether the outbox may hold a short-lived token link; until then guests use the browser they ordered on |
 | R-40 | The collection deadline is set only in the database; no outlet settings screen yet (ADR-052) | Outlet settings page (M3.3) |

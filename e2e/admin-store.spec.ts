@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
-import { PICTURE, storedPictures } from "./picture-helpers";
+import { phonePhoto, PICTURE, storedPictures } from "./picture-helpers";
 import { receiveItems, removeDeliveries, returnSold } from "./receive-helpers";
 
 /**
@@ -472,6 +472,57 @@ test("EBT SNAP is off until groceries are marked and it is switched on (ADR-109)
   }
 });
 
+test("every photo of a product goes in one save, whatever its size", async () => {
+  test.setTimeout(120_000);
+  const heavy = `Test photos ${run.toString(36)}`;
+  await page.goto(admin("/products/new?for=store"));
+  const taken = await phonePhoto(page);
+  const shot = (n: string) => ({ ...taken, name: `${n}.jpg` });
+
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(heavy);
+  const pack = page.getByRole("textbox", { name: "Pack" });
+  await expect(async () => {
+    if ((await pack.count()) < 2) await page.getByRole("button", { name: "Add pack" }).click();
+    await expect(pack).toHaveCount(2, { timeout: 1_000 });
+  }).toPass();
+  for (const [i, size] of ["Small", "Large"].entries()) {
+    await pack.nth(i).fill(size);
+    await page.getByRole("textbox", { name: "Price" }).nth(i).fill("5");
+    await page.getByLabel(`Photo for ${size}`).setInputFiles(shot(size));
+  }
+  await page.getByRole("combobox", { name: "Status", exact: true }).selectOption("draft");
+  await page.getByLabel("Photo", { exact: true }).setInputFiles(shot("main"));
+  const more = page.getByLabel("Add more photos");
+  for (let i = 0; i < 8; i += 2) await more.setInputFiles([shot(`more ${i}`), shot(`more ${i + 1}`)]);
+  await expect(page.getByRole("list", { name: "More photos" }).getByRole("img", { includeHidden: true })).toHaveCount(
+    8,
+  );
+  await page.getByRole("button", { name: "Create product" }).click();
+  await expect(page).toHaveURL(/\/products\?created=/, { timeout: 60_000 });
+
+  const { rows } = await sql(
+    `select i.storage_path as path, i.width, i.height from public.product_images i
+     join public.products p on p.id = i.product_id where p.name = $1`,
+    [heavy],
+  );
+  expect(rows).toHaveLength(11);
+  expect(rows.every((r) => r.width === 1200 && r.height === 900)).toBe(true);
+  const files = rows.map((r) => r.path as string);
+  expect(await storedPictures(files)).toHaveLength(11);
+
+  // Nothing of it stays: archived, then deleted with its files.
+  await page.goto(admin(`/products?q=${encodeURIComponent(heavy)}`));
+  await page.getByRole("button", { name: `Actions for ${heavy}` }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect(page.getByRole("button", { name: `Actions for ${heavy}` })).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Status", exact: true }).selectOption("archived");
+  await page.getByRole("button", { name: `Actions for ${heavy}` }).click();
+  await page.getByRole("menuitem", { name: /^Delete/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByRole("button", { name: `Actions for ${heavy}` })).toHaveCount(0);
+  await expect.poll(() => storedPictures(files)).toEqual([]);
+});
+
 test("a new category is the Store's; then the test product is archived", async () => {
   const category = `Test grains ${run.toString(36)}`;
   await page.goto(admin("/store/categories"));
@@ -501,7 +552,7 @@ test("a new category is the Store's; then the test product is archived", async (
     await panel.getByRole("button", { name: /^Save/ }).click();
     await expect(panel).toBeHidden();
   };
-  await save((panel) => panel.getByLabel("Category photo").setInputFiles(PICTURE));
+  await save(async (panel) => panel.getByLabel("Category photo").setInputFiles(await phonePhoto(page)));
   const first = (await photo())!;
   expect(await storedPictures([first])).toEqual([first]);
   await save((panel) => panel.getByLabel("Category photo").setInputFiles(PICTURE));

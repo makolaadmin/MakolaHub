@@ -6,6 +6,7 @@ import { FileText, ScanLine, X } from "lucide-react";
 import type { DivisionCode } from "@makola/config";
 import { Button, Field, IconButton, Input, Reveal, SegmentedControl, Select, Switch } from "@makola/ui";
 import { receiveDelivery, uploadInvoicePage } from "@/lib/admin/delivery-actions";
+import { fitPhotos, paperProblem } from "@/lib/admin/shrink-photo";
 import { MAX_DELIVERY_LINES, MAX_INVOICE_PAGES, newId } from "@/lib/admin/deliveries";
 import { DIVISION_WORDS } from "@/lib/admin/division";
 import type { ExpectedOrder } from "@/lib/admin/purchase-orders";
@@ -195,7 +196,9 @@ export function ReceivePanel({
           const form = new FormData();
           form.set("outletId", levels.outletId);
           form.set("file", file);
-          const sent = await uploadInvoicePage(form);
+          const fitted = await fitPhotos(form, "paper");
+          if (!fitted) return setError(paperProblem(file));
+          const sent = await uploadInvoicePage(fitted);
           if (!sent.ok) return setError(sent.error);
           path = sent.path;
           stored.current.set(file, path);

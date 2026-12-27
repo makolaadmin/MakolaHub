@@ -26,6 +26,7 @@ import {
 import { DIVISION_WORDS, showOf } from "@/lib/admin/division";
 import { categoriesPath } from "@/lib/admin/product-paths";
 import { CATEGORY_ICONS, CategoryIcon } from "@/components/kitchen/CategoryIcon";
+import { fitPhotos, PICTURE_UNREADABLE } from "@/lib/admin/shrink-photo";
 import { EmptyList } from "./EmptyList";
 import { useAdminFlash } from "./AdminFlash";
 import { PanelSection, SidePanel } from "./SidePanel";
@@ -357,7 +358,10 @@ function CategoryDialog({
         form.set("categoryId", id);
         if (photo) form.set("photo", photo);
         else form.set("removePhoto", "1");
-        const pictured = await setCategoryPhoto(code, form);
+        const fitted = await fitPhotos(form, "product");
+        const pictured = fitted
+          ? await setCategoryPhoto(code, fitted)
+          : { ok: false as const, error: PICTURE_UNREADABLE };
         // The category itself is saved: say what happened to the photo rather than keep the panel open.
         if (!pictured.ok) return onSaved(`${done} Its photo was not saved: ${pictured.error ?? "please try again."}`);
       }
@@ -427,7 +431,7 @@ function CategoryDialog({
                   <ImagePlus aria-hidden="true" />
                 </span>
                 <span className={styles.photoTitle}>Add a photo</span>
-                <span className={styles.photoHint}>For the Store&apos;s category tile · JPG, PNG, WebP · 4 MB</span>
+                <span className={styles.photoHint}>For the Store&apos;s category tile · JPG, PNG or WebP</span>
               </span>
             )}
             <input
@@ -438,10 +442,6 @@ function CategoryDialog({
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
-                if (file.size > 4 * 1024 * 1024) {
-                  e.target.value = "";
-                  return setError("Photos can be up to 4 MB.");
-                }
                 setError(null);
                 setPhoto(file);
                 setRemovePhoto(false);

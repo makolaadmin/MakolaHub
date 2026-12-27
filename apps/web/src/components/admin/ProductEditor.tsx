@@ -12,6 +12,7 @@ import type { AdminOptionGroup } from "@/lib/admin/options";
 import type { AdminAccess, AdminCategory, AdminProduct, InventoryMode, TaxCategory } from "@/lib/admin/catalogue";
 import { saveProduct, type ProductFormState } from "@/lib/admin/catalogue-actions";
 import { useAdminFlash } from "./AdminFlash";
+import { fitPhotos, PICTURE_UNREADABLE } from "@/lib/admin/shrink-photo";
 import { MorePhotos } from "./MorePhotos";
 import { PageHeader } from "./PageHeader";
 import styles from "./admin.module.css";
@@ -113,6 +114,9 @@ export function ProductEditor({
   );
   const [preview, setPreview] = useState<string | null>(product?.imageUrl ?? null);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  /** The photos are being made smaller, before the save itself: a second press must not send another. */
+  const [shrinking, setShrinking] = useState(false);
+  const preparing = useRef(false);
   const [groupIds, setGroupIds] = useState<string[]>(attachedGroupIds);
 
   // A refused save pops up where the person is looking, and goes to the field it is about.
@@ -165,14 +169,20 @@ export function ProductEditor({
         // Sent by hand: React clears a form after its action, which would lose what was
         // typed whenever the save is refused (a barcode already in use, a missing price).
         event.preventDefault();
+        if (preparing.current || pending) return;
         const data = new FormData(event.currentTarget);
-        // Server Actions take 4.5 MB: say so here rather than fail on the way.
-        const bytes = [...data.values()].reduce((sum, v) => sum + (v instanceof File ? v.size : 0), 0);
-        if (bytes > 4.3 * 1024 * 1024) {
-          flash("These photos are too large to save at once. Save, then add the rest.", "bad");
-          return;
-        }
-        startTransition(() => action(data));
+        preparing.current = true;
+        setShrinking(true);
+        // Every photo goes in this one save, whatever its size.
+        void fitPhotos(data, "product")
+          .then((fitted) => {
+            if (fitted) startTransition(() => action(fitted));
+            else flash(PICTURE_UNREADABLE, "bad");
+          })
+          .finally(() => {
+            preparing.current = false;
+            setShrinking(false);
+          });
       }}
     >
       <PageHeader
@@ -183,7 +193,13 @@ export function ProductEditor({
             <Button type="button" variant="ghost" onClick={() => router.push(productsPath(show))}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" pending={pending} pendingLabel="Saving" disabled={readOnly}>
+            <Button
+              type="submit"
+              variant="primary"
+              pending={pending || shrinking}
+              pendingLabel="Saving"
+              disabled={readOnly}
+            >
               {product ? "Save" : "Create product"}
             </Button>
           </>
@@ -286,11 +302,6 @@ export function ProductEditor({
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            if (file.size > 4 * 1024 * 1024) {
-                              e.target.value = "";
-                              setPhotoError("Photos can be up to 4 MB.");
-                              return;
-                            }
                             setPhotoError(null);
                             const url = URL.createObjectURL(file);
                             setSize(size.key, { photo: url });
@@ -525,7 +536,7 @@ export function ProductEditor({
                       <ImagePlus aria-hidden="true" />
                     </span>
                     <span className={styles.photoTitle}>Add a photo</span>
-                    <span className={styles.photoHint}>JPG, PNG or WebP, up to 4 MB</span>
+                    <span className={styles.photoHint}>JPG, PNG or WebP</span>
                   </span>
                 )}
                 <input
@@ -536,12 +547,6 @@ export function ProductEditor({
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
-                    // The server checks again; this saves a long upload that would be refused.
-                    if (file.size > 4 * 1024 * 1024) {
-                      e.target.value = "";
-                      setPhotoError("Photos can be up to 4 MB.");
-                      return;
-                    }
                     setPhotoError(null);
                     setPreview(URL.createObjectURL(file));
                   }}

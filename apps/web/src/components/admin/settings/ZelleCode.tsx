@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { QrCode } from "lucide-react";
 import { Button } from "@makola/ui";
 import { saveZelleCode } from "@/lib/admin/outlet-settings-actions";
+import { fitPhotos, PICTURE_UNREADABLE } from "@/lib/admin/shrink-photo";
 import styles from "./settings.module.css";
 
 /** The code a customer scans on the till's second screen (ADR-111). It is saved at once. */
@@ -22,8 +23,13 @@ export function ZelleCode({
   const [pending, start] = useTransition();
   const save = (picture: File | null) =>
     start(async () => {
-      const form = picture && new FormData();
-      if (picture) form?.set("code", picture);
+      let form: FormData | null = null;
+      if (picture) {
+        form = new FormData();
+        form.set("code", picture);
+        form = await fitPhotos(form, "payCode");
+        if (!form) return flash(PICTURE_UNREADABLE, "bad");
+      }
       const saved = await saveZelleCode(locationId, form);
       if (!saved.ok) return flash(saved.error ?? "Something went wrong.", "bad");
       flash(picture ? "Zelle code saved." : "Zelle code removed.");

@@ -39,6 +39,7 @@ import { setAssetPhoto } from "@/lib/admin/asset-actions";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import { PageHeader } from "../PageHeader";
+import { fitPhotos, PICTURE_UNREADABLE } from "@/lib/admin/shrink-photo";
 import { AssetHistory } from "./AssetHistory";
 import { BringBackPanel, DeleteAssetPanel, MovePanel, PaperPanel, RemovePaperPanel, RetirePanel } from "./AssetPanels";
 import { CorrectPanel, LogPanel, PlanPanel, TakeBackPanel } from "./ServicePanels";
@@ -96,12 +97,13 @@ export function AssetDetail({
   };
 
   const changePhoto = (file: File | null) => {
-    if (file && file.size > 4 * 1024 * 1024) return flash("Photos can be up to 4 MB.", "bad");
     const form = new FormData();
     form.set("id", asset.id);
     if (file) form.set("photo", file);
     startPhoto(async () => {
-      const result = await setAssetPhoto(form);
+      const fitted = await fitPhotos(form, "product");
+      if (!fitted) return flash(PICTURE_UNREADABLE, "bad");
+      const result = await setAssetPhoto(fitted);
       if (!result.ok) return flash(result.error ?? "The photo could not be saved.", "bad");
       router.refresh();
       flash(file ? "Photo saved." : "Photo removed.", "good");

@@ -27,6 +27,7 @@ import {
   type AssetActionResult,
 } from "@/lib/admin/asset-actions";
 import { DateField } from "../DateField";
+import { fitPhotos, paperProblem } from "@/lib/admin/shrink-photo";
 import { PanelSection, SidePanel } from "../SidePanel";
 import styles from "./assets.module.css";
 
@@ -355,7 +356,7 @@ export function BringBackPanel({ asset, onClose, onDone }: PanelProps) {
 const ACCEPT = "application/pdf,image/jpeg,image/png,image/webp";
 
 /**
- * A receipt, invoice, warranty or manual, as a PDF or a photo (4 MB), about the asset or one of
+ * A receipt, invoice, warranty or manual, as a photo or a PDF (up to 4 MB), about the asset or one of
  * its latest repairs and services.
  */
 export function PaperPanel({ asset, onClose, onDone }: PanelProps) {
@@ -371,7 +372,6 @@ export function PaperPanel({ asset, onClose, onDone }: PanelProps) {
     if (!kind) found.kind = "Say what it is";
     if (!title.trim()) found.title = "Give it a name";
     if (!file) found.file = "Choose a file";
-    else if (file.size > 4 * 1024 * 1024) found.file = "Files can be up to 4 MB";
     setProblems(found);
     if (Object.keys(found).length > 0 || !file) return;
     const form = new FormData();
@@ -381,7 +381,10 @@ export function PaperPanel({ asset, onClose, onDone }: PanelProps) {
     form.set("title", title.trim());
     form.set("file", file);
     run(
-      () => addAssetFile(form),
+      async () => {
+        const fitted = await fitPhotos(form, "paper");
+        return fitted ? addAssetFile(fitted) : { ok: false, field: "file", error: paperProblem(file) };
+      },
       () => `${title.trim()} added.`,
     );
   };
@@ -429,7 +432,7 @@ export function PaperPanel({ asset, onClose, onDone }: PanelProps) {
               </Select>
             </Field>
           ) : null}
-          <Field label="File" required error={problems.file} hint="PDF or photo, up to 4 MB">
+          <Field label="File" required error={problems.file} hint="A photo, or a PDF up to 4 MB">
             <input
               className={styles.file}
               type="file"

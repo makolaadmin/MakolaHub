@@ -6,29 +6,6 @@ import styles from "./admin.module.css";
 
 /** The server's own limit (private.gallery_limit, 0091). */
 const MOST = 8;
-/** The longest edge the server stores (lib/admin/image MAX_EDGE): a bigger file is only a slower upload. */
-const EDGE = 1200;
-
-/**
- * A photo made smaller in the browser before it is sent, so several fit in one save
- * (Server Actions take 4.5 MB). The server decodes, checks and converts it again.
- * A file the browser cannot read (HEIC on some computers) is sent as it is.
- */
-async function shrink(file: File): Promise<File> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, EDGE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.9));
-    return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
-  } catch {
-    return file;
-  }
-}
 
 interface NewPhoto {
   key: number;
@@ -115,19 +92,16 @@ export function MorePhotos({
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 multiple
-                onChange={async (event) => {
+                onChange={(event) => {
                   const picked = [...(event.target.files ?? [])];
                   event.target.value = "";
                   if (picked.length === 0) return;
-                  const shrunk = await Promise.all(picked.slice(0, room).map(shrink));
-                  const big = shrunk.some((f) => f.size > 4 * 1024 * 1024);
-                  onProblem(
-                    big ? "Photos can be up to 4 MB." : picked.length > room ? `Up to ${MOST} more photos.` : null,
-                  );
-                  const fit = shrunk.filter((f) => f.size <= 4 * 1024 * 1024);
+                  onProblem(picked.length > room ? `Up to ${MOST} more photos.` : null);
                   setAdded((list) => [
                     ...list,
-                    ...fit.map((file) => ({ key: next.current++, file, url: URL.createObjectURL(file) })),
+                    ...picked
+                      .slice(0, room)
+                      .map((file) => ({ key: next.current++, file, url: URL.createObjectURL(file) })),
                   ]);
                 }}
               />

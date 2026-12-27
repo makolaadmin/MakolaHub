@@ -30,7 +30,7 @@ You land on **Products**. The menu on the left lists every Admin area; the ones 
 ## 3. Add a product
 
 1. **New product**. If you run both the Kitchen and the Store, choose **Kitchen dish** or **Store product**.
-2. Name, price, photo (JPG, PNG or WebP, up to 4 MB). For more than one size, use **Add size**.
+2. Name, price, photo (JPG, PNG or WebP, any size). For more than one size, use **Add size**.
 3. Pick a **Category**.
 4. **Create product**. You return to the Products table, which confirms the product by name.
 

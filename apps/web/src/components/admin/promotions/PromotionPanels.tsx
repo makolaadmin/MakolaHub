@@ -19,6 +19,7 @@ import { DIVISION_WORDS } from "@/lib/admin/division";
 import { saveBanner, saveOffer, savePromoCode } from "@/lib/admin/promotion-actions";
 import { DateField, TimeField } from "../DateField";
 import { PanelSection, SidePanel } from "../SidePanel";
+import { fitPhotos, PICTURE_UNREADABLE } from "@/lib/admin/shrink-photo";
 import styles from "./promotions.module.css";
 
 interface PanelProps {
@@ -640,7 +641,9 @@ export function BannerPanel({ banner, side, choices, both, onClose, onSaved }: P
     form.set("endsAt", dates.endIso ?? "");
     form.set("isActive", on ? "1" : "");
     start(async () => {
-      const result = await saveBanner(chosen.code, form);
+      const fitted = await fitPhotos(form, "banner");
+      if (!fitted) return setError(PICTURE_UNREADABLE);
+      const result = await saveBanner(chosen.code, fitted);
       if (result.ok) onSaved(banner ? `${title.trim()} was saved.` : createdText(title.trim(), chosen, choices));
       else setError(result.error ?? "Something went wrong.");
     });

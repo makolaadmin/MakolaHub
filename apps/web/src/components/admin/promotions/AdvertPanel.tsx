@@ -21,6 +21,7 @@ import {
   type UploadedPicture,
 } from "@/lib/adverts/advert-actions";
 import { PanelSection, SidePanel } from "../SidePanel";
+import { fitPhotos, PICTURE_UNREADABLE } from "@/lib/admin/shrink-photo";
 import { DateFields, Footer, OnSwitch, useDates, useProblems } from "./PromotionPanels";
 import styles from "./promotions.module.css";
 
@@ -112,7 +113,8 @@ export function AdvertPanel({
         const form = new FormData();
         form.set("picture", picked.file);
         form.set("screen", screen);
-        const result = await uploadAdvertPicture(form);
+        const fitted = await fitPhotos(form, "advert");
+        const result = fitted ? await uploadAdvertPicture(fitted) : { ok: false as const, error: PICTURE_UNREADABLE };
         if (!result.ok) {
           failed = result.error;
           return null;
@@ -195,7 +197,7 @@ export function AdvertPanel({
           />
         </div>
         <p className={styles.advertHint}>
-          Shown whole, never cropped. JPG, PNG or WebP up to 4 MB. Without a phone picture, phones show the wide one.
+          Shown whole, never cropped. JPG, PNG or WebP. Without a phone picture, phones show the wide one.
         </p>
       </div>
       <PanelSection title="Advert" quiet>

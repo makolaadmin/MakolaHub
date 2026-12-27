@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openAllDay, resetThrottling, signInStaff, sql, totp } from "./auth-helpers";
 import { origin } from "./env";
 import { checkoutFromCart, expectInCart } from "./cart-helpers";
-import { PICTURE, storedPictures } from "./picture-helpers";
+import { phonePhoto, PICTURE, storedPictures } from "./picture-helpers";
 
 /**
  * Promotions (M3.5, FR-M-10, FR-C-23, ADR-079). The Kitchen manager, with the
@@ -129,7 +129,7 @@ test("a banner's photo leaves the storage when it is replaced or removed (ADR-14
     await panel.getByRole("button", { name: "Save banner" }).click();
     await expect(panel).toBeHidden();
   };
-  await save((panel) => panel.locator("input[type=file]").setInputFiles(PICTURE));
+  await save(async (panel) => panel.locator("input[type=file]").setInputFiles(await phonePhoto(manager)));
   const first = (await photo())!;
   expect(await storedPictures([first])).toEqual([first]);
   await save((panel) => panel.locator("input[type=file]").setInputFiles(PICTURE));
@@ -328,7 +328,7 @@ test("a Kitchen manager puts a pop-up on the Kitchen menu, and a visitor sees it
     await expect(panel.getByText("Shows on the Kitchen menu.")).toBeVisible();
     await panel.getByRole("button", { name: "Create advert" }).click();
     await expect(panel.getByText("Add a picture")).toBeVisible();
-    await panel.getByLabel("Add the picture for wide screens").setInputFiles(PICTURE);
+    await panel.getByLabel("Add the picture for wide screens").setInputFiles(await phonePhoto(manager));
     await panel.getByLabel("Name").fill(ADVERT);
     await panel.getByLabel("What it says").fill(ADVERT_ALT);
     if (process.env.MAKOLA_SHOTS) {
