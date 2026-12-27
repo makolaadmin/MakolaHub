@@ -1,6 +1,6 @@
 # Domain and environment setup
 
-Values, settings and fixes to look up. The steps are in [DEPLOY.md](DEPLOY.md). Design: [routing](ARCHITECTURE.md#4-hostname-resolution-and-application-routing), [cookies and CORS](SECURITY_AND_PERMISSIONS.md#7-sessions-cookies-and-cross-subdomain-security), [shop network](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#4-cloudlocal-communication), [shop server](../infra/site/README.md).
+Values, settings and fixes to look up. The steps are in [DEPLOY.md](DEPLOY.md). Design: [routing](ARCHITECTURE.md#4-hostname-resolution-and-application-routing), [cookies and CORS](SECURITY_AND_PERMISSIONS.md#7-sessions-cookies-and-cross-subdomain-security), [shop network](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#3-network), [shop server](../infra/site/README.md).
 
 ## 1. Hosts
 

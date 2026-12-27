@@ -411,7 +411,7 @@ The KDS has no order tables of its own.
 - It changes them only through the shared transition function (§7.4).
 - Its screen configuration lives in `kds_screens` (§11).
 
-See ADR-028 and [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md §7](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#7-kitchen-display-system-kds).
+See ADR-028 and [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md §7](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#7-kitchen-and-store-displays-adr-028-adr-095).
 
 ---
 
@@ -520,7 +520,7 @@ This table replaces v1's `pos_devices`.
 | status | enum | `pending_pairing`, `active`, `revoked` |
 | capabilities | `device_capability[]` | For example `kds.view`, `kds.transition`, `kds.complete`, `kds.reprint`, `print.receive`, `pos.station`. Defaults come from the kind and are narrowed by staff. |
 | token_hash | bytea null | SHA-256 of the current 256-bit device token. The token itself is never stored. |
-| token_hash_previous, previous_valid_until | bytea null, timestamptz null | Accepted during a rotation grace period ([hardware doc §5.4](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#54-rotation)) |
+| token_hash_previous, previous_valid_until | bytea null, timestamptz null | Accepted during a rotation grace period ([hardware doc §5](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#5-devices-adr-027-adr-056)) |
 | token_rotated_at | timestamptz | |
 | signal_topic | text unique | A random 128-bit, base32 string for data-free realtime wake-up signals. Rotated with the token and on revocation (ADR-038). |
 | paired_at, paired_by | | |
@@ -1044,11 +1044,11 @@ erDiagram
 | document_type, trigger | |
 | order_id, fulfillment_group_id, prep_station_id, payment_id | Sources (nullable by type) |
 | dedupe_key | **unique**. For automatic jobs: `auto:{document_type}:{group_or_order_or_payment_id}:{station_id or -}:{printer_id}:{trigger}`. For manual jobs and reprints: `manual:{uuid}`. |
-| document | jsonb. **Versioned print-document snapshot** (`schema_version`), built server-side from order snapshots when the job is created. Immutable. Kitchen tickets carry no prices or payment details beyond a paid/unpaid flag (hardware doc §8.2). |
+| document | jsonb. **Versioned print-document snapshot** (`schema_version`), built server-side from order snapshots when the job is created. Immutable. Kitchen tickets carry no prices or payment details beyond a paid/unpaid flag (hardware doc §8). |
 | copies | |
 | status | `queued` \| `claimed` \| `printing` \| `printed` \| `failed` \| `expired` \| `cancelled` \| `unknown` |
 | attempts, max_attempts, next_attempt_at | Retry with backoff |
-| claimed_by_device_id, lease_expires_at, claimed_at, printing_at, printed_at | Lease protocol (hardware doc §8.3) |
+| claimed_by_device_id, lease_expires_at, claimed_at, printing_at, printed_at | Lease protocol (hardware doc §8) |
 | error_code, error_detail | |
 | expires_at | Not printed automatically after this time. Defaults: kitchen tickets 2 h, receipts 15 min. |
 | reprint_of_id | FK → print_jobs null |
@@ -1205,7 +1205,7 @@ Failures are counted in `private.rate_limits`.
    - `private.staff_member_outlets(staff_member_id)` returns the outlets another staff member works in, for staff and assignment visibility.
    - Because RLS policies run as the caller, `anon` and `authenticated` have `USAGE` on `private` and `EXECUTE` on these helpers only. The schema is still not exposed through the Data API (PostgREST answers `PGRST106` for it).
 3. **Writes happen only through `api.*` functions.** Tables grant no INSERT/UPDATE/DELETE to `anon`/`authenticated`, except low-risk customer-owned rows (`customer_addresses`), which have owner-only policies.
-4. **Devices have no table access.** They are not database users. They reach data only through device functions, which return minimal projections (hardware doc §10).
+4. **Devices have no table access.** They are not database users. They reach data only through device functions, which return minimal projections (hardware doc §5).
 
 | Table group | anon | customer (authenticated, no staff role) | staff |
 |---|---|---|---|

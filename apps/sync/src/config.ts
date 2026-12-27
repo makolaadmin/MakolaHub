@@ -1,7 +1,7 @@
 /**
  * The agent's settings, from its environment (infra/site/site.env on the server).
  * The site never holds a cloud secret: it reaches the cloud with the publishable
- * key and its own device token (ADR-027, ADR-133, OFFLINE_FIRST §13.2).
+ * key and its own device token (ADR-027, ADR-133, OFFLINE_FIRST §13).
  */
 export interface AgentConfig {
   /** The cloud project's URL, e.g. https://<ref>.supabase.co. */

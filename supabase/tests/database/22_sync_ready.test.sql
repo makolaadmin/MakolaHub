@@ -139,14 +139,14 @@ select throws_like(format($$ update public.outlet_availability set origin = 'sit
 select lives_ok($$ update public.products set name = name where false $$,
                 'cloud-owned tables are written in the cloud');
 
--- Handover (OFFLINE_FIRST §5.3): the site acknowledges the online group; from then on its status is the site's.
+-- Handover (OFFLINE_FIRST §5): the site acknowledges the online group; from then on its status is the site's.
 select throws_like(format($$ update public.fulfillment_groups set owner_site_id = %L where order_id = %L $$,
                           :'site', :'order1'),
                    '%MAKOLA_NOT_OWNER%', 'only the sync agent hands a group over');
 select pg_temp.apply(true);
 select lives_ok(format($$ update public.fulfillment_groups set owner_site_id = %L where order_id = %L $$,
                        :'site', :'order1'), 'the sync agent hands the group over');
--- ADR-133 (amends OFFLINE_FIRST §5.3): the whole released order goes to the site, header included.
+-- ADR-133 (amends OFFLINE_FIRST §5): the whole released order goes to the site, header included.
 select lives_ok(format($$ update public.orders set owner_site_id = %L where id = %L $$, :'site', :'order1'),
                 'the sync agent hands the order header over too (ADR-133)');
 select pg_temp.apply(false);

@@ -235,7 +235,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-ID-07 | Managers activate, suspend and deactivate staff accounts; suspension and deactivation take effect immediately on every application | B | K1 (M3.3) |
 | FR-ID-08 | **Manager approval** of a single action on another employee's session (voids, cutoff overrides, cancellations after acceptance, refunds), audited with both names | B | P1 (M2.8) |
 | FR-ID-09 | Staff PIN for idle unlock, cashier switching and approvals on registered terminals | B (Q-35) | Phase 6 (M6.1) |
-| FR-ID-10 | The same identity, permissions and workspaces work on the Local Operations Server during internet outages, under the offline rules (OFFLINE_FIRST §13.3–13.4) | B | Phase L |
+| FR-ID-10 | The same identity, permissions and workspaces work on the Local Operations Server during internet outages, under the offline rules (OFFLINE_FIRST §13) | B | Phase L |
 
 ## 10. Operational workflows
 

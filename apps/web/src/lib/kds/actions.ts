@@ -103,7 +103,7 @@ export async function deviceBoard(known: string | null): Promise<BoardResult> {
   if (!token) return { kind: "unpaired" };
   const { result, rotateDue } = await readDeviceBoard(token, known);
   if (!rotateDue) return result;
-  // Token rotation (LOCAL_HARDWARE §5.4): the old token stays valid for 24 hours.
+  // Token rotation (LOCAL_HARDWARE §5): the old token stays valid for 24 hours.
   const rotated = await createDeviceClient(token).rpc("device_rotate_token");
   const next = (rotated.data as { token?: string } | null)?.token;
   if (!next) return result;

@@ -3,7 +3,7 @@
  * A second local Supabase stack that plays a location's Local Operations Server
  * (Phase L, ADR-133). It runs the same migrations as the main stack, on ports
  * 5632x, under the project id makola-site, with only the services a site runs:
- * Postgres, Auth, PostgREST, Realtime and Kong (OFFLINE_FIRST §3.2).
+ * Postgres, Auth, PostgREST, Realtime and Kong (OFFLINE_FIRST §3).
  *
  *   node scripts/site-dev.mjs start    prepare .site-dev/ and start the stack
  *   node scripts/site-dev.mjs stop     stop it (data kept)

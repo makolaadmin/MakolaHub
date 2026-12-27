@@ -1,7 +1,7 @@
 /**
  * The site's own database, reached directly as its owner: applying the cloud's
  * rows needs session_replication_role = replica, which only the owner may set
- * (OFFLINE_FIRST §8.4, ADR-133). Every step is one transaction.
+ * (OFFLINE_FIRST §8, ADR-133). Every step is one transaction.
  */
 import pg from "pg";
 import type { ChangeEntry, EventResult, StaffAuth, UploadBatch } from "./cloud.ts";

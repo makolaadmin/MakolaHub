@@ -2,7 +2,7 @@
 
 > Status: **Placeholder, created 2026-12-20; assets and maintenance specified 2026-12-23 (ADR-108, §3).** The owner's offline-first brief asked for this document to be updated, but no specification exists yet for procurement, receiving and counts. This file holds only the rules that the approved offline-first architecture (ADR-044 to ADR-046) imposes on these modules, and the staff-identity rules (ADR-047) they use. Their functional design is open: see Q-33 in [KNOWN_ISSUES_AND_RISKS.md](KNOWN_ISSUES_AND_RISKS.md).
 >
-> Related: [OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md) §5.6 and §9, [DATABASE_DESIGN.md §9](DATABASE_DESIGN.md#9-inventory) (inventory ledger, ADR-022).
+> Related: [OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md) §5 and §9, [DATABASE_DESIGN.md §9](DATABASE_DESIGN.md#9-inventory) (inventory ledger, ADR-022).
 
 ## 1. Scope (to be specified)
 
@@ -32,7 +32,7 @@ These modules are named in the owner's brief but not yet designed:
 4. **No hard deletes.** Records are voided or reversed with a reason, so the cloud replica and the backups stay consistent.
 5. **One event per change.** Each mutation runs in a `private.*` function that also writes its outbox event in the same transaction.
 6. **Documents** (photos of delivery notes, invoices): stored on the LOS first, uploaded to cloud storage when online. The record shows "file not yet uploaded" until then.
-7. **Workspaces and permissions.** Each module is a workspace under `admin.` (`admin.procurement`, `admin.receiving`, `admin.assets`, `admin.maintenance`; ADR-047, SECURITY §12.2), not a subdomain. It needs `admin.access` plus new permission keys per module, outlet- or location-scoped (ADR-012, ADR-036), enforced in SQL on both sides. Privileged keys (approving purchase orders above a limit, writing off assets, large adjustments) follow the credential-freshness rule in OFFLINE_FIRST §13.4.
+7. **Workspaces and permissions.** Each module is a workspace under `admin.` (`admin.procurement`, `admin.receiving`, `admin.assets`, `admin.maintenance`; ADR-047, SECURITY §12.2), not a subdomain. It needs `admin.access` plus new permission keys per module, outlet- or location-scoped (ADR-012, ADR-036), enforced in SQL on both sides. Privileged keys (approving purchase orders above a limit, writing off assets, large adjustments) follow the credential-freshness rule in OFFLINE_FIRST §13.
 
 ## 3. Open questions
 

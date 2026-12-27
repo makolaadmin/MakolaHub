@@ -20,7 +20,7 @@
 | [DOMAIN_AND_ENVIRONMENT_SETUP.md](DOMAIN_AND_ENVIRONMENT_SETUP.md) | Local subdomains, env variables, DNS, HTTPS, Supabase redirects, location network, troubleshooting |
 | [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | Milestones, dependencies, acceptance criteria, launch gates |
 | [LAUNCH_READINESS.md](LAUNCH_READINESS.md) | Launch gates and who closes them; uptime monitor, restore drill, rollback, outage fallback runbooks; what the privacy notice must cover |
-| [OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md) | **Approved; software built 2026-12-25 on a simpler design (ADR-133, §0.1), hardware checks and pilot open:** offline-first hybrid with a Local Operations Server per location; data ownership, synchronization, offline POS limits, inventory integrity, backups, security and cost comparison |
+| [OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md) | **Approved; software built 2026-12-25 on a simpler design (ADR-133), hardware checks and pilot open:** the shop server and cloud sync: who owns what, outages, the sync engine, stock, security, cost, what is left |
 | [BUSINESS_OPERATIONS_AND_PROCUREMENT_ARCHITECTURE.md](BUSINESS_OPERATIONS_AND_PROCUREMENT_ARCHITECTURE.md) | Placeholder: offline and ownership rules for procurement, receiving, assets and maintenance, pending their brief (Q-33) |
 | [DECISIONS.md](DECISIONS.md) | Architectural decisions (ADR-001 to ADR-080) and their status |
 | [KNOWN_ISSUES_AND_RISKS.md](KNOWN_ISSUES_AND_RISKS.md) | Questions for the owner, risks, lessons from the reference app |

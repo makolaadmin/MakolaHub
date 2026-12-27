@@ -5,7 +5,7 @@
 > Related:
 > - [DATABASE_DESIGN.md §14 RLS](DATABASE_DESIGN.md#14-row-level-security-strategy)
 > - [DOMAIN_AND_ENVIRONMENT_SETUP.md](DOMAIN_AND_ENVIRONMENT_SETUP.md)
-> - [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md §10](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#10-security)
+> - [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md §5](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#5-devices-adr-027-adr-056)
 > - ADR-012, ADR-013, ADR-027, ADR-031, ADR-036, ADR-038, ADR-040, ADR-042, ADR-044, ADR-047
 
 ## 1. Principles
@@ -291,7 +291,7 @@ Because of the nonce, **every page renders per request**: the root layouts call 
 | Cashiers (POS v1, ADR-013 accepted) | **Username + password** on `pos.`. Session capped at 12 h. A 10-minute idle lock requires the password again. Phase 6 adds PIN unlock and cashier switching. |
 | POS terminal (ADR-031, proposed) | Paired once as a `pos_terminal` device; the httpOnly cookie identifies the station. It does not replace staff sign-in. |
 | KDS display | Paired `kds_display` device (§3.1 capabilities); no staff session needed |
-| Local Bridge | Paired `local_bridge` device; token stored with DPAPI ([hardware doc §5](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#5-device-registration-and-authentication)) |
+| Local Bridge | Paired `local_bridge` device; token stored with DPAPI ([hardware doc §5](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#5-devices-adr-027-adr-056)) |
 
 **Username sign-in** does not reveal whether a username exists: the response is uniform and padded to at least 900 ms, the same pattern as the reference app. Throttling is per username and per IP hash, stored in `private.login_attempts`.
 
@@ -328,7 +328,7 @@ The staff member changes the password at first sign-in (`must_change_password`):
 
 **Reset two-step sign-in (0061, ADR-081).** For a lost or replaced phone. In Admin → Staff, on an employee who has an authenticator, an admin (`staff.manage` + MFA) chooses "Reset two-step sign-in". `api.begin_staff_mfa_reset` checks the admin's own session, refuses the admin's own account, ends all of the employee's sessions and writes `staff.mfa_reset`; the server then removes the authenticator through the Auth admin API (`removeStaffMfaFactors`). The employee sets one up again at the next sign-in when their permissions need it. The password is not changed: after a stolen phone the admin also resets the password. The only admin losing their phone is fixed in the Supabase dashboard (R-75).
 
-**Device authentication.** Pairing codes, token hashing, rotation, revocation and capability checks: ADR-027 and [hardware doc §5](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#5-device-registration-and-authentication). Devices never receive a Supabase session, the secret key, or table access.
+**Device authentication.** Pairing codes, token hashing, rotation, revocation and capability checks: ADR-027 and [hardware doc §5](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#5-devices-adr-027-adr-056). Devices never receive a Supabase session, the secret key, or table access.
 
 ## 9. Secrets management
 
@@ -383,8 +383,8 @@ The staff member changes the password at first sign-in (`must_change_password`):
   - Staff accounts replicate to their sites (password hashes; MFA factors subject to Q-29).
   - Sessions, the 12-hour cap and the idle lock work unchanged.
   - Passwords change only in the cloud.
-  - A site manager can suspend staff locally, offline.
-  - After 72 hours without a successful sync, privileged permissions are disabled at the site until it reconnects; a manager can extend once by 24 h with MFA.
+  - A site manager can suspend staff locally, offline (not built).
+  - After 72 hours without a successful sync, privileged permissions are disabled at the site until it reconnects; a manager can extend once by 24 h with MFA (not built, R-143).
   - Actions by staff whose permissions were revoked in the cloud during an outage are accepted, flagged and alerted.
 - **Data at rest.** Full-disk encryption bound to TPM 2.0 with Secure Boot; encrypted off-site backups; a minimal cached customer subset; no card data; logs scrubbed.
 - **Network.** Outbound-only connections; the LOS listens only on 443 to the staff VLAN; database ports never exposed; public certificates on the LAN.
@@ -541,13 +541,13 @@ sequenceDiagram
 
 ### 12.8 Offline authentication on the Local Operations Server (Phase L)
 
-See [OFFLINE_FIRST §13.3–13.4](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md#133-staff-authentication-at-the-location) for the full rules. In summary:
+See [OFFLINE_FIRST §13](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md#13-security-and-staff-sign-in) for the full rules. In summary:
 - the same identity, roles, grants, workspaces and status are replicated to the location (cloud-owned, read-only there);
 - staff sign in locally with the same credentials;
 - families, handoff, the 12-hour cap, approvals and PINs work the same on the location hosts;
 - cloud-only workspaces show as `offline_unavailable`;
-- privileged permissions lapse after 72 hours without a sync;
-- a site manager can suspend locally;
+- privileged permissions lapse after 72 hours without a sync (not built, R-143);
+- a site manager can suspend locally (not built);
 - all authentication audit events sync up with priority.
 
 ### 12.9 Verification (M1.8 and later)

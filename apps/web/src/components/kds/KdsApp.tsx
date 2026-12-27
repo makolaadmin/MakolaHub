@@ -21,7 +21,7 @@ import styles from "./kds.module.css";
  * scheduled for later on that day wait under Pending. A screen at the Store outlet is the Store's packing display (ADR-095):
  * New · Packing · Packed, with a tick per line. Signals carry no data: a signal, a 15-second poll or a reconnect
  * refetches the whole board, keyed by group id, so duplicate or out-of-order
- * signals never duplicate a ticket (LOCAL_HARDWARE §7.4). Actions send the
+ * signals never duplicate a ticket (LOCAL_HARDWARE §7). Actions send the
  * version shown and are disabled while offline; they are never queued (ADR-039).
  */
 

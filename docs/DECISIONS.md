@@ -533,7 +533,7 @@ The Kitchen launch can run entirely `untracked` with manual availability toggles
   - the token is sent in the `x-makola-device-token` header to `api.device_*`, `api.kds_*` and `api.bridge_*` functions only. They check status, capability and location/outlet scope;
   - devices never get table access, a Supabase session or any secret key.
 - **Lifecycle:** rotation every 30 days with a 24-hour grace period; immediate revocation; health through heartbeats. Everything is audited.
-- Details: [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md §5](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#5-device-registration-and-authentication).
+- Details: [LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md §5](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#5-devices-adr-027-adr-056).
 
 ---
 
@@ -587,7 +587,7 @@ The Kitchen launch can run entirely `untracked` with manual availability toggles
 - PrintNode SaaS: a third party sees ticket data. Acceptable as a K1 stopgap only.
 - Cloud-direct printers (Star CloudPRNT, Epson Server Direct Print): complementary future adapters, not a replacement, because they exclude USB printers and other peripherals.
 
-**Rule:** no bridge code before approval and a passing spike ([LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md §15](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#15-hardware-spike-and-approval-checklist)).
+**Rule:** no bridge code before approval and a passing spike ([LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md §9](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#9-before-printing-is-built)).
 
 ---
 
@@ -956,7 +956,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
    - The location's server holds replicated staff identities, roles, grants, workspaces and status.
    - Staff sign in locally with the same credentials; families, handoff, the 12-hour cap and approvals work the same.
    - Privileged permissions lapse after 72 hours without a sync; a manager can suspend staff locally.
-   - Authentication audit events sync up with priority. See OFFLINE_FIRST §13.3–13.4.
+   - Authentication audit events sync up with priority. See OFFLINE_FIRST §13.
 
 **Alternatives.**
 - **One parent-domain staff cookie** (`Domain=.makolamarketplace.com`). Simplest: one session, instant switching. Rejected, because the staff session (often aal2, with administrative power) would be sent to customer hosts and to any current or future subdomain. A subdomain takeover or a header-logging bug on a customer page would then expose staff sessions. That reverses the isolation ADR-040 and ADR-042 rest on. Kept as a fallback if the handoff spike fails (M1.8).
@@ -2981,7 +2981,7 @@ A failed advert read never breaks a page: the page then shows none. Customer pag
 **Status: Accepted (owner, 2026-12-26: the remediation brief, "fix the two critical sync vulnerabilities first … never weaken auth"; audit MAK-001, MAK-002 and MAK-014; the audit is kept in git history; last present in commit `9593fde`).** Amends ADR-133 points 2 and 9. Who may register a site does not change (OFFLINE_FIRST §13: a manager with `devices.manage` and two-step sign-in). Excluding platform admins was confirmed by the owner on 2026-12-26 (D-5, ADR-145).
 
 **Context.** The audit found two critical defects in the cloud half of Phase L.
-- `private.staff_auth_rows()` sent every staff account in the business to any registered site: inactive staff, platform admins, recovery and change tokens included. OFFLINE_FIRST §13.3 says a site receives "the accounts of staff assigned to it"; ADR-133 §10 says "its own location only".
+- `private.staff_auth_rows()` sent every staff account in the business to any registered site: inactive staff, platform admins, recovery and change tokens included. OFFLINE_FIRST §13 says a site receives "the accounts of staff assigned to it"; ADR-133 §10 says "its own location only".
 - `sync.event_in_scope` judged only the incoming row. A site could overwrite or delete rows the cloud or another site owns, rewrite customers, remove audit history and queue email to anyone.
 
 No site was ever registered outside the local machine, and no hosted environment exists, so nothing was exposed (the remediation's fix log, in git history).

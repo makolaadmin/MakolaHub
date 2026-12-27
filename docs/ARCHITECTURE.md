@@ -91,7 +91,7 @@ makolaRev/
 │  │     │                        print-routes, print-queue, kds (paired display), kitchen/displays (setup)
 │  │     ├─ pos/                  sign-in, register, orders, unpaid
 │  │     └─ api/                  health, me, session/realtime-token, webhooks/stripe
-│  └─ bridge/                     Local Bridge — only after ADR-029 approval (hardware doc §12)
+│  └─ bridge/                     Local Bridge — only after ADR-029 approval (hardware doc §8)
 ├─ packages/
 │  ├─ config/    apps.ts (registry), urls.ts (getAppUrl, trustedOrigins), resolve-app.ts, env.ts, cookies.ts
 │  ├─ domain/    money.ts, quantity.ts, cart.ts, order-status.ts, schemas/*.ts (zod), errors.ts (MAKOLA_* codes)
@@ -327,7 +327,7 @@ flowchart LR
 - **CI (`ci.yml`):** the app job starts a local database, runs `pnpm check` and `pnpm build`, and runs the sign-in, checkout, KDS, POS and admin Playwright projects against the production build with one worker; the database job runs pgTAP, lint, the concurrency and rate-limit checks.
 - **Launch gate:** `MAKOLA_LIVE_APPS` lists the apps a deployment serves. The proxy sends every page of another app to the internal `/holding` tree and answers its APIs with 404, except `/api/health`. Production serves only the landing page until the Kitchen launch.
 - **Rollback:** Vercel instant rollback for the app. Database changes go forward-fix. Rollback scripts exist for pre-launch migrations.
-- **KDS screens** reload themselves when the deployed version changes (hardware doc §7.7).
+- **KDS screens** do not reload themselves after a release: reload each one (hardware doc §7).
 - **Observability:**
   - Vercel logs plus Sentry for browser and server errors (`instrumentation.ts`, `instrumentation-client.ts`). It is loaded only when `NEXT_PUBLIC_SENTRY_DSN` is set. Every event and breadcrumb passes the scrubber in `lib/observability/sentry-options.ts`: no cookies, headers, bodies or user objects; no query strings; tokens and email addresses masked. A failure an action can only call "Something went wrong" (no `MAKOLA_*` code it knows) is reported through `lib/observability/report.ts`: one server log line with where it happened, and a Sentry event when Sentry is on; a page that fails in the browser is reported from the error screen (MAK-024). No performance tracing yet;
   - Supabase logs;

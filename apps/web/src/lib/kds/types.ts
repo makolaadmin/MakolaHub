@@ -1,4 +1,4 @@
-/** The board a Kitchen display shows (api.kds_board; LOCAL_HARDWARE §7.2). No amounts, phone or email. */
+/** The board a Kitchen display shows (api.kds_board; LOCAL_HARDWARE §7). No amounts, phone or email. */
 
 export type KdsStatus = "held" | "pending" | "accepted" | "preparing" | "ready" | "completed" | "cancelled";
 

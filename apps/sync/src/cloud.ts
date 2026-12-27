@@ -1,7 +1,7 @@
 /**
  * The cloud's sync API (api.sync_*), called over HTTPS through PostgREST with the
  * publishable key and the site's device token. Connections always start here
- * (outbound only, OFFLINE_FIRST §3.1).
+ * (outbound only, OFFLINE_FIRST §1).
  */
 
 export interface SyncEvent {
