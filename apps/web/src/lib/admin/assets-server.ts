@@ -1,5 +1,6 @@
 import "server-only";
 import type { StaffContext } from "@/lib/auth/staff";
+import { browserUrl } from "@makola/database";
 import type { WorkspaceInstance } from "@makola/config";
 import {
   toAsset,
@@ -91,6 +92,8 @@ export async function signedLinks(client: Client, paths: readonly string[]): Pro
   if (unique.length === 0) return {};
   const { data } = await client.storage.from(ASSET_BUCKET).createSignedUrls(unique, LINK_SECONDS);
   return Object.fromEntries(
-    (data ?? []).flatMap((d) => (d.signedUrl && d.path && !d.error ? [[d.path, d.signedUrl] as const] : [])),
+    (data ?? []).flatMap((d) =>
+      d.signedUrl && d.path && !d.error ? [[d.path, browserUrl(d.signedUrl)] as const] : [],
+    ),
   );
 }

@@ -1,0 +1,572 @@
+/* The stock tablet (ADR-156): made for a finger on a 10-inch screen, either way up. Everything a
+   person taps is at least 48px tall. */
+
+.app {
+  min-height: 100dvh;
+  background: var(--a-subtle);
+  color: var(--a-text);
+
+  --ui-control-h: 48px;
+  --ui-control-h-sm: 44px;
+  --ui-control-h-lg: 56px;
+  --ui-seg-h: 48px;
+}
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* As tall as Admin's top bar: the panel of Receive items starts under it. */
+  height: 64px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--a-border);
+  background: var(--a-bg);
+}
+
+.mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+
+.tabletName {
+  overflow: hidden;
+  margin-right: auto;
+  font-weight: 700;
+  font-size: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person {
+  overflow: hidden;
+  margin-right: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.main {
+  width: min(1200px, 100%);
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.work:focus {
+  outline: none;
+}
+
+.quiet {
+  margin: 0;
+  color: var(--a-muted);
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--a-muted);
+  font: 500 14px/20px var(--ui-font);
+  cursor: pointer;
+}
+
+.back:hover {
+  color: var(--a-text);
+}
+
+.back svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ── The tasks ────────────────────────────────────────────────────────────── */
+.tasks,
+.rooms,
+.names,
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tasks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  max-width: 880px;
+  margin: 24px auto 0;
+}
+
+.tasks button {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  min-height: 168px;
+  padding: 20px;
+  border: 2px solid var(--a-outline);
+  border-radius: 12px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font: 700 19px/26px var(--ui-font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tasks svg {
+  width: 32px;
+  height: 32px;
+  color: var(--a-primary);
+}
+
+.tasks span {
+  display: grid;
+  min-height: 48px;
+  align-content: start;
+}
+
+.tasks small,
+.rooms small,
+.items small,
+.padItem small {
+  color: var(--a-muted);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.tasks button:hover:not(:disabled),
+.rooms button:hover:not(:disabled),
+.names button:hover:not(:disabled) {
+  border-color: var(--a-text);
+}
+
+.tasks button:active:not(:disabled),
+.rooms button:active:not(:disabled),
+.names button:active:not(:disabled),
+.keys button:active:not(:disabled) {
+  background: var(--a-chip);
+}
+
+.tasks button[aria-busy],
+.rooms button[aria-busy] {
+  border-color: var(--a-primary);
+  cursor: progress;
+}
+
+.tasks button:focus-visible,
+.rooms button:focus-visible,
+.names button:focus-visible,
+.keys button:focus-visible,
+.back:focus-visible,
+.forgot:focus-visible,
+.lockBack:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+.rooms {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.rooms button,
+.names button {
+  display: grid;
+  align-content: center;
+  width: 100%;
+  min-height: 72px;
+  padding: 12px 16px;
+  border: 2px solid var(--a-outline);
+  border-radius: 12px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font: 600 16px/22px var(--ui-font);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+/* ── Counting ─────────────────────────────────────────────────────────────── */
+.count {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: start;
+  gap: 20px;
+}
+
+.list {
+  min-width: 0;
+}
+
+.find {
+  display: flex;
+  gap: 8px;
+  padding: 16px 16px 0;
+}
+
+.find > label {
+  flex: 1;
+}
+
+.find input {
+  height: 48px;
+  font-size: 16px;
+}
+
+.camera {
+  padding: 16px 16px 0;
+}
+
+.parts {
+  padding: 16px;
+}
+
+.find + .items {
+  margin-top: 16px;
+}
+
+.items > li {
+  border-top: 1px solid var(--a-border);
+}
+
+.items button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: var(--a-text);
+  font: 500 16px/22px var(--ui-font);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.items button > span {
+  display: grid;
+}
+
+.items b {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.items button[aria-pressed="true"] {
+  background: var(--a-primary-tint);
+  box-shadow: inset 3px 0 0 var(--a-primary);
+}
+
+.items button:focus-visible {
+  outline: 2px solid var(--a-text);
+  outline-offset: -2px;
+}
+
+/* Always there and always as tall, so choosing an item moves nothing. */
+.pad {
+  position: sticky;
+  top: 88px;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+}
+
+.pad:focus {
+  outline: none;
+}
+
+.padItem {
+  display: grid;
+  align-content: start;
+  height: 64px;
+  overflow: hidden;
+  line-height: 22px;
+}
+
+.padItem strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.number {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 6px;
+  height: 64px;
+  padding: 0 16px;
+  border: 2px solid var(--a-outline);
+  border-radius: 10px;
+  font: 700 34px/60px var(--ui-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.number[data-empty] {
+  color: var(--a-faint);
+}
+
+.number small {
+  color: var(--a-muted);
+  font: 500 16px/20px var(--ui-font);
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.keys button {
+  display: grid;
+  place-items: center;
+  height: 60px;
+  padding: 0;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 10px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font: 600 22px/28px var(--ui-font);
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.keys button:disabled {
+  color: var(--a-faint);
+  cursor: default;
+}
+
+.keys svg {
+  width: 24px;
+  height: 24px;
+}
+
+.said {
+  min-height: 40px;
+  margin: 0;
+  color: var(--a-positive-ink);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.said[data-bad],
+.pinError {
+  color: var(--a-danger);
+}
+
+.forgot {
+  justify-self: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--a-muted);
+  font: 500 14px/20px var(--ui-font);
+  cursor: pointer;
+}
+
+.forgot:hover {
+  color: var(--a-text);
+}
+
+/* ── The lock ─────────────────────────────────────────────────────────────── */
+.lock {
+  position: fixed;
+  inset: 0;
+  /* Over the top bar in the moment before the browser makes it a modal. */
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 24px;
+  overflow: auto;
+  border: 0;
+  background: var(--a-subtle);
+  color: var(--a-text);
+}
+
+.lockCard {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  width: min(380px, 100%);
+}
+
+.lockCard[data-names] {
+  width: min(720px, 100%);
+}
+
+.lockCard h1 {
+  margin: 12px 0 20px;
+  font: 700 24px/30px var(--ui-font);
+  text-align: center;
+}
+
+.lockBack {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 10px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  cursor: pointer;
+}
+
+.names {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.names button {
+  text-align: center;
+}
+
+.dots {
+  display: flex;
+  gap: 18px;
+  margin: 0;
+}
+
+.dots span {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--a-text);
+  border-radius: 50%;
+}
+
+.dots span[data-on] {
+  background: var(--a-text);
+}
+
+.dots[data-wrong] span {
+  border-color: var(--a-danger);
+}
+
+.pinError {
+  min-height: 44px;
+  margin: 0;
+  padding: 12px 0;
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.lockCard .keys {
+  width: min(300px, 100%);
+  gap: 12px;
+}
+
+.lockCard .keys button {
+  height: 72px;
+  font-size: 26px;
+}
+
+.lockCard .forgot {
+  margin-top: 12px;
+}
+
+.newPin {
+  display: grid;
+  gap: 28px;
+  width: 100%;
+  padding: 24px;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+
+  --ui-control-h: 48px;
+}
+
+.newPin .pinError {
+  min-height: 0;
+  margin: -16px 0;
+}
+
+/* ── Disconnected ─────────────────────────────────────────────────────────── */
+.cover {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 24px;
+  background: var(--a-subtle);
+}
+
+.coverCard {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+}
+
+.coverCard h1 {
+  margin: 0;
+  font: 700 22px/28px var(--ui-font);
+  text-align: center;
+}
+
+/* Held upright: the pad goes under the thumb, and the list scrolls above it. */
+@media (max-width: 860px) {
+  .count {
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: 320px;
+  }
+
+  .pad {
+    position: fixed;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    border-width: 1px 0 0;
+    border-radius: 0;
+    box-shadow: var(--a-shadow-pop);
+  }
+
+  .pad .keys {
+    grid-row: 1 / span 5;
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 560px) {
+  .top,
+  .main {
+    padding-inline: 16px;
+  }
+
+  .person {
+    display: none;
+  }
+}

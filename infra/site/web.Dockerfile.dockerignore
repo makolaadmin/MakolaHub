@@ -1,0 +1,14 @@
+# Only what the web app is built from (BuildKit reads <Dockerfile>.dockerignore).
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!apps/
+!packages/
+**/node_modules
+**/.next
+**/.next-site
+**/*.tsbuildinfo
+**/*.test.ts
+**/.env*

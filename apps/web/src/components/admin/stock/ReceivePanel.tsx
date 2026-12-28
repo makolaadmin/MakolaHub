@@ -6,6 +6,7 @@ import { FileText, ScanLine, X } from "lucide-react";
 import type { DivisionCode } from "@makola/config";
 import { Button, Field, IconButton, Input, Reveal, SegmentedControl, Select, Switch } from "@makola/ui";
 import { receiveDelivery, uploadInvoicePage } from "@/lib/admin/delivery-actions";
+import type { DeliveryActionResult, NewDelivery } from "@/lib/admin/delivery-request";
 import { fitPhotos, paperProblem } from "@/lib/admin/shrink-photo";
 import { MAX_DELIVERY_LINES, MAX_INVOICE_PAGES, newId } from "@/lib/admin/deliveries";
 import { DIVISION_WORDS } from "@/lib/admin/division";
@@ -51,6 +52,7 @@ type Problem = { field: "supplier" | "invoice" | "items"; text: string } | { fie
  * supplier with an open purchase order (ADR-115) fills the list with what is still to come.
  */
 export function ReceivePanel({
+  send = { page: uploadInvoicePage, delivery: receiveDelivery },
   stock,
   start,
   suppliers,
@@ -59,6 +61,11 @@ export function ReceivePanel({
   onClose,
   onSaved,
 }: {
+  /** What stores a page and records the delivery: Admin's own, or the stock tablet's (ADR-156). */
+  send?: {
+    readonly page: (form: FormData) => Promise<{ ok: true; path: string } | { ok: false; error: string }>;
+    readonly delivery: (input: NewDelivery) => Promise<DeliveryActionResult>;
+  };
   /** The divisions whose deliveries the person may take in. */
   stock: ReadonlyArray<{ division: DivisionCode; levels: StockLevels }>;
   /** The division to begin with. */
@@ -198,14 +205,14 @@ export function ReceivePanel({
           form.set("file", file);
           const fitted = await fitPhotos(form, "paper");
           if (!fitted) return setError(paperProblem(file));
-          const sent = await uploadInvoicePage(fitted);
+          const sent = await send.page(fitted);
           if (!sent.ok) return setError(sent.error);
           path = sent.path;
           stored.current.set(file, path);
         }
         files.push(path);
       }
-      const result = await receiveDelivery({
+      const result = await send.delivery({
         id,
         outletId: levels.outletId,
         supplierId: isNew ? null : supplierId,

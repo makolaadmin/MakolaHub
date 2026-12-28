@@ -993,6 +993,48 @@
   color: var(--a-text);
 }
 
+.flags {
+  border: 2px solid var(--a-border-strong);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.flagsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.flagsHead h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--a-text);
+}
+
+.flags ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flags li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--a-border);
+  font-size: 13px;
+  color: var(--a-muted);
+}
+
+.flags li b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--a-text);
+}
+
 .serverError {
   margin: 0;
   font-size: 13px;

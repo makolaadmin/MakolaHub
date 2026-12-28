@@ -11,6 +11,8 @@ export interface PlatformSettingsData {
   readonly outletId: string;
   readonly details: LocationDetails;
   readonly tillsRegistered: boolean;
+  /** A manager approves the stock tablet's counts (ADR-156). */
+  readonly countsApproved: boolean;
   readonly tax: TaxRates | null;
   readonly color: AdminColor;
   /** The Zelle code customers scan at the till, or null. */
@@ -22,7 +24,7 @@ export async function getPlatformSettings(client: StaffContext["client"]): Promi
   const { data: location } = await client
     .schema("public")
     .from("locations")
-    .select("id, require_registered_pos_terminal, division_locations!inner (id)")
+    .select("id, require_registered_pos_terminal, stock_counts_need_approval, division_locations!inner (id)")
     .eq("is_active", true)
     .eq("division_locations.is_active", true)
     .order("created_at")
@@ -41,6 +43,7 @@ export async function getPlatformSettings(client: StaffContext["client"]): Promi
     outletId,
     details: details.data as unknown as LocationDetails,
     tillsRegistered: location.require_registered_pos_terminal,
+    countsApproved: location.stock_counts_need_approval,
     tax,
     color: adminColor(settings.data?.admin_color),
     zelleCode: payCodeImages(codes.data).Zelle ?? null,

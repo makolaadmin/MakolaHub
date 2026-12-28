@@ -4,6 +4,7 @@ import { requireWorkspace } from "@/lib/auth/staff";
 import { ADMIN_DIVISION_KEYS, refreshDivisions } from "./division-server";
 import { isDivision } from "./division";
 import type { ActivityKind, MovementPage, StockMovement, StockOutlet } from "./stock";
+import { toStockCount, type StockCount } from "./stock-counts";
 import { loadStockActivity, loadStockHistory } from "./stock-server";
 import { reportUnexpected } from "@/lib/observability/report";
 
@@ -30,6 +31,8 @@ function friendly(message: string): string {
       return "You don't have permission to change stock. Managers change it with the authenticator code.";
     case "MAKOLA_INVALID_INPUT":
       return sentence || "Check the details.";
+    case "MAKOLA_STALE":
+      return "This count was dealt with already. Reload the page.";
     case "MAKOLA_OUT_OF_STOCK":
       return "There is not that much on hand.";
     default:
@@ -120,4 +123,25 @@ export async function stockHistory(input: {
   const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   const result = await loadStockHistory(context.client, outlets, { kind: input.kind, page: input.page });
   return result.ok ? result : { ok: false, error: "The history could not be loaded." };
+}
+
+/** One count made on the stock tablet (ADR-156), line by line. */
+export async function readStockCount(
+  id: string,
+): Promise<{ ok: true; count: StockCount } | { ok: false; error: string }> {
+  if (!UUID.test(id)) return { ok: false, error: "This count was not found." };
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
+  const { data, error } = await context.client.rpc("stock_count", { p_id: id });
+  if (error) return { ok: false, error: "The count could not be loaded." };
+  return { ok: true, count: toStockCount(data) };
+}
+
+/** Puts a finished count in the stock, or drops it. The database checks inventory.adjust, with the code. */
+export async function decideStockCount(input: { id: string; how: "approve" | "discard" }): Promise<StockActionResult> {
+  if (!UUID.test(input.id)) return { ok: false, error: "Reload the page and try again." };
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
+  const { error } = await context.client.rpc("decide_stock_count", { p: { id: input.id, how: input.how } });
+  if (error) return { ok: false, error: friendly(error.message) };
+  refreshDivisions();
+  return { ok: true };
 }

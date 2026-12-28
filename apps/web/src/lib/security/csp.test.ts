@@ -70,6 +70,9 @@ describe("buildCsp (ADR-077)", () => {
     expect(
       directive(buildCsp({ ...staff, pathname: "/assets/checks/0b6c1f8e-1d2a-4b8e-9a51-6f0c2d7e4a11" }), "script-src"),
     ).toBe("'self' 'nonce-bm9uY2Vub25jZW5vbmNl' 'strict-dynamic' 'wasm-unsafe-eval'");
+    // The stock tablet's room checks and barcodes (ADR-156), on its own page only.
+    expect(buildCsp({ ...staff, pathname: "/tablet" })).toContain("wasm-unsafe-eval");
+    expect(buildCsp({ ...staff, pathname: "/tablet/pair" })).not.toContain("wasm");
     expect(buildCsp({ ...staff, pathname: "/assets/checks" })).not.toContain("wasm");
     expect(buildCsp({ ...staff, pathname: "/assets/checks/x/y" })).not.toContain("wasm");
     expect(buildCsp({ ...staff, pathname: "/assets" })).not.toContain("wasm");

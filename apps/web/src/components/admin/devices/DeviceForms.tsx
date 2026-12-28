@@ -15,7 +15,7 @@ import {
   type DeviceActionResult,
   type DisplaySetup,
 } from "@/lib/admin/device-actions";
-import { isTill, type DeviceRow, type TillSide } from "./types";
+import { isTablet, isTill, type DeviceRow, type TillSide } from "./types";
 import styles from "./devices.module.css";
 
 /** The forms of the panel on Devices (ADR-063, ADR-091): add a display, add a till, manage one device. */
@@ -230,6 +230,34 @@ export function AddTillForm(props: {
   );
 }
 
+/** Add a stock tablet (ADR-156): a name is all. Who may use it follows from Staff. */
+export function AddTabletForm(props: { pairUrl: string; pending: boolean; onAdd: (name: string) => void }) {
+  const [name, setName] = useState("");
+  return (
+    <form
+      id={ADD_FORM_ID}
+      className={styles.form}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!props.pending) props.onAdd(name.trim());
+      }}
+    >
+      <Field label="Tablet name" required>
+        <Input
+          value={name}
+          maxLength={60}
+          required
+          placeholder="e.g. Store room"
+          onChange={(e) => setName(e.target.value)}
+        />
+      </Field>
+      <p className={styles.hint}>
+        You get a one-time code for <strong className={styles.hintStrong}>{props.pairUrl}</strong>.
+      </p>
+    </form>
+  );
+}
+
 /* Manage one device (ADR-063, ADR-091): no tabs, one scrolling form: the status, the name,
    for a Kitchen display what it can do and its screen, the details, then Revoke. Save changes in the panel's footer saves the
    form; the pairing and revoke buttons act at once, each with a confirmation. */
@@ -247,7 +275,8 @@ export function ManageForm(props: {
   const { device: d, canEdit, run } = props;
   // Only a Kitchen display has screen settings; a till has a name, the side it opens on and its pairing.
   const screen = d.screen;
-  const noun = isTill(d) ? "till" : "display";
+  const noun = isTill(d) ? "till" : isTablet(d) ? "tablet" : "display";
+  const Noun = noun[0]!.toUpperCase() + noun.slice(1);
   const [name, setName] = useState(d.name);
   const [opensOn, setOpensOn] = useState<TillSide>(d.opens_on ?? "order");
   const [mode, setMode] = useState<Mode>(screen?.mode ?? "interactive");
@@ -334,7 +363,7 @@ export function ManageForm(props: {
                 </>
               ) : (
                 <Button size="sm" onClick={() => setAsking("repair")}>
-                  {isTill(d) ? "Pair again…" : "Pair new screen…"}
+                  {screen ? "Pair new screen…" : "Pair again…"}
                 </Button>
               )}
             </span>
@@ -375,10 +404,10 @@ export function ManageForm(props: {
         </>
       ) : (
         <>
-          <Field label="Till name" required>
+          <Field label={`${Noun} name`} required>
             <Input value={name} maxLength={60} required disabled={!canEdit} onChange={(e) => setName(e.target.value)} />
           </Field>
-          <OpensOn value={opensOn} onChange={setOpensOn} disabled={!canEdit} />
+          {isTill(d) ? <OpensOn value={opensOn} onChange={setOpensOn} disabled={!canEdit} /> : null}
         </>
       )}
 
@@ -416,12 +445,18 @@ export function ManageForm(props: {
             <dd>{d.user_agent ?? "Not paired yet"}</dd>
           </div>
           <div>
-            <dt>{isTill(d) ? "Till ID" : "Display ID"}</dt>
+            <dt>{Noun} ID</dt>
             <dd className={styles.mono}>{d.id}</dd>
           </div>
           <div>
             <dt>Signs in as</dt>
-            <dd>{isTill(d) ? "Each cashier, with their own account" : "A display token, never a staff account"}</dd>
+            <dd>
+              {isTill(d)
+                ? "Each cashier, with their own account"
+                : isTablet(d)
+                  ? "Each employee, with their PIN"
+                  : "A display token, never a staff account"}
+            </dd>
           </div>
           {canEdit && d.status === "active" ? (
             <div>
@@ -496,7 +531,7 @@ export function ManageForm(props: {
 
       <ConfirmDialog
         open={asking === "repair"}
-        title={isTill(d) ? `Pair ${d.name} again?` : `Pair ${d.name} to a new screen?`}
+        title={screen ? `Pair ${d.name} to a new screen?` : `Pair ${d.name} again?`}
         confirmLabel="Get a code"
         onCancel={() => setAsking(null)}
         onConfirm={() => {
@@ -504,8 +539,8 @@ export function ManageForm(props: {
           run(() => newPairingCode(d.id), props.onCode);
         }}
         body={
-          isTill(d)
-            ? "It keeps its name. The till in use now stops at once, until a till enters the new code."
+          !screen
+            ? `It keeps its name. The ${noun} in use now stops at once, until a ${noun} enters the new code.`
             : "Same name and settings. The screen in use now stops at once, until a screen enters the new code."
         }
       />
@@ -537,7 +572,13 @@ export function ManageForm(props: {
             () => props.onClosed(`${d.name} was revoked. It shows that it was disconnected.`),
           );
         }}
-        body={isTill(d) ? "The till stops taking orders at once." : "The screen stops showing orders at once."}
+        body={
+          isTill(d)
+            ? "The till stops taking orders at once."
+            : isTablet(d)
+              ? "The tablet stops working at once."
+              : "The screen stops showing orders at once."
+        }
       />
     </form>
   );
@@ -582,8 +623,8 @@ export function RevokedList(props: {
             <li key={d.id}>
               <b>{d.name}</b>
               <small className={styles.hint}>
-                {isTill(d) ? "Till" : "Display"} · added {props.clock(d.created_at)} · revoked{" "}
-                {props.clock(d.revoked_at)}
+                {isTill(d) ? "Till" : isTablet(d) ? "Stock tablet" : "Display"} · added {props.clock(d.created_at)} ·
+                revoked {props.clock(d.revoked_at)}
                 {d.revoke_reason ? `: ${d.revoke_reason}` : ""}
               </small>
             </li>

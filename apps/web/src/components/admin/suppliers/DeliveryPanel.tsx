@@ -24,8 +24,8 @@ import {
   openDelivery,
   payDelivery,
   removeDeliveryPayment,
-  type DeliveryActionResult,
 } from "@/lib/admin/delivery-actions";
+import type { DeliveryActionResult } from "@/lib/admin/delivery-request";
 import { costDiffers, costText } from "@/lib/admin/purchase-orders";
 import { DIVISION_WORDS } from "@/lib/admin/division";
 import { formatQuantity } from "@/lib/admin/stock";

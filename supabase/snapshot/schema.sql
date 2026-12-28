@@ -142,7 +142,8 @@ CREATE TYPE "public"."device_capability" AS ENUM (
     'kds.reprint',
     'print.receive',
     'pos.station',
-    'display.view'
+    'display.view',
+    'stock.station'
 );
 
 
@@ -154,7 +155,8 @@ CREATE TYPE "public"."device_kind" AS ENUM (
     'kds_display',
     'pos_terminal',
     'customer_display',
-    'site_server'
+    'site_server',
+    'stock_tablet'
 );
 
 
@@ -468,6 +470,18 @@ CREATE TYPE "public"."staff_status" AS ENUM (
 
 
 ALTER TYPE "public"."staff_status" OWNER TO "postgres";
+
+
+CREATE TYPE "public"."stock_count_state" AS ENUM (
+    'open',
+    'waiting',
+    'applied',
+    'discarded',
+    'given_up'
+);
+
+
+ALTER TYPE "public"."stock_count_state" OWNER TO "postgres";
 
 
 CREATE TYPE "public"."uom" AS ENUM (
@@ -2507,20 +2521,23 @@ declare
   v_name text := btrim(coalesce(p_name, ''));
   v_device public.devices;
 begin
-  if p_kind is null or p_kind not in ('kds_display', 'pos_terminal') then
-    raise exception 'MAKOLA_INVALID_INPUT: only Kitchen displays and POS terminals can be added for now'
+  if p_kind is null or p_kind not in ('kds_display', 'pos_terminal', 'stock_tablet') then
+    raise exception 'MAKOLA_INVALID_INPUT: only Kitchen displays, POS terminals and stock tablets can be added for now'
       using errcode = 'P0001';
   end if;
   if char_length(v_name) not between 1 and 60 then
     raise exception 'MAKOLA_INVALID_INPUT: give the device a name of up to 60 characters' using errcode = 'P0001';
   end if;
 
-  if p_kind = 'pos_terminal' then
+  if p_kind in ('pos_terminal', 'stock_tablet') then
     if p_division_location_id is not null then
-      raise exception 'MAKOLA_INVALID_INPUT: a POS terminal serves the whole location' using errcode = 'P0001';
+      raise exception 'MAKOLA_INVALID_INPUT: a % serves the whole location',
+        case when p_kind = 'pos_terminal' then 'POS terminal' else 'stock tablet' end using errcode = 'P0001';
     end if;
     insert into public.devices (kind, location_id, name, capabilities, created_by)
-    values (p_kind, p_location_id, v_name, '{pos.station}', v_staff)
+    values (p_kind, p_location_id, v_name,
+            case when p_kind = 'pos_terminal' then '{pos.station}' else '{stock.station}' end::public.device_capability[],
+            v_staff)
     returning * into v_device;
   else
     if not exists (select 1 from public.division_locations
@@ -2843,6 +2860,43 @@ $$;
 
 
 ALTER FUNCTION "api"."customer_rewards"("p_customer_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."decide_stock_count"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.stock_counts;
+  v_how text := private.jtext(p, 'how', 20);
+begin
+  perform private.assert_keys(p, array['id', 'how'], 'deciding a count');
+  if v_how is null or v_how not in ('approve', 'discard') then
+    raise exception 'MAKOLA_INVALID_INPUT: how: approve or discard' using errcode = 'P0001';
+  end if;
+  v := private.stock_count_for(private.juuid(p, 'id'), 'inventory.view', true);
+  if not (v.division_location_id = any (private.my_outlets('inventory.adjust'))) then
+    raise exception 'MAKOLA_FORBIDDEN: this needs inventory.adjust at this outlet' using errcode = 'P0001';
+  end if;
+  if v.state <> 'waiting' then
+    raise exception 'MAKOLA_STALE: this count was dealt with already' using errcode = 'P0001';
+  end if;
+  if v_how = 'approve' then
+    perform private.apply_stock_count(v.id);
+  end if;
+  update public.stock_counts
+  set state = case when v_how = 'approve' then 'applied' else 'discarded' end::public.stock_count_state,
+      decided_by = private.my_staff_id(), decided_at = now()
+  where id = v.id
+  returning * into v;
+  perform private.audit_count(case when v_how = 'approve' then 'inventory.count_approved'
+                                   else 'inventory.count_discarded' end, v);
+  return private.stock_count_head(v);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."decide_stock_count"("p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."delete_asset"("p" "jsonb") RETURNS "jsonb"
@@ -5847,6 +5901,26 @@ $$;
 ALTER FUNCTION "api"."order_payments"("p_order_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."order_requests"("p_order_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', r.id, 'kind', r.kind, 'to', r.args ->> 'to', 'by', private.staff_name(r.staff_id), 'created_at', r.created_at,
+    'state', case when a.request_id is not null then 'refused'
+                  when r.created_at > now() - interval '10 minutes' then 'waiting' else 'unanswered' end,
+    'error', a.error) order by r.created_at desc), '[]')
+  from public.site_requests r
+  left join public.site_request_results a on a.request_id = r.id
+  where r.order_id = p_order_id and r.owner_site_id is null
+    and r.created_at > now() - interval '1 hour' and not coalesce(a.ok, false)
+    and r.division_location_id = any (private.my_outlets('orders.view'));
+$$;
+
+
+ALTER FUNCTION "api"."order_requests"("p_order_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."outlet_order"("p_group_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -6028,7 +6102,9 @@ CREATE OR REPLACE FUNCTION "api"."pause_online_ordering"("p_division_location_id
     AS $$
 declare
   v public.division_locations := private.require_online_pauser(p_division_location_id);
+  v_site uuid := private.deployment_site_id();
   v_until timestamptz;
+  v_request uuid;
 begin
   if not v.online_ordering_enabled then
     raise exception 'MAKOLA_INVALID_INPUT: online ordering is off' using errcode = 'P0001';
@@ -6038,12 +6114,14 @@ begin
   end if;
   v_until := case when p_minutes is null then 'infinity'::timestamptz
                   else now() + make_interval(mins => p_minutes) end;
-  update public.division_locations set ordering_paused_until = v_until where id = v.id;
-  perform private.audit('outlet.ordering_paused', 'division_location', v.id,
-                        jsonb_build_object('paused_until', v.ordering_paused_until),
-                        jsonb_build_object('paused_until', v_until, 'minutes', p_minutes),
-                        v.division_id, v.location_id);
-  return jsonb_build_object('paused_until', case when p_minutes is null then null else v_until end);
+  if v_site is null then
+    perform private.set_online_pause(v, v_until, p_minutes);
+  else
+    v_request := private.ask_other_side(v_site, 'pause_online', v.id, null, null,
+                                        jsonb_build_object('until', v_until, 'minutes', p_minutes));
+  end if;
+  return jsonb_strip_nulls(jsonb_build_object(
+    'paused_until', case when p_minutes is not null then v_until end, 'request_id', v_request));
 end;
 $$;
 
@@ -8609,6 +8687,73 @@ $$;
 ALTER FUNCTION "api"."request_refund"("p_order_id" "uuid", "p_reason" "text", "p_group_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."request_shop_change"("p_group_id" "uuid", "p_kind" "text", "p_args" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_group public.fulfillment_groups;
+begin
+  select * into v_group from public.fulfillment_groups where id = p_group_id;
+  if v_group.id is null or private.my_staff_id() is null
+     or not private.has_permission('orders.view', v_group.division_location_id) then
+    raise exception 'MAKOLA_FORBIDDEN: no such order group' using errcode = 'P0001';
+  end if;
+  if not private.has_permission('orders.fulfill', v_group.division_location_id)
+     and not private.has_permission('orders.cancel', v_group.division_location_id)
+     and not private.has_permission('orders.cancel.after_accept', v_group.division_location_id) then
+    raise exception 'MAKOLA_FORBIDDEN: you cannot change this order' using errcode = 'P0001';
+  end if;
+  if private.deployment_site_id() is not null or v_group.owner_site_id is null then
+    raise exception 'MAKOLA_INVALID_INPUT: this order is changed here, not at a shop server' using errcode = 'P0001';
+  end if;
+  if p_kind is null or p_kind not in ('transition', 'resolve_unknown', 'remove_item', 'release_now', 'update_pickup')
+     or jsonb_typeof(p_args) is distinct from 'object' or pg_column_size(p_args) > 4000 then
+    raise exception 'MAKOLA_INVALID_INPUT: not a change a shop can be asked for' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.site_requests r
+             where r.fulfillment_group_id = v_group.id and r.created_at > now() - interval '10 minutes'
+               and not exists (select 1 from public.site_request_results a where a.request_id = r.id)) then
+    raise exception 'MAKOLA_CONFLICT: the shop has not answered the last change yet' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object('request_id',
+    private.ask_other_side(v_group.owner_site_id, p_kind, v_group.division_location_id, v_group.order_id, v_group.id,
+                           p_args));
+end;
+$$;
+
+
+ALTER FUNCTION "api"."request_shop_change"("p_group_id" "uuid", "p_kind" "text", "p_args" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."resolve_site_flags"("p_site_id" "uuid", "p_ids" "uuid"[]) RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_site public.sites;
+  v_count integer;
+begin
+  select * into v_site from public.sites where id = p_site_id;
+  if v_site.id is null or not (v_site.location_id = any (private.my_locations('devices.manage'))) then
+    raise exception 'MAKOLA_FORBIDDEN: this needs devices.manage at the shop' using errcode = 'P0001';
+  end if;
+  update public.review_flags
+  set resolved_at = now(), resolved_by_staff_id = private.my_staff_id(), resolution = 'checked'
+  where site_id = v_site.id and id = any (p_ids) and resolved_at is null;
+  get diagnostics v_count = row_count;
+  if v_count > 0 then
+    perform private.audit('site.flags_checked', 'site', v_site.id, null, jsonb_build_object('count', v_count), null,
+                          v_site.location_id);
+  end if;
+  return v_count;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."resolve_site_flags"("p_site_id" "uuid", "p_ids" "uuid"[]) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."resolve_unknown_order"("p_group_id" "uuid", "p_outcome" "text", "p_expected_version" integer) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -8710,21 +8855,20 @@ $$;
 ALTER FUNCTION "api"."restore_kds_group"("p_group_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "api"."resume_online_ordering"("p_division_location_id" "uuid") RETURNS "void"
+CREATE OR REPLACE FUNCTION "api"."resume_online_ordering"("p_division_location_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
 declare
   v public.division_locations := private.require_online_pauser(p_division_location_id);
+  v_site uuid := private.deployment_site_id();
 begin
-  if v.ordering_paused_until is null or v.ordering_paused_until <= now() then
-    update public.division_locations set ordering_paused_until = null where id = v.id and ordering_paused_until is not null;
-    return;
+  if v_site is null then
+    perform private.set_online_pause(v, null, null);
+    return '{}'::jsonb;
   end if;
-  update public.division_locations set ordering_paused_until = null where id = v.id;
-  perform private.audit('outlet.ordering_resumed', 'division_location', v.id,
-                        jsonb_build_object('paused_until', v.ordering_paused_until), null,
-                        v.division_id, v.location_id);
+  return jsonb_build_object('request_id',
+    private.ask_other_side(v_site, 'resume_online', v.id, null, null, '{}'::jsonb));
 end;
 $$;
 
@@ -11401,6 +11545,35 @@ $$;
 ALTER FUNCTION "api"."save_staff_details"("p_staff_member_id" "uuid", "p_details" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."save_stock_count_approval"("p_location_id" "uuid", "p_required" boolean) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.locations;
+begin
+  if not private.can_edit_location(p_location_id) then
+    raise exception 'MAKOLA_FORBIDDEN: this setting needs settings.edit at every outlet of the location'
+      using errcode = 'P0001';
+  end if;
+  if p_required is null then
+    raise exception 'MAKOLA_INVALID_INPUT: choose whether counts wait for a manager' using errcode = 'P0001';
+  end if;
+  select * into v from public.locations where id = p_location_id for update;
+  if v.stock_counts_need_approval = p_required then
+    return;
+  end if;
+  update public.locations set stock_counts_need_approval = p_required where id = v.id;
+  perform private.audit('location.stock_count_approval_saved', 'location', v.id,
+    jsonb_build_object('stock_counts_need_approval', v.stock_counts_need_approval),
+    jsonb_build_object('stock_counts_need_approval', p_required), null, v.id);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."save_stock_count_approval"("p_location_id" "uuid", "p_required" boolean) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."save_supplier"("p" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -12145,6 +12318,48 @@ $$;
 ALTER FUNCTION "api"."set_staff_status"("p_staff_member_id" "uuid", "p_status" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."set_tablet_pin"("p_auth_user_id" "uuid", "p_pin" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_staff uuid;
+  v_site uuid := private.deployment_site_id();
+  v_applying text := coalesce(current_setting('makola.sync_apply', true), '');
+  v_hash text;
+begin
+  select id into v_staff from public.staff_members
+  where auth_user_id = p_auth_user_id and status = 'active' and not must_change_password;
+  if v_staff is null then
+    raise exception 'MAKOLA_FORBIDDEN: only an active employee has a PIN' using errcode = 'P0001';
+  end if;
+  if p_pin is null or p_pin !~ '^[0-9]{4}$' then
+    raise exception 'MAKOLA_INVALID_INPUT: a PIN has 4 digits' using errcode = 'P0001';
+  end if;
+  if p_pin ~ '^(.)\1{3}$' or strpos('01234567890', p_pin) > 0 or strpos('09876543210', p_pin) > 0 then
+    raise exception 'MAKOLA_INVALID_INPUT: this PIN is too easy to guess' using errcode = 'P0001';
+  end if;
+  v_hash := extensions.crypt(p_pin, extensions.gen_salt('bf', 8));
+  if v_site is not null then
+    insert into public.site_requests (site_id, location_id, division_location_id, kind, args, staff_id)
+    select s.id, s.location_id, dl.id, 'set_pin', jsonb_build_object('pin_hash', v_hash), v_staff
+    from public.sites s join public.division_locations dl on dl.location_id = s.location_id
+    where s.id = v_site order by dl.id limit 1;
+    perform set_config('makola.sync_apply', 'on', true);
+  end if;
+  insert into private.staff_pins (staff_member_id, pin_hash) values (v_staff, v_hash)
+  on conflict (staff_member_id) do update set pin_hash = excluded.pin_hash, set_at = now();
+  perform set_config('makola.sync_apply', v_applying, true);
+  delete from private.staff_pin_tries where staff_member_id = v_staff;
+  delete from private.tablet_sessions where staff_member_id = v_staff;
+  perform private.audit('staff.tablet_pin_set', 'staff_member', v_staff);
+end;
+$_$;
+
+
+ALTER FUNCTION "api"."set_tablet_pin"("p_auth_user_id" "uuid", "p_pin" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."set_tax_rate"("p_tax_category_id" "uuid", "p_rate_bps" integer, "p_confirmed" boolean, "p_note" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -12312,6 +12527,41 @@ $$;
 ALTER FUNCTION "api"."settle_refund"("p" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."site_flags"("p_site_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', f.id, 'kind', f.kind, 'created_at', f.created_at, 'detail', f.detail,
+    'name', case f.kind
+      when 'oversell' then (select p.name || case when v.name <> 'Regular' then ' (' || v.name || ')' else '' end
+                            from public.product_variants v join public.products p on p.id = v.product_id
+                            where v.id = (f.detail ->> 'variant_id')::uuid)
+      when 'permission_revoked' then private.staff_name(f.entity_id) end) order by f.created_at desc), '[]')
+  from (select f.* from public.review_flags f join public.sites s on s.id = f.site_id
+        where f.site_id = p_site_id and f.resolved_at is null
+          and s.location_id = any (private.my_locations('devices.manage'))
+        order by f.created_at desc limit 100) f;
+$$;
+
+
+ALTER FUNCTION "api"."site_flags"("p_site_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."site_request"("p_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_build_object('answered', a.request_id is not null, 'ok', a.ok, 'error', a.error)
+  from public.site_requests r
+  left join public.site_request_results a on a.request_id = r.id
+  where r.id = p_id and r.staff_id = private.my_staff_id();
+$$;
+
+
+ALTER FUNCTION "api"."site_request"("p_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."site_retry_uploads"() RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -12361,6 +12611,8 @@ CREATE OR REPLACE FUNCTION "api"."site_sync_status"() RETURNS "jsonb"
       when s.last_success_at is null or s.last_success_at < now() - interval '2 minutes' then 'offline'
       when s.oldest_waiting_at < now() - interval '2 minutes' or s.failures > 0 then 'catching_up'
       else 'synced' end,
+    -- Actions that need two-step sign-in are off (ADR-157).
+    'restricted', private.site_out_of_touch(),
     'waiting', s.waiting, 'oldest_waiting_at', s.oldest_waiting_at, 'last_pull_at', s.last_pull_at,
     'last_upload_at', s.last_upload_at, 'failures', s.failures, 'last_success_at', s.last_success_at,
     'last_error', case when s.last_error_at > coalesce(s.last_success_at, '-infinity') then s.last_error end,
@@ -13000,6 +13252,63 @@ $$;
 ALTER FUNCTION "api"."stock_activity"("p" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."stock_count"("p_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.stock_counts := private.stock_count_for(p_id, 'inventory.view');
+begin
+  return private.stock_count_head(v) || jsonb_build_object(
+    'can_decide', v.state = 'waiting' and v.division_location_id = any (private.my_outlets('inventory.adjust')),
+    'lines', coalesce((
+      select jsonb_agg(private.item_words(l.variant_id, v.division_location_id) || jsonb_build_object(
+          'counted', l.counted, 'counted_by', private.staff_name(l.counted_by), 'counted_at', l.counted_at,
+          'change', x.change, 'expected', l.counted - x.change)
+        order by x.change is null, abs(x.change) desc, l.counted_at)
+      from public.stock_count_lines l
+      cross join lateral (select case when v.state = 'applied' then l.difference
+                                      when v.state = 'discarded' then l.counted - l.on_hand
+                                      else private.stock_count_change(l) end as change) x
+      where l.count_id = v.id and l.counted is not null), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "api"."stock_count"("p_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."stock_counts"("p" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_outlets uuid[] := private.my_outlets('inventory.view');
+begin
+  perform private.assert_keys(p, array[]::text[], 'stock counts');
+  if cardinality(v_outlets) = 0 then
+    raise exception 'MAKOLA_FORBIDDEN: stock is for managers' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object(
+    'open', coalesce((select jsonb_agg(private.stock_count_head(c) order by c.started_at desc)
+                      from public.stock_counts c
+                      where c.state = 'open' and c.division_location_id = any (v_outlets)), '[]'::jsonb),
+    'waiting', coalesce((select jsonb_agg(private.stock_count_head(c) order by c.finished_at)
+                         from public.stock_counts c
+                         where c.state = 'waiting' and c.division_location_id = any (v_outlets)), '[]'::jsonb),
+    'ended', coalesce((select jsonb_agg(private.stock_count_head(c) order by c.finished_at desc)
+                       from public.stock_counts c
+                       where c.id in (select e.id from public.stock_counts e
+                                      where e.state in ('applied', 'discarded')
+                                        and e.division_location_id = any (v_outlets)
+                                      order by e.finished_at desc limit 30)), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "api"."stock_counts"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."stock_levels"("p_outlet_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -13418,6 +13727,192 @@ $$;
 
 
 ALTER FUNCTION "api"."sync_staff_auth"("p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."tablet_call"("p_call" "text", "p" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.devices := private.require_tablet();
+  v_staff uuid;
+  v_outlets uuid[];
+begin
+  -- Lists read again by themselves do not keep the tablet open.
+  v_staff := private.tablet_person(v.id, coalesce(p_call, '') not in ('count', 'room_check'));
+  if v_staff is null or not exists (select 1 from private.tablet_people(v.location_id) x where x.id = v_staff) then
+    raise exception 'MAKOLA_TABLET_LOCKED: enter your PIN' using errcode = 'P0001';
+  end if;
+  perform set_config('makola.tablet_staff_id', v_staff::text, true);
+
+  case p_call
+    when 'stay' then
+      return '{}'::jsonb;
+    when 'home' then
+      return jsonb_build_object(
+        'receive', cardinality(private.my_outlets('inventory.receive')) > 0,
+        'count', coalesce((
+          select jsonb_agg(jsonb_build_object(
+              'outlet_id', dl.id, 'division', dv.code,
+              'open', (select private.stock_count_head(c) from public.stock_counts c
+                       where c.division_location_id = dl.id and c.state = 'open')) order by dv.code)
+          from public.division_locations dl join public.divisions dv on dv.id = dl.division_id
+          where dl.is_active and dl.id = any (private.my_outlets('inventory.tablet_count'))), '[]'::jsonb),
+        'rooms', case when private.asset_can(v.location_id, 'assets.check') then coalesce((
+          select jsonb_agg(jsonb_build_object(
+              'id', pl.id, 'name', pl.name,
+              'open', (select private.asset_check_head(c) from public.asset_checks c
+                       where c.place_id = pl.id and c.state = 'open')) order by lower(pl.name))
+          from public.places pl
+          where pl.location_id = v.location_id and pl.is_active), '[]'::jsonb) end);
+    -- Deliveries
+    when 'receiving' then
+      v_outlets := private.my_outlets('inventory.receive');
+      if cardinality(v_outlets) = 0 then
+        raise exception 'MAKOLA_FORBIDDEN: a delivery needs inventory.receive' using errcode = 'P0001';
+      end if;
+      return jsonb_build_object(
+        'outlets', (select jsonb_agg(jsonb_build_object(
+                        'outlet_id', dl.id, 'division', dv.code, 'items', private.tablet_items(dl.id),
+                        'orders', api.expected_orders(dl.id)) order by dv.code)
+                    from public.division_locations dl join public.divisions dv on dv.id = dl.division_id
+                    where dl.id = any (v_outlets)),
+        'suppliers', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name) order by lower(s.name))
+                               from public.suppliers s where s.is_active), '[]'::jsonb));
+    when 'may_receive' then
+      return to_jsonb(coalesce(private.juuid(p, 'outlet_id') = any (private.my_outlets('inventory.receive')), false));
+    when 'receive' then
+      return api.receive_delivery(p);
+    -- Counts
+    when 'start_count' then
+      return private.start_stock_count(private.juuid(p, 'outlet_id'));
+    when 'count' then
+      return private.stock_count_progress(private.juuid(p, 'id'));
+    when 'count_item' then
+      return private.count_stock_line(p);
+    when 'end_count' then
+      return private.end_stock_count(p);
+    -- Room checks
+    when 'start_room_check' then
+      return api.start_asset_check(private.juuid(p, 'place_id'));
+    when 'room_check' then
+      return api.asset_check(private.juuid(p, 'id'));
+    when 'scan_room_check' then
+      return api.scan_asset_check(p);
+    when 'count_room_check' then
+      return api.count_asset_check(p);
+    when 'end_room_check' then
+      return api.end_asset_check(p);
+    else
+      raise exception 'MAKOLA_FORBIDDEN: the tablet cannot do that' using errcode = 'P0001';
+  end case;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."tablet_call"("p_call" "text", "p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."tablet_lock"() RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.devices := private.require_tablet();
+begin
+  delete from private.tablet_sessions where device_id = v.id;
+end;
+$$;
+
+
+ALTER FUNCTION "api"."tablet_lock"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."tablet_state"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.devices := private.require_tablet();
+  v_person uuid := private.tablet_person(v.id, false);
+begin
+  return jsonb_build_object(
+    'name', v.name,
+    'color', (select s.admin_color from public.platform_settings s limit 1),
+    'time_zone', (select l.timezone from public.locations l where l.id = v.location_id),
+    'rotate_due', v.rotate_requested_at is not null or v.token_rotated_at < now() - interval '30 days',
+    'person', (select jsonb_build_object('id', x.id, 'name', x.name)
+               from private.tablet_people(v.location_id) x where x.id = v_person),
+    -- The username stays on the server, which signs the person in once to set their PIN.
+    'people', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name, 'username', x.username,
+                                                            'has_pin', x.has_pin)
+                                         order by lower(x.name), x.id)
+                        from private.tablet_people(v.location_id) x), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "api"."tablet_state"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."tablet_unlock"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.devices := private.require_tablet();
+  v_staff uuid := private.juuid(p, 'staff_id');
+  v_pin text := private.jtext(p, 'pin', 10);
+  v_key private.staff_pins;
+  v_tries private.staff_pin_tries;
+  v_failed integer;
+  v_secret text;
+begin
+  perform private.assert_keys(p, array['staff_id', 'pin'], 'a PIN');
+  -- One try at a time for a person, so a burst cannot pass the count below.
+  perform pg_advisory_xact_lock(hashtextextended('makola.tablet_pin:' || coalesce(v_staff::text, ''), 0));
+  if not exists (select 1 from private.tablet_people(v.location_id) x where x.id = v_staff) then
+    return jsonb_build_object('ok', false, 'error', 'unknown');
+  end if;
+  select * into v_key from private.staff_pins where staff_member_id = v_staff;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'new_pin');
+  end if;
+  select * into v_tries from private.staff_pin_tries where staff_member_id = v_staff;
+  -- A PIN set since then starts afresh.
+  v_failed := case when v_tries.last_failed_at >= v_key.set_at then v_tries.failed else 0 end;
+  if v_failed >= 10 then
+    return jsonb_build_object('ok', false, 'error', 'new_pin');
+  end if;
+  if v_failed >= 5 and v_tries.last_failed_at > now() - interval '15 minutes' then
+    return jsonb_build_object('ok', false, 'error', 'wait');
+  end if;
+  if v_pin is null or v_key.pin_hash <> extensions.crypt(v_pin, v_key.pin_hash) then
+    insert into private.staff_pin_tries (staff_member_id, failed) values (v_staff, v_failed + 1)
+    on conflict (staff_member_id) do update set failed = excluded.failed, last_failed_at = now();
+    if v_failed + 1 in (5, 10) then
+      perform private.audit('staff.tablet_pin_locked', 'staff_member', v_staff, null,
+                            jsonb_build_object('wrong_tries', v_failed + 1), null, v.location_id);
+    end if;
+    return jsonb_build_object('ok', false, 'error',
+      case when v_failed + 1 >= 10 then 'new_pin' when v_failed + 1 >= 5 then 'wait' else 'wrong' end);
+  end if;
+  delete from private.staff_pin_tries where staff_member_id = v_staff;
+  v_secret := private.new_device_token();
+  insert into private.tablet_sessions (device_id, staff_member_id, secret_hash)
+  values (v.id, v_staff, extensions.digest(v_secret, 'sha256'))
+  on conflict (device_id) do update
+  set staff_member_id = excluded.staff_member_id, secret_hash = excluded.secret_hash,
+      started_at = now(), active_at = now();
+  perform set_config('makola.tablet_staff_id', v_staff::text, true);
+  perform private.audit('staff.tablet_opened', 'staff_member', v_staff, null, jsonb_build_object('tablet', v.name),
+                        null, v.location_id);
+  return jsonb_build_object('ok', true, 'secret', v_secret);
+end;
+$$;
+
+
+ALTER FUNCTION "api"."tablet_unlock"("p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."take_back_maintenance"("p" "jsonb") RETURNS "jsonb"
@@ -13893,6 +14388,18 @@ $$;
 ALTER FUNCTION "api"."void_deposit"("p" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."actor_uid"() RETURNS "uuid"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce((select auth.uid()),
+                  (select sm.auth_user_id from public.staff_members sm where sm.id = coalesce(private.tablet_staff_id(), private.request_staff_id())));
+$$;
+
+
+ALTER FUNCTION "private"."actor_uid"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."add_companion_grants"("p_grant_id" "uuid", "p_only" "text"[] DEFAULT NULL::"text"[]) RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -14294,7 +14801,7 @@ declare
   v_id uuid;
   v_on_hand numeric;
   v_device uuid := nullif(current_setting('makola.device_id', true), '')::uuid;
-  v_uid uuid := auth.uid();
+  v_uid uuid := private.actor_uid();
 begin
   perform private.check_quantity(p_variant_id, abs(p_quantity));
 
@@ -14305,6 +14812,7 @@ begin
     p_inventory_location_id, p_variant_id, p_quantity, p_reason, p_order_item_id, p_note, p_unit_cost_cents,
     p_supplier_id,
     case when v_device is not null then 'device'
+         when private.tablet_staff_id() is not null then 'staff'
          when v_uid is null then 'system'
          when private.is_staff_jwt() then 'staff'
          else 'customer' end::public.audit_actor_kind,
@@ -14493,6 +15001,60 @@ $$;
 
 
 ALTER FUNCTION "private"."apply_savings"("p_cart" "jsonb", "p_ctx" "jsonb", "p" "jsonb", "p_place" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."apply_stock_count"("p_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_line public.stock_count_lines;
+  v_change numeric;
+  v_movement uuid;
+begin
+  for v_line in select * from public.stock_count_lines where count_id = p_id and counted is not null order by variant_id loop
+    perform private.lock_level(v_line.inventory_location_id, v_line.variant_id);
+    v_change := private.stock_count_change(v_line);
+    v_movement := null;
+    if v_change <> 0 then
+      v_movement := private.apply_movement(v_line.inventory_location_id, v_line.variant_id, v_change, 'count', true,
+                                           null, 'Counted ' || trim_scale(v_line.counted));
+    end if;
+    update public.stock_count_lines set difference = v_change, movement_id = v_movement
+    where count_id = p_id and variant_id = v_line.variant_id;
+  end loop;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."apply_stock_count"("p_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."ask_other_side"("p_site" "uuid", "p_kind" "text", "p_outlet" "uuid", "p_order" "uuid", "p_group" "uuid", "p_args" "jsonb") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_id uuid;
+  v_dl public.division_locations;
+begin
+  select * into v_dl from public.division_locations where id = p_outlet;
+  insert into public.site_requests (site_id, location_id, division_location_id, kind, order_id, fulfillment_group_id,
+                                    args, staff_id, permissions)
+  values (p_site, v_dl.location_id, v_dl.id, p_kind, p_order, p_group, jsonb_strip_nulls(p_args), private.my_staff_id(),
+          (select coalesce(array_agg(distinct g.permission_key order by g.permission_key), '{}')
+           from private.my_grants() g
+           where g.division_location_id = v_dl.id and g.permission_key like any (array['orders.%', 'settings.edit'])))
+  returning id into v_id;
+  perform private.audit('site_request.made', 'site_request', v_id, null,
+                        jsonb_build_object('kind', p_kind, 'order_id', p_order) || jsonb_strip_nulls(p_args),
+                        v_dl.division_id, v_dl.location_id);
+  return v_id;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."ask_other_side"("p_site" "uuid", "p_kind" "text", "p_outlet" "uuid", "p_order" "uuid", "p_group" "uuid", "p_args" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."assert_advert_room"("p_id" "uuid") RETURNS "void"
@@ -15040,12 +15602,13 @@ CREATE OR REPLACE FUNCTION "private"."audit"("p_action" "text", "p_entity_type" 
 declare
   v_id uuid;
   v_device uuid := nullif(current_setting('makola.device_id', true), '')::uuid;
-  v_uid uuid := auth.uid();
+  v_uid uuid := private.actor_uid();
   v_kind public.audit_actor_kind;
   v_ip text := btrim(split_part(coalesce(private.request_header('x-forwarded-for'), ''), ',', 1));
 begin
   v_kind := case
     when v_device is not null then 'device'
+    when coalesce(private.tablet_staff_id(), private.request_staff_id()) is not null then 'staff'
     when v_uid is null then 'system'
     when auth.jwt() -> 'app_metadata' ->> 'account_type' = 'staff' then 'staff'
     else 'customer'
@@ -15057,7 +15620,7 @@ begin
   ) values (
     v_kind,
     case when v_kind = 'device' then v_device else v_uid end,
-    v_device, p_division_id, p_location_id,
+    coalesce(v_device, private.tablet_id()), p_division_id, p_location_id,
     p_action, p_entity_type, p_entity_id, p_before, p_after,
     left(private.request_header('x-request-id'), 120),
     case when v_ip <> '' then encode(extensions.digest(v_ip, 'sha256'), 'hex') end
@@ -15070,6 +15633,44 @@ $$;
 
 
 ALTER FUNCTION "private"."audit"("p_action" "text", "p_entity_type" "text", "p_entity_id" "uuid", "p_before" "jsonb", "p_after" "jsonb", "p_division_id" "uuid", "p_location_id" "uuid") OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."stock_counts" (
+    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "division_location_id" "uuid" NOT NULL,
+    "state" "public"."stock_count_state" DEFAULT 'open'::"public"."stock_count_state" NOT NULL,
+    "started_by" "uuid",
+    "started_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "finished_by" "uuid",
+    "finished_at" timestamp with time zone,
+    "decided_by" "uuid",
+    "decided_at" timestamp with time zone,
+    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
+    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
+    CONSTRAINT "stock_counts_check" CHECK ((("state" = 'open'::"public"."stock_count_state") = ("finished_at" IS NULL))),
+    CONSTRAINT "stock_counts_check1" CHECK ((("decided_at" IS NULL) OR ("state" = ANY (ARRAY['applied'::"public"."stock_count_state", 'discarded'::"public"."stock_count_state"]))))
+);
+
+
+ALTER TABLE "public"."stock_counts" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."audit_count"("p_action" "text", "p" "public"."stock_counts") RETURNS "void"
+    LANGUAGE "sql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select private.audit(p_action, 'stock_count', p.id, null,
+                       jsonb_build_object(
+                         'items', (select count(*) from public.stock_count_lines l
+                                   where l.count_id = p.id and l.counted is not null),
+                         'different', (select count(*) from public.stock_count_lines l
+                                       where l.count_id = p.id and l.difference <> 0)),
+                       dl.division_id, dl.location_id)
+  from public.division_locations dl where dl.id = p.division_location_id;
+$$;
+
+
+ALTER FUNCTION "private"."audit_count"("p_action" "text", "p" "public"."stock_counts") OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."stock_deliveries" (
@@ -16655,6 +17256,48 @@ $$;
 ALTER FUNCTION "private"."cost_before"("p_inventory_location_id" "uuid", "p_variant_id" "uuid", "p_at" timestamp with time zone) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."count_stock_line"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.stock_counts;
+  v_variant uuid := private.juuid(p, 'variant_id');
+  v_item record;
+  v_counted numeric;
+  v_on_hand numeric;
+begin
+  perform private.assert_keys(p, array['count_id', 'variant_id', 'counted'], 'a counted item');
+  v := private.stock_count_for(private.juuid(p, 'count_id'), 'inventory.tablet_count', true);
+  if v.state <> 'open' then
+    raise exception 'MAKOLA_INVALID_INPUT: this count has ended' using errcode = 'P0001';
+  end if;
+  if coalesce(jsonb_typeof(p -> 'counted'), 'null') = 'null' then
+    update public.stock_count_lines set counted = null, counted_by = private.my_staff_id(), counted_at = now()
+    where count_id = v.id and variant_id = v_variant;
+    return private.stock_count_progress(v.id);
+  end if;
+  select * into v_item from private.stock_item(v.division_location_id, v_variant, 'inventory.tablet_count');
+  v_counted := private.stock_quantity(p, 'counted', 'the count');
+  if v_counted < 0 or v_counted > 99999 then
+    raise exception 'MAKOLA_INVALID_INPUT: a count is between 0 and 99,999' using errcode = 'P0001';
+  end if;
+  if v_counted > 0 then
+    perform private.check_quantity(v_variant, v_counted);
+  end if;
+  v_on_hand := (private.lock_level(v_item.inventory_location_id, v_variant)).on_hand;
+  insert into public.stock_count_lines as l (count_id, variant_id, inventory_location_id, counted, on_hand, counted_by)
+  values (v.id, v_variant, v_item.inventory_location_id, v_counted, v_on_hand, private.my_staff_id())
+  on conflict (count_id, variant_id) do update
+  set counted = excluded.counted, on_hand = excluded.on_hand, counted_by = excluded.counted_by, counted_at = now();
+  return private.stock_count_progress(v.id);
+end;
+$$;
+
+
+ALTER FUNCTION "private"."count_stock_line"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."counted_at"("p_outlet_id" "uuid", "p_variant_id" "uuid") RETURNS "uuid"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -16860,6 +17503,20 @@ begin
   perform 1 from public.fulfillment_groups where order_id = p_order_id order by id for update;
   if not private.customer_can_cancel(p_order_id) then
     raise exception 'MAKOLA_TRANSITION_NOT_ALLOWED: this order can no longer be cancelled online' using errcode = 'P0001';
+  end if;
+
+  -- The shop holds the order: it is asked, and answers within seconds (ADR-157).
+  if private.deployment_site_id() is null
+     and (select o.owner_site_id from public.orders o where o.id = p_order_id) is not null then
+    if not exists (select 1 from public.site_requests r where r.order_id = p_order_id and r.kind = 'customer_cancel'
+                   and r.created_at > now() - interval '10 minutes') then
+      perform private.ask_other_side(o.owner_site_id, 'customer_cancel', g.division_location_id, o.id, null, '{}'::jsonb)
+      from public.orders o
+      join lateral (select f.division_location_id from public.fulfillment_groups f
+                    where f.order_id = o.id order by f.label limit 1) g on true
+      where o.id = p_order_id;
+    end if;
+    return private.customer_order_view(p_order_id) || jsonb_build_object('cancel_asked', true);
   end if;
 
   -- Only customers reach this function: a guest has no auth user, but is still the customer.
@@ -17535,6 +18192,49 @@ $$;
 ALTER FUNCTION "private"."end_staff_sessions"("p_staff_member_id" "uuid", "p_reason" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."end_stock_count"("p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.stock_counts;
+  v_how text := private.jtext(p, 'how', 20);
+  v_waits boolean;
+begin
+  perform private.assert_keys(p, array['id', 'how'], 'ending a count');
+  if v_how is null or v_how not in ('finished', 'given_up') then
+    raise exception 'MAKOLA_INVALID_INPUT: how: finished or given_up' using errcode = 'P0001';
+  end if;
+  v := private.stock_count_for(private.juuid(p, 'id'), 'inventory.tablet_count', true);
+  if v.state <> 'open' then
+    raise exception 'MAKOLA_INVALID_INPUT: this count has ended' using errcode = 'P0001';
+  end if;
+  if v_how = 'finished' and not exists (
+    select 1 from public.stock_count_lines l where l.count_id = v.id and l.counted is not null) then
+    raise exception 'MAKOLA_INVALID_INPUT: nothing is counted yet' using errcode = 'P0001';
+  end if;
+  select l.stock_counts_need_approval into v_waits
+  from public.division_locations dl join public.locations l on l.id = dl.location_id
+  where dl.id = v.division_location_id;
+  if v_how = 'finished' and not v_waits then
+    perform private.apply_stock_count(v.id);
+  end if;
+  update public.stock_counts
+  set state = case when v_how = 'given_up' then 'given_up' when v_waits then 'waiting' else 'applied' end
+                ::public.stock_count_state,
+      finished_by = private.my_staff_id(), finished_at = now()
+  where id = v.id
+  returning * into v;
+  perform private.audit_count(case when v_how = 'given_up' then 'inventory.count_given_up'
+                                   else 'inventory.count_finished' end, v);
+  return private.stock_count_head(v);
+end;
+$$;
+
+
+ALTER FUNCTION "private"."end_stock_count"("p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."enforce_mutable_columns"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -17568,12 +18268,14 @@ CREATE OR REPLACE FUNCTION "private"."event_actor"() RETURNS TABLE("actor_kind" 
     AS $$
   select
     case when nullif(current_setting('makola.device_id', true), '') is not null then 'device'
+         when coalesce(private.tablet_staff_id(), private.request_staff_id()) is not null then 'staff'
          when auth.uid() is null then 'system'
          when private.is_staff_jwt() then 'staff'
          else 'customer' end::public.event_actor_kind,
     coalesce(private.my_staff_id(), auth.uid()),
     coalesce(nullif(current_setting('makola.device_id', true), ''),
-             nullif(current_setting('makola.pos_terminal_id', true), ''))::uuid;
+             nullif(current_setting('makola.pos_terminal_id', true), ''),
+             nullif(current_setting('makola.tablet_id', true), ''))::uuid;
 $$;
 
 
@@ -17704,6 +18406,7 @@ CREATE TABLE IF NOT EXISTS "public"."locations" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "contact_email" "text",
+    "stock_counts_need_approval" boolean DEFAULT true NOT NULL,
     CONSTRAINT "locations_address_line1_check" CHECK ((("char_length"("address_line1") >= 1) AND ("char_length"("address_line1") <= 120))),
     CONSTRAINT "locations_address_line2_check" CHECK (("char_length"("address_line2") <= 120)),
     CONSTRAINT "locations_city_check" CHECK ((("char_length"("city") >= 1) AND ("char_length"("city") <= 80))),
@@ -18608,6 +19311,53 @@ $$;
 ALTER FUNCTION "private"."kds_ticket"("p_group" "public"."fulfillment_groups", "p_station_ids" "uuid"[]) OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."site_requests" (
+    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "site_id" "uuid" NOT NULL,
+    "location_id" "uuid" NOT NULL,
+    "division_location_id" "uuid" NOT NULL,
+    "kind" "text" NOT NULL,
+    "order_id" "uuid",
+    "fulfillment_group_id" "uuid",
+    "args" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "staff_id" "uuid",
+    "permissions" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
+    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
+    CONSTRAINT "site_requests_check" CHECK ((("owner_site_id" IS NOT NULL) = ("kind" = ANY (ARRAY['pause_online'::"text", 'resume_online'::"text", 'set_pin'::"text"])))),
+    CONSTRAINT "site_requests_kind_check" CHECK (("kind" = ANY (ARRAY['pause_online'::"text", 'resume_online'::"text", 'transition'::"text", 'resolve_unknown'::"text", 'remove_item'::"text", 'release_now'::"text", 'update_pickup'::"text", 'customer_cancel'::"text", 'set_pin'::"text"])))
+);
+
+
+ALTER TABLE "public"."site_requests" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."keep_pin"("r" "public"."site_requests") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+begin
+  if coalesce(r.args ->> 'pin_hash', '') !~ '^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$' or not exists (
+       select 1 from public.staff_members sm join private.site_staff_users(r.location_id) u on u.auth_user_id = sm.auth_user_id
+       where sm.id = r.staff_id) then
+    raise exception 'MAKOLA_FORBIDDEN: only an active employee of the shop has a PIN' using errcode = 'P0001';
+  end if;
+  insert into private.staff_pins as k (staff_member_id, pin_hash, set_at)
+  values (r.staff_id, r.args ->> 'pin_hash', r.created_at)
+  on conflict (staff_member_id) do update set pin_hash = excluded.pin_hash, set_at = excluded.set_at
+    where k.set_at < excluded.set_at;
+  if found then
+    delete from private.staff_pin_tries where staff_member_id = r.staff_id;
+    delete from private.tablet_sessions where staff_member_id = r.staff_id;
+  end if;
+end;
+$_$;
+
+
+ALTER FUNCTION "private"."keep_pin"("r" "public"."site_requests") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."keep_product_brand"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -19357,8 +20107,18 @@ CREATE OR REPLACE FUNCTION "private"."my_grants"() RETURNS TABLE("permission_key
          g.all_divisions, g.all_locations
   from me
   cross join lateral private.staff_member_grants(me.id) g
-  where (not g.requires_mfa or me.mfa_ok)
-    and (not exists (select 1 from here) or g.location_id = (select location_id from here));
+  where (not g.requires_mfa or (me.mfa_ok and not (select private.site_out_of_touch())))
+    and (not exists (select 1 from here) or g.location_id = (select location_id from here))
+  union all
+  -- At the tablet (ADR-156): never more than its three tasks.
+  select t.permission_key, t.division_location_id, t.division_id, t.location_id, false, false
+  from private.tablet_grants() t
+  where (select private.tablet_staff_id()) is not null
+  union all
+  -- Carrying out a request from the other side (ADR-157).
+  select r.permission_key, r.division_location_id, r.division_id, r.location_id, false, false
+  from private.request_grants() r
+  where (select nullif(current_setting('makola.request_id', true), '')) is not null;
 $$;
 
 
@@ -19510,8 +20270,10 @@ CREATE OR REPLACE FUNCTION "private"."my_staff_id"() RETURNS "uuid"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select sm.id from public.staff_members sm
-  where sm.auth_user_id = (select auth.uid()) and private.is_staff_jwt();
+  select coalesce(
+    (select sm.id from public.staff_members sm
+     where sm.auth_user_id = (select auth.uid()) and private.is_staff_jwt()),
+    private.tablet_staff_id(), private.request_staff_id());
 $$;
 
 
@@ -21504,6 +22266,28 @@ $$;
 ALTER FUNCTION "private"."request_device_token"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."request_grants"() RETURNS TABLE("permission_key" "text", "division_location_id" "uuid", "division_id" "uuid", "location_id" "uuid")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select k.key, dl.id, dl.division_id, dl.location_id
+  from private.site_request() r
+  join public.division_locations dl on dl.id = r.division_location_id
+  cross join lateral (
+    select unnest(r.permissions) as key where private.deployment_site_id() is not null
+    union
+    select g.permission_key
+    from public.staff_members sm
+    cross join lateral private.staff_member_grants(sm.id) g
+    where private.deployment_site_id() is null and sm.id = r.staff_id and sm.status = 'active'
+      and g.division_location_id = dl.id and g.permission_key in ('orders.pause_online', 'settings.edit')
+  ) k;
+$$;
+
+
+ALTER FUNCTION "private"."request_grants"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."request_header"("p_name" "text") RETURNS "text"
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -21513,6 +22297,18 @@ $$;
 
 
 ALTER FUNCTION "private"."request_header"("p_name" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."request_staff_id"() RETURNS "uuid"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select case when nullif(current_setting('makola.request_id', true), '') is not null
+              then (private.site_request()).staff_id end;
+$$;
+
+
+ALTER FUNCTION "private"."request_staff_id"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."require_advert"("p_placement" "text") RETURNS "void"
@@ -22049,6 +22845,23 @@ $$;
 
 
 ALTER FUNCTION "private"."require_suppliers"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."require_tablet"() RETURNS "public"."devices"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.devices := private.require_device('stock.station');
+begin
+  perform set_config('makola.device_id', '', true);
+  perform set_config('makola.tablet_id', v.id::text, true);
+  return v;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."require_tablet"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."require_tax_admin"() RETURNS "void"
@@ -23106,6 +23919,29 @@ $$;
 ALTER FUNCTION "private"."set_item_pieces"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."set_online_pause"("p" "public"."division_locations", "p_until" timestamp with time zone, "p_minutes" integer) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if p_until is null and coalesce(p.ordering_paused_until, '-infinity') <= now() then
+    update public.division_locations set ordering_paused_until = null
+    where id = p.id and ordering_paused_until is not null;
+    return;
+  end if;
+  update public.division_locations set ordering_paused_until = p_until where id = p.id;
+  perform private.audit(case when p_until is null then 'outlet.ordering_resumed' else 'outlet.ordering_paused' end,
+                        'division_location', p.id, jsonb_build_object('paused_until', p.ordering_paused_until),
+                        case when p_until is not null
+                             then jsonb_build_object('paused_until', p_until, 'minutes', p_minutes) end,
+                        p.division_id, p.location_id);
+end;
+$$;
+
+
+ALTER FUNCTION "private"."set_online_pause"("p" "public"."division_locations", "p_until" timestamp with time zone, "p_minutes" integer) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."set_price"("p_offering_id" "uuid", "p_variant_id" "uuid", "p_location_id" "uuid", "p_price_cents" bigint, "p_compare_at_cents" bigint DEFAULT NULL::bigint, "p_from" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -23233,6 +24069,56 @@ $$;
 
 
 ALTER FUNCTION "private"."signal_outlet_screens"("p_division_location_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."site_may_store"("p_bucket" "text", "p_name" "text") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select private.deployment_site_id() is null and exists (
+    select 1
+    from public.devices d
+    join public.sites s on s.device_id = d.id and s.status in ('provisioning', 'active')
+    where d.kind = 'site_server' and d.status = 'active'
+      and d.token_hash = extensions.digest(private.request_device_token(), 'sha256')
+      and case p_bucket
+        when 'asset-files' then exists (select 1 from public.assets a
+                                        where a.id = private.asset_of_path(p_name) and a.location_id = s.location_id)
+        when 'stock-invoices' then exists (select 1 from public.division_locations dl
+                                           where dl.id = private.outlet_of_invoice(p_name)
+                                             and dl.location_id = s.location_id)
+        else false end);
+$$;
+
+
+ALTER FUNCTION "private"."site_may_store"("p_bucket" "text", "p_name" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."site_out_of_touch"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  -- No contact noted yet: the server has only just been set up.
+  select private.deployment_site_id() is not null and exists (
+    select 1 from sync.agent_state a
+    where a.key = 'last_success_at' and a.value::timestamptz < now() - interval '72 hours');
+$$;
+
+
+ALTER FUNCTION "private"."site_out_of_touch"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."site_request"() RETURNS "public"."site_requests"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select r.* from public.site_requests r
+  where r.id = nullif(current_setting('makola.request_id', true), '')::uuid
+    and r.owner_site_id is distinct from private.deployment_site_id();
+$$;
+
+
+ALTER FUNCTION "private"."site_request"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."site_staff_users"("p_location_id" "uuid") RETURNS TABLE("auth_user_id" "uuid")
@@ -23415,7 +24301,11 @@ CREATE OR REPLACE FUNCTION "private"."staff_auth_rows"("p_location_id" "uuid") R
     'factors', coalesce((select jsonb_agg(to_jsonb(f) order by f.id) from auth.mfa_factors f
                          where f.user_id in (select id from staff) and f.status = 'verified'), '[]'),
     'profiles', coalesce((select jsonb_agg(to_jsonb(p) order by p.id) from public.profiles p
-                          where p.id in (select id from staff)), '[]'));
+                          where p.id in (select id from staff)), '[]'),
+    -- For the stock tablet (ADR-156).
+    'pins', coalesce((select jsonb_agg(to_jsonb(k) order by k.staff_member_id) from private.staff_pins k
+                      join public.staff_members sm on sm.id = k.staff_member_id
+                      where sm.auth_user_id in (select id from staff)), '[]'));
 $$;
 
 
@@ -23702,6 +24592,136 @@ $$;
 ALTER FUNCTION "private"."stamp_pos_terminal"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."start_stock_count"("p_outlet_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.stock_counts;
+begin
+  if p_outlet_id is null or not (p_outlet_id = any (private.my_outlets('inventory.tablet_count'))) then
+    raise exception 'MAKOLA_FORBIDDEN: counting needs inventory.tablet_count at this outlet' using errcode = 'P0001';
+  end if;
+  insert into public.stock_counts (division_location_id, started_by) values (p_outlet_id, private.my_staff_id())
+  on conflict (division_location_id) where state = 'open' do nothing
+  returning * into v;
+  if v.id is not null then
+    perform private.audit_count('inventory.count_started', v);
+  else
+    select * into v from public.stock_counts where division_location_id = p_outlet_id and state = 'open';
+  end if;
+  return private.stock_count_progress(v.id) || jsonb_build_object('stock', private.tablet_items(p_outlet_id));
+end;
+$$;
+
+
+ALTER FUNCTION "private"."start_stock_count"("p_outlet_id" "uuid") OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."stock_count_lines" (
+    "count_id" "uuid" NOT NULL,
+    "variant_id" "uuid" NOT NULL,
+    "inventory_location_id" "uuid" NOT NULL,
+    "counted" numeric(12,3),
+    "on_hand" numeric(12,3) NOT NULL,
+    "counted_by" "uuid",
+    "counted_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "difference" numeric(12,3),
+    "movement_id" "uuid",
+    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
+    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
+    CONSTRAINT "stock_count_lines_counted_check" CHECK ((("counted" >= (0)::numeric) AND ("counted" <= (99999)::numeric)))
+);
+
+
+ALTER TABLE "public"."stock_count_lines" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."stock_count_change"("p" "public"."stock_count_lines") RETURNS numeric
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select case
+    when p.counted is null then null
+    when exists (select 1 from public.stock_count_lines n
+                 where n.variant_id = p.variant_id and n.inventory_location_id = p.inventory_location_id
+                   and n.count_id <> p.count_id and n.counted_at > p.counted_at and n.difference is not null)
+      or exists (select 1 from public.inventory_movements m
+                 where m.inventory_location_id = p.inventory_location_id and m.variant_id = p.variant_id
+                   and m.reason = 'count' and m.created_at > p.counted_at
+                   and not exists (select 1 from public.stock_count_lines x where x.movement_id = m.id))
+      then null
+    else p.counted - p.on_hand - coalesce((
+      select sum(m.quantity) from public.inventory_movements m
+      where m.inventory_location_id = p.inventory_location_id and m.variant_id = p.variant_id
+        and m.reason = 'count' and m.created_at > p.counted_at), 0)
+  end;
+$$;
+
+
+ALTER FUNCTION "private"."stock_count_change"("p" "public"."stock_count_lines") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."stock_count_for"("p_id" "uuid", "p_permission" "text", "p_lock" boolean DEFAULT false) RETURNS "public"."stock_counts"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.stock_counts;
+begin
+  if p_lock then
+    select * into v from public.stock_counts where id = p_id for update;
+  else
+    select * into v from public.stock_counts where id = p_id;
+  end if;
+  if v.id is null or not (v.division_location_id = any (private.my_outlets(p_permission))) then
+    raise exception 'MAKOLA_NOT_FOUND: there is no such count' using errcode = 'P0001';
+  end if;
+  return v;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."stock_count_for"("p_id" "uuid", "p_permission" "text", "p_lock" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."stock_count_head"("p" "public"."stock_counts") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_build_object(
+    'id', p.id, 'state', p.state, 'outlet_id', p.division_location_id, 'division', dv.code,
+    'started_at', p.started_at, 'started_by', private.staff_name(p.started_by),
+    'finished_at', p.finished_at, 'finished_by', private.staff_name(p.finished_by),
+    'decided_at', p.decided_at, 'decided_by', private.staff_name(p.decided_by),
+    'items', (select count(*) from public.stock_count_lines l where l.count_id = p.id and l.counted is not null))
+  from public.division_locations dl join public.divisions dv on dv.id = dl.division_id
+  where dl.id = p.division_location_id;
+$$;
+
+
+ALTER FUNCTION "private"."stock_count_head"("p" "public"."stock_counts") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."stock_count_progress"("p_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v public.stock_counts := private.stock_count_for(p_id, 'inventory.tablet_count');
+begin
+  return private.stock_count_head(v) || jsonb_build_object('lines', coalesce((
+    select jsonb_agg(jsonb_build_object('variant_id', l.variant_id, 'counted', l.counted,
+                                        'counted_by', private.staff_name(l.counted_by), 'counted_at', l.counted_at)
+                     order by l.counted_at desc)
+    from public.stock_count_lines l where l.count_id = v.id and l.counted is not null), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "private"."stock_count_progress"("p_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."stock_item"("p_outlet_id" "uuid", "p_variant_id" "uuid", "p_permission" "text") RETURNS TABLE("offering_id" "uuid", "division_id" "uuid", "location_id" "uuid", "inventory_location_id" "uuid", "mode" "public"."inventory_mode", "name" "text")
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -23756,6 +24776,20 @@ $$;
 ALTER FUNCTION "private"."stock_quantity"("p" "jsonb", "p_key" "text", "p_label" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."sync_agent_reads"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select private.deployment_site_id() is not null and exists (
+    select 1 from sync.agent_state a
+    where a.key = 'files_key_hash'
+      and a.value = encode(extensions.digest(private.request_header('x-makola-agent-key'), 'sha256'), 'hex'));
+$$;
+
+
+ALTER FUNCTION "private"."sync_agent_reads"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."sync_applying"() RETURNS boolean
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -23765,6 +24799,115 @@ $$;
 
 
 ALTER FUNCTION "private"."sync_applying"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."tablet_grants"() RETURNS TABLE("permission_key" "text", "division_location_id" "uuid", "division_id" "uuid", "location_id" "uuid")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select distinct m.gives, g.division_location_id, g.division_id, g.location_id
+  from public.staff_members sm
+  join public.devices d on d.id = private.tablet_id()
+  cross join lateral private.staff_member_grants(sm.id) g
+  join (values ('inventory.tablet_receive', 'inventory.view'),
+               ('inventory.tablet_receive', 'inventory.receive'),
+               ('inventory.tablet_count', 'inventory.tablet_count'),
+               ('assets.check', 'assets.view'),
+               ('assets.check', 'assets.check')) m (held, gives) on m.held = g.permission_key
+  where sm.id = private.tablet_staff_id()
+    and sm.status = 'active' and not sm.must_change_password
+    and g.location_id = d.location_id;
+$$;
+
+
+ALTER FUNCTION "private"."tablet_grants"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."tablet_id"() RETURNS "uuid"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select nullif(current_setting('makola.tablet_id', true), '')::uuid;
+$$;
+
+
+ALTER FUNCTION "private"."tablet_id"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."tablet_items"("p_outlet_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'variant_id', v.id, 'offering_id', o.id, 'name', coalesce(o.display_name, p.name),
+      'size', case when (select count(*) from public.product_variants x
+                         where x.product_id = p.id and x.archived_at is null) > 1 then v.name end,
+      'barcode', v.barcode, 'sku', v.sku, 'mode', o.inventory_mode, 'unit', v.unit_of_measure)
+      order by coalesce(o.display_name, p.name), v.sort_order), '[]'::jsonb)
+  from public.division_offerings o
+  join public.products p on p.id = o.product_id and p.archived_at is null
+  join public.product_variants v on v.product_id = p.id and v.archived_at is null
+  join public.offering_locations ol on ol.offering_id = o.id and ol.division_location_id = p_outlet_id
+  where o.inventory_mode <> 'untracked' and o.status <> 'archived' and ol.inventory_location_id is not null;
+$$;
+
+
+ALTER FUNCTION "private"."tablet_items"("p_outlet_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."tablet_people"("p_location_id" "uuid") RETURNS TABLE("id" "uuid", "name" "text", "username" "text", "has_pin" boolean)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select sm.id, sm.display_name, sm.username::text, exists (select 1 from private.staff_pins k where k.staff_member_id = sm.id)
+  from public.staff_members sm
+  where sm.status = 'active' and not sm.must_change_password
+    -- A shop server has no account for a platform admin, who cannot use its tablet (ADR-137).
+    and exists (select 1 from auth.users u where u.id = sm.auth_user_id)
+    and exists (select 1 from private.staff_member_grants(sm.id) g
+                where g.location_id = p_location_id
+                  and g.permission_key in ('inventory.tablet_receive', 'inventory.tablet_count', 'assets.check'));
+$$;
+
+
+ALTER FUNCTION "private"."tablet_people"("p_location_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."tablet_person"("p_device_id" "uuid", "p_touch" boolean) RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_secret text := private.request_header('x-makola-tablet-session');
+  v_staff uuid;
+begin
+  if v_secret is null or char_length(v_secret) <> 43 then
+    return null;
+  end if;
+  select s.staff_member_id into v_staff from private.tablet_sessions s
+  where s.device_id = p_device_id and s.secret_hash = extensions.digest(v_secret, 'sha256')
+    and s.active_at > now() - interval '5 minutes' and s.started_at > now() - interval '12 hours';
+  if v_staff is not null and p_touch then
+    update private.tablet_sessions set active_at = now()
+    where device_id = p_device_id and active_at < now() - interval '10 seconds';
+  end if;
+  return v_staff;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."tablet_person"("p_device_id" "uuid", "p_touch" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."tablet_staff_id"() RETURNS "uuid"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select nullif(current_setting('makola.tablet_staff_id', true), '')::uuid;
+$$;
+
+
+ALTER FUNCTION "private"."tablet_staff_id"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."takings"("p_location" "uuid", "p_method" "public"."payment_method", "p_from" "date", "p_to" "date") RETURNS bigint
@@ -24128,6 +25271,8 @@ begin
       values ((v_row ->> 'inventory_location_id')::uuid, (v_row ->> 'variant_id')::uuid, (v_row ->> 'quantity')::numeric)
       on conflict (inventory_location_id, variant_id)
       do update set on_hand = l.on_hand + excluded.on_hand, updated_at = now();
+    elsif v_entry ->> 'entity' = 'site_requests' and v_entry ->> 'op' = 'upsert' then
+      perform sync.run_request((v_row ->> 'id')::uuid);
     elsif v_entry ->> 'entity' = 'fulfillment_groups' then
       perform private.signal_group((v_row ->> 'id')::uuid);
     elsif v_entry ->> 'entity' in ('payments', 'refunds') and v_row ->> 'owner_site_id' is null then
@@ -24162,6 +25307,23 @@ begin
       values (p_site.id, 'inventory_movements', (p_row ->> 'id')::uuid, 'oversell',
               jsonb_build_object('variant_id', p_row -> 'variant_id', 'on_hand', v_on_hand));
     end if;
+  elsif p_table = 'site_requests' then
+    perform sync.run_request((p_row ->> 'id')::uuid);
+  elsif p_table = 'site_request_results' then
+    -- The order's page shows the answer.
+    perform private.signal_order(r.order_id) from public.site_requests r
+    where r.id = (p_row ->> 'request_id')::uuid and r.order_id is not null;
+  elsif p_table = 'order_items' and p_op = 'insert' then
+    perform sync.flag_old_price(p_site, i) from public.order_items i where i.id = (p_row ->> 'id')::uuid;
+  elsif p_table = 'audit_logs' and p_op = 'insert' and p_row ->> 'actor_kind' = 'staff' then
+    perform sync.flag_person(p_site, (p_row ->> 'actor_id')::uuid, (p_row ->> 'occurred_at')::timestamptz,
+                             p_row ->> 'action');
+  elsif p_table = 'order_events' and p_op = 'insert' and p_row ->> 'actor_kind' = 'staff' then
+    perform sync.flag_person(p_site, (p_row ->> 'actor_id')::uuid, (p_row ->> 'created_at')::timestamptz,
+                             'order.' || (p_row ->> 'event_type'));
+  elsif p_table = 'approvals' and p_op = 'insert' then
+    perform sync.flag_person(p_site, (p_row ->> 'approver_staff_id')::uuid, (p_row ->> 'created_at')::timestamptz,
+                             'approval.' || (p_row ->> 'action_key'));
   elsif p_table = 'fulfillment_groups' then
     perform private.signal_group((p_row ->> 'id')::uuid);
   elsif p_table = 'notification_outbox' then
@@ -24283,6 +25445,14 @@ begin
   for v_row in select value from jsonb_array_elements(p -> 'profiles') loop
     perform sync.apply_row('public.profiles'::regclass, 'upsert', v_row);
   end loop;
+  -- A cloud from before the stock tablet sends none.
+  if p ? 'pins' then
+    delete from private.staff_pins
+    where staff_member_id not in (select (k ->> 'staff_member_id')::uuid from jsonb_array_elements(p -> 'pins') k);
+    for v_row in select value from jsonb_array_elements(p -> 'pins') loop
+      perform sync.apply_row('private.staff_pins'::regclass, 'upsert', v_row);
+    end loop;
+  end if;
   insert into sync.cursor (source, last_seq, updated_at) values ('staff_auth', 0, now())
   on conflict (source) do update set updated_at = now();
   return cardinality(v_users);
@@ -24487,6 +25657,10 @@ begin
   if v_rule.rule = 'cloud' then
     return v_all;
   end if;
+  -- The cloud's requests and answers go to the shop they name.
+  if p_table in ('site_requests', 'site_request_results') then
+    return case when p_row ->> 'owner_site_id' is null then array[(p_row ->> 'site_id')::uuid] else '{}'::uuid[] end;
+  end if;
   -- A site-owned table: a row the cloud handed over goes to its site.
   if p_row ->> 'owner_site_id' is not null then
     return array[(p_row ->> 'owner_site_id')::uuid];
@@ -24512,6 +25686,165 @@ $$;
 
 
 ALTER FUNCTION "sync"."down_sites"("p_table" "text", "p_row" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."files_to_send"("p_limit" integer) RETURNS TABLE("bucket_id" "text", "name" "text", "content_type" "text")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select o.bucket_id, o.name, o.metadata ->> 'mimetype'
+  from storage.objects o
+  left join sync.sent_files f on f.bucket_id = o.bucket_id and f.name = o.name
+  where private.deployment_site_id() is not null and o.bucket_id in ('asset-files', 'stock-invoices')
+    and f.sent_at is null and coalesce(f.tried_at, '-infinity') < now() - interval '10 minutes'
+  order by o.created_at
+  limit p_limit;
+$$;
+
+
+ALTER FUNCTION "sync"."files_to_send"("p_limit" integer) OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."order_items" (
+    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
+    "fulfillment_group_id" "uuid" NOT NULL,
+    "line_number" integer NOT NULL,
+    "division_id" "uuid" NOT NULL,
+    "product_id" "uuid" NOT NULL,
+    "variant_id" "uuid" NOT NULL,
+    "offering_id" "uuid" NOT NULL,
+    "offering_price_id" "uuid" NOT NULL,
+    "product_name" "text" NOT NULL,
+    "variant_name" "text" NOT NULL,
+    "kitchen_name" "text",
+    "sold_by" "public"."sold_by" NOT NULL,
+    "unit_of_measure" "public"."uom" NOT NULL,
+    "quantity" numeric(12,3) NOT NULL,
+    "unit_price_cents" bigint NOT NULL,
+    "modifiers_unit_cents" bigint DEFAULT 0 NOT NULL,
+    "line_subtotal_cents" bigint NOT NULL,
+    "line_discount_cents" bigint DEFAULT 0 NOT NULL,
+    "order_discount_alloc_cents" bigint DEFAULT 0 NOT NULL,
+    "taxable_cents" bigint NOT NULL,
+    "tax_category_code" "text" NOT NULL,
+    "tax_rate_bps" integer NOT NULL,
+    "tax_cents" bigint NOT NULL,
+    "line_total_cents" bigint NOT NULL,
+    "requires_preparation" boolean NOT NULL,
+    "prep_station_id" "uuid",
+    "notes" "text",
+    "pricing_details" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
+    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
+    "snap_cents" bigint DEFAULT 0 NOT NULL,
+    "variant_pieces" integer,
+    CONSTRAINT "order_items_check" CHECK ((("unit_of_measure" <> 'each'::"public"."uom") OR (("quantity" = "trunc"("quantity")) AND (("quantity" >= (1)::numeric) AND ("quantity" <= (99)::numeric))))),
+    CONSTRAINT "order_items_check1" CHECK ((("unit_price_cents" + "modifiers_unit_cents") >= 0)),
+    CONSTRAINT "order_items_check2" CHECK (("taxable_cents" = (("line_subtotal_cents" - "line_discount_cents") - "order_discount_alloc_cents"))),
+    CONSTRAINT "order_items_check3" CHECK (("line_total_cents" = ("taxable_cents" + "tax_cents"))),
+    CONSTRAINT "order_items_line_discount_cents_check" CHECK (("line_discount_cents" >= 0)),
+    CONSTRAINT "order_items_line_number_check" CHECK (("line_number" > 0)),
+    CONSTRAINT "order_items_line_subtotal_cents_check" CHECK (("line_subtotal_cents" >= 0)),
+    CONSTRAINT "order_items_notes_check" CHECK (("char_length"("notes") <= 240)),
+    CONSTRAINT "order_items_order_discount_alloc_cents_check" CHECK (("order_discount_alloc_cents" >= 0)),
+    CONSTRAINT "order_items_quantity_check" CHECK (("quantity" > (0)::numeric)),
+    CONSTRAINT "order_items_snap_cents_check" CHECK ((("snap_cents" >= 0) AND ("snap_cents" <= "taxable_cents"))),
+    CONSTRAINT "order_items_tax_cents_check" CHECK (("tax_cents" >= 0)),
+    CONSTRAINT "order_items_tax_rate_bps_check" CHECK ((("tax_rate_bps" >= 0) AND ("tax_rate_bps" <= 10000))),
+    CONSTRAINT "order_items_taxable_cents_check" CHECK (("taxable_cents" >= 0)),
+    CONSTRAINT "order_items_unit_price_cents_check" CHECK (("unit_price_cents" >= 0)),
+    CONSTRAINT "order_items_variant_pieces_check" CHECK ((("variant_pieces" >= 1) AND ("variant_pieces" <= 999)))
+);
+
+
+ALTER TABLE "public"."order_items" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."order_items"."owner_site_id" IS 'Who may change this row: null = the cloud, otherwise that site (ADR-045, ADR-076)';
+
+
+
+COMMENT ON COLUMN "public"."order_items"."origin" IS 'Where the row was made; never changes';
+
+
+
+COMMENT ON COLUMN "public"."order_items"."snap_cents" IS 'What EBT SNAP paid of this line; its tax is worked out on the rest (ADR-109).';
+
+
+
+COMMENT ON COLUMN "public"."order_items"."variant_pieces" IS 'product_variants.pieces when the order was placed (snapshot, set by order_items_pieces).';
+
+
+
+CREATE OR REPLACE FUNCTION "sync"."flag_old_price"("p_site" "public"."sites", "p_item" "public"."order_items") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_order public.orders;
+  v_price public.offering_prices;
+begin
+  select o.* into v_order from public.fulfillment_groups g join public.orders o on o.id = g.order_id
+  where g.id = p_item.fulfillment_group_id;
+  select * into v_price from public.offering_prices where id = p_item.offering_price_id;
+  if v_order.origin = 'site' and upper(v_price.effective) < v_order.placed_at - interval '5 minutes' then
+    perform sync.flag_once(p_site.id, 'stale_price', 'orders', v_order.id,
+                           jsonb_build_object('order', v_order.display_number, 'at', v_order.placed_at,
+                                              'item', p_item.product_name, 'price_cents', p_item.unit_price_cents,
+                                              'changed_at', upper(v_price.effective)));
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."flag_old_price"("p_site" "public"."sites", "p_item" "public"."order_items") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."flag_once"("p_site" "uuid", "p_kind" "text", "p_entity" "text", "p_entity_id" "uuid", "p_detail" "jsonb") RETURNS "void"
+    LANGUAGE "sql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  insert into public.review_flags (site_id, entity, entity_id, kind, detail)
+  select p_site, p_entity, p_entity_id, p_kind, jsonb_strip_nulls(p_detail)
+  where not exists (select 1 from public.review_flags f
+                    where f.entity = p_entity and f.entity_id = p_entity_id and f.kind = p_kind
+                      and f.resolved_at is null);
+$$;
+
+
+ALTER FUNCTION "sync"."flag_once"("p_site" "uuid", "p_kind" "text", "p_entity" "text", "p_entity_id" "uuid", "p_detail" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."flag_person"("p_site" "public"."sites", "p_person" "uuid", "p_at" timestamp with time zone, "p_action" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_staff public.staff_members;
+  v_ended timestamptz;
+begin
+  select * into v_staff from public.staff_members where id = p_person or auth_user_id = p_person;
+  if v_staff.id is null then
+    return;
+  end if;
+  if v_staff.status <> 'active' then
+    v_ended := v_staff.updated_at;
+  elsif not exists (select 1 from public.staff_role_assignments a
+                    where a.staff_member_id = v_staff.id and a.revoked_at is null
+                      and (a.location_id is null or a.location_id = p_site.location_id)) then
+    select max(a.revoked_at) into v_ended from public.staff_role_assignments a
+    where a.staff_member_id = v_staff.id and (a.location_id is null or a.location_id = p_site.location_id);
+  end if;
+  if p_at > v_ended + interval '5 minutes' then
+    perform sync.flag_once(p_site.id, 'permission_revoked', 'staff_members', v_staff.id,
+                           jsonb_build_object('at', p_at, 'action', p_action, 'ended_at', v_ended));
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."flag_person"("p_site" "public"."sites", "p_person" "uuid", "p_at" timestamp with time zone, "p_action" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "sync"."guard_triggers"() RETURNS integer
@@ -24680,6 +26013,15 @@ begin
     return 'a site does not link or merge customer accounts';
   end if;
 
+  if p_table = 'site_requests' and p_row ->> 'site_id' is distinct from p_site.id::text then
+    return 'a site asks only for itself';
+  end if;
+  if p_table = 'site_request_results' and not exists (
+       select 1 from public.site_requests r
+       where r.id = (p_row ->> 'request_id')::uuid and r.site_id = p_site.id and r.owner_site_id is null) then
+    return 'no such request to this site';
+  end if;
+
   -- The row as the cloud holds it: a site changes or removes only its own.
   execute format('select true, t.owner_site_id from %s t where (%s) = (select %s from jsonb_populate_record(null::%s, $1))',
                  v_rel, (select string_agg(format('t.%I', k), ', ') from unnest(v_key) k),
@@ -24819,9 +26161,24 @@ $$;
 ALTER FUNCTION "sync"."pending_upload"("p_limit" integer) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "sync"."picture_paths"() RETURNS SETOF "text"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select storage_path from public.product_images where storage_path is not null
+  union select image_path from public.brands where image_path is not null
+  union select image_path from public.categories where image_path is not null
+  union select image_path from public.promo_banners where image_path is not null;
+$$;
+
+
+ALTER FUNCTION "sync"."picture_paths"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "sync"."position"("p_site_id" "uuid") RETURNS bigint
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
+    SET "enable_nestloop" TO 'off'
     AS $$
 declare
   v_head bigint;
@@ -24916,6 +26273,77 @@ $_$;
 
 
 ALTER FUNCTION "sync"."row_key"("p_table" "regclass", "p_row" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sync"."run_request"("p_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  r public.site_requests;
+  v_device text := coalesce(current_setting('makola.device_id', true), '');
+  v_until timestamptz;
+  v_ok boolean := true;
+  v_error text;
+begin
+  select * into r from public.site_requests where id = p_id;
+  if r.id is null or r.owner_site_id is not distinct from private.deployment_site_id()
+     or exists (select 1 from public.site_request_results where request_id = r.id) then
+    return;
+  end if;
+  begin
+    -- The work is the person's, not the sync agent's.
+    perform set_config('makola.device_id', '', true), set_config('makola.request_id', r.id::text, true);
+    if r.owner_site_id is null and r.created_at < now() - interval '10 minutes' then
+      raise exception 'MAKOLA_STALE: the shop was out of touch, so nothing was changed' using errcode = 'P0001';
+    end if;
+    case r.kind
+      when 'pause_online' then
+        v_until := (r.args ->> 'until')::timestamptz;
+        if v_until is null or v_until > r.created_at + interval '12 hours' and v_until <> 'infinity' then
+          raise exception 'MAKOLA_INVALID_INPUT: pause for 5 minutes to 12 hours, or until you reopen'
+            using errcode = 'P0001';
+        end if;
+        if v_until > now() then
+          perform private.set_online_pause(private.require_online_pauser(r.division_location_id), v_until,
+                                           (r.args ->> 'minutes')::integer);
+        end if;
+      when 'resume_online' then
+        perform private.set_online_pause(private.require_online_pauser(r.division_location_id), null, null);
+      when 'set_pin' then
+        perform private.keep_pin(r);
+      when 'transition' then
+        perform private.transition_fulfillment(r.fulfillment_group_id, (r.args ->> 'to')::public.fulfillment_status,
+                                               (r.args ->> 'version')::integer, r.args ->> 'reason');
+      when 'resolve_unknown' then
+        perform api.resolve_unknown_order(r.fulfillment_group_id, r.args ->> 'outcome', (r.args ->> 'version')::integer);
+      when 'remove_item' then
+        if not exists (select 1 from public.order_items i where i.id = (r.args ->> 'item_id')::uuid
+                       and i.fulfillment_group_id = r.fulfillment_group_id) then
+          raise exception 'MAKOLA_FORBIDDEN: no such item' using errcode = 'P0001';
+        end if;
+        perform api.remove_order_item((r.args ->> 'item_id')::uuid, (r.args ->> 'quantity')::numeric,
+                                      r.args ->> 'reason', (r.args ->> 'version')::integer);
+      when 'release_now' then
+        perform api.release_group_now(r.fulfillment_group_id, (r.args ->> 'version')::integer);
+      when 'update_pickup' then
+        perform api.update_group_pickup(r.fulfillment_group_id, (r.args ->> 'version')::integer,
+                                        (r.args ->> 'scheduled_for')::timestamptz, r.args ->> 'phone');
+      when 'customer_cancel' then
+        perform private.customer_cancel(r.order_id);
+    end case;
+  exception when others then
+    v_ok := false;
+    v_error := left(sqlerrm, 300);
+  end;
+  perform set_config('makola.request_id', '', true), set_config('makola.device_id', v_device, true);
+  insert into public.site_request_results (request_id, site_id, location_id, ok, error)
+  values (r.id, r.site_id, r.location_id, v_ok, v_error);
+end;
+$$;
+
+
+ALTER FUNCTION "sync"."run_request"("p_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "sync"."seed_site"("p_site_id" "uuid") RETURNS integer
@@ -25135,78 +26563,6 @@ COMMENT ON TABLE "public"."order_item_removals" IS 'Items taken out of an order 
 
 
 
-CREATE TABLE IF NOT EXISTS "public"."order_items" (
-    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
-    "fulfillment_group_id" "uuid" NOT NULL,
-    "line_number" integer NOT NULL,
-    "division_id" "uuid" NOT NULL,
-    "product_id" "uuid" NOT NULL,
-    "variant_id" "uuid" NOT NULL,
-    "offering_id" "uuid" NOT NULL,
-    "offering_price_id" "uuid" NOT NULL,
-    "product_name" "text" NOT NULL,
-    "variant_name" "text" NOT NULL,
-    "kitchen_name" "text",
-    "sold_by" "public"."sold_by" NOT NULL,
-    "unit_of_measure" "public"."uom" NOT NULL,
-    "quantity" numeric(12,3) NOT NULL,
-    "unit_price_cents" bigint NOT NULL,
-    "modifiers_unit_cents" bigint DEFAULT 0 NOT NULL,
-    "line_subtotal_cents" bigint NOT NULL,
-    "line_discount_cents" bigint DEFAULT 0 NOT NULL,
-    "order_discount_alloc_cents" bigint DEFAULT 0 NOT NULL,
-    "taxable_cents" bigint NOT NULL,
-    "tax_category_code" "text" NOT NULL,
-    "tax_rate_bps" integer NOT NULL,
-    "tax_cents" bigint NOT NULL,
-    "line_total_cents" bigint NOT NULL,
-    "requires_preparation" boolean NOT NULL,
-    "prep_station_id" "uuid",
-    "notes" "text",
-    "pricing_details" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
-    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
-    "snap_cents" bigint DEFAULT 0 NOT NULL,
-    "variant_pieces" integer,
-    CONSTRAINT "order_items_check" CHECK ((("unit_of_measure" <> 'each'::"public"."uom") OR (("quantity" = "trunc"("quantity")) AND (("quantity" >= (1)::numeric) AND ("quantity" <= (99)::numeric))))),
-    CONSTRAINT "order_items_check1" CHECK ((("unit_price_cents" + "modifiers_unit_cents") >= 0)),
-    CONSTRAINT "order_items_check2" CHECK (("taxable_cents" = (("line_subtotal_cents" - "line_discount_cents") - "order_discount_alloc_cents"))),
-    CONSTRAINT "order_items_check3" CHECK (("line_total_cents" = ("taxable_cents" + "tax_cents"))),
-    CONSTRAINT "order_items_line_discount_cents_check" CHECK (("line_discount_cents" >= 0)),
-    CONSTRAINT "order_items_line_number_check" CHECK (("line_number" > 0)),
-    CONSTRAINT "order_items_line_subtotal_cents_check" CHECK (("line_subtotal_cents" >= 0)),
-    CONSTRAINT "order_items_notes_check" CHECK (("char_length"("notes") <= 240)),
-    CONSTRAINT "order_items_order_discount_alloc_cents_check" CHECK (("order_discount_alloc_cents" >= 0)),
-    CONSTRAINT "order_items_quantity_check" CHECK (("quantity" > (0)::numeric)),
-    CONSTRAINT "order_items_snap_cents_check" CHECK ((("snap_cents" >= 0) AND ("snap_cents" <= "taxable_cents"))),
-    CONSTRAINT "order_items_tax_cents_check" CHECK (("tax_cents" >= 0)),
-    CONSTRAINT "order_items_tax_rate_bps_check" CHECK ((("tax_rate_bps" >= 0) AND ("tax_rate_bps" <= 10000))),
-    CONSTRAINT "order_items_taxable_cents_check" CHECK (("taxable_cents" >= 0)),
-    CONSTRAINT "order_items_unit_price_cents_check" CHECK (("unit_price_cents" >= 0)),
-    CONSTRAINT "order_items_variant_pieces_check" CHECK ((("variant_pieces" >= 1) AND ("variant_pieces" <= 999)))
-);
-
-
-ALTER TABLE "public"."order_items" OWNER TO "postgres";
-
-
-COMMENT ON COLUMN "public"."order_items"."owner_site_id" IS 'Who may change this row: null = the cloud, otherwise that site (ADR-045, ADR-076)';
-
-
-
-COMMENT ON COLUMN "public"."order_items"."origin" IS 'Where the row was made; never changes';
-
-
-
-COMMENT ON COLUMN "public"."order_items"."snap_cents" IS 'What EBT SNAP paid of this line; its tax is worked out on the rest (ADR-109).';
-
-
-
-COMMENT ON COLUMN "public"."order_items"."variant_pieces" IS 'product_variants.pieces when the order was placed (snapshot, set by order_items_pieces).';
-
-
-
 CREATE OR REPLACE VIEW "private"."items_net" AS
  SELECT "i"."id",
     "i"."fulfillment_group_id",
@@ -25381,6 +26737,27 @@ COMMENT ON TABLE "private"."staff_details" IS 'Contact, work and personal detail
 
 
 
+CREATE TABLE IF NOT EXISTS "private"."staff_pin_tries" (
+    "staff_member_id" "uuid" NOT NULL,
+    "failed" integer DEFAULT 0 NOT NULL,
+    "last_failed_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "staff_pin_tries_failed_check" CHECK (("failed" >= 0))
+);
+
+
+ALTER TABLE "private"."staff_pin_tries" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "private"."staff_pins" (
+    "staff_member_id" "uuid" NOT NULL,
+    "pin_hash" "text" NOT NULL,
+    "set_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "private"."staff_pins" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "private"."staff_session_families" (
     "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
     "staff_member_id" "uuid" NOT NULL,
@@ -25396,6 +26773,18 @@ CREATE TABLE IF NOT EXISTS "private"."staff_session_families" (
 
 
 ALTER TABLE "private"."staff_session_families" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "private"."tablet_sessions" (
+    "device_id" "uuid" NOT NULL,
+    "staff_member_id" "uuid" NOT NULL,
+    "secret_hash" "bytea" NOT NULL,
+    "started_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "active_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "private"."tablet_sessions" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "private"."workspace_handoffs" (
@@ -26729,6 +28118,21 @@ COMMENT ON VIEW "public"."sellable_items" IS 'One row per outlet × active offer
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."site_request_results" (
+    "request_id" "uuid" NOT NULL,
+    "site_id" "uuid" NOT NULL,
+    "location_id" "uuid" NOT NULL,
+    "ok" boolean NOT NULL,
+    "error" "text",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
+    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL
+);
+
+
+ALTER TABLE "public"."site_request_results" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."staff_permission_grants" (
     "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
     "staff_member_id" "uuid" NOT NULL,
@@ -27196,25 +28600,16 @@ CREATE TABLE IF NOT EXISTS "sync"."ownership_rules" (
 ALTER TABLE "sync"."ownership_rules" OWNER TO "postgres";
 
 
-CREATE TABLE IF NOT EXISTS "sync"."requests" (
-    "id" "uuid" DEFAULT "public"."uuid_v7"() NOT NULL,
-    "target_site_id" "uuid",
-    "aggregate_type" "text" NOT NULL,
-    "aggregate_id" "uuid" NOT NULL,
-    "kind" "text" NOT NULL,
-    "payload" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
-    "requested_by" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
-    "status" "text" DEFAULT 'pending'::"text" NOT NULL,
-    "outcome" "jsonb",
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "decided_at" timestamp with time zone,
-    "owner_site_id" "uuid" DEFAULT "private"."deployment_site_id"(),
-    "origin" "public"."record_origin" DEFAULT "private"."deployment_origin"() NOT NULL,
-    CONSTRAINT "requests_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'applied'::"text", 'refused'::"text"])))
+CREATE TABLE IF NOT EXISTS "sync"."sent_files" (
+    "bucket_id" "text" NOT NULL,
+    "name" "text" NOT NULL,
+    "tried_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "sent_at" timestamp with time zone,
+    "error" "text"
 );
 
 
-ALTER TABLE "sync"."requests" OWNER TO "postgres";
+ALTER TABLE "sync"."sent_files" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "sync"."site_sequences" (
@@ -27311,6 +28706,16 @@ ALTER TABLE ONLY "private"."staff_details"
 
 
 
+ALTER TABLE ONLY "private"."staff_pin_tries"
+    ADD CONSTRAINT "staff_pin_tries_pkey" PRIMARY KEY ("staff_member_id");
+
+
+
+ALTER TABLE ONLY "private"."staff_pins"
+    ADD CONSTRAINT "staff_pins_pkey" PRIMARY KEY ("staff_member_id");
+
+
+
 ALTER TABLE ONLY "private"."staff_session_families"
     ADD CONSTRAINT "staff_session_families_pkey" PRIMARY KEY ("id");
 
@@ -27318,6 +28723,11 @@ ALTER TABLE ONLY "private"."staff_session_families"
 
 ALTER TABLE ONLY "private"."staff_sessions"
     ADD CONSTRAINT "staff_sessions_pkey" PRIMARY KEY ("session_id");
+
+
+
+ALTER TABLE ONLY "private"."tablet_sessions"
+    ADD CONSTRAINT "tablet_sessions_pkey" PRIMARY KEY ("device_id");
 
 
 
@@ -27946,6 +29356,21 @@ ALTER TABLE ONLY "public"."roles"
 
 
 
+ALTER TABLE ONLY "public"."site_request_results"
+    ADD CONSTRAINT "site_request_results_pkey" PRIMARY KEY ("request_id");
+
+
+
+ALTER TABLE ONLY "public"."site_requests"
+    ADD CONSTRAINT "site_requests_id_site_id_key" UNIQUE ("id", "site_id");
+
+
+
+ALTER TABLE ONLY "public"."site_requests"
+    ADD CONSTRAINT "site_requests_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."sites"
     ADD CONSTRAINT "sites_code_key" UNIQUE ("code");
 
@@ -27993,6 +29418,16 @@ ALTER TABLE ONLY "public"."staff_role_assignments"
 
 ALTER TABLE ONLY "public"."stock_allocations"
     ADD CONSTRAINT "stock_allocations_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_count_lines"
+    ADD CONSTRAINT "stock_count_lines_pkey" PRIMARY KEY ("count_id", "variant_id");
+
+
+
+ALTER TABLE ONLY "public"."stock_counts"
+    ADD CONSTRAINT "stock_counts_pkey" PRIMARY KEY ("id");
 
 
 
@@ -28151,8 +29586,8 @@ ALTER TABLE ONLY "sync"."ownership_rules"
 
 
 
-ALTER TABLE ONLY "sync"."requests"
-    ADD CONSTRAINT "requests_pkey" PRIMARY KEY ("id");
+ALTER TABLE ONLY "sync"."sent_files"
+    ADD CONSTRAINT "sent_files_pkey" PRIMARY KEY ("bucket_id", "name");
 
 
 
@@ -28218,6 +29653,10 @@ CREATE INDEX "staff_session_families_staff_member_idx" ON "private"."staff_sessi
 
 
 CREATE INDEX "staff_sessions_family_idx" ON "private"."staff_sessions" USING "btree" ("family_id");
+
+
+
+CREATE INDEX "tablet_sessions_staff_idx" ON "private"."tablet_sessions" USING "btree" ("staff_member_id");
 
 
 
@@ -29181,6 +30620,50 @@ CREATE UNIQUE INDEX "roles_live_name_idx" ON "public"."roles" USING "btree" ("lo
 
 
 
+CREATE INDEX "site_request_results_location_idx" ON "public"."site_request_results" USING "btree" ("location_id");
+
+
+
+CREATE INDEX "site_request_results_owner_site_idx" ON "public"."site_request_results" USING "btree" ("owner_site_id");
+
+
+
+CREATE INDEX "site_request_results_request_idx" ON "public"."site_request_results" USING "btree" ("request_id", "site_id");
+
+
+
+CREATE INDEX "site_request_results_site_idx" ON "public"."site_request_results" USING "btree" ("site_id");
+
+
+
+CREATE INDEX "site_requests_group_idx" ON "public"."site_requests" USING "btree" ("fulfillment_group_id");
+
+
+
+CREATE INDEX "site_requests_location_idx" ON "public"."site_requests" USING "btree" ("location_id");
+
+
+
+CREATE INDEX "site_requests_order_idx" ON "public"."site_requests" USING "btree" ("order_id", "created_at" DESC);
+
+
+
+CREATE INDEX "site_requests_outlet_idx" ON "public"."site_requests" USING "btree" ("division_location_id");
+
+
+
+CREATE INDEX "site_requests_owner_site_idx" ON "public"."site_requests" USING "btree" ("owner_site_id");
+
+
+
+CREATE INDEX "site_requests_site_idx" ON "public"."site_requests" USING "btree" ("site_id");
+
+
+
+CREATE INDEX "site_requests_staff_idx" ON "public"."site_requests" USING "btree" ("staff_id");
+
+
+
 CREATE INDEX "staff_members_default_division_idx" ON "public"."staff_members" USING "btree" ("default_division_id");
 
 
@@ -29262,6 +30745,54 @@ CREATE INDEX "stock_allocations_site_idx" ON "public"."stock_allocations" USING 
 
 
 CREATE INDEX "stock_allocations_variant_idx" ON "public"."stock_allocations" USING "btree" ("variant_id");
+
+
+
+CREATE INDEX "stock_count_lines_counted_by_idx" ON "public"."stock_count_lines" USING "btree" ("counted_by");
+
+
+
+CREATE INDEX "stock_count_lines_inventory_location_idx" ON "public"."stock_count_lines" USING "btree" ("inventory_location_id");
+
+
+
+CREATE INDEX "stock_count_lines_movement_idx" ON "public"."stock_count_lines" USING "btree" ("movement_id");
+
+
+
+CREATE INDEX "stock_count_lines_owner_site_idx" ON "public"."stock_count_lines" USING "btree" ("owner_site_id");
+
+
+
+CREATE INDEX "stock_count_lines_variant_idx" ON "public"."stock_count_lines" USING "btree" ("variant_id", "counted_at" DESC);
+
+
+
+CREATE INDEX "stock_counts_decided_by_idx" ON "public"."stock_counts" USING "btree" ("decided_by");
+
+
+
+CREATE INDEX "stock_counts_finished_by_idx" ON "public"."stock_counts" USING "btree" ("finished_by");
+
+
+
+CREATE UNIQUE INDEX "stock_counts_open_key" ON "public"."stock_counts" USING "btree" ("division_location_id") WHERE ("state" = 'open'::"public"."stock_count_state");
+
+
+
+CREATE INDEX "stock_counts_outlet_idx" ON "public"."stock_counts" USING "btree" ("division_location_id", "started_at" DESC);
+
+
+
+CREATE INDEX "stock_counts_owner_site_idx" ON "public"."stock_counts" USING "btree" ("owner_site_id");
+
+
+
+CREATE INDEX "stock_counts_started_by_idx" ON "public"."stock_counts" USING "btree" ("started_by");
+
+
+
+CREATE INDEX "stock_counts_waiting_idx" ON "public"."stock_counts" USING "btree" ("division_location_id") WHERE ("state" = 'waiting'::"public"."stock_count_state");
 
 
 
@@ -29389,11 +30920,11 @@ CREATE INDEX "outbox_aggregate_idx" ON "sync"."outbox" USING "btree" ("aggregate
 
 
 
-CREATE INDEX "requests_target_idx" ON "sync"."requests" USING "btree" ("target_site_id", "status");
-
-
-
 CREATE OR REPLACE TRIGGER "staff_details_touch" BEFORE UPDATE ON "private"."staff_details" FOR EACH ROW EXECUTE FUNCTION "private"."touch_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "staff_pins_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "private"."staff_pins" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
 
 
 
@@ -30597,6 +32128,38 @@ CREATE OR REPLACE TRIGGER "roles_touch" BEFORE UPDATE ON "public"."roles" FOR EA
 
 
 
+CREATE OR REPLACE TRIGGER "site_request_results_no_change" BEFORE DELETE OR UPDATE ON "public"."site_request_results" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
+
+
+
+CREATE OR REPLACE TRIGGER "site_request_results_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."site_request_results" FOR EACH ROW EXECUTE FUNCTION "private"."assert_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "site_request_results_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."site_request_results" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "site_request_results_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."site_request_results" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "site_requests_no_change" BEFORE DELETE OR UPDATE ON "public"."site_requests" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_change"();
+
+
+
+CREATE OR REPLACE TRIGGER "site_requests_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."site_requests" FOR EACH ROW EXECUTE FUNCTION "private"."assert_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "site_requests_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."site_requests" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "site_requests_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."site_requests" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
 CREATE OR REPLACE TRIGGER "sites_cloud_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."sites" FOR EACH STATEMENT EXECUTE FUNCTION "private"."assert_cloud_owner"();
 
 
@@ -30670,6 +32233,38 @@ CREATE OR REPLACE TRIGGER "stock_allocations_sync_down" AFTER INSERT OR DELETE O
 
 
 CREATE OR REPLACE TRIGGER "stock_allocations_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_allocations" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_count_lines_no_delete" BEFORE DELETE ON "public"."stock_count_lines" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_delete"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_count_lines_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."stock_count_lines" FOR EACH ROW EXECUTE FUNCTION "private"."assert_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_count_lines_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_count_lines" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_count_lines_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_count_lines" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_counts_no_delete" BEFORE DELETE ON "public"."stock_counts" FOR EACH ROW WHEN ((NOT "private"."sync_applying"())) EXECUTE FUNCTION "private"."reject_delete"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_counts_owner" BEFORE INSERT OR DELETE OR UPDATE ON "public"."stock_counts" FOR EACH ROW EXECUTE FUNCTION "private"."assert_owner"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_counts_sync_down" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_counts" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_down"();
+
+
+
+CREATE OR REPLACE TRIGGER "stock_counts_sync_up" AFTER INSERT OR DELETE OR UPDATE ON "public"."stock_counts" FOR EACH ROW EXECUTE FUNCTION "sync"."capture_up"();
 
 
 
@@ -30902,6 +32497,16 @@ ALTER TABLE ONLY "private"."staff_details"
 
 
 
+ALTER TABLE ONLY "private"."staff_pin_tries"
+    ADD CONSTRAINT "staff_pin_tries_staff_member_id_fkey" FOREIGN KEY ("staff_member_id") REFERENCES "public"."staff_members"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "private"."staff_pins"
+    ADD CONSTRAINT "staff_pins_staff_member_id_fkey" FOREIGN KEY ("staff_member_id") REFERENCES "public"."staff_members"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "private"."staff_session_families"
     ADD CONSTRAINT "staff_session_families_staff_member_id_fkey" FOREIGN KEY ("staff_member_id") REFERENCES "public"."staff_members"("id");
 
@@ -30914,6 +32519,16 @@ ALTER TABLE ONLY "private"."staff_sessions"
 
 ALTER TABLE ONLY "private"."staff_sessions"
     ADD CONSTRAINT "staff_sessions_session_id_fkey" FOREIGN KEY ("session_id") REFERENCES "auth"."sessions"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "private"."tablet_sessions"
+    ADD CONSTRAINT "tablet_sessions_device_id_fkey" FOREIGN KEY ("device_id") REFERENCES "public"."devices"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "private"."tablet_sessions"
+    ADD CONSTRAINT "tablet_sessions_staff_member_id_fkey" FOREIGN KEY ("staff_member_id") REFERENCES "public"."staff_members"("id") ON DELETE CASCADE;
 
 
 
@@ -32027,6 +33642,61 @@ ALTER TABLE ONLY "public"."role_permissions"
 
 
 
+ALTER TABLE ONLY "public"."site_request_results"
+    ADD CONSTRAINT "site_request_results_location_id_fkey" FOREIGN KEY ("location_id") REFERENCES "public"."locations"("id");
+
+
+
+ALTER TABLE ONLY "public"."site_request_results"
+    ADD CONSTRAINT "site_request_results_owner_site_id_fkey" FOREIGN KEY ("owner_site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "public"."site_request_results"
+    ADD CONSTRAINT "site_request_results_request_id_site_id_fkey" FOREIGN KEY ("request_id", "site_id") REFERENCES "public"."site_requests"("id", "site_id");
+
+
+
+ALTER TABLE ONLY "public"."site_request_results"
+    ADD CONSTRAINT "site_request_results_site_id_fkey" FOREIGN KEY ("site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "public"."site_requests"
+    ADD CONSTRAINT "site_requests_division_location_id_fkey" FOREIGN KEY ("division_location_id") REFERENCES "public"."division_locations"("id");
+
+
+
+ALTER TABLE ONLY "public"."site_requests"
+    ADD CONSTRAINT "site_requests_fulfillment_group_id_fkey" FOREIGN KEY ("fulfillment_group_id") REFERENCES "public"."fulfillment_groups"("id");
+
+
+
+ALTER TABLE ONLY "public"."site_requests"
+    ADD CONSTRAINT "site_requests_location_id_fkey" FOREIGN KEY ("location_id") REFERENCES "public"."locations"("id");
+
+
+
+ALTER TABLE ONLY "public"."site_requests"
+    ADD CONSTRAINT "site_requests_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id");
+
+
+
+ALTER TABLE ONLY "public"."site_requests"
+    ADD CONSTRAINT "site_requests_owner_site_id_fkey" FOREIGN KEY ("owner_site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "public"."site_requests"
+    ADD CONSTRAINT "site_requests_site_id_fkey" FOREIGN KEY ("site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "public"."site_requests"
+    ADD CONSTRAINT "site_requests_staff_id_fkey" FOREIGN KEY ("staff_id") REFERENCES "public"."staff_members"("id");
+
+
+
 ALTER TABLE ONLY "public"."sites"
     ADD CONSTRAINT "sites_device_id_fkey" FOREIGN KEY ("device_id") REFERENCES "public"."devices"("id");
 
@@ -32139,6 +33809,61 @@ ALTER TABLE ONLY "public"."stock_allocations"
 
 ALTER TABLE ONLY "public"."stock_allocations"
     ADD CONSTRAINT "stock_allocations_variant_id_fkey" FOREIGN KEY ("variant_id") REFERENCES "public"."product_variants"("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_count_lines"
+    ADD CONSTRAINT "stock_count_lines_count_id_fkey" FOREIGN KEY ("count_id") REFERENCES "public"."stock_counts"("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_count_lines"
+    ADD CONSTRAINT "stock_count_lines_counted_by_fkey" FOREIGN KEY ("counted_by") REFERENCES "public"."staff_members"("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_count_lines"
+    ADD CONSTRAINT "stock_count_lines_inventory_location_id_fkey" FOREIGN KEY ("inventory_location_id") REFERENCES "public"."inventory_locations"("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_count_lines"
+    ADD CONSTRAINT "stock_count_lines_movement_id_fkey" FOREIGN KEY ("movement_id") REFERENCES "public"."inventory_movements"("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_count_lines"
+    ADD CONSTRAINT "stock_count_lines_owner_site_id_fkey" FOREIGN KEY ("owner_site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_count_lines"
+    ADD CONSTRAINT "stock_count_lines_variant_id_fkey" FOREIGN KEY ("variant_id") REFERENCES "public"."product_variants"("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_counts"
+    ADD CONSTRAINT "stock_counts_decided_by_fkey" FOREIGN KEY ("decided_by") REFERENCES "public"."staff_members"("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_counts"
+    ADD CONSTRAINT "stock_counts_division_location_id_fkey" FOREIGN KEY ("division_location_id") REFERENCES "public"."division_locations"("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_counts"
+    ADD CONSTRAINT "stock_counts_finished_by_fkey" FOREIGN KEY ("finished_by") REFERENCES "public"."staff_members"("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_counts"
+    ADD CONSTRAINT "stock_counts_owner_site_id_fkey" FOREIGN KEY ("owner_site_id") REFERENCES "public"."sites"("id");
+
+
+
+ALTER TABLE ONLY "public"."stock_counts"
+    ADD CONSTRAINT "stock_counts_started_by_fkey" FOREIGN KEY ("started_by") REFERENCES "public"."staff_members"("id");
 
 
 
@@ -32322,16 +34047,6 @@ ALTER TABLE ONLY "sync"."outbox"
 
 
 
-ALTER TABLE ONLY "sync"."requests"
-    ADD CONSTRAINT "requests_owner_site_id_fkey" FOREIGN KEY ("owner_site_id") REFERENCES "public"."sites"("id");
-
-
-
-ALTER TABLE ONLY "sync"."requests"
-    ADD CONSTRAINT "requests_target_site_id_fkey" FOREIGN KEY ("target_site_id") REFERENCES "public"."sites"("id");
-
-
-
 ALTER TABLE ONLY "sync"."site_sequences"
     ADD CONSTRAINT "site_sequences_site_id_fkey" FOREIGN KEY ("site_id") REFERENCES "public"."sites"("id");
 
@@ -32350,6 +34065,15 @@ ALTER TABLE "private"."order_limits" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "private"."staff_details" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "private"."staff_pin_tries" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "private"."staff_pins" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "private"."tablet_sessions" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."adverts" ENABLE ROW LEVEL SECURITY;
@@ -32788,6 +34512,12 @@ CREATE POLICY "roles_read" ON "public"."roles" FOR SELECT TO "authenticated" USI
 
 
 
+ALTER TABLE "public"."site_request_results" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."site_requests" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."sites" ENABLE ROW LEVEL SECURITY;
 
 
@@ -32825,6 +34555,12 @@ CREATE POLICY "staff_role_assignments_read" ON "public"."staff_role_assignments"
 
 
 ALTER TABLE "public"."stock_allocations" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."stock_count_lines" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."stock_counts" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."stock_deliveries" ENABLE ROW LEVEL SECURITY;
@@ -32903,9 +34639,6 @@ ALTER TABLE "sync"."outbox_delivery" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "sync"."ownership_rules" ENABLE ROW LEVEL SECURITY;
-
-
-ALTER TABLE "sync"."requests" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "sync"."site_sequences" ENABLE ROW LEVEL SECURITY;
@@ -33189,6 +34922,11 @@ GRANT ALL ON FUNCTION "api"."customer_auth_finish"("p_attempt_id" bigint, "p_suc
 
 REVOKE ALL ON FUNCTION "api"."customer_rewards"("p_customer_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."customer_rewards"("p_customer_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."decide_stock_count"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."decide_stock_count"("p" "jsonb") TO "authenticated";
 
 
 
@@ -33526,6 +35264,11 @@ GRANT ALL ON FUNCTION "api"."order_payments"("p_order_id" "uuid") TO "authentica
 
 
 
+REVOKE ALL ON FUNCTION "api"."order_requests"("p_order_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."order_requests"("p_order_id" "uuid") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."outlet_order"("p_group_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."outlet_order"("p_group_id" "uuid") TO "authenticated";
 
@@ -33758,6 +35501,16 @@ GRANT ALL ON FUNCTION "api"."request_refund"("p_order_id" "uuid", "p_reason" "te
 
 
 
+REVOKE ALL ON FUNCTION "api"."request_shop_change"("p_group_id" "uuid", "p_kind" "text", "p_args" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."request_shop_change"("p_group_id" "uuid", "p_kind" "text", "p_args" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."resolve_site_flags"("p_site_id" "uuid", "p_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."resolve_site_flags"("p_site_id" "uuid", "p_ids" "uuid"[]) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."resolve_unknown_order"("p_group_id" "uuid", "p_outcome" "text", "p_expected_version" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."resolve_unknown_order"("p_group_id" "uuid", "p_outcome" "text", "p_expected_version" integer) TO "authenticated";
 
@@ -33978,6 +35731,11 @@ GRANT ALL ON FUNCTION "api"."save_staff_details"("p_staff_member_id" "uuid", "p_
 
 
 
+REVOKE ALL ON FUNCTION "api"."save_stock_count_approval"("p_location_id" "uuid", "p_required" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."save_stock_count_approval"("p_location_id" "uuid", "p_required" boolean) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."save_supplier"("p" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."save_supplier"("p" "jsonb") TO "authenticated";
 
@@ -34068,6 +35826,11 @@ GRANT ALL ON FUNCTION "api"."set_staff_status"("p_staff_member_id" "uuid", "p_st
 
 
 
+REVOKE ALL ON FUNCTION "api"."set_tablet_pin"("p_auth_user_id" "uuid", "p_pin" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."set_tablet_pin"("p_auth_user_id" "uuid", "p_pin" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "api"."set_tax_rate"("p_tax_category_id" "uuid", "p_rate_bps" integer, "p_confirmed" boolean, "p_note" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."set_tax_rate"("p_tax_category_id" "uuid", "p_rate_bps" integer, "p_confirmed" boolean, "p_note" "text") TO "authenticated";
 
@@ -34080,6 +35843,16 @@ GRANT ALL ON FUNCTION "api"."set_till_side"("p_device_id" "uuid", "p_opens_on" "
 
 REVOKE ALL ON FUNCTION "api"."settle_refund"("p" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."settle_refund"("p" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."site_flags"("p_site_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."site_flags"("p_site_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."site_request"("p_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."site_request"("p_id" "uuid") TO "authenticated";
 
 
 
@@ -34158,6 +35931,16 @@ GRANT ALL ON FUNCTION "api"."stock_activity"("p" "jsonb") TO "authenticated";
 
 
 
+REVOKE ALL ON FUNCTION "api"."stock_count"("p_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."stock_count"("p_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."stock_counts"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."stock_counts"("p" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."stock_levels"("p_outlet_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."stock_levels"("p_outlet_id" "uuid") TO "authenticated";
 
@@ -34203,6 +35986,26 @@ GRANT ALL ON FUNCTION "api"."sync_staff_auth"("p" "jsonb") TO "anon";
 
 
 
+REVOKE ALL ON FUNCTION "api"."tablet_call"("p_call" "text", "p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."tablet_call"("p_call" "text", "p" "jsonb") TO "anon";
+
+
+
+REVOKE ALL ON FUNCTION "api"."tablet_lock"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."tablet_lock"() TO "anon";
+
+
+
+REVOKE ALL ON FUNCTION "api"."tablet_state"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."tablet_state"() TO "anon";
+
+
+
+REVOKE ALL ON FUNCTION "api"."tablet_unlock"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."tablet_unlock"("p" "jsonb") TO "anon";
+
+
+
 REVOKE ALL ON FUNCTION "api"."take_back_maintenance"("p" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."take_back_maintenance"("p" "jsonb") TO "authenticated";
 
@@ -34245,6 +36048,10 @@ GRANT ALL ON FUNCTION "api"."update_group_pickup"("p_group_id" "uuid", "p_expect
 
 REVOKE ALL ON FUNCTION "api"."void_deposit"("p" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."void_deposit"("p" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "private"."actor_uid"() FROM PUBLIC;
 
 
 
@@ -34312,6 +36119,14 @@ REVOKE ALL ON FUNCTION "private"."apply_movement"("p_inventory_location_id" "uui
 
 
 REVOKE ALL ON FUNCTION "private"."apply_savings"("p_cart" "jsonb", "p_ctx" "jsonb", "p" "jsonb", "p_place" boolean) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."apply_stock_count"("p_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."ask_other_side"("p_site" "uuid", "p_kind" "text", "p_outlet" "uuid", "p_order" "uuid", "p_group" "uuid", "p_args" "jsonb") FROM PUBLIC;
 
 
 
@@ -34409,6 +36224,14 @@ REVOKE ALL ON FUNCTION "private"."assets_editor_somewhere"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "private"."audit"("p_action" "text", "p_entity_type" "text", "p_entity_id" "uuid", "p_before" "jsonb", "p_after" "jsonb", "p_division_id" "uuid", "p_location_id" "uuid") FROM PUBLIC;
+
+
+
+GRANT ALL ON TABLE "public"."stock_counts" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."audit_count"("p_action" "text", "p" "public"."stock_counts") FROM PUBLIC;
 
 
 
@@ -34828,6 +36651,10 @@ REVOKE ALL ON FUNCTION "private"."cost_before"("p_inventory_location_id" "uuid",
 
 
 
+REVOKE ALL ON FUNCTION "private"."count_stock_line"("p" "jsonb") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."counted_at"("p_outlet_id" "uuid", "p_variant_id" "uuid") FROM PUBLIC;
 
 
@@ -34998,6 +36825,10 @@ REVOKE ALL ON FUNCTION "private"."end_staff_sessions"("p_staff_member_id" "uuid"
 
 
 
+REVOKE ALL ON FUNCTION "private"."end_stock_count"("p" "jsonb") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."enforce_mutable_columns"() FROM PUBLIC;
 
 
@@ -35017,6 +36848,10 @@ REVOKE ALL ON FUNCTION "private"."expire_uncollected"() FROM PUBLIC;
 GRANT ALL ON TABLE "public"."locations" TO "service_role";
 GRANT SELECT ON TABLE "public"."locations" TO "anon";
 GRANT SELECT ON TABLE "public"."locations" TO "authenticated";
+
+
+
+GRANT SELECT("stock_counts_need_approval") ON TABLE "public"."locations" TO "authenticated";
 
 
 
@@ -35175,6 +37010,14 @@ REVOKE ALL ON FUNCTION "private"."kds_hideable"("p_group" "public"."fulfillment_
 
 
 REVOKE ALL ON FUNCTION "private"."kds_ticket"("p_group" "public"."fulfillment_groups", "p_station_ids" "uuid"[]) FROM PUBLIC;
+
+
+
+GRANT ALL ON TABLE "public"."site_requests" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."keep_pin"("r" "public"."site_requests") FROM PUBLIC;
 
 
 
@@ -35744,7 +37587,15 @@ REVOKE ALL ON FUNCTION "private"."request_device_token"() FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."request_grants"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."request_header"("p_name" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."request_staff_id"() FROM PUBLIC;
 
 
 
@@ -35928,6 +37779,10 @@ REVOKE ALL ON FUNCTION "private"."require_suppliers"() FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."require_tablet"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."require_tax_admin"() FROM PUBLIC;
 
 
@@ -35996,6 +37851,10 @@ REVOKE ALL ON FUNCTION "private"."set_item_pieces"() FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."set_online_pause"("p" "public"."division_locations", "p_until" timestamp with time zone, "p_minutes" integer) FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."set_price"("p_offering_id" "uuid", "p_variant_id" "uuid", "p_location_id" "uuid", "p_price_cents" bigint, "p_compare_at_cents" bigint, "p_from" timestamp with time zone) FROM PUBLIC;
 
 
@@ -36013,6 +37872,19 @@ REVOKE ALL ON FUNCTION "private"."signal_order"("p_order_id" "uuid") FROM PUBLIC
 
 
 REVOKE ALL ON FUNCTION "private"."signal_outlet_screens"("p_division_location_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."site_may_store"("p_bucket" "text", "p_name" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."site_may_store"("p_bucket" "text", "p_name" "text") TO "anon";
+
+
+
+REVOKE ALL ON FUNCTION "private"."site_out_of_touch"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."site_request"() FROM PUBLIC;
 
 
 
@@ -36097,6 +37969,30 @@ REVOKE ALL ON FUNCTION "private"."stamp_pos_terminal"() FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."start_stock_count"("p_outlet_id" "uuid") FROM PUBLIC;
+
+
+
+GRANT ALL ON TABLE "public"."stock_count_lines" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."stock_count_change"("p" "public"."stock_count_lines") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."stock_count_for"("p_id" "uuid", "p_permission" "text", "p_lock" boolean) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."stock_count_head"("p" "public"."stock_counts") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."stock_count_progress"("p_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."stock_item"("p_outlet_id" "uuid", "p_variant_id" "uuid", "p_permission" "text") FROM PUBLIC;
 
 
@@ -36105,10 +38001,39 @@ REVOKE ALL ON FUNCTION "private"."stock_quantity"("p" "jsonb", "p_key" "text", "
 
 
 
+REVOKE ALL ON FUNCTION "private"."sync_agent_reads"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."sync_agent_reads"() TO "anon";
+
+
+
 REVOKE ALL ON FUNCTION "private"."sync_applying"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."sync_applying"() TO "anon";
 GRANT ALL ON FUNCTION "private"."sync_applying"() TO "authenticated";
 GRANT ALL ON FUNCTION "private"."sync_applying"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."tablet_grants"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."tablet_id"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."tablet_items"("p_outlet_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."tablet_people"("p_location_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."tablet_person"("p_device_id" "uuid", "p_touch" boolean) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."tablet_staff_id"() FROM PUBLIC;
 
 
 
@@ -36208,6 +38133,27 @@ REVOKE ALL ON FUNCTION "sync"."down_sites"("p_table" "text", "p_row" "jsonb") FR
 
 
 
+REVOKE ALL ON FUNCTION "sync"."files_to_send"("p_limit" integer) FROM PUBLIC;
+
+
+
+GRANT ALL ON TABLE "public"."order_items" TO "service_role";
+GRANT SELECT ON TABLE "public"."order_items" TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "sync"."flag_old_price"("p_site" "public"."sites", "p_item" "public"."order_items") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."flag_once"("p_site" "uuid", "p_kind" "text", "p_entity" "text", "p_entity_id" "uuid", "p_detail" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sync"."flag_person"("p_site" "public"."sites", "p_person" "uuid", "p_at" timestamp with time zone, "p_action" "text") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "sync"."guard_triggers"() FROM PUBLIC;
 
 
@@ -36240,6 +38186,10 @@ REVOKE ALL ON FUNCTION "sync"."pending_upload"("p_limit" integer) FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "sync"."picture_paths"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "sync"."position"("p_site_id" "uuid") FROM PUBLIC;
 
 
@@ -36256,16 +38206,15 @@ REVOKE ALL ON FUNCTION "sync"."row_key"("p_table" "regclass", "p_row" "jsonb") F
 
 
 
+REVOKE ALL ON FUNCTION "sync"."run_request"("p_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "sync"."seed_site"("p_site_id" "uuid") FROM PUBLIC;
 
 
 
 GRANT ALL ON TABLE "public"."order_item_removals" TO "service_role";
-
-
-
-GRANT ALL ON TABLE "public"."order_items" TO "service_role";
-GRANT SELECT ON TABLE "public"."order_items" TO "authenticated";
 
 
 
@@ -36636,6 +38585,10 @@ GRANT SELECT ON TABLE "public"."role_permissions" TO "authenticated";
 GRANT ALL ON TABLE "public"."sellable_items" TO "service_role";
 GRANT SELECT ON TABLE "public"."sellable_items" TO "anon";
 GRANT SELECT ON TABLE "public"."sellable_items" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."site_request_results" TO "service_role";
 
 
 

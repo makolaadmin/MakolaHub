@@ -242,15 +242,23 @@ export async function cancelOrder(form: FormData): Promise<void> {
   const customer = await getCustomer();
 
   if (token && isOrderToken(token)) {
-    const { error } = await createEphemeralClient().rpc("cancel_order_by_token", { p_token: token });
-    redirect(`/track/${token}?cancel=${error ? "failed" : "done"}`);
+    const answer = await createEphemeralClient().rpc("cancel_order_by_token", { p_token: token });
+    redirect(`/track/${token}?cancel=${cancelWord(answer)}`);
   }
   if (!isOrderRef(ref)) redirect("/");
-  let failed = true;
-  if (customer) failed = Boolean((await customer.client.rpc("cancel_my_order", { p_order_ref: ref })).error);
-  const guestToken = failed ? await guestTokenFor(ref) : null;
+  let word: CancelWord = "failed";
+  if (customer) word = cancelWord(await customer.client.rpc("cancel_my_order", { p_order_ref: ref }));
+  const guestToken = word === "failed" ? await guestTokenFor(ref) : null;
   if (guestToken) {
-    failed = Boolean((await createEphemeralClient().rpc("cancel_order_by_token", { p_token: guestToken })).error);
+    word = cancelWord(await createEphemeralClient().rpc("cancel_order_by_token", { p_token: guestToken }));
   }
-  redirect(`/orders/${encodeURIComponent(ref)}?cancel=${failed ? "failed" : "done"}`);
+  redirect(`/orders/${encodeURIComponent(ref)}?cancel=${word}`);
+}
+
+type CancelWord = "done" | "asked" | "failed";
+
+/** "asked": the shop's own server holds the order and was asked to cancel it (ADR-157). */
+function cancelWord(answer: { data: unknown; error: unknown }): CancelWord {
+  if (answer.error) return "failed";
+  return (answer.data as { cancel_asked?: boolean } | null)?.cancel_asked ? "asked" : "done";
 }

@@ -57,6 +57,9 @@ function fakeSite(outbox: SyncEvent[] = [], status: Partial<SiteStatus> = {}) {
     note: async (values) => {
       Object.assign(state.notes, values);
     },
+    picturePaths: async () => [],
+    filesToSend: async () => [],
+    recordFile: async () => undefined,
     close: async () => undefined,
   };
   return { site, state };

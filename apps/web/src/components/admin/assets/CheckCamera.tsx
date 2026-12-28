@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { SeenLabels } from "@/lib/admin/asset-checks";
-import { openLabelReader, type LabelReader } from "@/lib/admin/asset-check-reader";
+import { openLabelReader, type CodeKind, type LabelReader } from "@/lib/admin/asset-check-reader";
 import styles from "./checks.module.css";
 
 /**
@@ -10,7 +10,15 @@ import styles from "./checks.module.css";
  * counts when it comes into view (`SeenLabels`). The reader is the browser's own where it
  * reads QR codes, else the WebAssembly one; `data-reader` says which (for the tests).
  */
-export function CheckCamera({ onLabel }: { onLabel: (code: string) => void }) {
+export function CheckCamera({
+  onLabel,
+  reads = "label",
+}: {
+  onLabel: (code: string) => void;
+  /** The stock tablet reads barcodes with it (ADR-156). */
+  reads?: CodeKind;
+}) {
+  const instead = reads === "label" ? "Type the label instead." : "Search for the item instead.";
   const video = useRef<HTMLVideoElement>(null);
   const report = useRef(onLabel);
   const [reader, setReader] = useState<LabelReader["kind"] | null>(null);
@@ -33,7 +41,7 @@ export function CheckCamera({ onLabel }: { onLabel: (code: string) => void }) {
 
     (async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setProblem("No camera here. Type the label instead.");
+        setProblem(`No camera here. ${instead}`);
         return;
       }
       try {
@@ -45,9 +53,7 @@ export function CheckCamera({ onLabel }: { onLabel: (code: string) => void }) {
         if (!live) return;
         const refused = error instanceof DOMException && error.name === "NotAllowedError";
         setProblem(
-          refused
-            ? "The camera is not allowed. Allow it in the browser, or type the label."
-            : "No camera here. Type the label instead.",
+          refused ? `The camera is not allowed. Allow it in the browser. ${instead}` : `No camera here. ${instead}`,
         );
         return;
       }
@@ -57,9 +63,9 @@ export function CheckCamera({ onLabel }: { onLabel: (code: string) => void }) {
       await el.play().catch(() => undefined);
       let opened: LabelReader;
       try {
-        opened = await openLabelReader();
+        opened = await openLabelReader(reads);
       } catch {
-        if (live) setProblem("The label reader could not start. Type the label instead.");
+        if (live) setProblem(`The reader could not start. ${instead}`);
         return stop();
       }
       if (!live) return stop();
@@ -83,10 +89,10 @@ export function CheckCamera({ onLabel }: { onLabel: (code: string) => void }) {
       live = false;
       stop();
     };
-  }, []);
+  }, [reads, instead]);
 
   return (
-    <div className={styles.camera} data-reader={reader ?? undefined}>
+    <div className={styles.camera} data-reader={reader ?? undefined} data-reads={reads}>
       {problem ? (
         <p className={styles.cameraProblem}>{problem}</p>
       ) : (

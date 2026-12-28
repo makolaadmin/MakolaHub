@@ -7,7 +7,7 @@ import adminStyles from "@/components/admin/admin.module.css";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { LiveOrders } from "@/components/admin/orders/LiveOrders";
 import { OrderDetailView } from "@/components/admin/orders/OrderDetailView";
-import { getOrderPayments, getOutletOrder } from "@/lib/admin/orders";
+import { getOrderPayments, getOrderRequests, getOutletOrder } from "@/lib/admin/orders";
 import { DIVISION_WORDS } from "@/lib/admin/division";
 import { requireWorkspace } from "@/lib/auth/staff";
 
@@ -28,7 +28,10 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[gr
   const pickupSlots = (((times as { slots?: string[] } | null)?.slots ?? []) as string[]).map((s) =>
     new Date(s).toISOString(),
   );
-  const payments = await getOrderPayments(context.client, order.order_id);
+  const [payments, requests] = await Promise.all([
+    getOrderPayments(context.client, order.order_id),
+    getOrderRequests(context.client, order.order_id),
+  ]);
   const { url, publishableKey } = readSupabasePublicEnv();
   return (
     <AdminShell context={context} canvas>
@@ -49,7 +52,7 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[gr
         >
           <p className={adminStyles.productsCount}>{DIVISION_WORDS[order.division_code].name}</p>
         </PageHeader>
-        <OrderDetailView order={order} payments={payments} pickupSlots={pickupSlots} />
+        <OrderDetailView order={order} payments={payments} requests={requests} pickupSlots={pickupSlots} />
       </div>
     </AdminShell>
   );

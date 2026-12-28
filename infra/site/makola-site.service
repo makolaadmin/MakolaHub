@@ -1,6 +1,6 @@
 # /etc/systemd/system/makola-site.service: the shop server's services at boot (ADR-133).
 [Unit]
-Description=Makola shop server (Supabase core and sync agent)
+Description=Makola shop server (Supabase core, staff apps and sync agent)
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target

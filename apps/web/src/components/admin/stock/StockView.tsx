@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
-import { Boxes, ChevronDown, History, PackagePlus, Search } from "lucide-react";
+import { Boxes, ChevronDown, ClipboardList, History, PackagePlus, Search } from "lucide-react";
 import type { DivisionCode } from "@makola/config";
 import { Badge, Button } from "@makola/ui";
 import { DIVISION_WORDS, showOf, type Show } from "@/lib/admin/division";
@@ -22,6 +22,7 @@ import {
   type StockState,
 } from "@/lib/admin/stock";
 import { stockCsv } from "@/lib/admin/stock-export";
+import { stockCountPath, type StockCounts } from "@/lib/admin/stock-counts";
 import type { SupplierChoice } from "@/lib/admin/suppliers";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
@@ -29,6 +30,7 @@ import { DivisionFilter } from "../DivisionFilter";
 import { EmptyList } from "../EmptyList";
 import { PickBar, PickCell, PickHead, usePicks } from "../Picks";
 import { saveCsv } from "../saveCsv";
+import { CountsPanel } from "./CountsPanel";
 import { historyKey, historyRead, historyReader, HistoryPanel } from "./HistoryPanel";
 import { ReceivePanel } from "./ReceivePanel";
 import { activityKey, activityRead, readActivity, StockPanel } from "./StockPanel";
@@ -66,6 +68,7 @@ export function StockView({
   stock,
   suppliers,
   orders,
+  counts,
   timeZone,
 }: {
   /** One entry per division the person sees. */
@@ -74,6 +77,8 @@ export function StockView({
   suppliers: readonly SupplierChoice[];
   /** The purchase orders still waited for (ADR-115). */
   orders: readonly ExpectedOrder[];
+  /** Counts made on the stock tablet (ADR-156). */
+  counts: StockCounts;
   timeZone: string;
 }) {
   const { flash, region } = useAdminFlash();
@@ -90,6 +95,10 @@ export function StockView({
     () => false,
   );
   const history = here ? asked : null;
+  const count = here ? params.get("count") : null;
+  const goCount = (id: string | null) =>
+    window.history.replaceState(null, "", id === null ? stockPath(show) : stockCountPath(id));
+  const counted = counts.waiting.length + counts.open.length + counts.ended.length > 0;
   const go = (to: Show, kind: string | null) =>
     window.history.replaceState(null, "", kind === null ? stockPath(to) : stockHistoryPath(to, kind));
   const receiving = stock.filter((s) => s.levels.canReceive);
@@ -161,6 +170,18 @@ export function StockView({
             <History aria-hidden="true" />
             History
           </Button>
+          {counted ? (
+            <Button onClick={() => goCount("all")}>
+              <ClipboardList aria-hidden="true" />
+              Counts
+              {counts.waiting.length ? (
+                <span className={styles.toCheck}>
+                  {counts.waiting.length}
+                  <span className="sr-only"> to check</span>
+                </span>
+              ) : null}
+            </Button>
+          ) : null}
           {receiving.length ? (
             <Button variant="primary" onClick={() => setReceive(true)}>
               <PackagePlus aria-hidden="true" />
@@ -328,6 +349,20 @@ export function StockView({
           timeZone={timeZone}
           onChange={go}
           onClose={() => go(show, null)}
+        />
+      )}
+      {count === null ? null : (
+        <CountsPanel
+          counts={counts}
+          both={both}
+          open={count === "all" ? null : count}
+          timeZone={timeZone}
+          onOpen={(id) => goCount(id ?? "all")}
+          onClose={() => goCount(null)}
+          onDecided={(message) => {
+            goCount(null);
+            flash(message, "good");
+          }}
         />
       )}
       {receive ? (

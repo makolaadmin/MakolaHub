@@ -32,6 +32,8 @@ export const ERROR_CODES = [
   "APPROVAL_INVALID",
   "APPROVAL_REQUIRED",
   "POS_LOCKED",
+  /** Nobody is signed in at the stock tablet, or it sat idle: the PIN again (ADR-156). */
+  "TABLET_LOCKED",
   /** A row the caller named no longer exists (an option group or option, ADR-067). */
   "NOT_FOUND",
   /** A refund needs an authenticator code verified within five minutes (ADR-074). */

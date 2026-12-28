@@ -1,0 +1,51 @@
+# The shop server's only open door: port 443, on the shop's network (OFFLINE_FIRST §10).
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+# Let's Encrypt, proved through Cloudflare DNS. The shop's own DNS answers for these names,
+# so the check asks a public one.
+(tls_dns) {
+	tls {
+		dns cloudflare {env.MAKOLA_DNS_TOKEN}
+		resolvers 1.1.1.1 8.8.8.8
+	}
+}
+
+# For a test on one computer: MAKOLA_TLS=internal, with Caddy's own certificates.
+(tls_internal) {
+	tls internal
+}
+
+admin.{$MAKOLA_SITE_DOMAIN}, pos.{$MAKOLA_SITE_DOMAIN} {
+	import tls_{$MAKOLA_TLS:dns}
+	encode zstd gzip
+	reverse_proxy web:3000
+}
+
+# What a browser needs from the database's side, and nothing else: product pictures (copied
+# from the online system by the sync agent), realtime signals, and links to private files.
+data.{$MAKOLA_SITE_DOMAIN} {
+	import tls_{$MAKOLA_TLS:dns}
+
+	handle_path /storage/v1/object/public/product-images/* {
+		root * /srv/pictures
+		header Cache-Control "public, max-age=31536000, immutable"
+		header X-Content-Type-Options nosniff
+		file_server
+	}
+	@browser {
+		method GET HEAD
+		path /realtime/v1/websocket /storage/v1/object/sign/*
+	}
+	handle @browser {
+		reverse_proxy api-gw:8000
+	}
+	handle {
+		respond 404
+	}
+}

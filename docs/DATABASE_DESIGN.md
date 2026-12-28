@@ -522,7 +522,7 @@ This table replaces v1's `pos_devices`.
 | Column | Type | Notes |
 |---|---|---|
 | id | uuid PK | |
-| kind | enum `device_kind` | `local_bridge`, `kds_display`, `pos_terminal`, `customer_display` (future) |
+| kind | enum `device_kind` | `local_bridge`, `kds_display`, `pos_terminal`, `site_server`, `stock_tablet` (ADR-156), `customer_display` (future) |
 | location_id | uuid FK → locations | Required. A device belongs to exactly one location. |
 | division_location_id | uuid FK null | Required for `kds_display` (the outlet it shows); null for bridges and POS terminals |
 | name | text | "Kitchen pass screen", "Counter 1", "Back-office PC" |
@@ -942,6 +942,13 @@ erDiagram
   - `stock_transfers (id from the form, from_outlet_id, to_outlet_id, note, created_by/at, undone_by/at)`: never deleted; only the undo columns change.
   - `stock_transfer_lines (out_movement_id, in_movement_id, transfer_id, position)`: append-only. A line is its movements; `in_movement_id` is null when the other outlet does not count the item.
   - `api.transfer_stock(p)`, `api.undo_transfer(p)`, `api.stock_transfers(p {from, q, page})`, `api.stock_transfer(id)`. Costs are the last price paid before the transfer, worked out on reading. `api.stock_activity` takes the kind `transfer`.
+
+- **Counts from the stock tablet (0172, ADR-156):** site-owned; no role is granted the tables.
+  - `stock_counts (division_location_id, state open|waiting|applied|discarded|given_up, started/finished/decided _by and _at)`: one open count at an outlet at a time.
+  - `stock_count_lines (count_id, variant_id, counted, counted_by/at, on_hand, difference, movement_id)`: one for each item. `on_hand` is what the system had when it was counted, so sales made before the count is applied are allowed for.
+  - `locations.stock_counts_need_approval` (default true), set by `api.save_stock_count_approval` (the admin).
+  - Managers: `api.stock_counts()`, `api.stock_count(id)`, `api.decide_stock_count(p {id, how: approve|discard})`.
+  - The tablet: `api.tablet_state()`, `api.tablet_unlock(p)`, `api.tablet_lock()`, `api.tablet_call(call, p)`. PINs are in `private.staff_pins` (cloud-owned, bcrypt), wrong tries in `private.staff_pin_tries`, who is at a tablet in `private.tablet_sessions`; `api.set_tablet_pin` is granted to `service_role` only.
 
 Implemented in `0005_inventory.sql` (2026-12-20):
 - `inventory_locations.is_default` marks one stock location per outlet. Making an offering tracked fills in each outlet's default. A deferred check requires a tracked offering to have a stock location at every outlet where it is listed. A stock location must belong to the listing's outlet.
@@ -1395,6 +1402,7 @@ Failures are counted in `private.rate_limits`.
 - `0164_landing_page.sql` (ADR-149): the cloud-only table `landing_sections(key, content, version, updated_by, updated_at)`, one row for each saved part (header, hero, categories, favorites, banner, footer, search, layout), RLS on with no direct access; its checks (`private.landing_content`); `api.landing_page` and `api.save_landing_section`; uploads to `product-images/landing/<uuid>.webp` for the admin only. Categories and links to them are kept as `division/slug`, which never changes. `0165_landing_links_stable.sql`: one helper marked stable. `0166_landing_photos.sql`: the top and the banner hold `photos` (up to 5), `transition` and `seconds`; the top also `background` (video or photos). pgTAP `87`.
 - `0167_brands.sql` (ADR-150): `brands`, `products.brand_id` and the trigger `products_keep_brand`, a brand for each name already on a product, `api.save_brand`, `api.set_brand_image`, `api.delete_brand`, the `brands/` storage policy. pgTAP `88`.
 - `0168_till_customer_search.sql` (ADR-151): `api.pos_find_customers` also finds by the start of an email, takes 4 to 6 digits as the end of a number, says what matched (`found_by`), and finds nobody for like wildcards alone. Nothing else changes.
+- `0171_stock_tablet_kind.sql`, `0172_stock_tablet.sql` (ADR-156): the device kind `stock_tablet` and its capability, two permissions, PINs, counts and their approval, and the tablet's calls (§9). pgTAP `91`.
 - `0169_barcodes.sql` (ADR-153): `api.pos_catalogue` also carries each size's product code (`code`, its SKU). It also made `api.set_barcode`, which `0170_drop_set_barcode.sql` takes away: a barcode is saved with its product.
 - `0058_predeploy_hardening.sql`: the trigger `divisions_reward_program` (and a backfill; dropped by 0151, ADR-135), so every division has its `reward_programs` row and saving the programme works on a new database; column grants in place of table grants that hide `offering_prices.created_by` (anon, authenticated) and `orders.assisted_by_staff_id`, `order_events.actor_id`, `payments.collected_by_staff_id` (authenticated), because a staff id is half of a staff login address; the job `purge_cron_history`; the index `notification_outbox_pending_idx`.
 - `0059_lockout_and_retention.sql`: `private.login_throttled` rewritten with the known-address rule (§6) and its index; `private.purge_old_records()` and its daily job.
@@ -1444,7 +1452,7 @@ Because the order core calls the `route_print_jobs` stub from the start, printin
 | `private.order_counters` partitioned by origin (site 1001–4999, cloud 5001–8999) | Unique `order_ref` without coordination (amends ADR-025) |
 | `outlet_availability (division_location_id, offering_id, variant_id, is_available, reason, until)`, site-owned | Moves the 86 toggle out of the cloud-owned `offering_locations` |
 | `catalogue_version` on orders | Lets the cloud check site prices against the catalogue the site had |
-| `sync.outbox`, `sync.outbox_delivery`, `sync.inbox`, `sync.change_log`, `sync.cursor`, `sync.requests`, `sync.failures`, `sync.audit` | The synchronization engine (§8 of the proposal) |
+| `sync.outbox`, `sync.outbox_delivery`, `sync.inbox`, `sync.change_log`, `sync.cursor`, `sync.failures`, `sync.audit` | The synchronization engine (§8 of the proposal). `sync.requests` was never used and is gone since 0173 |
 | `stock_allocations` (site-owned) and `allocation_reservations` (cloud-owned) | Online sales of tracked items (ADR-046) |
 | `review_flags (entity, entity_id, kind, detail, resolved_by, resolved_at)` | Stale price, revoked permission, oversell and merge reviews |
 
@@ -1464,6 +1472,10 @@ Rules unchanged: no price, availability or stock column on `products` (ADR-005);
 - **Rules:** `sync.ownership_rules.down` says what a site receives: `all`, `handover` (rows it holds) or `none` (`review_flags`, `payment_disputes`, `bank_deposits`, `allocation_reservations`, `profiles`, `notification_outbox`, `payment_events`, `inventory_levels`). `customers` became a site table with down `all`: a till may create one, and the cloud adopts it. `sites` gained `device_id`, `software_version`, `last_upload_at`, `last_pull_at` and `pulled_pos`.
 - **Up:** the trigger `<table>_sync_up` (`sync.capture_up`) writes `sync.outbox` (numbered by `sync.outbox_seq`). `sync.pending_upload` and `sync.record_upload` (with `sync.outbox_delivery`) track delivery. `api.sync_ingest(p)` applies with `sync.apply_row`, checks `sync.ingest_verdict` (0153, ADR-137: the stored row must be the site's, the location named and its own, append-only rows never changed or removed, a row that never changes counted once, emails only to its own orders' contacts; `sync.outbox_verdict`), and runs `sync.after_ingest` (stock levels, oversell flags, display signals, emails). A rejected event can be sent again (0145, `api.site_retry_uploads`).
 - **Down:** the trigger `<table>_sync_down` (`sync.capture_down`) writes `sync.change_log` per site (`sync.down_sites`; the cloud's stock movements at a site's stock rooms included since 0143), numbered at pull time by `sync.position`. `api.sync_hello`, `api.sync_pull` and `api.sync_staff_auth` are for the `site_server` device (`private.require_site`). `api.sync_staff_auth` returns `private.staff_auth_rows(location)`: the location's active staff (`private.site_staff_users`), never a holder of `staff.manage`, tokens blanked, verified factors only (0153, ADR-137). The site applies with `sync.apply_entries` and `sync.apply_staff_auth` (replica role only), then `sync.after_apply` (`sync.applied_movements` keeps stock counted once).
+- **Requests (0173, ADR-157):** `site_requests (site_id, location_id, division_location_id, kind, order_id, fulfillment_group_id, args, staff_id, permissions)` and `site_request_results (request_id, site_id, ok, error)`: both site tables, never changed, no direct access. A row without an owner is asked of the shop; a shop asks only `pause_online`, `resume_online` and `set_pin`. `sync.run_request` carries one out as the person who asked (`makola.request_id`) and writes the answer. `api.request_shop_change`, `api.site_request`, `api.order_requests`; `api.pause_online_ordering` and `api.resume_online_ordering` ask when called at a shop.
+- **Out of touch (0173):** `private.site_out_of_touch()` (72 hours since the last full sync) takes the `requires_mfa` permissions out of `private.my_grants`.
+- **Flags (0173):** `sync.after_ingest` adds `stale_price` and `permission_revoked`; `api.site_flags`, `api.resolve_site_flags`.
+- **Files (0173):** `sync.picture_paths()`, `sync.files_to_send(limit)` and `sync.sent_files` are the agent's lists. Storage policies: `sync_agent_files_read` (at the shop, by the agent's own key) and `site_files_insert` (online, by the server's device token, for its own location).
 - **Side effects run once:** `sync.guard_triggers()` adds `WHEN (NOT private.sync_applying())` to every trigger on a synced table. **Every migration that adds such a trigger ends with `select sync.guard_triggers();`.**
 - **Handover:** the deferred constraint triggers `orders_hand_over` and `fulfillment_groups_hand_over` call `sync.hand_over_order`. `orders_site_location` (`sync.check_order_location`) refuses till orders at an active site's location in the cloud, pauses online orders after 2 minutes without contact, and at a site refuses another location (0146).
 - **Sites:**

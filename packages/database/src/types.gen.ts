@@ -129,6 +129,7 @@ export type Database = {
       customer_auth_begin: { Args: { p_email_hash: string; p_ip_hash: string; p_kind: string }; Returns: Json };
       customer_auth_finish: { Args: { p_attempt_id: number; p_succeeded: boolean }; Returns: undefined };
       customer_rewards: { Args: { p_customer_id: string }; Returns: Json };
+      decide_stock_count: { Args: { p: Json }; Returns: Json };
       delete_asset: { Args: { p: Json }; Returns: Json };
       delete_asset_category: { Args: { p: Json }; Returns: Json };
       delete_brand: { Args: { p_brand_id: string }; Returns: string };
@@ -223,6 +224,7 @@ export type Database = {
       note_export: { Args: { p: Json }; Returns: Json };
       order_detail: { Args: { p_order_id: string }; Returns: Json };
       order_payments: { Args: { p_order_id: string }; Returns: Json };
+      order_requests: { Args: { p_order_id: string }; Returns: Json };
       outlet_order: { Args: { p_group_id: string }; Returns: Json };
       outlet_settings: { Args: { p_division_location_id: string }; Returns: Json };
       pause_online_ordering: { Args: { p_division_location_id: string; p_minutes: number }; Returns: Json };
@@ -283,12 +285,14 @@ export type Database = {
       reorder_categories: { Args: { p_division_id: string; p_ids: string[] }; Returns: undefined };
       request_device_rotation: { Args: { p_device_id: string }; Returns: undefined };
       request_refund: { Args: { p_group_id?: string; p_order_id: string; p_reason: string }; Returns: Json };
+      request_shop_change: { Args: { p_args: Json; p_group_id: string; p_kind: string }; Returns: Json };
+      resolve_site_flags: { Args: { p_ids: string[]; p_site_id: string }; Returns: number };
       resolve_unknown_order: {
         Args: { p_expected_version: number; p_group_id: string; p_outcome: string };
         Returns: Json;
       };
       restore_kds_group: { Args: { p_group_id: string }; Returns: undefined };
-      resume_online_ordering: { Args: { p_division_location_id: string }; Returns: undefined };
+      resume_online_ordering: { Args: { p_division_location_id: string }; Returns: Json };
       retire_asset: { Args: { p: Json }; Returns: Json };
       retry_refund: { Args: { p: Json }; Returns: Json };
       revoke_device: { Args: { p_device_id: string; p_reason: string }; Returns: undefined };
@@ -371,6 +375,7 @@ export type Database = {
         Returns: undefined;
       };
       save_staff_details: { Args: { p_details: Json; p_staff_member_id: string }; Returns: undefined };
+      save_stock_count_approval: { Args: { p_location_id: string; p_required: boolean }; Returns: undefined };
       save_supplier: { Args: { p: Json }; Returns: Json };
       save_till_registration: { Args: { p_location_id: string; p_required: boolean }; Returns: undefined };
       scan_asset_check: { Args: { p: Json }; Returns: Json };
@@ -405,12 +410,15 @@ export type Database = {
       set_promotion_active: { Args: { p_active: boolean; p_id: string; p_kind: string }; Returns: undefined };
       set_site_status: { Args: { p: Json }; Returns: Json };
       set_staff_status: { Args: { p_staff_member_id: string; p_status: string }; Returns: undefined };
+      set_tablet_pin: { Args: { p_auth_user_id: string; p_pin: string }; Returns: undefined };
       set_tax_rate: {
         Args: { p_confirmed: boolean; p_note: string; p_rate_bps: number; p_tax_category_id: string };
         Returns: undefined;
       };
       set_till_side: { Args: { p_device_id: string; p_opens_on: string }; Returns: undefined };
       settle_refund: { Args: { p: Json }; Returns: Json };
+      site_flags: { Args: { p_site_id: string }; Returns: Json };
+      site_request: { Args: { p_id: string }; Returns: Json };
       site_retry_uploads: { Args: Record<PropertyKey, never>; Returns: Json };
       site_sync_status: { Args: Record<PropertyKey, never>; Returns: Json };
       staff_customer: { Args: { p_customer_id: string }; Returns: Json };
@@ -429,6 +437,8 @@ export type Database = {
       staff_sign_in_finish: { Args: { p_attempt_id: number; p_succeeded: boolean }; Returns: undefined };
       start_asset_check: { Args: { p_place_id: string }; Returns: Json };
       stock_activity: { Args: { p: Json }; Returns: Json };
+      stock_count: { Args: { p_id: string }; Returns: Json };
+      stock_counts: { Args: { p?: Json }; Returns: Json };
       stock_levels: { Args: { p_outlet_id: string }; Returns: Json };
       stock_transfer: { Args: { p_id: string }; Returns: Json };
       stock_transfers: { Args: { p: Json }; Returns: Json };
@@ -438,6 +448,10 @@ export type Database = {
       sync_ingest: { Args: { p: Json }; Returns: Json };
       sync_pull: { Args: { p?: Json }; Returns: Json };
       sync_staff_auth: { Args: { p?: Json }; Returns: Json };
+      tablet_call: { Args: { p?: Json; p_call: string }; Returns: Json };
+      tablet_lock: { Args: Record<PropertyKey, never>; Returns: undefined };
+      tablet_state: { Args: Record<PropertyKey, never>; Returns: Json };
+      tablet_unlock: { Args: { p: Json }; Returns: Json };
       take_back_maintenance: { Args: { p: Json }; Returns: Json };
       tax_rates_admin: { Args: Record<PropertyKey, never>; Returns: Json };
       transfer_stock: { Args: { p: Json }; Returns: Json };
@@ -3168,6 +3182,7 @@ export type Database = {
           postal_code: string;
           region: string;
           require_registered_pos_terminal: boolean;
+          stock_counts_need_approval: boolean;
           timezone: string;
           updated_at: string;
         };
@@ -3188,6 +3203,7 @@ export type Database = {
           postal_code: string;
           region: string;
           require_registered_pos_terminal?: boolean;
+          stock_counts_need_approval?: boolean;
           timezone: string;
           updated_at?: string;
         };
@@ -3207,6 +3223,7 @@ export type Database = {
           postal_code?: string;
           region?: string;
           require_registered_pos_terminal?: boolean;
+          stock_counts_need_approval?: boolean;
           timezone?: string;
           updated_at?: string;
         };
@@ -5978,6 +5995,175 @@ export type Database = {
         };
         Relationships: [];
       };
+      site_request_results: {
+        Row: {
+          created_at: string;
+          error: string | null;
+          location_id: string;
+          ok: boolean;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          request_id: string;
+          site_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          error?: string | null;
+          location_id: string;
+          ok: boolean;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          request_id: string;
+          site_id: string;
+        };
+        Update: {
+          created_at?: string;
+          error?: string | null;
+          location_id?: string;
+          ok?: boolean;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          request_id?: string;
+          site_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "site_request_results_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "site_request_results_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "site_request_results_request_id_site_id_fkey";
+            columns: ["request_id", "site_id"];
+            isOneToOne: false;
+            referencedRelation: "site_requests";
+            referencedColumns: ["id", "site_id"];
+          },
+          {
+            foreignKeyName: "site_request_results_site_id_fkey";
+            columns: ["site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      site_requests: {
+        Row: {
+          args: NonNullable<Json>;
+          created_at: string;
+          division_location_id: string;
+          fulfillment_group_id: string | null;
+          id: string;
+          kind: string;
+          location_id: string;
+          order_id: string | null;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          permissions: string[];
+          site_id: string;
+          staff_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          args?: NonNullable<Json>;
+          created_at?: string;
+          division_location_id: string;
+          fulfillment_group_id?: string | null;
+          id?: string;
+          kind: string;
+          location_id: string;
+          order_id?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          permissions?: string[];
+          site_id: string;
+          staff_id?: string | null;
+        };
+        Update: {
+          args?: NonNullable<Json>;
+          created_at?: string;
+          division_location_id?: string;
+          fulfillment_group_id?: string | null;
+          id?: string;
+          kind?: string;
+          location_id?: string;
+          order_id?: string | null;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          permissions?: string[];
+          site_id?: string;
+          staff_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "site_requests_division_location_id_fkey";
+            columns: ["division_location_id"];
+            isOneToOne: false;
+            referencedRelation: "division_locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "site_requests_division_location_id_fkey";
+            columns: ["division_location_id"];
+            isOneToOne: false;
+            referencedRelation: "sellable_items";
+            referencedColumns: ["division_location_id"];
+          },
+          {
+            foreignKeyName: "site_requests_fulfillment_group_id_fkey";
+            columns: ["fulfillment_group_id"];
+            isOneToOne: false;
+            referencedRelation: "fulfillment_groups";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "site_requests_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "site_requests_order_id_fkey";
+            columns: ["order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "site_requests_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "site_requests_site_id_fkey";
+            columns: ["site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "site_requests_staff_id_fkey";
+            columns: ["staff_id"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       sites: {
         Row: {
           code: string;
@@ -6369,6 +6555,185 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "sellable_items";
             referencedColumns: ["variant_id"];
+          },
+        ];
+      };
+      stock_count_lines: {
+        Row: {
+          count_id: string;
+          counted: number | null;
+          counted_at: string;
+          counted_by: string | null;
+          difference: number | null;
+          inventory_location_id: string;
+          movement_id: string | null;
+          on_hand: number;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          variant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          count_id: string;
+          counted?: number | null;
+          counted_at?: string;
+          counted_by?: string | null;
+          difference?: number | null;
+          inventory_location_id: string;
+          movement_id?: string | null;
+          on_hand: number;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          variant_id: string;
+        };
+        Update: {
+          count_id?: string;
+          counted?: number | null;
+          counted_at?: string;
+          counted_by?: string | null;
+          difference?: number | null;
+          inventory_location_id?: string;
+          movement_id?: string | null;
+          on_hand?: number;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          variant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_count_lines_count_id_fkey";
+            columns: ["count_id"];
+            isOneToOne: false;
+            referencedRelation: "stock_counts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_lines_counted_by_fkey";
+            columns: ["counted_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_lines_inventory_location_id_fkey";
+            columns: ["inventory_location_id"];
+            isOneToOne: false;
+            referencedRelation: "inventory_locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_lines_movement_id_fkey";
+            columns: ["movement_id"];
+            isOneToOne: false;
+            referencedRelation: "inventory_movements";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_lines_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_lines_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_lines_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "sellable_items";
+            referencedColumns: ["variant_id"];
+          },
+        ];
+      };
+      stock_counts: {
+        Row: {
+          decided_at: string | null;
+          decided_by: string | null;
+          division_location_id: string;
+          finished_at: string | null;
+          finished_by: string | null;
+          id: string;
+          origin: Database["public"]["Enums"]["record_origin"];
+          owner_site_id: string | null;
+          started_at: string;
+          started_by: string | null;
+          state: Database["public"]["Enums"]["stock_count_state"];
+        };
+        ComputedFields: never;
+        Insert: {
+          decided_at?: string | null;
+          decided_by?: string | null;
+          division_location_id: string;
+          finished_at?: string | null;
+          finished_by?: string | null;
+          id?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          started_at?: string;
+          started_by?: string | null;
+          state?: Database["public"]["Enums"]["stock_count_state"];
+        };
+        Update: {
+          decided_at?: string | null;
+          decided_by?: string | null;
+          division_location_id?: string;
+          finished_at?: string | null;
+          finished_by?: string | null;
+          id?: string;
+          origin?: Database["public"]["Enums"]["record_origin"];
+          owner_site_id?: string | null;
+          started_at?: string;
+          started_by?: string | null;
+          state?: Database["public"]["Enums"]["stock_count_state"];
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_counts_decided_by_fkey";
+            columns: ["decided_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_counts_division_location_id_fkey";
+            columns: ["division_location_id"];
+            isOneToOne: false;
+            referencedRelation: "division_locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_counts_division_location_id_fkey";
+            columns: ["division_location_id"];
+            isOneToOne: false;
+            referencedRelation: "sellable_items";
+            referencedColumns: ["division_location_id"];
+          },
+          {
+            foreignKeyName: "stock_counts_finished_by_fkey";
+            columns: ["finished_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_counts_owner_site_id_fkey";
+            columns: ["owner_site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_counts_started_by_fkey";
+            columns: ["started_by"];
+            isOneToOne: false;
+            referencedRelation: "staff_members";
+            referencedColumns: ["id"];
           },
         ];
       };
@@ -7114,8 +7479,10 @@ export type Database = {
         | "kds.reprint"
         | "print.receive"
         | "pos.station"
-        | "display.view";
-      device_kind: "local_bridge" | "kds_display" | "pos_terminal" | "customer_display" | "site_server";
+        | "display.view"
+        | "stock.station";
+      device_kind:
+        "local_bridge" | "kds_display" | "pos_terminal" | "customer_display" | "site_server" | "stock_tablet";
       device_status: "pending_pairing" | "active" | "revoked";
       event_actor_kind: "customer" | "staff" | "device" | "system" | "integration";
       fulfillment_method: "pickup" | "delivery" | "counter_handover";
@@ -7148,6 +7515,7 @@ export type Database = {
       service_interval: "day" | "week" | "month" | "year";
       sold_by: "unit" | "weight" | "volume";
       staff_status: "invited" | "active" | "suspended" | "deactivated";
+      stock_count_state: "open" | "waiting" | "applied" | "discarded" | "given_up";
       uom: "each" | "lb" | "kg" | "oz" | "g" | "l" | "ml";
     };
     CompositeTypes: {
@@ -7275,8 +7643,9 @@ export const Constants = {
         "print.receive",
         "pos.station",
         "display.view",
+        "stock.station",
       ],
-      device_kind: ["local_bridge", "kds_display", "pos_terminal", "customer_display", "site_server"],
+      device_kind: ["local_bridge", "kds_display", "pos_terminal", "customer_display", "site_server", "stock_tablet"],
       device_status: ["pending_pairing", "active", "revoked"],
       event_actor_kind: ["customer", "staff", "device", "system", "integration"],
       fulfillment_method: ["pickup", "delivery", "counter_handover"],
@@ -7322,6 +7691,7 @@ export const Constants = {
       service_interval: ["day", "week", "month", "year"],
       sold_by: ["unit", "weight", "volume"],
       staff_status: ["invited", "active", "suspended", "deactivated"],
+      stock_count_state: ["open", "waiting", "applied", "discarded", "given_up"],
       uom: ["each", "lb", "kg", "oz", "g", "l", "ml"],
     },
   },

@@ -211,6 +211,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-M-18 | Import Store products from a spreadsheet (CSV): one row per pack, with price, barcode, SKU, category, tax and stock; checked first, nothing imported while a row has a problem; products already in the Store skipped. **Built 2026-12-23 (M5.7, ADR-098)** | B | K1 |
 | FR-M-19 | **Admin Dashboard**: the business today for whoever opens Admin, each part only for those who may see it: the shops open or closed, sales today, this week and this month against the same time last time, orders today, net sales over 14 days, what needs attention, the five orders next due and the five best sellers; each figure opens the page it comes from. **Built 2026-12-24 (ADR-125).** | A | K1 |
 | FR-M-20 | Barcode and product code (PLU) on the product form, for dishes and groceries: a scan fills the barcode, wherever the cursor is; a code in use is refused (ADR-153). **Built** | A | K1 |
+| FR-M-21 | **Stock tablet**: a shared tablet employees open with a name and a PIN to receive items, count stock and check rooms. A finished count waits for a manager, or changes the stock at once: a switch in Settings. **Built 2026-12-27 (ADR-156)** | A | K1 |
 
 ## 9. Platform administrator and location manager features
 

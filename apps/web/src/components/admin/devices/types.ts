@@ -31,6 +31,9 @@ export interface DeviceRow {
   } | null;
 }
 
+/** The shared tablet employees receive and count stock on (ADR-156). */
+export const isTablet = (d: Pick<DeviceRow, "kind">) => d.kind === "stock_tablet";
+
 export const isTill = (d: Pick<DeviceRow, "kind">) => d.kind === "pos_terminal";
 
 export interface KitchenSettings {

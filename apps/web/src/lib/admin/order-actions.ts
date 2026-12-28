@@ -7,6 +7,7 @@ import { normalizePhone } from "@/lib/checkout/contact";
 import { runPaymentSweep, stripeConfig } from "@/lib/payments/stripe";
 import { ADMIN_DIVISION_KEYS } from "./division-server";
 import type { GroupStatus } from "./orders";
+import { awaitAnswer, heldByShop, orderChange } from "./shop-request";
 import { reportUnexpected } from "@/lib/observability/report";
 
 /**
@@ -20,6 +21,8 @@ export interface ActionResult {
   readonly ok: boolean;
   readonly error?: string;
   readonly stale?: boolean;
+  /** The shop was asked and has not answered yet (ADR-157). */
+  readonly waiting?: boolean;
 }
 
 function friendly(message: string): ActionResult {
@@ -40,6 +43,8 @@ function friendly(message: string): ActionResult {
       return { ok: false, error: message.split(": ").slice(1).join(": ") || "That step is not possible now." };
     case "PAYMENT_REQUIRED":
       return { ok: false, error: "Record the payment before handing the order over." };
+    case "CONFLICT":
+      return { ok: false, waiting: true, error: "The shop has not answered the last change yet." };
     case "UNDO_WINDOW_PASSED":
       return { ok: false, error: "It has been ready for more than 5 minutes; it can no longer be undone." };
     case "OUTLET_CLOSED":
@@ -54,11 +59,40 @@ function friendly(message: string): ActionResult {
   }
 }
 
-async function call(fn: string, args: Record<string, unknown>): Promise<ActionResult> {
+async function call(fn: string, args: Record<string, unknown>, groupId?: string): Promise<ActionResult> {
   const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
   const { error } = await context.client.rpc(fn as never, args as never);
+  const change = error && heldByShop(error.message) ? orderChange(fn, args) : null;
+  const result =
+    change && groupId
+      ? await askShop(context.client, groupId, change[0], change[1])
+      : error
+        ? friendly(error.message)
+        : { ok: true };
   revalidatePath("/admin", "layout");
-  return error ? friendly(error.message) : { ok: true };
+  return result;
+}
+
+/**
+ * The shop's own server holds the order (ADR-157): it is asked for the change, and usually
+ * answers while the page waits. Unanswered, the order's page says so until it does.
+ */
+async function askShop(
+  client: Awaited<ReturnType<typeof requireWorkspace>>["context"]["client"],
+  groupId: string,
+  kind: string,
+  args: Record<string, unknown>,
+): Promise<ActionResult> {
+  const { data, error } = await client.rpc("request_shop_change", {
+    p_group_id: groupId,
+    p_kind: kind,
+    p_args: args as never,
+  });
+  if (error) return friendly(error.message);
+  const answer = await awaitAnswer(client, (data as { request_id: string }).request_id);
+  if (answer.state === "done") return { ok: true };
+  if (answer.state === "refused") return friendly(answer.message);
+  return { ok: false, waiting: true, error: "Sent to the shop. It has not answered yet." };
 }
 
 const MOVES: ReadonlySet<GroupStatus> = new Set(["accepted", "preparing", "ready", "completed", "cancelled"]);
@@ -68,12 +102,16 @@ export async function moveGroup(groupId: string, to: GroupStatus, version: numbe
   if (!MOVES.has(to) || !Number.isInteger(version)) return { ok: false, error: "That step is not possible." };
   const trimmed = reason?.trim().slice(0, 300) || null;
   if (to === "cancelled" && !trimmed) return { ok: false, error: "Give a reason for cancelling." };
-  const result = await call("transition_fulfillment", {
-    p_group_id: groupId,
-    p_to: to,
-    p_expected_version: version,
-    p_reason: trimmed,
-  });
+  const result = await call(
+    "transition_fulfillment",
+    {
+      p_group_id: groupId,
+      p_to: to,
+      p_expected_version: version,
+      p_reason: trimmed,
+    },
+    groupId,
+  );
   // A cancelled part of a card-paid order is refunded automatically (ADR-090).
   if (result.ok && to === "cancelled") await sendRefundsNow();
   return result;
@@ -88,7 +126,11 @@ export async function resolveUnknown(groupId: string, outcome: "collected" | "no
   if ((outcome !== "collected" && outcome !== "no_show") || !Number.isInteger(version)) {
     return { ok: false, error: "That step is not possible." };
   }
-  return call("resolve_unknown_order", { p_group_id: groupId, p_outcome: outcome, p_expected_version: version });
+  return call(
+    "resolve_unknown_order",
+    { p_group_id: groupId, p_outcome: outcome, p_expected_version: version },
+    groupId,
+  );
 }
 
 /**
@@ -97,18 +139,22 @@ export async function resolveUnknown(groupId: string, outcome: "collected" | "no
  * discount and tax included), refunds a card payment that much at once, and emails the
  * customer a few minutes later.
  */
-export async function removeItem(itemId: string, quantity: number, reason: string, version: number) {
+export async function removeItem(groupId: string, itemId: string, quantity: number, reason: string, version: number) {
   const trimmed = String(reason ?? "")
     .trim()
     .slice(0, 300);
   if (trimmed.length < 3) return { ok: false, error: "Give a reason, such as “Out of stock”." };
   if (!(quantity > 0) || !Number.isInteger(version)) return { ok: false, error: "Choose how many to take out." };
-  const result = await call("remove_order_item", {
-    p_item_id: itemId,
-    p_quantity: quantity,
-    p_reason: trimmed,
-    p_expected_version: version,
-  });
+  const result = await call(
+    "remove_order_item",
+    {
+      p_item_id: itemId,
+      p_quantity: quantity,
+      p_reason: trimmed,
+      p_expected_version: version,
+    },
+    groupId,
+  );
   if (result.ok) await sendRefundsNow();
   return result;
 }
@@ -126,7 +172,7 @@ async function sendRefundsNow() {
 
 /** "Start now" for a scheduled group. */
 export async function startGroupNow(groupId: string, version: number) {
-  return call("release_group_now", { p_group_id: groupId, p_expected_version: version });
+  return call("release_group_now", { p_group_id: groupId, p_expected_version: version }, groupId);
 }
 
 /** Change the pickup time (ISO instant) and/or the contact phone before Ready. */
@@ -136,12 +182,16 @@ export async function changePickup(groupId: string, version: number, pickupAt: s
   const e164 = phone?.trim() ? normalizePhone(phone) : null;
   if (phone?.trim() && !e164) return { ok: false, error: "Enter a phone number such as (713) 995-4343." };
   if (!when && !e164) return { ok: false, error: "Nothing to change." };
-  return call("update_group_pickup", {
-    p_group_id: groupId,
-    p_expected_version: version,
-    p_scheduled_for: when?.toISOString() ?? null,
-    p_phone: e164,
-  });
+  return call(
+    "update_group_pickup",
+    {
+      p_group_id: groupId,
+      p_expected_version: version,
+      p_scheduled_for: when?.toISOString() ?? null,
+      p_phone: e164,
+    },
+    groupId,
+  );
 }
 
 /**

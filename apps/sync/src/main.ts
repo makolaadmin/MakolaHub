@@ -13,6 +13,7 @@ import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { initialise, round, runLoop, type Log } from "./agent.ts";
 import { httpCloud, pairSite } from "./cloud.ts";
 import { ConfigError, readConfig } from "./config.ts";
+import { filesAfterRound, newFilesKey } from "./files.ts";
 import { pgSite } from "./site.ts";
 
 const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string })
@@ -59,7 +60,25 @@ async function main(argv: readonly string[]): Promise<number> {
       const controller = new AbortController();
       for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => controller.abort());
       log("sync.started", { version });
-      await runLoop(cloud, site, { idleMs: config.idleMs, log, signal: controller.signal });
+      const afterRound = filesAfterRound(site, {
+        log,
+        ...(config.picturesDir
+          ? { pictures: { cloudUrl: config.cloudUrl, folder: config.picturesDir, missing: new Set<string>() } }
+          : {}),
+        ...(config.siteUrl && config.siteKey
+          ? {
+              send: {
+                cloudUrl: config.cloudUrl,
+                cloudKey: config.cloudKey,
+                token: readToken,
+                siteUrl: config.siteUrl,
+                siteKey: config.siteKey,
+                filesKey: await newFilesKey(site),
+              },
+            }
+          : {}),
+      });
+      await runLoop(cloud, site, { idleMs: config.idleMs, log, signal: controller.signal, afterRound });
       log("sync.stopped");
       return 0;
     }

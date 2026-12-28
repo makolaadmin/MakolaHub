@@ -118,7 +118,7 @@ export async function pairTill(_previous: PairState, form: FormData): Promise<Pa
   if (error) return { error: "Something went wrong. Try again." };
   const result = data as { ok: boolean; error?: string; token?: string; kind?: string };
   if (result.error === "wrong_kind" || (result.ok && result.kind !== "pos_terminal")) {
-    return { error: "That code is for a Kitchen display, not a till." };
+    return { error: "That code is not for a till." };
   }
   if (!result.ok || !result.token) return { error: PAIR_ERRORS[result.error ?? ""] ?? PAIR_ERRORS.invalid };
   (await cookies()).set(TILL_COOKIE, result.token, {

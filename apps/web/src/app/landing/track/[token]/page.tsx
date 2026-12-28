@@ -22,7 +22,8 @@ export default async function Page(props: PageProps<"/landing/track/[token]">) {
   const { data } = await createEphemeralClient().rpc("get_order_by_token", { p_token: token });
   const order = (data as CustomerOrder | null) ?? null;
   if (!order) notFound();
-  const cancel = params.cancel === "done" || params.cancel === "failed" ? params.cancel : null;
+  const cancel =
+    params.cancel === "done" || params.cancel === "asked" || params.cancel === "failed" ? params.cancel : null;
   return (
     <OrderShell>
       <OrderView

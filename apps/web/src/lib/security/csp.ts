@@ -40,11 +40,11 @@ export interface CspInput {
 const PAY_PATH = /^\/orders\/[^/]+\/pay\/?$/;
 
 /**
- * A room check (ADR-128), the only page that compiles WebAssembly: the label reader for
- * browsers without a QR reader of their own (iPhone Safari). A policy stays with the page
+ * A room check (ADR-128) and the stock tablet (ADR-156), the only pages that compile
+ * WebAssembly: the reader for browsers without one of their own (iPhone Safari). A policy stays with the page
  * first opened, so links into this page load it in full (RoomChecksView).
  */
-const ROOM_CHECK_PATH = /^\/assets\/checks\/[^/]+\/?$/;
+const READER_PATH = /^\/(assets\/checks\/[^/]+|tablet)\/?$/;
 
 const STRIPE = {
   script: ["https://js.stripe.com"],
@@ -84,7 +84,7 @@ export function buildCsp(input: CspInput): string {
   const customer = input.audience === "customer";
   const pay = customer && PAY_PATH.test(input.pathname);
   const turnstile = customer && input.turnstile;
-  const wasm = !customer && ROOM_CHECK_PATH.test(input.pathname);
+  const wasm = !customer && READER_PATH.test(input.pathname);
 
   const list = (...values: (string | null | false | undefined)[]) =>
     [...new Set(values.filter((v): v is string => Boolean(v)))].join(" ");

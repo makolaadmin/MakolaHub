@@ -57,6 +57,36 @@ export function readSupabasePublicEnv(): SupabasePublicEnv {
   });
 }
 
+/**
+ * Where this server reaches Supabase. A shop server's web app calls the gateway beside it
+ * (`MAKOLA_SUPABASE_INTERNAL_URL`, ADR-157); browsers keep the public address, which passes
+ * only realtime signals and pictures. Everywhere else the two are the same.
+ */
+export function supabaseServerUrl(publicUrl: string, internal: string | undefined): string {
+  if (!internal?.trim()) return publicUrl;
+  const result = url.safeParse(internal.trim());
+  if (!result.success) {
+    throw new SupabaseEnvError([`MAKOLA_SUPABASE_INTERNAL_URL: ${result.error.issues[0]?.message ?? "not a URL"}`]);
+  }
+  return result.data;
+}
+
+/** The Supabase settings for calls this server makes itself. */
+export function readSupabaseServerEnv(): SupabasePublicEnv {
+  const env = readSupabasePublicEnv();
+  return { ...env, url: supabaseServerUrl(env.url, process.env.MAKOLA_SUPABASE_INTERNAL_URL) };
+}
+
+/** A link Supabase made for the address this server calls, as a browser can open it. */
+export function toBrowserUrl(link: string, serverUrl: string, publicUrl: string): string {
+  return serverUrl !== publicUrl && link.startsWith(`${serverUrl}/`) ? publicUrl + link.slice(serverUrl.length) : link;
+}
+
+/** `toBrowserUrl` with this server's own settings, for signed links to private files. */
+export function browserUrl(link: string): string {
+  return toBrowserUrl(link, readSupabaseServerEnv().url, readSupabasePublicEnv().url);
+}
+
 /** Validates a secret key. `name` labels the error; only admin.ts names the variable. */
 export function parseSecretKey(value: string | undefined, name: string): string {
   const result = secretKey.safeParse(value ?? "");
@@ -71,7 +101,10 @@ export function parseSecretKey(value: string | undefined, name: string): string 
  * keys are present and of the right kind. It returns the problems and uses no value:
  * only admin.ts reads the secret key.
  */
-export function supabaseServerEnvProblems(source: Record<string, string | undefined>): string[] {
+export function supabaseServerEnvProblems(
+  source: Record<string, string | undefined>,
+  options: { readonly secret?: boolean } = {},
+): string[] {
   const found: string[] = [];
   try {
     parseSupabasePublicEnv(source);
@@ -79,6 +112,8 @@ export function supabaseServerEnvProblems(source: Record<string, string | undefi
     if (error instanceof SupabaseEnvError) found.push(...error.problems);
     else throw error;
   }
+  // A shop server's image is built without its secret key, so no layer holds it; startup checks it.
+  if (options.secret === false) return found;
   const name = "SUPABASE_SECRET_KEY"; // check-secrets: allow (validated here, never read)
   const secret = secretKey.safeParse(source[name] ?? "");
   if (!secret.success) found.push(...secret.error.issues.map((issue) => `${name}: ${issue.message}`));

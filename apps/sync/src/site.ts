@@ -12,6 +12,12 @@ export interface SiteStatus {
   readonly staffHash: string | null;
 }
 
+export interface SiteFile {
+  readonly bucket: string;
+  readonly name: string;
+  readonly contentType: string | null;
+}
+
 export interface Site {
   status(): Promise<SiteStatus>;
   pendingUpload(limit: number): Promise<UploadBatch>;
@@ -22,6 +28,12 @@ export interface Site {
   becomeSite(siteId: string): Promise<void>;
   /** The agent's own notes for the site's sync light (sync.agent_state). */
   note(values: Readonly<Record<string, string>>): Promise<void>;
+  /** The pictures this shop's catalogue names. */
+  picturePaths(): Promise<string[]>;
+  /** Private files the online system has not received. */
+  filesToSend(limit: number): Promise<SiteFile[]>;
+  /** A file arrived (no error), or is tried again in ten minutes. */
+  recordFile(file: SiteFile, error: string | null): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -106,6 +118,29 @@ export function pgSite(connectionString: string): Site {
           [key, value.slice(0, 500)],
         );
       }
+    },
+
+    async picturePaths() {
+      const { rows } = await pool.query<{ path: string }>("select p as path from sync.picture_paths() p");
+      return rows.map((row) => row.path);
+    },
+
+    async filesToSend(limit) {
+      const { rows } = await pool.query<{ bucket_id: string; name: string; content_type: string | null }>(
+        "select bucket_id, name, content_type from sync.files_to_send($1)",
+        [limit],
+      );
+      return rows.map((row) => ({ bucket: row.bucket_id, name: row.name, contentType: row.content_type }));
+    },
+
+    async recordFile(file, error) {
+      await pool.query(
+        `insert into sync.sent_files (bucket_id, name, sent_at, error)
+         values ($1, $2, case when $3::text is null then now() end, $3)
+         on conflict (bucket_id, name) do update
+         set tried_at = now(), sent_at = excluded.sent_at, error = excluded.error`,
+        [file.bucket, file.name, error?.slice(0, 300) ?? null],
+      );
     },
 
     close: () => pool.end(),

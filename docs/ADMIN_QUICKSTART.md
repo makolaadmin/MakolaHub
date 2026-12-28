@@ -141,6 +141,10 @@ For one item, choose it in the list:
 
 **To pay a supplier**, choose **To pay** in the list, open the supplier and the delivery. **Invoice details** takes the number, the total and the costs, with the scan in view. **Record payment** writes down what you paid; it moves no money. A delivery recorded by mistake is taken back there too, and its stock comes off again.
 
+**A tablet for employees.** Under **Devices → Add device → Stock tablet**, give it a name and open the address it shows on the tablet, then type the code. Employees tap their name. The first time, they choose a 4-digit PIN with their Makola password; after that the PIN is enough. They can **Receive items**, **Count stock** and do **Room checks**. **Lock** it when done; it locks itself after 5 minutes.
+
+A finished count waits on **Stock → Counts**, where you see what differs and **Approve** or **Discard** it. To let counts change the stock at once, switch off **A manager approves each count** under **Administration → Settings**.
+
 Sales take stock away by themselves. **History** on the Stock page lists every change.
 
 ## 12. Audit log

@@ -2,8 +2,10 @@
 // lives in the separate `@makola/database/admin` entry point (server only).
 export type { Database, Json } from "./types.gen";
 export {
+  browserUrl,
   parseSupabasePublicEnv,
   readSupabasePublicEnv,
+  readSupabaseServerEnv,
   supabaseServerEnvProblems,
   SupabaseEnvError,
   type SupabasePublicEnv,

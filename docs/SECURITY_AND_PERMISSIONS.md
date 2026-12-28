@@ -79,6 +79,7 @@ Keys use `module.action[.qualifier]`. **MFA** marks permissions that count only 
 | `customers.create` | Create customers (POS) | outlet | |
 | `customers.manage` | Edit, merge, block customers; write and remove staff notes (ADR-072). A block stops online orders only | outlet | ✔ |
 | `inventory.view` / `inventory.receive` / `inventory.adjust` | Stock, its history and suppliers / receive a delivery with its invoice (no MFA, ADR-060, ADR-112), add and change suppliers (ADR-110) / waste, corrections, counts, the low-stock line (ADR-080), taking a delivery back, and moving stock out of the outlet and undoing it (ADR-119) | outlet | / / ✔ |
+| `inventory.tablet_receive` / `inventory.tablet_count` | At the stock tablet only (ADR-156): receive a delivery / count stock. They open no page and count only inside the tablet's own calls | outlet | |
 | `inventory.pay` | See what suppliers are owed, enter an invoice's number, total and costs, record and remove payments, pay several invoices at once on the Pay run (ADR-112, ADR-134). Division managers and the admin | outlet | ✔ |
 | `inventory.order` | Write, change, cancel and close purchase orders, and see their costs (ADR-115). Division managers and the admin | outlet | ✔ |
 | `payments.view` | View payment details | outlet | |
@@ -112,7 +113,7 @@ Keys use `module.action[.qualifier]`. **MFA** marks permissions that count only 
 - A pgTAP test checks that every key referenced in `api.*` function bodies exists. A Vitest test checks that the TypeScript `PermissionKey` union (generated) matches.
 
 ### 3.1 Device capabilities (not permissions)
-`kds.view`, `kds.transition`, `kds.complete`, `kds.reprint`, `print.receive`, `pos.station`, `display.view`. They are granted per device by staff with `devices.manage`, limited by the device kind (ADR-027).
+`kds.view`, `kds.transition`, `kds.complete`, `kds.reprint`, `print.receive`, `pos.station`, `stock.station`, `display.view`. They are granted per device by staff with `devices.manage`, limited by the device kind (ADR-027).
 
 ## 4. Roles (system)
 
@@ -121,7 +122,7 @@ Keys use `module.action[.qualifier]`. **MFA** marks permissions that count only 
 | `platform_admin` | platform | Everything, all divisions and locations (MFA required) |
 | `location_manager` | platform-scope role assigned to one location | `orders.view.all`, `devices.*`, `print.*`, `reports.view`, all `assets.*` (ADR-108) for the location (`audit.view` removed by ADR-080) |
 | `division_manager` | division | All `catalogue.*`, `orders.*` except `orders.view.all`, `customers.*`, `inventory.*`, `payments.*`, `reports.view`, `promotions.*` (ADR-079), `settings.*`, `staff.view` (not `staff.manage` since ADR-073), `print.reprint` for the division's outlets; `devices.view` and `print.view` for their locations; `displays.manage` for the division's outlets (ADR-064); the till as a POS supervisor of the division, `pos.*`, with `customers.create` (ADR-087); `assets.*` except `assets.retire` for their locations (ADR-108). `audit.view` removed by ADR-080 |
-| `division_staff` (e.g. Kitchen staff) | division | `catalogue.view`, `catalogue.availability`, `orders.view`, `orders.fulfill`, `orders.cancel`, `orders.pause_online` (ADR-069), `customers.view`, `promotions.view` (ADR-079), `print.reprint`; `assets.view`, `assets.move` and `assets.check` for their locations (ADR-108) |
+| `division_staff` (e.g. Kitchen staff) | division | `catalogue.view`, `catalogue.availability`, `orders.view`, `orders.fulfill`, `orders.cancel`, `orders.pause_online` (ADR-069), `customers.view`, `promotions.view` (ADR-079), `print.reprint`; `assets.view`, `assets.move` and `assets.check` for their locations (ADR-108); `inventory.tablet_receive` and `inventory.tablet_count` (ADR-156) |
 | `cashier` | division (assign for each division the cashier may sell) | `pos.access`, `pos.order.create`, `pos.payment.record`, `customers.view`, `customers.create`, `orders.view`, `print.reprint` |
 | `pos_supervisor` | platform (location-scoped) or division | cashier + `orders.view.all` (platform scope only), `pos.order.override_cutoff`, `pos.order.void_unpaid`, `orders.cancel` |
 | `viewer` | division | `catalogue.view`, `orders.view`, `reports.view`, `promotions.view`, `assets.view` (ADR-108) |
@@ -208,6 +209,7 @@ Guard rules, enforced in the staff API (ADR-073: `api.assign_staff_role`, `api.r
 | Purchase orders (ADR-115) | No order table is granted to any role. Costs are returned only with `inventory.order` or `inventory.pay` at the outlet, drafts only with `inventory.order`; Receive items is given what is still to come, never a cost. Nothing is sent to a supplier by the app |
 | Transfers (ADR-119) | No transfer table is granted to any role. Writing and undoing need `inventory.adjust` at the outlet the stock leaves; seeing one needs `inventory.view` at either. Costs are returned only with `inventory.order` or `inventory.pay` at the outlet it left |
 | Deliveries (ADR-112) | No delivery table is granted to any role. Without `inventory.pay` the reads leave out totals and payments. Invoices are in the private bucket `stock-invoices`: `inventory.receive` or `inventory.pay` at the outlet in the path may add one (also after the delivery, ADR-134), `inventory.view` there may read it, through links of ten minutes. The Pay run (ADR-134) shows those who receive the deliveries with no invoice and the checks waiting, never an amount; who hands a check over and who took it are recorded. Every photo is decoded and re-encoded on the server, up to 4 MB |
+| Stock tablet (ADR-156) | `api.tablet_state`, `tablet_unlock`, `tablet_lock` and `tablet_call` are the only functions a tablet may call: they need its device token, and `tablet_call` also the person's session, each in its own cookie. The person's rights are read afresh on every call and count only inside it, so revoking a role, a person or the tablet works at once. A tablet is never told the expected stock, a cost or a username. `api.set_tablet_pin` is for the server only, after it checked the person's password. Counts: no role is granted the tables; reading needs `inventory.view`, approving `inventory.adjust` + MFA |
 | Assets (ADR-108) | No asset table is granted to any role: reads and writes go only through `api.*` functions that check `assets.*` at the asset's location. Without `assets.costs`, every read, the history and the CSV export leave money out, and receipts and invoices cannot be added or opened (in the function and in the storage policy). An editor without costs never overwrites a stored price. Retiring needs `assets.retire` + MFA and a reason; nothing is deleted. Plans, logging, correcting and taking back repairs and services need `assets.edit`; a cost is entered only with `assets.costs`, and a cost the person cannot see is never overwritten. The Maintenance page reads with `assets.view`, its total cost only with `assets.costs`. Photos and papers: private bucket `asset-files`, 4 MB, a photo through the product photo intake, a paper kept only when its first bytes are `%PDF-` and otherwise re-encoded to WebP, at a generated path (`assets/{asset}/…`). They are read through 10-minute signed links. Every change is audited. CSV cells that a spreadsheet would run as a formula are prefixed with `'`. |
 | Webhooks | Raw body ≤ 256 KB. Stripe signature verified. Event id dedupe (`payment_events` unique). Amount, currency and order cross-checked before applying. |
 
@@ -223,6 +225,7 @@ One Supabase Auth project with **two kinds of session**: one shared **customer**
 | `mk-cust` (Supabase session, custom name) | the main site, `kitchen.`, `store.` (ADR-051) | **Parent**: `.makolamarketplace.com` (the configured root without its port) | `/` | **Yes** | Yes outside development | Lax | One customer sign-in for every customer site |
 | `mk-staff` (Supabase session, custom name) | each staff host (`admin.`, `pos.`) | **None** (host-only) | `/` | **Yes** | Yes outside development | Lax | Staff session per host; all of one sign-in's sessions form a **session family** joined by handoff (§12.4, ADR-047) |
 | `mk-device` (device token) | `admin.` (KDS) and `pos.` (terminal, ADR-031) | None | `/kds` on admin; `/` on pos | Yes | Yes outside development | Strict | Device identity, read only by server code, sent to the database as the `x-makola-device-token` header with the publishable key (ADR-056) |
+| `mk-tablet`, `mk-tablet-in` (the tablet's token; the person's session) | `admin.` | None | `/tablet` | Yes | Yes outside development | Strict | The stock tablet (ADR-156). The second ends with the lock: 5 quiet minutes, 12 hours at most. Only its hash is stored |
 | `mk_preview_app` | preview deployments only | None | `/` | Yes | Yes | Lax | Preview app selector (DOMAIN §2) |
 
 Why every session cookie is HttpOnly:
@@ -292,6 +295,7 @@ Because of the nonce, **every page renders per request**: the root layouts call 
 | Cashiers (POS v1, ADR-013 accepted) | **Username + password** on `pos.`. Session capped at 12 h. A 10-minute idle lock requires the password again. Phase 6 adds PIN unlock and cashier switching. |
 | POS terminal (ADR-031, proposed) | Paired once as a `pos_terminal` device; the httpOnly cookie identifies the station. It does not replace staff sign-in. |
 | KDS display | Paired `kds_display` device (§3.1 capabilities); no staff session needed |
+| Stock tablet (ADR-156) | Paired `stock_tablet` device, then a name and a 4-digit PIN (bcrypt). Set with the person's password, through the same limits as staff sign-in. 5 wrong tries wait 15 minutes, 10 need a new PIN; both are audited. Separate from the till PIN of §12.7 |
 | Local Bridge | Paired `local_bridge` device; token stored with DPAPI ([hardware doc §5](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md#5-devices-adr-027-adr-056)) |
 
 **Username sign-in** does not reveal whether a username exists: the response is uniform and padded to at least 900 ms, the same pattern as the reference app. Throttling is per username and per IP hash, stored in `private.login_attempts`.
@@ -372,6 +376,8 @@ The staff member changes the password at first sign-in (`must_change_password`):
 > - It never holds the cloud's secret key.
 > - The accounts of the location's active staff, verified MFA secrets included, are copied to the server (Q-29). Platform admins (holders of `staff.manage`) are not, and every recovery, confirmation and change token is blanked (ADR-137). The server's disk is encrypted, and backups are encrypted to a key kept off the server.
 > - On the server, a person's permissions narrow to its location (0146).
+> - Requests between the sides are checked again by the side that carries them out; the shop acts on one for 10 minutes only (ADR-157).
+> - The server's device token may add a file for its own location, never read or replace one. Port 443 is the only open door, and it does not pass the database's API (ADR-157).
 > - Ingest checks every event: the payload must match its hash, the table must be a site table, and the row must belong to that site. Since ADR-137 the stored row must be the site's too, the location must be named and be the site's, append-only rows are never changed or removed, and emails go only to the site's own orders' contacts.
 
 - **Site identity.** Each LOS is a `site_server` device (ADR-027), paired by a manager with MFA. Its token (plus a recommended mTLS client certificate) can call only `api.sync_*`, scoped to its own location. Revocation is immediate.
@@ -383,9 +389,9 @@ The staff member changes the password at first sign-in (`must_change_password`):
 - **Offline staff authentication.**
   - Staff accounts replicate to their sites (password hashes; MFA factors subject to Q-29).
   - Sessions, the 12-hour cap and the idle lock work unchanged.
-  - Passwords change only in the cloud.
+  - Passwords and authenticator apps are set only in the cloud; the shop server's pages send people there. A tablet PIN set at the shop works at once and is passed on to the cloud (ADR-157).
   - A site manager can suspend staff locally, offline (not built).
-  - After 72 hours without a successful sync, privileged permissions are disabled at the site until it reconnects; a manager can extend once by 24 h with MFA (not built, R-143).
+  - After 72 hours without a successful sync, privileged permissions are disabled at the site until it reconnects; no extension (built 2026-12-27, ADR-157).
   - Actions by staff whose permissions were revoked in the cloud during an outage are accepted, flagged and alerted.
 - **Data at rest.** Full-disk encryption bound to TPM 2.0 with Secure Boot; encrypted off-site backups; a minimal cached customer subset; no card data; logs scrubbed.
 - **Network.** Outbound-only connections; the LOS listens only on 443 to the staff VLAN; database ports never exposed; public certificates on the LAN.
@@ -547,7 +553,7 @@ See [OFFLINE_FIRST §13](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md
 - staff sign in locally with the same credentials;
 - families, handoff, the 12-hour cap, approvals and PINs work the same on the location hosts;
 - cloud-only workspaces show as `offline_unavailable`;
-- privileged permissions lapse after 72 hours without a sync (not built, R-143);
+- privileged permissions lapse after 72 hours without a sync (ADR-157);
 - a site manager can suspend locally (not built);
 - all authentication audit events sync up with priority.
 

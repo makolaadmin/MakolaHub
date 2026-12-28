@@ -261,3 +261,105 @@
   width: 80%;
   height: 10px;
 }
+
+/* Counts from the stock tablet, in their panel (ADR-156). */
+.toCheck {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--a-text);
+  color: var(--a-bg);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.counts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.counts li + li {
+  border-top: 1px solid var(--a-border);
+}
+
+.counts button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--a-text);
+  font: 600 14px/20px var(--ui-font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.counts button > span:first-child {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.counts small {
+  color: var(--a-muted);
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.counts svg {
+  width: 16px;
+  height: 16px;
+  color: var(--a-muted);
+}
+
+.countsBack {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--a-muted);
+  font: 500 13px/20px var(--ui-font);
+  cursor: pointer;
+}
+
+.countsBack svg {
+  width: 14px;
+  height: 14px;
+}
+
+.counts button:focus-visible,
+.countsBack:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--a-text);
+  outline-offset: 2px;
+}
+
+.countFacts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--a-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.colCount {
+  width: 100px;
+}
+
+@media (width <= 640px) {
+  .colCount {
+    width: 76px;
+  }
+}

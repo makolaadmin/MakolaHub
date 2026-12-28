@@ -156,8 +156,12 @@ select is((select count(*)::int from sync.change_log where site_id = pg_temp.sit
 update public.sites set last_contact_at = now(), pulled_pos = 3 where id = pg_temp.site();
 select is((select count(*)::int from sync.change_log where entity = 'sites' and seq > (select seq from t_head)), 0,
           'a site''s own progress is not news');
-update public.customers set full_name = full_name
-where id = (select id from public.customers where auth_user_id is not null limit 1);
+insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+values ('00000000-0000-4000-8000-0000000c5736', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+        'sync-customer@test.invalid', now(), now());
+insert into public.customers (auth_user_id, full_name, email)
+select '00000000-0000-4000-8000-0000000c5736', 'Sync Customer', 'sync-customer@test.invalid'
+where not exists (select 1 from public.customers where auth_user_id = '00000000-0000-4000-8000-0000000c5736');
 select ok((select bool_and(payload -> 'auth_user_id' = 'null'::jsonb) from sync.change_log
            where entity = 'customers' and seq > (select seq from t_head)),
           'a customer reaches the site without the link to their sign-in');

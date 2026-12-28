@@ -333,6 +333,10 @@ export interface AttentionInput {
   readonly refunds: { readonly count: number; readonly note?: string } | null;
   /** Deliveries recorded with no invoice (ADR-134). */
   readonly invoices?: { readonly missing: number } | null;
+  /** Counts from the stock tablet that wait for a manager (ADR-156). */
+  readonly counts?: { readonly waiting: number } | null;
+  /** What the shop server's sync asks a manager to look at, refused rows included (ADR-157). */
+  readonly shopServer?: { readonly flags: number } | null;
 }
 
 /**
@@ -345,7 +349,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     if (item.count > 0) all.push(item);
   };
   const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-  const { orders, payments, stock, devices, maintenance, refunds, invoices } = input;
+  const { orders, payments, stock, devices, maintenance, refunds, invoices, counts, shopServer } = input;
   if (orders) {
     add({
       key: "new",
@@ -395,6 +399,15 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     add({ key: "out", label: "Sold out", count: stock.out, tone: "warn", href: "/stock" });
     add({ key: "low", label: "Running low", count: stock.low, tone: "warn", href: "/stock" });
   }
+  if (counts) {
+    add({
+      key: "counts",
+      label: plural(counts.waiting, "Stock count to check", "Stock counts to check"),
+      count: counts.waiting,
+      tone: "warn",
+      href: "/stock?count=all",
+    });
+  }
   if (invoices) {
     add({
       key: "invoices",
@@ -409,6 +422,15 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       key: "devices",
       label: plural(devices.offline, "Device offline", "Devices offline"),
       count: devices.offline,
+      tone: "warn",
+      href: "/devices",
+    });
+  }
+  if (shopServer) {
+    add({
+      key: "shop-server",
+      label: "Shop server to check",
+      count: shopServer.flags,
       tone: "warn",
       href: "/devices",
     });

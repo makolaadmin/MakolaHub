@@ -233,6 +233,14 @@ export default defineConfig({
       expect: { timeout: 15_000 },
     },
     {
+      // The stock tablet (ADR-156): the spec owns its admin and its employee.
+      name: "stock-tablet",
+      testMatch: /stock-tablet\.spec\.ts/,
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+      expect: { timeout: 15_000 },
+    },
+    {
       // Transfers (ADR-119): smanager enrols two-step sign-in, as the store-admin project does.
       name: "transfers",
       testMatch: /admin-transfers\.spec\.ts/,

@@ -7,6 +7,7 @@ import { requireWorkspace } from "@/lib/auth/staff";
 import { stripeConfig } from "@/lib/payments/stripe";
 import { ADMIN_DIVISION_KEYS } from "./division-server";
 import { ImageRejected, processPayCode } from "./image";
+import { awaitAnswer } from "./shop-request";
 import type { DeliveryPayload, OrderingInput, TimeRange } from "./outlet-settings";
 import { adminColor, type AdminColor } from "./color";
 import { reportUnexpected } from "@/lib/observability/report";
@@ -109,10 +110,28 @@ export async function deleteSpecialDay(outletId: string, date: string) {
   return rpc("delete_special_day", { p_division_location_id: outletId, p_date: date });
 }
 
+/** On a shop server the online system makes the pause (ADR-157): it is asked, and its answer awaited. */
+async function pauseRpc(
+  fn: "pause_online_ordering" | "resume_online_ordering",
+  args: Record<string, unknown>,
+): Promise<SettingsActionResult> {
+  const { context } = await requireWorkspace(ADMIN_DIVISION_KEYS);
+  const { data, error } = await context.client.rpc(fn, args as never);
+  if (error) return friendly(error.message);
+  const id = (data as { request_id?: string } | null)?.request_id;
+  const answer = id ? await awaitAnswer(context.client, id) : null;
+  revalidatePath("/admin", "layout");
+  if (answer?.state === "refused") return friendly(answer.message);
+  if (answer?.state === "waiting") {
+    return { ok: false, error: "Sent, but the online system has not answered. It is done once the internet is back." };
+  }
+  return { ok: true };
+}
+
 /** Online orders only; the till keeps selling. `minutes` null = until reopened. */
 export async function pauseOnline(outletId: string, minutes: number | null) {
   if (!isId(outletId)) return { ok: false, error: "Check the details." };
-  return rpc("pause_online_ordering", {
+  return pauseRpc("pause_online_ordering", {
     p_division_location_id: outletId,
     // The generated types mark nullable SQL arguments as non-null; null pauses until reopened.
     p_minutes: (minutes === null ? null : Math.round(minutes)) as number,
@@ -121,7 +140,7 @@ export async function pauseOnline(outletId: string, minutes: number | null) {
 
 export async function resumeOnline(outletId: string) {
   if (!isId(outletId)) return { ok: false, error: "Check the details." };
-  return rpc("resume_online_ordering", { p_division_location_id: outletId });
+  return pauseRpc("resume_online_ordering", { p_division_location_id: outletId });
 }
 
 /**
@@ -172,6 +191,16 @@ export async function saveAutoProgress(outletId: string, enabled: boolean) {
 export async function saveTillRegistration(locationId: string, required: boolean) {
   if (!isId(locationId)) return { ok: false, error: "Check the details." };
   return rpc("save_till_registration", { p_location_id: locationId, p_required: required === true }, "admin.platform");
+}
+
+/** Whether a count finished on the stock tablet waits for a manager (ADR-156): the admin only. */
+export async function saveStockCountApproval(locationId: string, required: boolean) {
+  if (!isId(locationId)) return { ok: false, error: "Check the details." };
+  return rpc(
+    "save_stock_count_approval",
+    { p_location_id: locationId, p_required: required === true },
+    "admin.platform",
+  );
 }
 
 /** The color of Admin for all staff (ADR-118): the admin only. */

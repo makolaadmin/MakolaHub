@@ -2,9 +2,9 @@
 
 A small server in the shop that lets the till, displays and back office keep working when the internet or the cloud is down (Phase L).
 
-> **The software is built and on trial (ADR-133). The hardware checks and the pilot are open.** Until the pilot (L6) passes, ADR-039 applies: the shop uses the [paper plan](LAUNCH_READINESS.md#6-internet-outage-the-manual-fallback-g-10-adr-039) in an outage, and nobody is told that Makola works offline.
+> **The software is built and on trial (ADR-133, ADR-157). The hardware checks and the pilot are open.** Until the pilot (L6) passes, ADR-039 applies: the shop uses the [paper plan](LAUNCH_READINESS.md#6-internet-outage-the-manual-fallback-g-10-adr-039) in an outage, and nobody is told that Makola works offline.
 
-Install, pair, update, restore: [SHOP_SERVER_SETUP.md](SHOP_SERVER_SETUP.md). Decisions: ADR-044 to ADR-046, simplified by ADR-133. Displays and printing: [LOCAL_HARDWARE](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md).
+Install, pair, update, restore: [SHOP_SERVER_SETUP.md](SHOP_SERVER_SETUP.md). Decisions: ADR-044 to ADR-046, simplified by ADR-133, finished by ADR-157. Displays and printing: [LOCAL_HARDWARE](LOCAL_HARDWARE_AND_KDS_ARCHITECTURE.md).
 
 ## 1. How it works
 
@@ -24,7 +24,7 @@ It buys continuity, not savings. A router with mobile failover (about $300, then
 
 ## 3. The server
 
-A Linux mini PC (16 GB RAM, 512 GB encrypted SSD, wired, on a UPS) and an identical spare on the shelf. It runs self-hosted Supabase with the **same migrations** as the cloud, the sync agent (`apps/sync`), an hourly encrypted backup, and the web app built with `MAKOLA_DEPLOYMENT=site`.
+A Linux mini PC (16 GB RAM, 512 GB encrypted SSD, wired, on a UPS) and an identical spare on the shelf. It runs self-hosted Supabase with the **same migrations** as the cloud, the staff apps (built with `MAKOLA_DEPLOYMENT=site`), the sync agent (`apps/sync`), Caddy in front of them, and an hourly encrypted backup.
 
 ## 4. What runs where
 
@@ -43,6 +43,7 @@ A Linux mini PC (16 GB RAM, 512 GB encrypted SSD, wired, on a UPS) and an identi
 | Handed over | An online order goes to the shop **whole**, as soon as it is placed or released. Its card payments stay with the cloud |
 
 - `owner_site_id` is empty for the cloud. The rule for each table is in `sync.ownership_rules`; triggers refuse anyone else with `MAKOLA_NOT_OWNER`. What the shop may not change is changed in the online Admin.
+- **One side can ask the other** (ADR-157). Online Admin asks the shop to change an order it holds; a customer's cancellation goes the same way; the shop asks for a pause of its online orders. The owner does it in the name of the person who asked, and answers (`site_requests`, `site_request_results`). The shop ignores a request older than 10 minutes.
 - Ids are UUIDv7. Order numbers never clash: the shop uses 1001 to 4999, the cloud 5001 to 8999 (busier days continue at 10001 and 50001).
 - A customer added at the till goes up, becomes the cloud's, and comes back down.
 - A shop works only for its own location.
@@ -52,13 +53,14 @@ A Linux mini PC (16 GB RAM, 512 GB encrypted SSD, wired, on a UPS) and an identi
 | Down | Still works | Stops |
 |---|---|---|
 | Internet or cloud | Till with cash, displays, stock, staff sign-in | Online orders for this shop: the cloud pauses them after **2 minutes** without contact. Online card payments and refunds, catalogue, price and staff changes. Customer emails wait |
+| No contact for **72 hours** | Selling, cooking, receiving, counting | What needs two-step sign-in: refunds, settings, stock corrections, cancelling an accepted order. The light says "Limited" |
 | Shop server | Online browsing | The shop's staff apps. Use the paper plan, then the spare |
 
 No offline card payment is promised: use cash, or a standalone terminal with its own connection (Q-30).
 
 ## 7. Backups and recovery
 
-An `age`-encrypted dump every hour (48 hourly and 14 daily kept; the key stays off the server). To recover, restore the dump on the spare, or pair a new server and copy everything back from the cloud; only changes never uploaded are lost. **Sync is not a backup.** Steps: [SHOP_SERVER_SETUP §4](SHOP_SERVER_SETUP.md#4-look-after-it).
+An `age`-encrypted dump every hour (48 hourly and 14 daily kept; the key stays off the server). To recover, restore the dump on the spare, or pair a new server and copy everything back from the cloud; only changes never uploaded are lost. **Sync is not a backup.** Steps: [SHOP_SERVER_SETUP §6](SHOP_SERVER_SETUP.md#6-look-after-it).
 
 ## 8. The sync engine
 
@@ -72,7 +74,9 @@ Each round is upload, download, then staff accounts. It repeats every 5 seconds.
   | `deferred` | Its parent is not there yet: stop and send again |
   | `rejected` | Kept in `sync.failures`, never dropped. Fix the cause, then **Send again** in Admin → Devices |
 
-- **Down:** a trigger logs each cloud change the shop needs in `sync.change_log`. The agent pulls with `api.sync_pull` and saves its place in the same transaction, so a crash neither skips nor repeats a row. `sync.after_apply` then updates stock levels, displays and payment status.
+- **Down:** a trigger logs each cloud change the shop needs in `sync.change_log`. The agent pulls with `api.sync_pull` and saves its place in the same transaction, so a crash neither skips nor repeats a row. `sync.after_apply` then updates stock levels, displays and payment status, and carries out requests.
+- **Files:** after the rows, the agent copies the catalogue's pictures down and sends invoices and asset files up (`apps/sync/src/files.ts`). A failure never holds up a sale.
+- **To check:** the cloud flags an oversell, a sale at an old price, and work by someone whose access had ended (`review_flags`; Admin → Devices → Shop server).
 - **First copy:** `sync.seed_site` puts everything the shop needs in that log; `makola-sync init` pulls it.
 - **The light in the top bar:** Synced; Catching up; Sync needs a look; No internet (no contact for 2 minutes).
 
@@ -85,8 +89,9 @@ Only **movements** are copied, never quantities. Each side works out its levels 
 ## 10. Network and names
 
 - Connections only go out. The server accepts port 443 from the staff network and nothing from the internet; its database ports stay closed.
-- The shop's addresses, `admin.<site>.<ops-domain>` and `pos.<site>.<ops-domain>`, use a **separate domain** (Q-32), so the customer cookie never reaches the server. The shop's own DNS answers for them; there are no public records.
-- Certificates come from Let's Encrypt by DNS-01, so nothing has to be reachable from outside.
+- The shop's addresses, `admin.<site>.<ops-domain>`, `pos.<site>.<ops-domain>` and `data.<site>.<ops-domain>`, use a **separate domain** (Q-32), so the customer cookie never reaches the server. The shop's own DNS answers for them; there are no public records.
+- Caddy answers on 443. `data.` passes only pictures, realtime signals and signed links to private files; the database's API cannot be reached from the shop's network.
+- Certificates come from Let's Encrypt by DNS-01 (Cloudflare), so nothing has to be reachable from outside.
 
 ## 11. Displays, tills and printing
 
@@ -119,7 +124,7 @@ Devices paired online must be paired again on the shop server. When the print br
 | G-13 72 hours offline | Open: sell, cook, receive and count for 72 hours; on return, all synced within 15 minutes |
 | L6 pilot | Open: a week beside the online till, then switch over; the owner signs off |
 
-- **Not built:** the staff apps packaged to run on the shop server, with their addresses and certificates (§10); switching off privileged actions after 72 hours without contact (R-143); flags for old prices and revoked permissions; changing a shop's order, or pausing online ordering from the shop, across the two sides (R-139, R-140); product photos on the shop server (R-141).
+- **The code is done** (ADR-157, 2026-12-27). The print bridge comes later (ADR-029).
 - **The owner decides:** who looks after the server (Q-28), the card terminal (Q-30), remote support (Q-31), the separate domain (Q-32).
 
 The original proposal, with the options and costs in full: `git show 3a3b809:docs/OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md`.

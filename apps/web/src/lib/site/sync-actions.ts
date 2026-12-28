@@ -9,6 +9,8 @@ export interface SiteSync {
   readonly waiting: number;
   readonly failures: number;
   readonly last_success_at: string | null;
+  /** 72 hours without contact: what needs two-step sign-in is off (ADR-157). */
+  readonly restricted: boolean;
 }
 
 /**

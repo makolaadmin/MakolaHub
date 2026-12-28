@@ -54,8 +54,8 @@ select is(
         'kds_item_picks', 'kds_screens', 'kitchen_alert_recipients', 'landing_sections', 'location_pay_codes', 'maintenance_plans', 'maintenance_records',
         'notification_outbox', 'offer_targets', 'offers', 'order_item_removals', 'order_savings',
         'payment_disputes', 'payment_events', 'places', 'promo_banners', 'promo_codes', 'purchase_order_lines', 'purchase_orders', 'refunds', 'review_flags',
-        'reward_ledger', 'reward_programs', 'sites', 'stock_allocations',
-        'stock_deliveries', 'stock_delivery_extras', 'stock_delivery_files', 'stock_delivery_lines', 'stock_delivery_payments', 'stock_transfer_lines',
+        'reward_ledger', 'reward_programs', 'site_request_results', 'site_requests', 'sites', 'stock_allocations',
+        'stock_count_lines', 'stock_counts', 'stock_deliveries', 'stock_delivery_extras', 'stock_delivery_files', 'stock_delivery_lines', 'stock_delivery_payments', 'stock_transfer_lines',
         'stock_transfers', 'suppliers'],
   'these are reached only through api functions');
 
@@ -66,8 +66,10 @@ select is(
   array['cancel_order_by_token', 'card_payments_offered', 'device_pair', 'device_rotate_token', 'get_order_by_token',
         'health', 'kds_board', 'kds_pick', 'kds_start', 'kds_transition', 'landing_page', 'live_adverts', 'live_banners', 'my_access', 'pickup_times', 'quote_cart',
         -- site servers, with their device token (0140, ADR-133)
-        'sync_hello', 'sync_ingest', 'sync_pull', 'sync_staff_auth'],
-  'anonymous visitors call only ordering, guest tracking, menu banners, adverts and the landing page, device, sync and health functions');
+        'sync_hello', 'sync_ingest', 'sync_pull', 'sync_staff_auth',
+        -- the stock tablet, with its device token (0172, ADR-156)
+        'tablet_call', 'tablet_lock', 'tablet_state', 'tablet_unlock'],
+  'anonymous visitors call only ordering, guest tracking, menu banners, adverts and the landing page, device, tablet, sync and health functions');
 
 select is(
   (select array_agg(p.proname::text order by p.proname)
@@ -77,7 +79,7 @@ select is(
   array['apply_payment_event', 'attach_payment_intent', 'card_payment', 'claim_notifications', 'claim_payment_work',
         'complete_notification', 'create_first_admin', 'customer_auth_begin', 'customer_auth_finish',
         'expire_card_payment', 'first_admin_needed', 'place_guest_order', 'pos_unlock',
-        'record_refund_attempt', 'redeem_workspace_handoff', 'staff_password_changed', 'staff_session_join',
+        'record_refund_attempt', 'redeem_workspace_handoff', 'set_tablet_pin', 'staff_password_changed', 'staff_session_join',
         'staff_session_start', 'staff_sign_in_begin', 'staff_sign_in_finish'],
   'these run only on the server, with the secret key');
 

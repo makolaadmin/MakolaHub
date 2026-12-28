@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { parseSecretKey, parseSupabasePublicEnv, SupabaseEnvError } from "./env";
+import {
+  parseSecretKey,
+  parseSupabasePublicEnv,
+  SupabaseEnvError,
+  supabaseServerEnvProblems,
+  supabaseServerUrl,
+  toBrowserUrl,
+} from "./env";
 import type { Enum, Row } from "./index";
 
 describe("parseSupabasePublicEnv", () => {
@@ -29,6 +36,30 @@ describe("parseSupabasePublicEnv", () => {
       expect(error).toBeInstanceOf(SupabaseEnvError);
       expect((error as SupabaseEnvError).problems).toHaveLength(2);
     }
+  });
+});
+
+describe("a shop server's own address (ADR-157)", () => {
+  const shown = "https://data.shop.example.com";
+  const inside = "http://api-gw:8000";
+
+  it("is used for the server's own calls only when it is set", () => {
+    expect(supabaseServerUrl(shown, undefined)).toBe(shown);
+    expect(supabaseServerUrl(shown, " ")).toBe(shown);
+    expect(supabaseServerUrl(shown, `${inside}/`)).toBe(inside);
+    expect(() => supabaseServerUrl(shown, "api-gw:8000")).toThrow(/MAKOLA_SUPABASE_INTERNAL_URL/);
+  });
+
+  it("never reaches a browser in a signed link", () => {
+    expect(toBrowserUrl(`${inside}/storage/v1/x?token=1`, inside, shown)).toBe(`${shown}/storage/v1/x?token=1`);
+    expect(toBrowserUrl(`${shown}/storage/v1/x`, shown, shown)).toBe(`${shown}/storage/v1/x`);
+    expect(toBrowserUrl("https://elsewhere.example.com/x", inside, shown)).toBe("https://elsewhere.example.com/x");
+  });
+
+  it("is built without the secret key, which startup still asks for", () => {
+    const settings = { NEXT_PUBLIC_SUPABASE_URL: shown, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_abc" };
+    expect(supabaseServerEnvProblems(settings, { secret: false })).toEqual([]);
+    expect(supabaseServerEnvProblems(settings)).toHaveLength(1);
   });
 });
 

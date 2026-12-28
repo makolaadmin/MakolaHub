@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { workspaceInstanceId } from "@makola/config";
+import { readDeployment, workspaceInstanceId } from "@makola/config";
 import { safeNextPath } from "@makola/auth";
 import {
   clearSessionCookies,
@@ -146,7 +146,12 @@ export interface EnrolmentState extends StaffFormState {
   readonly secret?: string;
 }
 
+// Accounts belong to the online system: what a shop server changed in one, the next copy
+// of the accounts would undo (ADR-157).
+const ONLINE_ONLY = "Do this in the online Admin. It reaches this shop within a minute.";
+
 export async function startTotpEnrolment(): Promise<EnrolmentState> {
+  if (readDeployment() === "site") return { error: ONLINE_ONLY };
   const { client } = await requireStaff({ allowPendingMfa: true });
   const { data: factors } = await client.auth.mfa.listFactors();
   for (const factor of factors?.all ?? []) {
@@ -181,6 +186,7 @@ export async function verifyTotp(previous: EnrolmentState, form: FormData): Prom
 // ---------------------------------------------------------------------------
 
 export async function changeStaffPassword(_previous: StaffFormState, form: FormData): Promise<StaffFormState> {
+  if (readDeployment() === "site") return { error: ONLINE_ONLY };
   const { client, session } = await requireStaff({ allowPendingMfa: true, allowPasswordChange: true });
   // Only the change a reset asks for (MAK-028). A Server Action is a public endpoint, so the
   // page's own redirect is no defence: without this, any staff session, a borrowed one or one

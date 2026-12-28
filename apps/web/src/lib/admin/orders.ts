@@ -230,6 +230,22 @@ export async function getOutletOrder(client: ApiClient, groupId: string): Promis
   return error ? null : (data as unknown as OrderDetail);
 }
 
+/** A change asked of the shop that holds the order, still waiting or not made (ADR-157). */
+export interface OrderRequest {
+  readonly id: string;
+  readonly kind: string;
+  readonly to: string | null;
+  readonly by: string | null;
+  readonly created_at: string;
+  readonly state: "waiting" | "refused" | "unanswered";
+  readonly error: string | null;
+}
+
+export async function getOrderRequests(client: ApiClient, orderId: string): Promise<OrderRequest[]> {
+  const { data } = await client.rpc("order_requests", { p_order_id: orderId });
+  return (data as unknown as OrderRequest[] | null) ?? [];
+}
+
 /** The division's outlets at the caller's locations, for the realtime topics `outlet:<id>`. */
 export async function divisionOutletIds(
   client: ApiClient,

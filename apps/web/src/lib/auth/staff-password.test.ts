@@ -11,7 +11,8 @@ const client = {
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("@makola/config", () => ({ workspaceInstanceId: vi.fn() }));
+const deployment = { kind: "cloud" };
+vi.mock("@makola/config", () => ({ workspaceInstanceId: vi.fn(), readDeployment: () => deployment.kind }));
 vi.mock("@makola/auth", () => ({ safeNextPath: () => null }));
 vi.mock("@makola/auth/server", () => ({
   clearSessionCookies: vi.fn(),
@@ -59,5 +60,14 @@ describe("changeStaffPassword (MAK-028)", () => {
     session.must_change_password = true;
     await changeStaffPassword({}, form()).catch(() => undefined);
     expect(updateUser).toHaveBeenCalledWith({ password: "a-new-password-1" });
+  });
+
+  it("sends a change on a shop server to the online Admin (ADR-157)", async () => {
+    session.must_change_password = true;
+    deployment.kind = "site";
+    const state = await changeStaffPassword({}, form());
+    deployment.kind = "cloud";
+    expect(state.error).toMatch(/online Admin/);
+    expect(updateUser).not.toHaveBeenCalled();
   });
 });

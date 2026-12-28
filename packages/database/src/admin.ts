@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { parseSecretKey, readSupabasePublicEnv } from "./env";
+import { parseSecretKey, readSupabaseServerEnv } from "./env";
 import type { Database } from "./types.gen";
 
 /**
@@ -11,7 +11,7 @@ import type { Database } from "./types.gen";
  * route or anything sent to a browser; the `server-only` import fails such a build.
  */
 function adminClient(): SupabaseClient<Database> {
-  const { url } = readSupabasePublicEnv();
+  const { url } = readSupabaseServerEnv();
   const secret = parseSecretKey(process.env.SUPABASE_SECRET_KEY, "SUPABASE_SECRET_KEY");
   return createClient<Database>(url, secret, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -41,6 +41,8 @@ export async function deleteStorageObject(bucket: "product-images", path: string
 function api() {
   return adminClient().schema("api");
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function fail(operation: string, message: string): never {
   throw new Error(`${operation}: ${message}`);
@@ -256,7 +258,7 @@ async function mintOnce(loginEmail: string): Promise<MintedSession> {
   if (error) fail("mintStaffSession", error.message);
   if (link.user.app_metadata?.account_type !== "staff") fail("mintStaffSession", "not a staff account");
 
-  const { url, publishableKey } = readSupabasePublicEnv();
+  const { url, publishableKey } = readSupabaseServerEnv();
   const verifier = createClient<Database>(url, publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
@@ -296,14 +298,44 @@ export async function unlockPosSession(sessionId: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// The stock tablet (ADR-156). It signs in with a device token and a PIN, never as a
+// staff account, so these two steps need the secret key.
+// ---------------------------------------------------------------------------
+
+/**
+ * Sets an employee's 4-digit tablet PIN. The caller has just checked that person's
+ * password. Resolves to why the PIN was refused, or null when it is set.
+ */
+export async function setTabletPin(authUserId: string, pin: string): Promise<string | null> {
+  if (!UUID.test(authUserId)) fail("setTabletPin", "not an account id");
+  const { error } = await api().rpc("set_tablet_pin", { p_auth_user_id: authUserId, p_pin: pin });
+  if (!error) return null;
+  if (/^MAKOLA_(INVALID_INPUT|FORBIDDEN|NOT_OWNER): /.test(error.message)) return error.message;
+  return fail("setTabletPin", error.message);
+}
+
+const INVOICE_PAGE_PATH =
+  /^deliveries\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(webp|pdf)$/;
+
+/**
+ * Stores one page of a delivery's invoice scanned at the tablet. The caller has asked the
+ * database whether the person there may receive at the outlet in the path.
+ */
+export async function storeInvoicePage(path: string, data: Buffer, contentType: string): Promise<boolean> {
+  if (!INVOICE_PAGE_PATH.test(path)) throw new Error("storeInvoicePage: not a generated invoice path");
+  const { error } = await adminClient()
+    .storage.from("stock-invoices")
+    .upload(path, data, { contentType, upsert: false });
+  return !error;
+}
+
+// ---------------------------------------------------------------------------
 // Staff accounts (M3.3, ADR-073; SECURITY §8). The admin's own session has already
 // passed the database checks (api.check_new_staff, api.begin_staff_password_reset,
 // api.begin_staff_mfa_reset); these only do what needs the secret key: create the
 // sign-in account, set a password and remove an authenticator. Each refuses anything
 // but a staff account.
 // ---------------------------------------------------------------------------
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function requireStaffAuthUser(operation: string, authUserId: string): Promise<void> {
   if (!UUID.test(authUserId)) fail(operation, "not an account id");

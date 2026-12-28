@@ -1,6 +1,6 @@
 import "server-only";
 import type { DivisionCode, WorkspaceInstance } from "@makola/config";
-import type { DeviceRow } from "@/components/admin/devices/types";
+import { isTablet, type DeviceRow } from "@/components/admin/devices/types";
 import { deviceScope, devicesInScope, type AccessOutlet } from "@/components/admin/devices/scope";
 import { mergeAttention } from "@/components/admin/orders/orders-view";
 import type { StaffContext } from "@/lib/auth/staff";
@@ -34,6 +34,7 @@ import { divisionOutletSettings } from "./outlet-settings-server";
 import { addDays, type ReportDay, type ReportHour } from "./reports";
 import { loadPayRun } from "./pay-run-server";
 import { divisionOutlets, loadSalesReport } from "./reports-server";
+import { toStockCounts } from "./stock-counts";
 import { loadStockLevels, stockOutlets } from "./stock-server";
 
 type Client = StaffContext["client"];
@@ -109,8 +110,12 @@ async function loadDevices(client: Client, instances: readonly WorkspaceInstance
   );
   if (!scope.all && scope.displayOutlets.size === 0) return null;
   const mine = devicesInScope((devices.data as unknown as DeviceRow[] | null) ?? [], scope);
+  // A stock tablet sleeps between tasks: silence from it is no fault.
   const offline = mine.filter(
-    (d) => d.status === "active" && (d.last_seen_at === null || now - Date.parse(d.last_seen_at) >= ONLINE_MS),
+    (d) =>
+      !isTablet(d) &&
+      d.status === "active" &&
+      (d.last_seen_at === null || now - Date.parse(d.last_seen_at) >= ONLINE_MS),
   ).length;
   return { offline };
 }
@@ -179,7 +184,7 @@ async function attentionParts(
   now: Date,
 ) {
   const assets = has(instances, "admin.assets");
-  const [payments, stock, devices, maintenance, refunds, invoices] = await Promise.all([
+  const [payments, stock, devices, maintenance, refunds, invoices, counts, shopServer] = await Promise.all([
     orderOutlets.length
       ? quietly(async () => {
           const read = await Promise.all(orderOutlets.map((o) => getPaymentsAttention(client, o.id)));
@@ -221,8 +226,23 @@ async function attentionParts(
           return run.ok ? { missing: run.value.counts.missing } : null;
         })
       : null,
+    // Counts from the stock tablet, for those who see stock; the database refuses the rest.
+    has(instances, "admin.kitchen").length || has(instances, "admin.store").length
+      ? quietly(async () => {
+          const { data, error } = await client.rpc("stock_counts");
+          return error ? null : { waiting: toStockCounts(data).waiting.length };
+        })
+      : null,
+    // The shop servers the person manages (none for anyone else, and none on a shop server itself).
+    has(instances, "admin.location").length
+      ? quietly(async () => {
+          const { data, error } = await client.rpc("list_sites");
+          const sites = (data ?? []) as unknown as { flags: number; failures: number }[];
+          return error ? null : { flags: sites.reduce((sum, site) => sum + site.flags + site.failures, 0) };
+        })
+      : null,
   ]);
-  return { payments, stock, devices, maintenance, refunds, invoices };
+  return { payments, stock, devices, maintenance, refunds, invoices, counts, shopServer };
 }
 
 export interface Notifications {

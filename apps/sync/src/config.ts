@@ -14,6 +14,11 @@ export interface AgentConfig {
   readonly siteDatabaseUrl: string;
   /** How long to wait between rounds when there is nothing to do. */
   readonly idleMs: number;
+  /** Where the product pictures are kept for the shop's screens; unset, none are copied. */
+  readonly picturesDir: string | null;
+  /** This server's own gateway and publishable key, for sending private files; unset, none are sent. */
+  readonly siteUrl: string | null;
+  readonly siteKey: string | null;
   readonly version: string;
 }
 
@@ -47,6 +52,9 @@ export function readConfig(env: NodeJS.ProcessEnv, version: string): AgentConfig
     tokenFile: required(env, "MAKOLA_SITE_TOKEN_FILE"),
     siteDatabaseUrl: required(env, "MAKOLA_SITE_DATABASE_URL"),
     idleMs: idle,
+    picturesDir: env.MAKOLA_PICTURES_DIR?.trim() || null,
+    siteUrl: env.MAKOLA_SITE_URL?.trim().replace(/\/+$/, "") || null,
+    siteKey: env.MAKOLA_SITE_PUBLISHABLE_KEY?.trim() || null,
     version,
   };
 }

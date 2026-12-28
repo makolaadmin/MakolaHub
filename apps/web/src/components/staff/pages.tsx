@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { safeNextPath } from "@makola/auth";
 import { Button } from "@makola/ui";
 import { signOutStaff } from "@/lib/auth/staff-actions";
-import { appEntries, workspaceInstanceId } from "@makola/config";
+import { appEntries, readDeployment, workspaceInstanceId } from "@makola/config";
 import { getMyWorkspaces, getStaffContext, requireStaff } from "@/lib/auth/staff";
 import { ChangePasswordPanel } from "./ChangePasswordPanel";
 import { MfaPanel } from "./MfaPanel";
@@ -23,6 +23,10 @@ const SIGN_IN_NOTICES: Record<string, string> = {
   handoff: "That link has expired.",
   expired: "Your session has ended.",
 };
+
+/** A shop server does not change accounts: they belong to the online system (ADR-157). */
+const onlineFirst = () => readDeployment() === "site";
+const ONLINE_LEAD = "Do this once in the online Admin. It reaches this shop within a minute.";
 
 function SignOut() {
   return (
@@ -57,14 +61,24 @@ export async function StaffMfaPage({ appLabel, searchParams }: { appLabel: strin
   const verified = !session.mfa_required || session.mfa_verified;
   const { data } = await client.auth.mfa.listFactors();
   const factor = data?.totp.find((f) => f.status === "verified") ?? null;
+  const elsewhere = !verified && !factor && onlineFirst();
   return (
     <main className={styles.centered}>
       <StaffCard
         appLabel={appLabel}
-        title={verified ? "You are signed in" : factor ? "Enter your code" : "Two-step sign-in"}
+        title={
+          verified
+            ? "You are signed in"
+            : factor
+              ? "Enter your code"
+              : elsewhere
+                ? "Set up two-step sign-in"
+                : "Two-step sign-in"
+        }
+        lead={elsewhere ? ONLINE_LEAD : undefined}
         foot={<SignOut />}
       >
-        <MfaPanel factorId={factor?.id ?? null} next={next} verified={verified} />
+        {elsewhere ? null : <MfaPanel factorId={factor?.id ?? null} next={next} verified={verified} />}
       </StaffCard>
     </main>
   );
@@ -84,8 +98,13 @@ export async function StaffChangePasswordPage({
   if (!session.must_change_password) redirect(next ?? "/");
   return (
     <main className={styles.centered}>
-      <StaffCard appLabel={appLabel} title="Choose your password" foot={<SignOut />}>
-        <ChangePasswordPanel next={next} />
+      <StaffCard
+        appLabel={appLabel}
+        title="Choose your password"
+        lead={onlineFirst() ? ONLINE_LEAD : undefined}
+        foot={<SignOut />}
+      >
+        {onlineFirst() ? null : <ChangePasswordPanel next={next} />}
       </StaffCard>
     </main>
   );

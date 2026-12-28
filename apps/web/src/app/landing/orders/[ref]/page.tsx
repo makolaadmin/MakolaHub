@@ -40,7 +40,8 @@ export default async function Page(props: PageProps<"/landing/orders/[ref]">) {
     }
   }
 
-  const cancel = params.cancel === "done" || params.cancel === "failed" ? params.cancel : null;
+  const cancel =
+    params.cancel === "done" || params.cancel === "asked" || params.cancel === "failed" ? params.cancel : null;
   return (
     <OrderShell>
       <OrderView

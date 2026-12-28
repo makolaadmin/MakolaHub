@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type JwtPayload, type SupabaseClient } from "@supabase/supabase-js";
 import { readPublicEnv } from "@makola/config";
-import { readSupabasePublicEnv, type Database } from "@makola/database";
+import { readSupabaseServerEnv, type Database } from "@makola/database";
 import { isSessionCookieName, sessionCookieOptions, type SessionAudience } from "./cookies";
 
 /**
@@ -35,7 +35,7 @@ export function createCookieClient(
   adapter: CookieAdapter,
   clientOptions: SessionClientOptions = {},
 ): ApiClient {
-  const { url, publishableKey } = readSupabasePublicEnv();
+  const { url, publishableKey } = readSupabaseServerEnv();
   const options = sessionCookieOptions(audience, readPublicEnv());
   return createServerClient<Database, "api">(url, publishableKey, {
     db: { schema: "api" },
@@ -70,7 +70,7 @@ export function createCookieClient(
  * (account type, family registration) before any cookie is written.
  */
 export function createEphemeralClient(): ApiClient {
-  const { url, publishableKey } = readSupabasePublicEnv();
+  const { url, publishableKey } = readSupabaseServerEnv();
   return createClient<Database, "api">(url, publishableKey, {
     db: { schema: "api" },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -81,14 +81,20 @@ export function createEphemeralClient(): ApiClient {
  * A paired device's client (ADR-027): the publishable key and the device token in
  * the x-makola-device-token header, never in a URL. No Supabase session: the
  * database authenticates the token in private.require_device(). Server-side only;
- * KDS browsers never see the token (it lives in an HttpOnly cookie).
+ * KDS browsers never see the token (it lives in an HttpOnly cookie). The stock tablet
+ * (ADR-156) sends the session of the person at it beside its token.
  */
-export function createDeviceClient(token: string): ApiClient {
-  const { url, publishableKey } = readSupabasePublicEnv();
+export function createDeviceClient(token: string, tabletSession?: string | null): ApiClient {
+  const { url, publishableKey } = readSupabaseServerEnv();
   return createClient<Database, "api">(url, publishableKey, {
     db: { schema: "api" },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { headers: { "x-makola-device-token": token } },
+    global: {
+      headers: {
+        "x-makola-device-token": token,
+        ...(tabletSession ? { "x-makola-tablet-session": tabletSession } : {}),
+      },
+    },
   }) as unknown as ApiClient;
 }
 

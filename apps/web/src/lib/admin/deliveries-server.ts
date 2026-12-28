@@ -1,5 +1,6 @@
 import "server-only";
 import type { StaffContext } from "@/lib/auth/staff";
+import { browserUrl } from "@makola/database";
 import { toDeliveries, toDelivery, type Delivery, type DeliveryPage } from "./deliveries";
 
 type Client = StaffContext["client"];
@@ -32,7 +33,9 @@ export async function loadDelivery(
     ? await client.storage.from(INVOICE_BUCKET).createSignedUrls([...delivery.files], LINK_SECONDS)
     : { data: [] };
   const links = Object.fromEntries(
-    (signed.data ?? []).flatMap((d) => (d.signedUrl && d.path && !d.error ? [[d.path, d.signedUrl] as const] : [])),
+    (signed.data ?? []).flatMap((d) =>
+      d.signedUrl && d.path && !d.error ? [[d.path, browserUrl(d.signedUrl)] as const] : [],
+    ),
   );
   return { ok: true, value: { delivery, links } };
 }

@@ -8,6 +8,11 @@ const EVERY_MS = 30_000;
 
 /** Short, calm words: staff keep working whatever the light says. */
 function words(sync: SiteSync): { label: string; detail: string } {
+  if (sync.restricted)
+    return {
+      label: "Limited, no internet for 3 days",
+      detail: "Refunds, settings and other manager actions are off until this server reaches the online system.",
+    };
   if (sync.state === "offline")
     return {
       label: "No internet",

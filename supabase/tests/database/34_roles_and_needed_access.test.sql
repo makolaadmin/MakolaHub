@@ -85,7 +85,8 @@ select is((select count(*)::int from public.permissions p, unnest(p.needs || p.a
            where not exists (select 1 from public.permissions x where x.key = n)), 0,
           'every needed permission exists');
 select is((select count(*)::int from public.permissions where cardinality(apps) = 0
-             and key not in ('admin.access', 'pos.access')), 0,
+             -- The stock tablet's own (ADR-156) are used with a PIN, by people with neither app.
+             and key not in ('admin.access', 'pos.access') and key not like 'inventory.tablet\_%'), 0,
           'every permission names the app it is used in');
 select is((select count(*)::int from public.permissions p, unnest(p.apps) a where a not in ('admin.access', 'pos.access')), 0,
           '... which is Admin or the till');

@@ -3406,3 +3406,51 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 **How.** `SidePanel` takes `unsaved`: true or false from a form that knows, or `"typed"`, where the panel watches its own fields and buttons.
 
 **Tests.** e2e `admin-products` (Categories).
+
+## ADR-156 — A shared stock tablet for employees
+
+**Status: Accepted (owner, 2026-12-27: "some supplies may be received by an employee and we will have to set up a tablet for those type of tasks, like taking stock").** Extends ADR-027, ADR-080, ADR-112 and ADR-128.
+
+**Context.** Taking deliveries in and counting were in Admin, for managers with an authenticator app. The people who unload and count share one screen and have dirty hands.
+
+**Decision.**
+1. **A new kind of device, the stock tablet**, paired from Admin → Devices like a till, on its own page of the staff host (`admin.…/tablet`). It belongs to the location.
+2. **A name and a 4-digit PIN open it** (owner's choice). Each person sets their own PIN at the tablet, with their Makola password once; a forgotten one the same way. Easy PINs (1111, 1234) are refused. Five wrong tries wait 15 minutes; ten in a row need a new PIN. Five quiet minutes lock it, and 12 hours at most.
+3. **Three tasks: Receive items, Count stock, Room checks** (owner's choice). A person sees those their role gives them. Everything is recorded under their name, with the tablet.
+4. **A PIN opens nothing else.** No staff session starts on the tablet. Rights count only inside the tablet's own calls: two permissions of its own, `inventory.tablet_receive` and `inventory.tablet_count`, and what the person already has for room checks. Kitchen and Store staff, managers and the admin have both.
+5. **A count is blind:** the tablet never says how many the system expects. Several people can count at once; each item is saved as it is counted. What is not counted stays as it is.
+6. **The admin chooses what a finished count does** (owner's choice; Administration → Settings → Stock counts): it waits for a manager, the default, or changes the stock at once. A manager sees what was expected, what was counted and the difference on **Stock → Counts**, and approves or discards it. Sales made since an item was counted are allowed for.
+7. **The lock keeps the work.** The same person finds their page as it was; another person starts afresh.
+
+**Alternatives.** A full sign-in with a password for each task: slow on a shared screen. One PIN for the tablet: nobody would know who counted. Counting in Admin only: employees would need manager rights.
+
+**Consequences.** PINs are kept online and copied to a shop server; one set at the shop is passed on (ADR-157). A 4-digit PIN can be watched (R-150). A tablet that is asleep is not reported as offline.
+
+**Tests.** pgTAP `91_stock_tablet` (73); Vitest `tablet`, `stock-counts`; e2e `stock-tablet` (8).
+
+## ADR-157 — The shop server runs the staff apps, and the two sides can ask each other
+
+**Status: Accepted (owner, 2026-12-27: "work on the offline and finish everything … we need to get code work done"; the owner tests on the hardware later).** Finishes the software of Phase L. Extends ADR-045 and ADR-133; ADR-039 stays in force until the pilot (L6) passes.
+
+**Context.** The sync was built, but nothing ran the till on the shop server. Some work crossed the two sides and was simply refused (R-139, R-140), managers kept every right however long the server was cut off (R-143), and pictures stayed online (R-141).
+
+**Decision.**
+1. **The staff apps run in a container beside the server's own Supabase** (`infra/site/web.Dockerfile`). The image is built on the server, because the shop's address is written into the pages. It holds no secret key; that arrives at start.
+2. **One door: Caddy on port 443**, with three names. `admin.` and `pos.` are the apps. `data.` passes only pictures, realtime signals and signed links to private files; the database's own API is not reachable from the shop's network. Certificates come from Let's Encrypt through Cloudflare DNS. The app calls the gateway inside the server (`MAKOLA_SUPABASE_INTERNAL_URL`), so its own calls need neither DNS nor a certificate.
+3. **Two commands**: `configure.sh` for the settings, `update.sh` to set up and to update.
+4. **Each side can ask the other to change a row it owns** (`site_requests`, `site_request_results`). The owner does the work with the same functions, as the person who asked, and answers; the page waits up to 12 seconds.
+   - The online Admin asks the shop to move, cancel, settle, start or change an order, or take an item out. A customer's cancellation goes the same way.
+   - The shop asks the online system to pause or reopen its online orders. The rights are checked again online.
+   - The shop does not act on a request older than 10 minutes: whoever asked has moved on.
+   - Money taken at the counter is never recorded from afar.
+   - A tablet PIN chosen at the shop works there at once, without internet too, and is sent to the online system, which keeps it.
+5. **After 72 hours without contact, what needs two-step sign-in is off** on the shop server (`private.my_grants`): refunds, settings, stock corrections, cancelling an accepted order. Selling, cooking, receiving and counting go on.
+6. **The cloud flags** a sale at a price that had ended, and work by someone whose access had ended, five minutes being allowed for the change to arrive. With oversells, they are listed under **To check** in Admin → Devices → Shop server.
+7. **Accounts are changed online only.** Someone who must choose a password or set up an authenticator app at the shop is sent to the online Admin: the next copy of the accounts would undo it.
+8. **Files.** The agent copies the catalogue's pictures down, and sends invoices and asset files up with its device token. It can add a file only for its own location, and cannot read or replace one.
+
+**Alternatives.** The cloud's secret key on the server, for files: refused (ADR-027). Letting both sides write a row: two answers to one question. Building the image elsewhere: a registry and one image per shop, for nothing.
+
+**Consequences.** An update builds for a few minutes on the server, while the shop keeps working on the old version. Files kept online before a shop goes live are not copied to it (R-151).
+
+**Tests.** pgTAP `92_shop_server_requests` (53); Vitest `files`, `shop-request`, `database`, `staff-password`. The package itself in Docker on a development computer, 2026-12-27: a first copy of 5,152 rows and 794 pictures, sign-in, live signals, a pause and order changes in both directions (5 to 10 seconds), a sale while cut off, a hard stop of every container, an invoice going up.

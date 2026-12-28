@@ -18,7 +18,15 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { Badge, Button, ConfirmDialog, Input, Menu, Notice, QuantityStepper } from "@makola/ui";
-import { checkParts, newScanKey, scanWords, type Check, type CheckLine } from "@/lib/admin/asset-checks";
+import {
+  checkParts,
+  newScanKey,
+  scanWords,
+  type Check,
+  type CheckLine,
+  type ScanResult,
+} from "@/lib/admin/asset-checks";
+import type { CheckActionResult, RoomCount, RoomEnd, RoomScan } from "@/lib/admin/asset-check-request";
 import {
   countRoomCheck,
   endRoomCheck,
@@ -38,6 +46,14 @@ type Part = "toFind" | "found" | "extra" | "unknown";
 type Said = { text: string; tone: "good" | "warn" | "bad" };
 type Queued = { key: string; code?: string; assetId?: string };
 
+export interface RoomCheckActions {
+  readonly read: (id: string) => Promise<CheckActionResult<Check>>;
+  readonly scan: (input: RoomScan) => Promise<CheckActionResult<ScanResult>>;
+  readonly count: (input: RoomCount) => Promise<CheckActionResult>;
+  readonly end: (input: RoomEnd) => Promise<CheckActionResult>;
+}
+const ADMIN: RoomCheckActions = { read: readRoomCheck, scan: scanRoomCheck, count: countRoomCheck, end: endRoomCheck };
+
 const POLL_MS = 4000;
 const RETRY_MS = 2000;
 
@@ -48,7 +64,19 @@ const RETRY_MS = 2000;
  * scan never counts twice. Others may check the same room: the list is read again every few
  * seconds while the check is open.
  */
-export function RoomCheck({ initial, timeZone }: { initial: Check; timeZone: string }) {
+export function RoomCheck({
+  initial,
+  timeZone,
+  send = ADMIN,
+  onBack,
+}: {
+  initial: Check;
+  timeZone: string;
+  /** What reads and changes the check: Admin's own actions, or the stock tablet's (ADR-156). */
+  send?: RoomCheckActions;
+  /** At the tablet, which has no pages: back to its list. Nothing there links into Admin. */
+  onBack?: () => void;
+}) {
   const [check, setCheck] = useState(initial);
   const [part, setPart] = useState<Part>("toFind");
   const [camera, setCamera] = useState(false);
@@ -78,12 +106,12 @@ export function RoomCheck({ initial, timeZone }: { initial: Check; timeZone: str
 
   const reload = useCallback(async () => {
     try {
-      const result = await readRoomCheck(check.id);
+      const result = await send.read(check.id);
       if (result.ok) setCheck(result.value);
     } catch {
       // Offline for a moment: the next poll reads it.
     }
-  }, [check.id]);
+  }, [check.id, send]);
 
   // Others check the same room; a check ended elsewhere stops here too.
   useEffect(() => {
@@ -102,9 +130,9 @@ export function RoomCheck({ initial, timeZone }: { initial: Check; timeZone: str
       do {
         while (queue.current.length > 0) {
           const next = queue.current[0]!;
-          let result: Awaited<ReturnType<typeof scanRoomCheck>>;
+          let result: Awaited<ReturnType<RoomCheckActions["scan"]>>;
           try {
-            result = await scanRoomCheck({
+            result = await send.scan({
               checkId: check.id,
               scanKey: next.key,
               code: next.code,
@@ -133,7 +161,7 @@ export function RoomCheck({ initial, timeZone }: { initial: Check; timeZone: str
     } finally {
       running.current = false;
     }
-  }, [check.id, reload]);
+  }, [check.id, reload, send]);
 
   const scan = useCallback(
     (item: { code?: string; assetId?: string }) => {
@@ -172,7 +200,7 @@ export function RoomCheck({ initial, timeZone }: { initial: Check; timeZone: str
   };
 
   const count = (line: CheckLine, found: number) =>
-    act(line.assetId, () => countRoomCheck({ checkId: check.id, assetId: line.assetId, found }));
+    act(line.assetId, () => send.count({ checkId: check.id, assetId: line.assetId, found }));
 
   const moveHere = (line: CheckLine) =>
     act(line.assetId, () => moveIntoRoomCheck({ checkId: check.id, assetId: line.assetId, version: line.version }));
@@ -181,7 +209,7 @@ export function RoomCheck({ initial, timeZone }: { initial: Check; timeZone: str
     if (!ending) return;
     setEndPending(true);
     try {
-      const result = await endRoomCheck({ id: check.id, how: ending });
+      const result = await send.end({ id: check.id, how: ending });
       if (!result.ok) setError(result.error);
       else setCamera(false);
     } catch {
@@ -219,10 +247,17 @@ export function RoomCheck({ initial, timeZone }: { initial: Check; timeZone: str
         }
       >
         <p className={assetStyles.lead}>
-          <Link href="/assets/checks" className={assetStyles.back}>
-            <ArrowLeft aria-hidden="true" />
-            Room checks
-          </Link>
+          {onBack ? (
+            <button type="button" className={assetStyles.back} onClick={onBack}>
+              <ArrowLeft aria-hidden="true" />
+              Room checks
+            </button>
+          ) : (
+            <Link href="/assets/checks" className={assetStyles.back}>
+              <ArrowLeft aria-hidden="true" />
+              Room checks
+            </Link>
+          )}
           {" · "}
           {open
             ? `Started ${when(check.startedAt)}${check.startedBy ? ` by ${check.startedBy}` : ""}`
@@ -349,6 +384,7 @@ export function RoomCheck({ initial, timeZone }: { initial: Check; timeZone: str
                 line={line}
                 part={part}
                 live={live}
+                linked={!onBack}
                 canMove={check.canMove && open}
                 busy={busy.has(line.assetId)}
                 onTick={() => scan({ assetId: line.assetId })}
@@ -393,6 +429,7 @@ function LineRow({
   line,
   part,
   live,
+  linked,
   canMove,
   busy,
   onTick,
@@ -402,6 +439,8 @@ function LineRow({
   line: CheckLine;
   part: Exclude<Part, "unknown">;
   live: boolean;
+  /** Its name opens its page in Admin. */
+  linked: boolean;
   canMove: boolean;
   busy: boolean;
   onTick: () => void;
@@ -413,7 +452,7 @@ function LineRow({
     <li className={styles.line}>
       <div>
         <p className={styles.lineName}>
-          <Link href={`/assets/${line.assetId}`}>{line.name}</Link>
+          {linked ? <Link href={`/assets/${line.assetId}`}>{line.name}</Link> : line.name}
         </p>
         <p className={styles.lineMeta}>
           <span className={styles.tag}>{line.tag}</span>

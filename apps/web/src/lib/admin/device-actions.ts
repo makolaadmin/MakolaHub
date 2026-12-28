@@ -113,6 +113,17 @@ export async function addPosTerminal(locationId: string, name: string, opensOn: 
   return side.ok ? withCode(data) : { ...withCode(data), error: "The till was added, but it opens on Order." };
 }
 
+/** A stock tablet (ADR-156): bound to the location; each employee opens it with their PIN. */
+export async function addStockTablet(locationId: string, name: string) {
+  const { data, error } = await rpc("create_device", {
+    p_kind: "stock_tablet",
+    p_location_id: locationId,
+    p_division_location_id: null,
+    p_name: name.trim().slice(0, 60),
+  });
+  return error ? friendly(error.message) : withCode(data);
+}
+
 /** Which side a till opens on after sign-in (ADR-097). */
 export async function setTillSide(deviceId: string, opensOn: "order" | "checkout"): Promise<DeviceActionResult> {
   const { error } = await rpc("set_till_side", { p_device_id: deviceId, p_opens_on: opensOn });
@@ -258,6 +269,12 @@ export async function setUpShopServer(locationId: string, code: string) {
 
 export async function setShopServerStatus(siteId: string, status: "active" | "suspended") {
   const { error } = await rpc("set_site_status", { p: { site_id: siteId, status } });
+  return error ? shopServerError(error.message) : { ok: true };
+}
+
+/** Closes what the online system asked a manager to look at (review_flags, ADR-045, ADR-157). */
+export async function closeShopFlags(siteId: string, ids: readonly string[]) {
+  const { error } = await rpc("resolve_site_flags", { p_site_id: siteId, p_ids: ids.slice(0, 100) });
   return error ? shopServerError(error.message) : { ok: true };
 }
 

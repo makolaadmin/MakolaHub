@@ -169,7 +169,7 @@ interface Props {
   /** How the cancel form names the order: by reference (owner or this browser) or by the tracking token. */
   cancelBy: { ref: string } | { token: string };
   placed: boolean;
-  cancelResult: "done" | "failed" | null;
+  cancelResult: "done" | "asked" | "failed" | null;
   /** Each division's collection deadline in minutes (ADR-052), for "Please collect by". */
   collectionMinutes: Partial<Record<DivisionCode, number>>;
   /** The Pay page, for an order waiting for its online payment (only where this browser may pay). */
@@ -300,6 +300,9 @@ export function OrderView({ order, cancelBy, placed, cancelResult, collectionMin
           <h1 className="sr-only">Order {order.display_number}</h1>
         )}
         {cancelResult === "done" ? <Notice tone="good">Your order has been cancelled.</Notice> : null}
+        {cancelResult === "asked" && !cancelled ? (
+          <Notice tone="info">We have asked the shop to cancel this order. It takes a few seconds.</Notice>
+        ) : null}
         {cancelResult === "failed" ? (
           <Notice tone="bad">This order can no longer be cancelled online. Please call us.</Notice>
         ) : null}

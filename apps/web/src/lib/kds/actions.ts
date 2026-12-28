@@ -60,7 +60,7 @@ export async function pairScreen(_previous: PairState, form: FormData): Promise<
   if (error) return { error: "Something went wrong. Try again." };
   const result = data as { ok: boolean; error?: string; token?: string; kind?: string };
   if (result.error === "wrong_kind" || (result.ok && result.kind !== "kds_display")) {
-    return { error: "That code is for a till, not a display." };
+    return { error: "That code is not for a display." };
   }
   if (!result.ok || !result.token) return { error: PAIR_ERRORS[result.error ?? ""] ?? PAIR_ERRORS.invalid };
   await setDeviceCookie(result.token);

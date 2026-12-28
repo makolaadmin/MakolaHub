@@ -1,25 +1,92 @@
-# The shop server's own services (ADR-133), next to the self-hosted Supabase core
-# (the official supabase/docker bundle, pinned in docs/SHOP_SERVER_SETUP.md, project name "supabase").
-# Started at boot by makola-site.service.
+# The shop server's own services (ADR-133, ADR-157), next to the self-hosted Supabase core
+# (the official supabase/docker bundle, pinned in docs/SHOP_SERVER_SETUP.md, project name
+# "supabase"). Started at boot by makola-site.service. The values come from .env beside this
+# file, which configure.sh links to /etc/makola/site.env; each service gets only its own.
 name: makola
 
+x-service: &service
+  restart: always
+  networks: [supabase]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
 services:
+  # The only service the shop's network reaches.
+  caddy:
+    <<: *service
+    image: makola-caddy:${MAKOLA_VERSION:-local}
+    build:
+      context: ../..
+      dockerfile: infra/site/caddy.Dockerfile
+    ports: ["${MAKOLA_HTTPS_PORT:-443}:443/tcp"]
+    environment:
+      MAKOLA_SITE_DOMAIN: ${MAKOLA_SITE_DOMAIN:?run infra/site/configure.sh}
+      MAKOLA_DNS_TOKEN: ${MAKOLA_DNS_TOKEN:-}
+      MAKOLA_TLS: ${MAKOLA_TLS:-dns}
+    volumes:
+      - certificates:/data
+      - pictures:/srv/pictures:ro
+
+  web:
+    <<: *service
+    image: makola-web:${MAKOLA_VERSION:-local}
+    build:
+      context: ../..
+      dockerfile: infra/site/web.Dockerfile
+      args:
+        MAKOLA_SITE_DOMAIN: ${MAKOLA_SITE_DOMAIN:?run infra/site/configure.sh}
+        MAKOLA_SITE_PUBLISHABLE_KEY: ${MAKOLA_SITE_PUBLISHABLE_KEY:?run infra/site/configure.sh}
+        MAKOLA_BUILD_SHA: ${MAKOLA_BUILD_SHA:-}
+    environment:
+      MAKOLA_DEPLOYMENT: site
+      MAKOLA_APP_ENV: production
+      NEXT_PUBLIC_MAKOLA_APP_ENV: production
+      NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN: ${MAKOLA_SITE_DOMAIN}
+      NEXT_PUBLIC_SUPABASE_URL: https://data.${MAKOLA_SITE_DOMAIN}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${MAKOLA_SITE_PUBLISHABLE_KEY}
+      # The gateway beside it, so the server's own calls need no certificate and no DNS.
+      MAKOLA_SUPABASE_INTERNAL_URL: http://api-gw:8000
+      # This server's own key, never the cloud's.
+      SUPABASE_SECRET_KEY: ${MAKOLA_SITE_SECRET_KEY:?run infra/site/configure.sh}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          require("http").get({ port: 3000, path: "/api/health",
+          headers: { host: "admin." + process.env.NEXT_PUBLIC_MAKOLA_ROOT_DOMAIN } },
+          (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on("error", () => process.exit(1))
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
   sync:
+    <<: *service
     image: makola-sync:${MAKOLA_VERSION:-local}
     build:
       context: ../..
       dockerfile: infra/site/sync.Dockerfile
-    restart: always
     command: ["run"]
-    env_file: /etc/makola/site.env
     environment:
+      MAKOLA_CLOUD_URL: ${MAKOLA_CLOUD_URL:?run infra/site/configure.sh}
+      MAKOLA_CLOUD_PUBLISHABLE_KEY: ${MAKOLA_CLOUD_PUBLISHABLE_KEY:?run infra/site/configure.sh}
+      MAKOLA_SITE_DATABASE_URL: ${MAKOLA_SITE_DATABASE_URL:?run infra/site/configure.sh}
       MAKOLA_SITE_TOKEN_FILE: /run/makola/site.token
+      MAKOLA_PICTURES_DIR: /srv/pictures
+      MAKOLA_SITE_URL: http://api-gw:8000
+      MAKOLA_SITE_PUBLISHABLE_KEY: ${MAKOLA_SITE_PUBLISHABLE_KEY:?run infra/site/configure.sh}
+      MAKOLA_SYNC_IDLE_MS: ${MAKOLA_SYNC_IDLE_MS:-5000}
+      MAKOLA_ALLOW_HTTP: ${MAKOLA_ALLOW_HTTP:-}
     volumes:
-      - /etc/makola/site.token:/run/makola/site.token:ro
-    networks: [supabase]
-    logging:
-      driver: json-file
-      options: { max-size: "10m", max-file: "5" }
+      - ${MAKOLA_ETC:-/etc/makola}/site.token:/run/makola/site.token:ro
+      - pictures:/srv/pictures
+
+volumes:
+  certificates:
+  pictures:
 
 networks:
   supabase:

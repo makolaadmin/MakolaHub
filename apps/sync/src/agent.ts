@@ -78,6 +78,8 @@ export interface LoopOptions {
   readonly log: Log;
   readonly signal: AbortSignal;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** After a good round, with the rows it brought: the files (files.ts). It never throws. */
+  readonly afterRound?: (pulled: number) => Promise<void>;
 }
 
 export function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -104,6 +106,8 @@ export async function runLoop(cloud: Cloud, site: Site, options: LoopOptions): P
         options.log("sync.round", { ...result });
       }
       if (result.rejected) options.log("sync.rejected", { count: result.rejected });
+      // Rows first: files wait until every row that is ready has been exchanged.
+      if (!result.more) await options.afterRound?.(result.pulled);
       await wait(result.more ? 0 : options.idleMs, options.signal);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

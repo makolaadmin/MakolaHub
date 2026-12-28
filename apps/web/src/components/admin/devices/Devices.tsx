@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ClipboardList,
   CreditCard,
   LayoutGrid,
   Monitor,
@@ -18,6 +19,7 @@ import { Badge, Button, Dialog, Menu, useHoldPageScroll } from "@makola/ui";
 import {
   addKitchenDisplay,
   addPosTerminal,
+  addStockTablet,
   newPairingCode,
   saveKitchenSettings,
   type DeviceActionResult,
@@ -28,6 +30,7 @@ import { PageHeader } from "@/components/admin/PageHeader";
 import {
   ADD_FORM_ID,
   AddDisplayForm,
+  AddTabletForm,
   AddTillForm,
   KioskGuide,
   MANAGE_FORM_ID,
@@ -36,8 +39,8 @@ import {
   RevokedList,
 } from "./DeviceForms";
 import { KitchenSettingsForm, SETTINGS_FORM_ID } from "./KitchenSettingsForm";
-import { ShopServer, ShopServerRow, SiteHealth, type SiteHealthRow, type SiteRow } from "./ShopServer";
-import { isTill, type DeviceRow, type KitchenSettings } from "./types";
+import { ShopServer, ShopServerRow, SiteHealth, type SiteFlag, type SiteHealthRow, type SiteRow } from "./ShopServer";
+import { isTablet, isTill, type DeviceRow, type KitchenSettings } from "./types";
 import table from "../admin.module.css";
 import styles from "./devices.module.css";
 import { Pager } from "../Pager";
@@ -46,15 +49,15 @@ import { ViewTiles } from "../ViewTiles";
 
 /**
  * Admin → Devices (ADR-091, on the Kitchen displays design of ADR-063). One list of the
- * location's tills, Kitchen displays and Store packing displays (ADR-095), with a type
+ * location's tills, Kitchen displays, Store packing displays (ADR-095) and stock tablets (ADR-156), with a type
  * filter. Adding, managing, each outlet's display settings, revoked devices and the kiosk
  * guide open in the panel on the right. The page
  * is given only the devices the person may manage; every change is checked again by the
  * database. Printers are shown as "Soon" until printing is built (Phase 3b).
  */
 
-type DeviceKind = "kds_display" | "pos_terminal";
-type Filter = "all" | "tills" | "displays" | "printers";
+type DeviceKind = "kds_display" | "pos_terminal" | "stock_tablet";
+type Filter = "all" | "tills" | "displays" | "tablets" | "printers";
 
 export interface DevicesProps {
   readonly locationId: string;
@@ -68,12 +71,13 @@ export interface DevicesProps {
   /** The server's clock when the page was built: online status is judged against it. */
   readonly now: string;
   readonly timeZone: string;
-  /** Where a Kitchen display pairs (admin host) and where a till pairs (pos host). */
+  /** Where each kind pairs: a display and a stock tablet on the admin host, a till on the pos host. */
   readonly pairUrls: Readonly<Record<DeviceKind, string>>;
   /** The location's shop server (ADR-133), for those who manage every device; null hides it. */
   readonly shopServer: {
     readonly locationCode: string;
     readonly site: SiteRow | null;
+    readonly flags: readonly SiteFlag[];
     readonly deviceId: string | null;
     /** The platform admin, who alone registers a shop server (owner decision D-5). */
     readonly canSetUp: boolean;
@@ -81,6 +85,8 @@ export interface DevicesProps {
   /** On a shop server: its own sync, in place of the registration above. */
   readonly siteHealth?: SiteHealthRow | null;
 }
+
+const NOUN: Record<DeviceKind, string> = { kds_display: "screen", pos_terminal: "till", stock_tablet: "tablet" };
 
 type Panel =
   | { kind: "add"; device: DeviceKind; code?: string }
@@ -98,16 +104,23 @@ const FILTERS: { value: Filter; label: string; icon: ReactNode }[] = [
   { value: "all", label: "All", icon: <LayoutGrid /> },
   { value: "tills", label: "Tills", icon: <CreditCard /> },
   { value: "displays", label: "Displays", icon: <Monitor /> },
+  { value: "tablets", label: "Stock tablets", icon: <ClipboardList /> },
   { value: "printers", label: "Printers", icon: <Printer /> },
 ];
 const EMPTY: Record<Filter, string> = {
   all: "No devices yet",
   tills: "No tills yet",
   displays: "No displays yet",
+  tablets: "No stock tablets yet",
   printers: "Printers are coming soon",
 };
 const shows = (filter: Filter, d: DeviceRow) =>
-  filter === "all" || (filter === "tills" ? isTill(d) : filter === "displays" && d.kind === "kds_display");
+  filter === "all" ||
+  (filter === "tills"
+    ? isTill(d)
+    : filter === "tablets"
+      ? isTablet(d)
+      : filter === "displays" && d.kind === "kds_display");
 
 /** "Kitchen display" or "Store display": a screen at the Store outlet packs (ADR-095). */
 const displayName = (code: string | undefined) => (code === "store" ? "Store display" : "Kitchen display");
@@ -117,6 +130,7 @@ const settingsName = (code: string | undefined) => (code === "store" ? "Store di
 /** What a device is and how it is set, a column each in the list. A till's mode is the side it opens on (ADR-097). */
 function factsOf(d: DeviceRow, code: string | undefined): { type: string; mode?: string } {
   if (isTill(d)) return { type: "POS till", mode: d.opens_on === "checkout" ? "Checkout" : "Order" };
+  if (isTablet(d)) return { type: "Stock tablet" };
   if (d.kind !== "kds_display") return { type: "Device" };
   return {
     type: displayName(code),
@@ -126,6 +140,7 @@ function factsOf(d: DeviceRow, code: string | undefined): { type: string; mode?:
 
 function DeviceIcon({ device: d }: { device: DeviceRow }) {
   if (isTill(d)) return <CreditCard size={20} />;
+  if (isTablet(d)) return <ClipboardList size={20} />;
   return d.screen?.mode === "display" ? <Monitor size={20} /> : <Tablet size={20} />;
 }
 
@@ -199,6 +214,8 @@ export function Devices(props: DevicesProps) {
         ? { label: "Waiting for code", tone: "warn", detail: `Code until ${clock(d.pairing_expires_at, false)}` }
         : { label: "Not paired", tone: "neutral", detail: "" };
     if (online(d)) return { label: "Online", tone: "good", detail: "" };
+    // A stock tablet sleeps between tasks: silence from it is no fault.
+    if (isTablet(d)) return { label: "Not in use", tone: "neutral", detail: "" };
     return { label: "Offline", tone: "bad", detail: d.last_seen_at ? `Seen ${clock(d.last_seen_at)}` : "Never seen" };
   };
 
@@ -219,7 +236,8 @@ export function Devices(props: DevicesProps) {
   }));
   const showCode = (name: string, device: DeviceKind) => (r: DeviceActionResult) =>
     r.code ? setCode({ name, device, code: r.code, expiresAt: r.expiresAt ?? "" }) : null;
-  const kindOf = (d: DeviceRow): DeviceKind => (isTill(d) ? "pos_terminal" : "kds_display");
+  const kindOf = (d: DeviceRow): DeviceKind =>
+    isTill(d) ? "pos_terminal" : isTablet(d) ? "stock_tablet" : "kds_display";
   const added = (name: string, device: DeviceKind) => (r: DeviceActionResult) => {
     setPanel(null);
     if (r.error) flash(r.error, "bad");
@@ -278,6 +296,11 @@ export function Devices(props: DevicesProps) {
                       onSelect: () => open({ kind: "add", device: "pos_terminal" }),
                     },
                     ...displayItems,
+                    {
+                      label: "Stock tablet",
+                      icon: <ClipboardList size={18} />,
+                      onSelect: () => open({ kind: "add", device: "stock_tablet" }),
+                    },
                     { label: "Printer (soon)", icon: <Printer size={18} />, disabled: true, onSelect: () => {} },
                   ]}
                 />
@@ -453,7 +476,7 @@ export function Devices(props: DevicesProps) {
             }
           >
             <div className={styles.codeBox}>
-              <p className={styles.hint}>Open on the {code.device === "pos_terminal" ? "till" : "screen"}</p>
+              <p className={styles.hint}>Open on the {NOUN[code.device]}</p>
               <p className={styles.url}>{props.pairUrls[code.device]}</p>
               <p className={styles.code} aria-label={`Code ${code.code.split("").join(" ")}`}>
                 {formatCode(code.code)}
@@ -555,6 +578,7 @@ export function Devices(props: DevicesProps) {
             locationId={props.locationId}
             locationCode={props.shopServer.locationCode}
             site={props.shopServer.site}
+            flags={props.shopServer.flags}
             deviceId={props.shopServer.deviceId}
             canSetUp={props.shopServer.canSetUp}
             now={props.now}
@@ -574,16 +598,18 @@ export function Devices(props: DevicesProps) {
           title={
             panel.device === "pos_terminal"
               ? "Add a POS till"
-              : panel.code === "store"
-                ? "Add a Store display"
-                : "Add a display"
+              : panel.device === "stock_tablet"
+                ? "Add a stock tablet"
+                : panel.code === "store"
+                  ? "Add a Store display"
+                  : "Add a display"
           }
           onClose={() => setPanel(null)}
           footer={
             <>
               <Button onClick={() => setPanel(null)}>Cancel</Button>
               <Button variant="primary" type="submit" form={ADD_FORM_ID} pending={pending} pendingLabel="Adding…">
-                {panel.device === "pos_terminal" ? "Add till and get code" : "Add display and get code"}
+                Add {panel.device === "kds_display" ? "display" : NOUN[panel.device]} and get code
               </Button>
             </>
           }
@@ -595,6 +621,12 @@ export function Devices(props: DevicesProps) {
               onAdd={(name, opensOn) =>
                 run(() => addPosTerminal(props.locationId, name, opensOn), added(name, "pos_terminal"))
               }
+            />
+          ) : panel.device === "stock_tablet" ? (
+            <AddTabletForm
+              pairUrl={props.pairUrls.stock_tablet}
+              pending={pending}
+              onAdd={(name) => run(() => addStockTablet(props.locationId, name), added(name, "stock_tablet"))}
             />
           ) : (
             <AddDisplayForm

@@ -4,7 +4,7 @@ import { getAppUrl, readDeployment } from "@makola/config";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { Devices } from "@/components/admin/devices/Devices";
 import { deviceScope, devicesInScope, type AccessOutlet } from "@/components/admin/devices/scope";
-import type { SiteHealthRow, SiteRow } from "@/components/admin/devices/ShopServer";
+import type { SiteFlag, SiteHealthRow, SiteRow } from "@/components/admin/devices/ShopServer";
 import type { DeviceRow, KitchenSettings } from "@/components/admin/devices/types";
 import { requireWorkspace } from "@/lib/auth/staff";
 
@@ -57,6 +57,11 @@ export default async function DevicesPage() {
     ...displayOutlets.map((o) => db.rpc("kitchen_settings", { p_division_location_id: o.id })),
   ]);
 
+  const site =
+    scope.all && !onSite
+      ? (((sites.data as unknown as SiteRow[] | null) ?? []).find((x) => x.location_id === locationId) ?? null)
+      : null;
+  const flags = site?.flags ? await db.rpc("site_flags", { p_site_id: site.id }) : null;
   // The shop server is shown in its own section, not among the tills and screens.
   const listed = (devices.data as unknown as DeviceRow[] | null) ?? [];
   return (
@@ -74,14 +79,18 @@ export default async function DevicesPage() {
           .filter((s): s is KitchenSettings => s !== null)}
         now={new Date().toISOString()}
         timeZone={location.data?.timezone ?? "UTC"}
-        pairUrls={{ kds_display: getAppUrl("admin", "/kds/pair"), pos_terminal: getAppUrl("pos", "/pair") }}
+        pairUrls={{
+          kds_display: getAppUrl("admin", "/kds/pair"),
+          pos_terminal: getAppUrl("pos", "/pair"),
+          stock_tablet: getAppUrl("admin", "/tablet/pair"),
+        }}
         siteHealth={onSite && scope.all ? ((sites.data as unknown as SiteHealthRow | null) ?? null) : null}
         shopServer={
           scope.all && !onSite
             ? {
                 locationCode: location.data?.code ?? "",
-                site:
-                  ((sites.data as unknown as SiteRow[] | null) ?? []).find((x) => x.location_id === locationId) ?? null,
+                site,
+                flags: (flags?.data as unknown as SiteFlag[] | null) ?? [],
                 deviceId: listed.find((d) => d.kind === "site_server" && d.status !== "revoked")?.id ?? null,
                 // Only the platform admin registers one (owner decision D-5, 0160); the database decides.
                 canSetUp: (

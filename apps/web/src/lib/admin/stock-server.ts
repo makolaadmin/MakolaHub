@@ -2,6 +2,7 @@ import "server-only";
 import type { StaffContext } from "@/lib/auth/staff";
 import type { WorkspaceInstance } from "@makola/config";
 import { divisionOutlets } from "./reports-server";
+import { NO_COUNTS, toStockCounts, type StockCounts } from "./stock-counts";
 import {
   toMovements,
   toStockLevels,
@@ -30,6 +31,12 @@ export async function loadStockLevels(client: Client, outletId: string): Promise
   const { data, error } = await client.rpc("stock_levels", { p_outlet_id: outletId });
   if (error) return { ok: false, reason: error.message.includes("MAKOLA_FORBIDDEN") ? "forbidden" : "failed" };
   return { ok: true, levels: toStockLevels(data as Record<string, unknown>) };
+}
+
+/** Counts from the stock tablet at the outlets the person sees; none when they cannot be read. */
+export async function loadStockCounts(client: Client): Promise<StockCounts> {
+  const { data, error } = await client.rpc("stock_counts");
+  return error ? NO_COUNTS : toStockCounts(data);
 }
 
 export type ActivityResult =

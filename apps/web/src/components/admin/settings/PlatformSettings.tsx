@@ -15,7 +15,7 @@ import {
 } from "@/lib/admin/location-details";
 import { saveLocationDetails } from "@/lib/admin/location-details-actions";
 import type { AdminColor } from "@/lib/admin/color";
-import { saveAdminColor, saveTillRegistration } from "@/lib/admin/outlet-settings-actions";
+import { saveAdminColor, saveStockCountApproval, saveTillRegistration } from "@/lib/admin/outlet-settings-actions";
 import type { TaxRates } from "@/lib/admin/tax";
 import { ColorChoice } from "./ColorChoice";
 import { SalesTax } from "./SalesTax";
@@ -32,6 +32,7 @@ export function PlatformSettings({
   outletId,
   details,
   tillsRegistered,
+  countsApproved,
   tax,
   color: savedColor,
   zelleCode,
@@ -40,6 +41,8 @@ export function PlatformSettings({
   outletId: string;
   details: LocationDetails;
   tillsRegistered: boolean;
+  /** A count from the stock tablet waits for a manager. */
+  countsApproved: boolean;
   tax: TaxRates | null;
   color: AdminColor;
   zelleCode: string | null;
@@ -54,11 +57,14 @@ export function PlatformSettings({
   const [form, setForm] = useState(base);
   const [tillBase, setTillBase] = useState(tillsRegistered);
   const [tillOnly, setTillOnly] = useState(tillBase);
+  const [approveBase, setApproveBase] = useState(countsApproved);
+  const [approve, setApprove] = useState(approveBase);
   const [colorBase, setColorBase] = useState(savedColor);
   const [color, setColor] = useState(colorBase);
   const edit = details.can_edit;
   const detailsDirty = JSON.stringify(form) !== JSON.stringify(base);
   const tillDirty = tillOnly !== tillBase;
+  const approveDirty = approve !== approveBase;
   const colorDirty = color !== colorBase;
 
   // The whole of Admin shows the color being tried; leaving without saving puts the old one back.
@@ -96,6 +102,11 @@ export function PlatformSettings({
         if (!saved.ok) return flash(saved.error ?? "Something went wrong.", "bad");
         setTillBase(tillOnly);
       }
+      if (approveDirty) {
+        const saved = await saveStockCountApproval(details.location_id, approve);
+        if (!saved.ok) return flash(saved.error ?? "Something went wrong.", "bad");
+        setApproveBase(approve);
+      }
       if (colorDirty) {
         const saved = await saveAdminColor(color);
         if (!saved.ok) return flash(saved.error ?? "Something went wrong.", "bad");
@@ -114,7 +125,7 @@ export function PlatformSettings({
           <div className={adminStyles.headActions}>
             <Button
               variant="primary"
-              disabled={!detailsDirty && !tillDirty && !colorDirty}
+              disabled={!detailsDirty && !tillDirty && !approveDirty && !colorDirty}
               pending={pending}
               onClick={save}
             >
@@ -164,7 +175,7 @@ export function PlatformSettings({
           {payments}
         </div>
 
-        <aside className={styles.aside} aria-label="Color, region, tills and Zelle">
+        <aside className={styles.aside} aria-label="Color, region, tills, stock counts and Zelle">
           <ColorChoice value={color} disabled={!edit} onChange={setColor} />
           <section className={styles.card} aria-labelledby="region-title">
             <div className={styles.cardHead}>
@@ -197,6 +208,19 @@ export function PlatformSettings({
                 checked={tillOnly}
                 disabled={!edit}
                 onChange={(e) => setTillOnly(e.target.checked)}
+              />
+            </div>
+          </section>
+          <section className={styles.card} aria-labelledby="counts-title">
+            <div className={styles.cardHead}>
+              <h2 id="counts-title">Stock counts</h2>
+            </div>
+            <div className={styles.block}>
+              <Switch
+                label="A manager approves each count"
+                checked={approve}
+                disabled={!edit}
+                onChange={(e) => setApprove(e.target.checked)}
               />
             </div>
           </section>

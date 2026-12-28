@@ -4,7 +4,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Server } from "lucide-react";
 import { Badge, Button } from "@makola/ui";
+import { formatCents, toCents } from "@makola/domain";
 import {
+  closeShopFlags,
   newPairingCode,
   retrySiteUploads,
   setShopServerStatus,
@@ -27,6 +29,34 @@ export interface SiteRow {
   readonly device_status: string | null;
 }
 
+/** One row of api.site_flags: what the online system asks a person to look at (ADR-045, ADR-157). */
+export interface SiteFlag {
+  readonly id: string;
+  readonly kind: string;
+  /** The product, or the person. */
+  readonly name: string | null;
+  readonly created_at: string;
+  readonly detail: Readonly<Record<string, unknown>>;
+}
+
+function flagWords(flag: SiteFlag, clock: (iso: string | null) => string): { title: string; note: string } {
+  const d = flag.detail;
+  const at = (key: string) => clock(typeof d[key] === "string" ? (d[key] as string) : null);
+  switch (flag.kind) {
+    case "oversell":
+      return { title: `${flag.name ?? "An item"} was oversold`, note: `Stock is ${String(d.on_hand ?? "below 0")}` };
+    case "stale_price":
+      return {
+        title: `Order ${String(d.order ?? "")} used an old price`,
+        note: `${String(d.item ?? "Item")} at ${formatCents(toCents(Number(d.price_cents ?? 0)))}, changed ${at("changed_at")}`,
+      };
+    case "permission_revoked":
+      return { title: `${flag.name ?? "Someone"} worked after losing access`, note: at("at") };
+    default:
+      return { title: flag.name ?? "Something to check", note: clock(flag.created_at) };
+  }
+}
+
 const IN_TOUCH_MS = 120_000;
 const STATUS: Record<SiteRow["status"], { label: string; tone: "good" | "warn" | "neutral" }> = {
   provisioning: { label: "Setting up", tone: "warn" },
@@ -44,6 +74,7 @@ export function ShopServerRow(props: { site: SiteRow | null; canSetUp: boolean; 
         <Server size={18} aria-hidden="true" />
         <h2>Shop server</h2>
         {status ? <Badge tone={status.tone}>{status.label}</Badge> : <Badge>Not set up</Badge>}
+        {props.site?.flags ? <Badge tone="warn">{props.site.flags} to check</Badge> : null}
         <span className={styles.statusActions}>
           {props.site || props.canSetUp ? (
             <Button aria-label={props.site ? "Manage shop server" : "Set up shop server"} onClick={props.onOpen}>
@@ -67,6 +98,7 @@ export function ShopServer(props: {
   locationId: string;
   locationCode: string;
   site: SiteRow | null;
+  flags: readonly SiteFlag[];
   deviceId: string | null;
   canSetUp: boolean;
   now: string;
@@ -116,6 +148,39 @@ export function ShopServer(props: {
             <dd>{site.software_version ?? "—"}</dd>
           </div>
         </dl>
+      ) : null}
+
+      {site && props.flags.length > 0 ? (
+        <section className={styles.flags} aria-label="To check">
+          <div className={styles.flagsHead}>
+            <h3>To check</h3>
+            <Button
+              size="sm"
+              disabled={pending}
+              onClick={() =>
+                run(() =>
+                  closeShopFlags(
+                    site.id,
+                    props.flags.map((flag) => flag.id),
+                  ),
+                )
+              }
+            >
+              All checked
+            </Button>
+          </div>
+          <ul>
+            {props.flags.map((flag) => {
+              const words = flagWords(flag, props.clock);
+              return (
+                <li key={flag.id}>
+                  <b>{words.title}</b>
+                  <span>{words.note}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       ) : null}
 
       {code ? (

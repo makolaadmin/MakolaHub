@@ -3,8 +3,8 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarClock, Check, Phone, Undo2, UserRound, Wallet, X } from "lucide-react";
-import { Badge, Button, Dialog, Field, Input, Money, Panel, Textarea, usePresence } from "@makola/ui";
-import type { OrderDetail, OrderItem, OrderPayments } from "@/lib/admin/orders";
+import { Badge, Button, Dialog, Field, Input, Money, Notice, Panel, Textarea, usePresence } from "@makola/ui";
+import type { OrderDetail, OrderItem, OrderPayments, OrderRequest } from "@/lib/admin/orders";
 import { paymentDetails, paymentLabel } from "@/lib/payments";
 import { countedSize } from "@/lib/catalogue/pieces";
 import {
@@ -33,6 +33,29 @@ function displayPhone(e164: string): string {
   return us ? `(${us[1]}) ${us[2]}-${us[3]}` : e164;
 }
 
+const ASKED: Record<string, string> = {
+  resolve_unknown: "Settle the order",
+  remove_item: "Take an item out",
+  release_now: "Start now",
+  update_pickup: "Change the pickup",
+  customer_cancel: "The customer's cancellation",
+};
+const ASKED_TO: Record<string, string> = {
+  accepted: "Accept",
+  preparing: "Start preparing",
+  ready: "Mark ready",
+  completed: "Mark collected",
+  cancelled: "Cancel",
+};
+
+/** "Cancel, sent to the shop at 2:14 PM. Waiting for its answer." */
+function requestLine(request: OrderRequest, time: Intl.DateTimeFormat): string {
+  const what = (request.to && ASKED_TO[request.to]) || ASKED[request.kind] || "A change";
+  const sent = `${what}, sent to the shop at ${time.format(new Date(request.created_at))}.`;
+  if (request.state === "waiting") return `${sent} Waiting for its answer.`;
+  return request.state === "refused" ? `${sent} It was not done.` : `${sent} The shop did not answer.`;
+}
+
 type Open = null | "cancel" | "payment" | "refund" | "remove";
 
 /** Units of a line still in the order. */
@@ -42,11 +65,14 @@ const left = (item: OrderItem) => Number(item.quantity) - Number(item.removed?.q
 export function OrderDetailView({
   order,
   payments,
+  requests,
   pickupSlots,
 }: {
   order: OrderDetail;
   /** Null when the database did not return them (shown as before). */
   payments: OrderPayments | null;
+  /** Changes asked of the shop's own server that it has not made (ADR-157). */
+  requests: readonly OrderRequest[];
   pickupSlots: string[];
 }) {
   const router = useRouter();
@@ -104,7 +130,7 @@ export function OrderDetailView({
   const run = (action: () => Promise<ActionResult>, after?: () => void) =>
     startTransition(async () => {
       const outcome = await action();
-      if (!outcome.ok) flash(outcome.error ?? "That did not work. Try again.", "bad");
+      if (!outcome.ok) flash(outcome.error ?? "That did not work. Try again.", outcome.waiting ? "good" : "bad");
       if (outcome.ok) {
         setOpen(null);
         after?.();
@@ -132,6 +158,10 @@ export function OrderDetailView({
       {region}
 
       <div className={styles.detailMain}>
+        {/* Only the latest matters: a later change replaces what was asked before. */}
+        {requests[0] ? (
+          <Notice tone={requests[0].state === "waiting" ? "info" : "warn"}>{requestLine(requests[0], time)}</Notice>
+        ) : null}
         <Panel className={adminStyles.card} title="Items" headingLevel={2}>
           <ul className={styles.items}>
             {order.items.map((item, index) => (
@@ -640,7 +670,7 @@ export function OrderDetailView({
               pending={pending}
               disabled={removeReason.trim().length < 3}
               onClick={() =>
-                removing?.id && run(() => removeItem(removing.id!, removeCount, removeReason, order.version))
+                removing?.id && run(() => removeItem(order.id, removing.id!, removeCount, removeReason, order.version))
               }
             >
               Take out

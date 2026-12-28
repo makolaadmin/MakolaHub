@@ -104,7 +104,7 @@ test("a device that is not a till cannot sell; a till pairs with its own code on
   await expect(page).toHaveURL(`${origin("pos")}/pair`);
   await page.getByLabel("Pairing code").fill(await deviceCode("kds_display", `Wrong ${stamp}`));
   await page.getByRole("button", { name: "Pair till" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "for a Kitchen display, not a till" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "not for a till" })).toBeVisible();
   // R-50: the wrong-kind attempt spends nothing: the display is still waiting for its own code.
   const wrong = await sql(`select d.status::text as status, d.paired_at from public.devices d where d.name = $1`, [
     `Wrong ${stamp}`,

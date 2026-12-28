@@ -803,6 +803,15 @@ Facilities → **Assets** (Warehouse) opens `/assets`, **Maintenance** (Wrench) 
   - Ended checks keep the counts and lists, without actions.
 - **Inline links** in these pages use the text colour with a quiet underline that turns red on hover (`.link`), never the browser blue.
 
+### 4.7b Stock tablet (ADR-156, built 2026-12-27)
+
+`admin.…/tablet`, in Admin's tokens and the admin's chosen color; made for a finger on a 10-inch screen, either way up. Everything tapped is at least 48px tall.
+- **Lock:** a grey page. **Who is it?** and a tile for each name, then the name, four dots and a 72px keypad. The same card holds the form for a new PIN. A dialog over the work, which stays as it was.
+- **Tasks:** a 64px top bar (mark, tablet's name, person, Lock) over large outlined tiles, each with a line for what is going on.
+- **Count stock:** the list (search, **Scan**, To count | Counted) beside a number pad that is always there, so choosing an item moves nothing. Held upright, the pad is fixed to the bottom. **Finish count** is the page's one red action beside the pad's Save; **Give up…** is under ⋯. A scan of another item with a number not saved is refused, with the refusal sound.
+- **Receive items** and a room's check are Admin's own panel and page, without links into Admin.
+- **Stock → Counts** (Admin): a wide side panel: To check, Going on, Earlier. A count opens in the same panel: Item, Expected, Counted, Change, with **Discard** and the red **Approve count**.
+
 ### 4.8 Kitchen Display System (KDS)
 
 > **Day tabs and automatic status (ADR-103, owner request, 2026-12-23). Replaces Board / List below.**

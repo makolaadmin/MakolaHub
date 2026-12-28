@@ -4,12 +4,13 @@ Written for: the owner and whoever runs the platform day to day. Everything here
 
 **Status (2026-12-27).** The software for the launch is built and tested locally: the Kitchen, the Store, the till, the displays and Admin. What is left needs the owner's accounts, people or premises, and is listed in §1.
 
-**Offline: the sync is built, but the shop cannot work offline yet.** The launch does not wait for it (ADR-133).
+**Offline: the software is built, but the shop cannot rely on it until the trial week has passed.** The launch does not wait for it (ADR-133).
 
 | Part | Status |
 |---|---|
 | The shop's own copy of the data and its two-way sync with the cloud; hourly backups; the Shop server section in Admin | Built. The sync test passed on 2026-12-25: 300 till orders, nothing lost or duplicated |
-| The till, the displays and Admin running on the shop server | **Not finished.** The till and Admin were tried in site mode on a development computer; nothing is packaged to run on the server yet, with its addresses and certificates |
+| The till, the displays, the stock tablet and Admin running on the shop server | Built. On 2026-12-27 the whole package ran in Docker on a development computer: sales while cut off, a hard stop, and changes between the shop and the online Admin |
+| Setting up the real mini PC, its addresses and certificates | Open: [SHOP_SERVER_SETUP.md](SHOP_SERVER_SETUP.md) |
 | Tests on the real mini PC: power cut, restore, 72 hours offline | Open |
 | Trial week in the shop, then the owner's sign-off | Open |
 

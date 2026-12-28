@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { loadEnvConfig } from "@next/env";
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants";
-import { EnvError, readServerEnv } from "@makola/config";
+import { EnvError, parseDeployment, readServerEnv } from "@makola/config";
 import { supabaseServerEnvProblems } from "@makola/database";
 import { readStripeConfig, type StripeEnv } from "./src/lib/payments/config";
 
@@ -23,6 +23,9 @@ export default function config(phase: string): NextConfig {
   // process environment still win. Restart `pnpm dev` after editing a root env file.
   loadEnvConfig(repoRoot, phase === PHASE_DEVELOPMENT_SERVER, undefined, true);
 
+  // The shop server's own build (ADR-157): one folder with everything it needs to run.
+  const isSite = parseDeployment(process.env.MAKOLA_DEPLOYMENT) === "site";
+
   // A build for a misconfigured environment fails here, before any deployment
   // exists (DOMAIN §4 "Guards"; the server checks again at startup).
   if (phase === PHASE_PRODUCTION_BUILD) {
@@ -35,7 +38,8 @@ export default function config(phase: string): NextConfig {
     // A hosted build needs the Supabase URL and both keys: without the secret key every
     // sign-in fails, and nothing else would say so until a customer tried.
     if (process.env.MAKOLA_APP_ENV !== "development") {
-      const problems = supabaseServerEnvProblems(process.env);
+      // A shop server's image holds no secret key: instrumentation-node.ts asks for it at startup.
+      const problems = supabaseServerEnvProblems(process.env, { secret: !isSite });
       if (problems.length > 0) {
         throw new Error(
           `Invalid Supabase configuration:\n${problems.map((p) => `  - ${p}`).join("\n")}\nSee docs/DOMAIN_AND_ENVIRONMENT_SETUP.md §4.`,
@@ -59,6 +63,9 @@ export default function config(phase: string): NextConfig {
     // A second dev server (the shop server's site mode on :3100, scripts/site-dev.mjs web)
     // builds into its own folder, so it never disturbs the main one.
     distDir: process.env.MAKOLA_DIST_DIR || ".next",
+    ...(isSite && phase === PHASE_PRODUCTION_BUILD
+      ? { output: "standalone" as const, outputFileTracingRoot: repoRoot }
+      : {}),
     // Development hosts (DOMAIN §3): the dev server accepts its own subdomains.
     allowedDevOrigins: rootHost ? [rootHost, `*.${rootHost}`] : [],
     poweredByHeader: false,
