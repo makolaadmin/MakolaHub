@@ -286,7 +286,7 @@ export async function orderRewards(client: ApiClient): Promise<CheckoutRewards |
   };
 }
 
-/** Null when the division takes no online pickup orders. Also read by the menus (OrderingNotice). */
+/** Null when the division takes no online pickup orders. */
 export async function pickupTimes(division: DivisionCode): Promise<PickupTimes | null> {
   const { data, error } = await createEphemeralClient().rpc("pickup_times", { p_division: division, p_days: 3 });
   if (error || !data) return null;

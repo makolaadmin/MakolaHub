@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { MarketFooter, MarketHeader } from "@/app/landing/_components/MarketChrome";
 import { LocationMapProvider } from "@/components/location/LocationMap";
-import { OrderingNotice } from "@/components/storefront/OrderingNotice";
 import { shopSchedule } from "@/lib/shop/shop";
 import { getShop } from "@/lib/shop/shop-server";
 import styles from "./kitchen.module.css";
@@ -16,7 +15,6 @@ export async function KitchenFrame({ children, account = false }: { children: Re
   return (
     <LocationMapProvider shop={shop} schedule={shopSchedule(shop, "kitchen")}>
       <MarketHeader away division="kitchen" />
-      <OrderingNotice division="kitchen" />
       {account ? (
         <div className={styles.account}>{children}</div>
       ) : (

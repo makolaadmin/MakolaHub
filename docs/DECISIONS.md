@@ -3116,12 +3116,12 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 - **The 14-day horizon:** the page offers 3 days and `pickup_times` at most 7. Which horizon is intended is owner decision D-8, together with stock held by far-ahead unpaid orders (MAK-010).
 - **Opening at release time:** whether the outlet must also be open at the time the order is released (scheduled time − prep) is not decided here.
 
-**Menus (FR-C-04, MAK-030).** The Kitchen's and the Store's pages read `api.pickup_times` and show one amber line under the header when online orders cannot be placed for as soon as possible. It covers three cases:
+**Menus (FR-C-04, MAK-030). Removed 2026-12-27 (owner: no such banners on the pages; the pickup time at checkout says it).** The checkout now also says when ordering is paused. As built on 2026-12-26: the Kitchen's and the Store's pages read `api.pickup_times` and show one amber line under the header when online orders cannot be placed for as soon as possible. It covers three cases:
 - **Paused:** the database refuses every online order while paused, for later too.
 - **Past the cutoff:** the notice names the first time the customer can order ahead for.
 - **No times, or the division takes no online orders.**
 
-**Built in:** migration 0158; `apps/web/src/lib/checkout/actions.ts`; `components/storefront/OrderingNotice.tsx`; `lib/checkout/ordering-notice.ts`.
+**Built in:** migration 0158; `apps/web/src/lib/checkout/actions.ts`.
 
 **Tests:**
 - **pgTAP `81_online_pickup_slots` (9):**
@@ -3130,7 +3130,6 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
   - Before 0158, the two refusals fail.
 - **Fixture change:** `05_orders` moved its online scheduled order from a whole minute to the hour.
 - **e2e:** `kitchen-checkout.spec.ts`, "a pickup time the kitchen does not offer is refused".
-- **Vitest:** `ordering-notice.test.ts` (6).
 
 ## ADR-143 — The health check sees a stalled payments job
 

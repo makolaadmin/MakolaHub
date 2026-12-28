@@ -51,7 +51,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-C-01 | View active Kitchen offerings grouped by Kitchen categories, with images, names and **Kitchen** prices ("from $X" for multi-variant items), in the reference storefront layout (banner, category chips, horizontal section rows, dish cards) | B/R | K1 |
 | FR-C-02 | Browse by category (sidebar rail and chips); search by name **Since ADR-105:** the search is the marketplace header's, over dishes and groceries. | B/R | K1 |
 | FR-C-03 | Unavailable ("86'd") items are shown with "Sold out" and cannot be added; hidden and draft items are not shown | B/R | K1 |
-| FR-C-04 | Show the Kitchen's open/closed status ("Open until 9 PM" / "Closed · opens 9 AM"), and a notice when ordering is paused or past the last-order cutoff | R | K1 |
+| FR-C-04 | Show the Kitchen's open/closed status ("Open until 9 PM" / "Closed · opens 9 AM"), and at checkout when ordering is paused or past the last-order cutoff (no notice on the menus: owner, 2026-12-27) | R | K1 |
 | FR-C-05 | Product detail dialog: photo, description, variants (sizes), modifier groups with required/optional rules and min/max, special instructions (≤ 240 characters), quantity (1–99), and an "Add to Cart · $total" action | B/R | K1 |
 | FR-C-06 | Delivery/Pickup switch in the header when both are enabled; plain text when only one is | R | K1 |
 

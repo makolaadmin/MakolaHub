@@ -74,6 +74,17 @@ export async function CheckoutPage() {
     ? await quoteOrder(client, { items, scheduledFor: initialWhen === "asap" ? null : initialWhen })
     : null;
   if (!quoted?.ok || !initialWhen) {
+    // Paused, the database refuses every online order, for later too: no other time would help.
+    if (pickup.paused) {
+      return (
+        <CheckoutEmpty
+          title="Online ordering is paused"
+          body="Your cart is saved. You can still order at the counter or call us."
+        >
+          {follow}
+        </CheckoutEmpty>
+      );
+    }
     return (
       <CheckoutEmpty
         title="Checkout is not available"
