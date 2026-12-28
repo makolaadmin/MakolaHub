@@ -2,7 +2,7 @@
 
 A small Linux PC in the shop that runs the till, the displays and Admin from its own copy of the shop's data, and syncs with the online system ([how it works](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md)). It is **on trial, not part of the launch**: set it up only after the online system is live ([DEPLOY.md](DEPLOY.md)). The shop does not rely on it until the trial week has passed.
 
-**You need:** a mini PC (Intel or AMD, 16 GB RAM, 512 GB SSD) used for nothing else, a UPS, a network cable to the router, a USB stick, and a domain on Cloudflare that only staff use. Setup erases the PC and the stick.
+**You need:** a mini PC (Intel or AMD, 16 GB RAM, 512 GB SSD) used for nothing else, a UPS, a network cable to the router, a USB stick, a router that lets you add local DNS names, and a Cloudflare account. Setup erases the PC and the stick.
 
 ## 1. Install Ubuntu
 
@@ -17,14 +17,25 @@ A small Linux PC in the shop that runs the till, the displays and Admin from its
    update-initramfs -u -k all && reboot
    ```
 
-## 2. Give it an address
+## 2. Give the PC its web addresses
 
-Pick a name for the shop on the staff domain, for example `bellfort.example.com`. In the shop's router:
+The tills and tablets in the shop open this PC in a browser, like a website. This part makes these three addresses lead to the PC. They work only inside the shop. The examples use the domain `makola-ops.com` and a shop called `bellfort`; put your own in their place.
 
-1. Give the PC a **fixed address** on the network, such as `192.168.1.10`.
-2. Add three local DNS names that point to it: `admin.`, `pos.` and `data.` before the shop's name. Nothing goes in the public DNS.
+| Address | What it is for |
+|---|---|
+| `pos.bellfort.makola-ops.com` | The till |
+| `admin.bellfort.makola-ops.com` | Admin, the displays and the stock tablet |
+| `data.bellfort.makola-ops.com` | Pictures and live updates; nobody types it |
 
-In Cloudflare → **My Profile → API Tokens**, make a token that can **edit DNS** for that domain only. The PC uses it for its certificates.
+**A. Buy the domain.** In Cloudflare → **Domain Registration**, buy a new domain for staff only, not `makolamarketplace.com`. Add no records to it.
+
+**B. Set up the shop's router.** Open the router's own settings page:
+
+1. Find the PC in the list of connected devices and **reserve its IP address** (also called a static lease), so that it never changes. For example `192.168.1.10`.
+2. Find **Local DNS** (also called DNS records or host names) and add the three addresses above, each pointing to that IP address. If the router has no such page, the shop needs one that does: these addresses must also work when the internet is down.
+3. Check on the PC: `getent hosts pos.bellfort.makola-ops.com` must print the reserved IP address.
+
+**C. Make a Cloudflare token.** The PC uses it to get the certificates that browsers ask for. In Cloudflare → **My Profile** → **API Tokens** → **Create Token**, use the template **Edit zone DNS**, choose only the new domain, and save the token in your password manager.
 
 ## 3. Install Makola
 
@@ -46,7 +57,7 @@ In Cloudflare → **My Profile → API Tokens**, make a token that can **edit DN
    ./configure.sh
    ```
 
-3. `nano /etc/makola/site.env` and fill in the five empty values under **Fill in**: the shop's name from part 2, the Cloudflare token, the production Supabase **URL** and its **publishable key** (never the secret key), and the **public key** (`age1…`) just printed.
+3. `nano /etc/makola/site.env` and fill in the five empty values under **Fill in**: the shop's address from part 2 without `pos.` (`bellfort.makola-ops.com`), the Cloudflare token, the production Supabase **URL** and its **publishable key** (never the secret key), and the **public key** (`age1…`) just printed.
 4. Run `./update.sh` (about 10 minutes). It must end with `this server is at version …`.
 
 ## 4. Connect it to the shop
@@ -62,13 +73,13 @@ In Cloudflare → **My Profile → API Tokens**, make a token that can **edit DN
    ```
 
 3. In Admin → Devices → Shop server → **Manage**, Last contact says **Now**. Pull the PC's plug and put it back: it must say **Now** again within minutes, untouched.
-4. On a till, open `https://pos.<the shop's name>` and sign in. Pictures show, and the light at the top says **Synced**.
+4. On a till, open the shop's till address (`https://pos.bellfort.makola-ops.com`) and sign in. Pictures show, and the light at the top says **Synced**.
 
 ## 5. Switch the shop over
 
 1. Do the [hardware tests](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md#14-what-is-left), and let the PC run for a week beside the online till: Last contact stays **Now**.
 2. While the shop is closed, press **Go live** in Admin → Devices → Shop server. From then on the online till no longer sells for this shop.
-3. On each till, display and stock tablet, open the shop's own address and pair it with a code from **Devices**.
+3. On each till, display and stock tablet, open the address from part 2 (the till address with `/pair`; the Admin address with `/kds/pair` for a display or `/tablet/pair` for a stock tablet) and pair it with a code from **Devices**.
 4. New staff choose their password and set up their authenticator app in the online Admin first.
 
 Until you have signed off step 1, an outage means [the paper plan](LAUNCH_READINESS.md#6-internet-outage-the-manual-fallback-g-10-adr-039).
