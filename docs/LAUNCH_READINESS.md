@@ -2,7 +2,20 @@
 
 Written for: the owner and whoever runs the platform day to day. Everything here can be done from the Supabase, Vercel and Cloudflare dashboards, a terminal in this repository, and the location itself. Engineering details are in [ADR-077](DECISIONS.md) and [SECURITY_AND_PERMISSIONS.md](SECURITY_AND_PERMISSIONS.md).
 
-**Status (2026-12-22).** The software side of M3.8 is built and tested locally, and the pre-deployment audit and its follow-up are done (ADR-081). The launch gates that need the owner's accounts, people or premises are open. They are listed in §1 with what each one needs. **To deploy and launch, follow [DEPLOY.md](DEPLOY.md):** the setup, the go / no-go list and the launch-day checklist in one path. This page holds the gates' status and the drills that path links to.
+**Status (2026-12-27).** The software for the launch is built and tested locally: the Kitchen, the Store, the till, the displays and Admin. What is left needs the owner's accounts, people or premises, and is listed in §1.
+
+**Offline: the sync is built, but the shop cannot work offline yet.** The launch does not wait for it (ADR-133).
+
+| Part | Status |
+|---|---|
+| The shop's own copy of the data and its two-way sync with the cloud; hourly backups; the Shop server section in Admin | Built. The sync test passed on 2026-12-25: 300 till orders, nothing lost or duplicated |
+| The till, the displays and Admin running on the shop server | **Not finished.** The till and Admin were tried in site mode on a development computer; nothing is packaged to run on the server yet, with its addresses and certificates |
+| Tests on the real mini PC: power cut, restore, 72 hours offline | Open |
+| Trial week in the shop, then the owner's sign-off | Open |
+
+Until the last row is done, an internet outage means paper (§6). Details: [what is left](OFFLINE_FIRST_AND_CLOUD_SYNCHRONIZATION_ARCHITECTURE.md#14-what-is-left).
+
+**To deploy and launch, follow [DEPLOY.md](DEPLOY.md):** the setup, the go / no-go list and the launch-day checklist in one path. This page holds the gates' status and the drills that path links to.
 
 Contents:
 1. [Launch gates: where each one stands](#1-launch-gates-where-each-one-stands)
@@ -19,12 +32,12 @@ Contents:
 
 ## 1. Launch gates: where each one stands
 
-The gates are defined in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#launch-gates-k1). No real orders are taken until every one is green. **Since 2026-12-22 the Kitchen and the Store launch together (ADR-083):** the gates cover both, and Phase 5 (M5.1 to M5.7) must be done first. G-6, G-7 and G-10 include the Store's managers, a mixed food and grocery order, and the Store's staff.
+The gates are defined in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#launch-gates-k1). No real orders are taken until every one is green. **Since 2026-12-22 the Kitchen and the Store launch together (ADR-083):** the gates cover both. Phase 5 is built; what is left of it is the owner's (M5.6: try the shop's scanner and card machine; M5.7: the real catalogue, tax rates, staff and hours). G-6, G-7 and G-10 include the Store's managers, a mixed food and grocery order, and the Store's staff.
 
 | Gate | What it needs | Status | Who |
 |---|---|---|---|
 | **G-1** Tax | The Houston sales tax rate, what is taxable (prepared food, drinks, the delivery fee) and the rounding (Q-04). The order core applies the stored rate to every order | **Met for the Kitchen (2026-12-22):** the owner confirmed 8.25% on prepared food, and the production seed loads it marked confirmed. **Open for the Store:** the grocery categories are unconfirmed, and must be confirmed before the joint launch. Since 2026-12-23 (ADR-098) the admin can add a category (for example soft drinks and candy, which Texas taxes) and delete one. A rate is checked, changed or confirmed in Admin → Administration → Settings → Sales tax (admin only, with the authenticator code); history is kept | Owner; check the screen after the first sign-in (DEPLOY §5) |
-| **G-2** Tests green | Every pgTAP, unit and end-to-end suite green on `main` | Green locally (rechecked 2026-12-26 on the final tree, CI's full list); needs the repository on GitHub so CI runs (R-32) | Owner pushes; CI runs |
+| **G-2** Tests green | Every pgTAP, unit and end-to-end suite green on `main` | Green locally (rechecked 2026-12-26 on the final tree, CI's full list); the code is on GitHub, so the latest CI run on `main` must be green too (R-32) | Engineer |
 | **G-3** Restore drill | The drill in §3, on staging, within 14 days of launch | **Open**: needs the staging project (DEPLOY §1) | Owner, or the engineer with the owner's access |
 | **G-4** Email | Custom SMTP set up; a confirmation and a "ready" email arrive in real inboxes (Q-39) | **Open.** Provider chosen (owner, 2026-12-22): the business's Google Workspace, port 465, with an app password, sending as `orders@makolamarketplace.com`. Still to do: the alias and the app password, Google added to the domain's SPF record, and DKIM turned on (DOMAIN §6 and DEPLOY §3). Without SPF and DKIM many emails would land in spam (R-73) | Owner |
 | **G-5** Rate limits and bots | Sign-in, sign-up, password reset and pairing limits hold under parallel bursts; bot protection ready | **Green locally**: `pnpm load:rate-limits` passes (§8). Turnstile is on for launch, with CAPTCHA protection at Supabase Auth (§7, ADR-081); the widget and its two keys are still to be created (DEPLOY §1). Re-run the load test against staging once | Engineer |
@@ -38,7 +51,7 @@ The gates are defined in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#l
 
 ## 2. Uptime monitor (Q-38)
 
-**Decision (owner, 2026-12-21): a free external monitor**, in addition to the GitHub `Uptime` workflow that runs every two hours once the repository is on GitHub, to stay inside a Free plan's Actions minutes (`scripts/check-uptime.mjs`). The external monitor checks from outside GitHub and sends a text or email within minutes.
+**Decision (owner, 2026-12-21): a free external monitor**, in addition to the GitHub `Uptime` workflow, which runs every two hours to stay inside a Free plan's Actions minutes (`scripts/check-uptime.mjs`). The external monitor checks from outside GitHub and sends a text or email within minutes.
 
 **What to monitor.** Each host answers `/api/health`:
 
@@ -100,7 +113,7 @@ Production uses Supabase's paid plan with point-in-time recovery (Q-38). Backups
 
 **Drill addition (MAK-042):** copy one small bucket (`asset-files`) out of the live project and into the restored one, and open one file through the restored project.
 
-**Cloud sync is not a backup.** Even after Phase L, the site server's copy does not replace these backups.
+**Cloud sync is not a backup.** The shop server's copy does not replace these backups.
 
 ---
 
@@ -169,7 +182,7 @@ Staff screens and paired devices use their own cookies (`mk-staff`, `mk-staffx`,
 
 ## 6. Internet outage: the manual fallback (G-10, ADR-039)
 
-**Be honest with staff:** the till, the KDS and online orders all need the internet. **Nothing works offline.** When the connection at the location drops, staff switch to paper until it returns. (Offline operation is Phase L; until L6 passes, this runbook is the plan.)
+**Be honest with staff:** the till, the KDS and online orders all need the internet. **Nothing works offline.** When the connection at the location drops, staff switch to paper until it returns. (The shop server that will change this is not ready: see the status at the top. Until its trial passes, this runbook is the plan.)
 
 **Keep at the counter, always:** a numbered paper order pad, pens, the standalone card terminal (charged) or the card reader's offline mode if it has one, cash float, and a printed copy of this section.
 
