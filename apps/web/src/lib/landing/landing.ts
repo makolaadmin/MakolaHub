@@ -294,23 +294,23 @@ export interface CardView {
 const title = (slug: string) => slug.replace(/(^|-)([a-z])/g, (_, gap, c) => `${gap && " "}${c.toUpperCase()}`);
 
 /**
- * What a card shows. The picture is the one uploaded for the page; else the category's own, set
- * in Admin → Categories; else the one the site came with; else one of its products'. `own` is
- * the page's picture, the only one that can be removed or zoomed here.
+ * What a card shows. The picture is the page's, uploaded or the one the site came with; only a
+ * card without one shows the category's own, set in Admin → Categories, else one of its
+ * products'. `own` is the page's picture, the only one that can be removed or zoomed here.
  */
 export function cardPicture(
   { photo }: Pick<LandingCard, "photo">,
   category: LandingCategory | undefined,
   places: Places,
 ): { readonly src: string | null; readonly own: boolean } {
-  if (photo && (!photo.startsWith("media:") || !category?.photo)) return { src: pictureSrc(photo, places), own: true };
+  if (photo) return { src: pictureSrc(photo, places), own: true };
   return { src: category?.photo ?? category?.itemPhoto ?? null, own: false };
 }
 
 /**
- * The cards to show, under the names set in Admin. A category that is hidden, or has nothing for
- * sale, is left out. While the catalogue cannot be read (null) every card stays, named after its
- * address.
+ * The cards set in Admin → Landing page, under the names set there. What is for sale never changes
+ * them (owner, 2026-12-27); only a category hidden or archived in Admin, which has no page to open,
+ * is left out. While the catalogue cannot be read (null) every card stays, named after its address.
  */
 export function cardViews(
   cards: readonly LandingCard[],
@@ -320,7 +320,7 @@ export function cardViews(
   return cards.flatMap((card) => {
     const key = card.category;
     const category = categories?.find((c) => c.key === key);
-    if (!key || (categories && !category?.stocked)) return [];
+    if (!key || (categories && !category)) return [];
     const [division, slug] = key.split("/") as [DivisionCode, string];
     const { src, own } = cardPicture(card, category, places);
     const name = category?.name ?? title(slug);

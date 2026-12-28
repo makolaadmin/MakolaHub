@@ -115,20 +115,20 @@ test("security headers are sent", async ({ page }) => {
   expect(headers["x-powered-by"]).toBeUndefined();
 });
 
-test("the 404 page answers 404, suits the host, and staff hosts link only home", async ({ page }) => {
+test("the 404 page answers 404 with one link, to the host's own home", async ({ page }) => {
   const landing = await page.goto(`${origin(null)}/no-such-page`);
   expect(landing?.status()).toBe(404);
-  await expect(page.getByRole("heading", { name: "We couldn't find that page." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nothing in here" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to home" })).toHaveAttribute("href", "/");
-  await expect(page.getByRole("link", { name: "Order from the Kitchen" })).toBeVisible();
+  await expect(page.getByRole("link")).toHaveCount(1);
 
   const kitchen = await page.goto(`${origin("kitchen")}/menu/no-such-dish`);
   expect(kitchen?.status()).toBe(404);
-  await expect(page.getByRole("heading", { name: "That's not on the menu." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nothing in here" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to the menu" })).toBeVisible();
 
   const admin = await page.goto(`${origin("admin")}/no-such-page`);
   expect(admin?.status()).toBe(404);
   await expect(page.getByRole("link", { name: "Back to Admin" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Kitchen|Marketplace/ })).toHaveCount(0);
+  await expect(page.getByRole("link")).toHaveCount(1);
 });

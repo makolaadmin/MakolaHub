@@ -133,6 +133,9 @@
   white-space: nowrap;
   max-width: 40ch;
 }
+.noTrail {
+  visibility: hidden;
+}
 /* Beside the filters, over the products, with the count under it (owner request, 2026-12-25). */
 .shelfHead {
   min-width: 0;
@@ -552,67 +555,92 @@
 }
 
 /* Category tiles */
+/* Categories and Brands: the picture is the whole card, with no box around it (owner's pick
+   of four designs, 2026-12-27). */
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 26px 20px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.tile {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 10px 10px 14px;
-  border: 1px solid var(--sf-border);
-  border-radius: 14px;
-  background: var(--sf-bg);
-  transition:
-    border-color 0.2s,
-    box-shadow 0.2s;
+.tiles[data-small] {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 24px 16px;
 }
-.tile:hover {
-  border-color: var(--sf-border-strong);
-  box-shadow: var(--sf-shadow-pop);
+.tile {
+  display: block;
+  border-radius: 18px;
 }
 .tilePhoto {
   display: grid;
   place-items: center;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 1;
+  margin-bottom: 10px;
   overflow: hidden;
-  border-radius: 10px;
-  background: var(--lp-section-warm);
-  font-size: 36px;
+  isolation: isolate;
+  border-radius: 18px;
+  background: var(--sf-tile);
+  font-size: 40px;
   font-weight: 600;
   color: var(--sf-primary-text);
 }
+/* Multiplied, so a photo or logo on white takes the card's grey and its edge does not show. */
 .tilePhoto img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  mix-blend-mode: multiply;
   transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .tile:hover .tilePhoto img {
-  transform: scale(1.05);
+  transform: scale(1.04);
 }
-/* A brand's logo is shown whole, on white (ADR-150). */
-.tilePhoto[data-logo] {
-  background: var(--sf-bg);
-}
+/* A brand's logo is shown whole (ADR-150). */
 .tilePhoto[data-logo] img {
-  padding: 12px;
+  padding: 16%;
   object-fit: contain;
 }
+.tileName,
+.tileCount {
+  display: block;
+  overflow-wrap: anywhere;
+}
 .tileName {
-  margin-top: 10px;
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
   color: var(--sf-text);
 }
+.tiles[data-small] .tileName {
+  font-size: 15px;
+}
 .tileCount {
+  margin-top: 2px;
   font-size: 13px;
   color: var(--sf-text-subdued);
+}
+@media (max-width: 1100px) {
+  .tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .tiles[data-small] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (max-width: 800px) {
+  .tiles,
+  .tiles[data-small] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .tiles,
+  .tiles[data-small] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 12px;
+  }
 }
 
 /* The All categories panel in the header */
@@ -686,12 +714,37 @@
   /* Just under the header at every height it has (StickyHeader). At the products' end it goes up
      with them, so the footer never covers it (owner request, 2026-12-25). */
   top: calc(var(--header-edge) + 16px);
-  /* Taller than the window (many brands): it scrolls inside, so its end is in reach. */
-  max-height: calc(100dvh - var(--header-edge) - 32px);
-  overflow-y: auto;
-  scrollbar-width: thin;
+  /* Short enough for the window, so it never scrolls inside (owner request, 2026-12-27). */
   display: grid;
-  gap: 12px;
+  gap: 10px;
+}
+.filters .filterGroup {
+  padding: 12px 16px;
+}
+.filters .check,
+.filters .more {
+  min-height: 34px;
+}
+@media (max-height: 800px) {
+  .filters {
+    gap: 8px;
+  }
+  .filters .filterGroup {
+    padding-block: 9px;
+  }
+  .filters .check,
+  .filters .more {
+    min-height: 29px;
+  }
+}
+/* Unfolded, or in a very low window, it is taller than the window: it goes up with the page. */
+.filters:has([aria-expanded="true"]) {
+  position: static;
+}
+@media (max-height: 640px) {
+  .filters {
+    position: static;
+  }
 }
 .filterGroup {
   min-width: 0;
@@ -743,12 +796,6 @@
   color: var(--sf-text);
   cursor: pointer;
 }
-/* A short window: shorter rows, as on the Kitchen's sidebar. */
-@media (max-height: 700px) and (min-width: 761px) {
-  .check {
-    min-height: 36px;
-  }
-}
 .check span {
   flex: 1;
   min-width: 0;
@@ -783,15 +830,15 @@
 /* Price range: one line with two handles, the chosen part in red (owner request, 2026-12-25).
    Everything that follows the pointer moves by transform alone, so a drag never waits for layout. */
 .range {
-  --thumb: 24px;
+  --thumb: 18px;
   --glide: 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  padding: 0 4px 4px;
+  padding: 0 4px;
 }
-/* The whole height is pressable, well past the 6px line. */
+/* The whole height is pressable, well past the 4px line. */
 .rangeHit {
   position: relative;
-  height: 48px;
+  height: 28px;
   padding: 0 calc(var(--thumb) / 2);
   cursor: pointer;
   touch-action: pan-y;
@@ -807,17 +854,17 @@
   content: "";
   position: absolute;
   inset-inline: 0;
-  top: 21px;
-  height: 6px;
-  border-radius: 3px;
+  top: 12px;
+  height: 4px;
+  border-radius: 2px;
   background: var(--sf-chip-hover);
 }
 .rangeFill {
   position: absolute;
-  top: 21px;
+  top: 12px;
   left: 0;
   width: 100%;
-  height: 6px;
+  height: 4px;
   background: var(--sf-brand);
   transform: translateX(calc(var(--lo) * 100cqw)) scaleX(calc(var(--hi) - var(--lo)));
   transform-origin: 0 50%;
@@ -834,7 +881,7 @@
 }
 .rangeThumb {
   position: absolute;
-  top: 12px;
+  top: 5px;
   left: calc(var(--thumb) / -2);
   width: var(--thumb);
   height: var(--thumb);
@@ -854,7 +901,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  border: 7px solid var(--sf-brand);
+  border: 5px solid var(--sf-brand);
   border-radius: 50%;
   background: var(--sf-bg);
   box-shadow:
@@ -880,25 +927,80 @@
   outline: 2px solid var(--sf-text);
   outline-offset: 4px;
 }
-/* The two amounts in outlined tiles of one width, so nothing shifts as they change. */
+/* A finger needs a taller line to take hold of. */
+@media (pointer: coarse) {
+  .rangeHit {
+    height: 44px;
+    margin-block: -8px;
+  }
+  .rangeHit::before,
+  .rangeFill {
+    top: 20px;
+  }
+  .rangeThumb {
+    top: 13px;
+  }
+}
+/* The two amounts beside the title, so the card is only as tall as its title and the line. */
+.priceGroup {
+  position: relative;
+}
 .rangeEnds {
-  display: flex;
-  justify-content: space-between;
-  margin: 4px 0 0;
-}
-.rangeEnds span {
-  min-width: 76px;
-  padding: 7px 10px;
-  border: 1px solid var(--sf-border-strong);
-  border-radius: 8px;
-  font-size: 15px;
+  position: absolute;
+  top: 12px;
+  right: 20px;
+  margin: 0;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 20px;
+  line-height: 24px;
   font-variant-numeric: tabular-nums;
-  text-align: center;
-  color: var(--sf-text);
+  color: var(--sf-text-subdued);
 }
-.moreLink,
+.sheet .rangeEnds {
+  top: 16px;
+}
+@media (max-height: 800px) {
+  .filters .rangeEnds {
+    top: 9px;
+  }
+}
+/* The end of a list: level with the names above it. */
+.more {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 4px 0 34px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--sf-primary-text);
+}
+.more:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.more:focus-visible {
+  outline: 2px solid var(--sf-text);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+.more svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.more[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
 .clearLink {
   padding: 4px 0;
   border: 0;
@@ -908,11 +1010,6 @@
   color: var(--sf-primary-text);
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-.brandLinks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
 }
 .shelfMain {
   min-width: 0;
@@ -1676,19 +1773,6 @@ legend.stepTitle + * {
   }
   .stepper button {
     width: 27px;
-  }
-  .tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .tile {
-    padding: 6px 6px 10px;
-  }
-  .tileName {
-    font-size: 13px;
-  }
-  .tileCount {
-    display: none;
   }
   /* The title, then Filters and Sort by on their own line, without the words "Sort by". */
   .toolbar {

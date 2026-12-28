@@ -1,56 +1,27 @@
 import "@makola/ui/tokens/not-found.css";
-import { APPS, getAppUrl, type AppId } from "@makola/config";
-import { LogoMark } from "@/components/brand/LogoMark";
+import type { AppId } from "@makola/config";
 import styles from "./not-found.module.css";
 
-const HOME: Record<AppId, { label: string; heading: string }> = {
-  landing: { label: "Back to home", heading: "We couldn't find that page." },
-  kitchen: { label: "Back to the menu", heading: "That's not on the menu." },
-  store: { label: "Back to the store", heading: "That's not on our shelves." },
-  admin: { label: "Back to Admin", heading: "We couldn't find that page." },
-  pos: { label: "Back to the register", heading: "We couldn't find that page." },
+const HOME: Record<AppId, string> = {
+  landing: "Back to home",
+  kitchen: "Back to the menu",
+  store: "Back to the store",
+  admin: "Back to Admin",
+  pos: "Back to the register",
 };
 
 /**
- * The 404 page for every host (UI_UX §6.3). `app` is the host's app, or null when
- * it could not be resolved. Staff hosts link only back to their own app;
- * public and customer hosts also offer the other customer sites.
+ * The 404 page for every host (UI_UX §6.3): an empty calabash, one line and the way back to
+ * the host's own home. `app` is the host's app, or null when it could not be resolved.
  */
 export function NotFound({ app }: { app: AppId | null }) {
-  const home = app ? HOME[app] : HOME.landing;
-  const staff = app ? APPS[app].audience === "staff" : false;
-  const others: { href: string; label: string }[] = [];
-  if (!staff) {
-    if (app !== "kitchen") others.push({ href: getAppUrl("kitchen"), label: "Order from the Kitchen" });
-    if (app !== "landing" && app !== null) others.push({ href: getAppUrl("landing"), label: "Makola Marketplace" });
-  }
-
   return (
-    <main className={`theme-not-found ${styles.page}`}>
-      <a className={styles.brand} href="/">
-        <LogoMark className={styles.mark} />
-        {app ? APPS[app].label : "Makola Marketplace"}
-      </a>
-
-      <div className={styles.center}>
-        <p className={styles.code} aria-hidden="true">
-          4<span className={styles.plate} />4
-        </p>
-        <h1 className={styles.title}>{home.heading}</h1>
-        <p className={styles.body}>The link may be out of date, or the page may have moved.</p>
-        <div className={styles.actions}>
-          <a className={styles.primary} href="/">
-            {home.label}
-          </a>
-          {others.map((o) => (
-            <a key={o.href} className={styles.secondary} href={o.href}>
-              {o.label}
-            </a>
-          ))}
-        </div>
-      </div>
-
-      <p className={styles.foot}>Error 404 · Page not found</p>
+    <main className={`theme-not-found ${styles.empty}`}>
+      {/* A plain image, as nothing else is sure to load here. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/media/brand/calabash.webp" alt="" width={549} height={384} />
+      <h1>Nothing in here</h1>
+      <a href="/">{HOME[app ?? "landing"]}</a>
     </main>
   );
 }

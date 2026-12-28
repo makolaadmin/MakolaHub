@@ -59,6 +59,7 @@ test("customer pages pass axe", async ({ page }) => {
   );
   await audit(page, `${origin("store")}/search?q=rice`, h1);
   await audit(page, `${origin("store")}/brands`, h1);
+  await audit(page, `${origin("store")}/categories`, h1);
   await audit(page, `${origin("store")}/products/chin-chin`, (p) =>
     expect(p.getByRole("heading", { name: "Peace Chin Chin", level: 1 })).toBeVisible(),
   );

@@ -148,8 +148,7 @@ export function PriceRange({
         </div>
       </div>
       <p className={styles.rangeEnds} aria-hidden="true">
-        <span>{amount(lo)}</span>
-        <span>{amount(hi)}</span>
+        <span>{amount(lo)}</span> – <span>{amount(hi)}</span>
       </p>
     </div>
   );

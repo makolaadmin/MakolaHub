@@ -1,6 +1,15 @@
 "use client";
 
-import { Award, ChevronDown, CircleDollarSign, ListFilter, SlidersHorizontal, Store, X } from "lucide-react";
+import {
+  Award,
+  ChevronDown,
+  ChevronRight,
+  CircleDollarSign,
+  ListFilter,
+  SlidersHorizontal,
+  Store,
+  X,
+} from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useHoldPageScroll } from "@makola/ui";
 import type { CatalogueItem } from "@/lib/catalogue/catalogue";
@@ -14,6 +23,8 @@ import {
   shelfTopPrice,
   showsBrand,
   SORTS,
+  TOP_ROWS,
+  topRows,
   type BrandPage,
   type ShelfFilters,
 } from "@/lib/catalogue/store-shop";
@@ -25,9 +36,6 @@ import styles from "./store.module.css";
 
 /** Products shown at first, and added by each Show more: full rows at five, four, three or two across. */
 const PAGE = 60;
-
-/** Brands listed before "Show all brands". */
-const BRANDS_SHOWN = 8;
 
 export interface ShelfCategory {
   readonly id: string;
@@ -56,11 +64,44 @@ function shelfTitle(names: readonly string[], offer: boolean): string {
   return names.length <= 2 ? names.join(", ") : `${names.length} categories`;
 }
 
+/**
+ * The end of a list at the side (owner request, 2026-12-27). On the whole shop it opens the page
+ * with all of them; where the list belongs to one shelf or search, it unfolds here instead.
+ */
+function More({
+  what,
+  href,
+  all,
+  hidden,
+  onToggle,
+}: {
+  what: "categories" | "brands";
+  href?: string;
+  all: boolean;
+  /** How many are not listed. */
+  hidden: number;
+  onToggle: () => void;
+}) {
+  if (href) {
+    return (
+      <a className={styles.more} href={href}>
+        More {what}
+        <ChevronRight aria-hidden="true" />
+      </a>
+    );
+  }
+  return hidden > 0 || all ? (
+    <button type="button" className={styles.more} aria-expanded={all} onClick={onToggle}>
+      {all ? "Fewer" : "More"} {what}
+      <ChevronDown aria-hidden="true" />
+    </button>
+  ) : null;
+}
+
 function FilterPanel({
   filters,
   change,
   categories,
-  total,
   brands,
   topPrice,
   search,
@@ -68,19 +109,17 @@ function FilterPanel({
   filters: ShelfFilters;
   change: (next: Partial<ShelfFilters>, settling?: boolean) => void;
   categories: readonly (ShelfCategory & { count: number })[];
-  /** All the products, whatever is ticked. */
-  total: number;
   brands: { name: string; count: number }[];
   /** The dearest product, in whole dollars. */
   topPrice: number;
   search: boolean;
 }) {
+  const [allCategories, setAllCategories] = useState(false);
   const [allBrands, setAllBrands] = useState(false);
-  // The side panel and the phone sheet each have their own group.
-  const group = useId();
   const ticked = (name: string) => filters.brands.some((b) => b.toLowerCase() === name.toLowerCase());
-  // A ticked brand is always listed, so it can be unticked.
-  const shown = allBrands ? brands : brands.filter((b, i) => i < BRANDS_SHOWN || ticked(b.name));
+  const topCategories = topRows(categories, (c) => filters.categories.includes(c.slug));
+  const topBrands = topRows(brands, (b) => ticked(b.name));
+  const wholeShop = !search && filters.categories.length === 0;
   return (
     <>
       {categories.length > 0 ? (
@@ -89,31 +128,33 @@ function FilterPanel({
             <Store aria-hidden="true" />
             Categories
           </legend>
-          <label className={styles.check}>
-            <input
-              type="radio"
-              name={group}
-              checked={filters.categories.length === 0}
-              onChange={() => change({ categories: [] })}
-            />
-            <span>{search ? "All results" : "All groceries"}</span>
-            <small>{total}</small>
-          </label>
-          {categories.map(({ slug, name, count }) => {
+          {(allCategories ? categories : topCategories).map(({ slug, name, count }) => {
             const on = filters.categories.includes(slug);
             return (
               <label key={slug} className={styles.check}>
-                <input type="radio" name={group} checked={on} onChange={() => change({ categories: [slug] })} />
+                <input
+                  type="checkbox"
+                  checked={on}
+                  // One at a time; tapped again it goes, and the whole shop is back.
+                  onChange={() => change({ categories: on ? [] : [slug] })}
+                />
                 <span>{name}</span>
                 <small>{count}</small>
               </label>
             );
           })}
+          <More
+            what="categories"
+            href={search ? undefined : "/categories"}
+            all={allCategories && categories.length > TOP_ROWS}
+            hidden={categories.length - topCategories.length}
+            onToggle={() => setAllCategories((v) => !v)}
+          />
         </fieldset>
       ) : null}
 
       {topPrice > 1 ? (
-        <fieldset className={styles.filterGroup}>
+        <fieldset className={`${styles.filterGroup} ${styles.priceGroup}`}>
           <legend>
             <CircleDollarSign aria-hidden="true" />
             Price range
@@ -132,7 +173,7 @@ function FilterPanel({
             <Award aria-hidden="true" />
             Brand
           </legend>
-          {shown.map((brand) => {
+          {(allBrands ? brands : topBrands).map((brand) => {
             const on = ticked(brand.name);
             return (
               <label key={brand.name} className={styles.check}>
@@ -152,16 +193,13 @@ function FilterPanel({
               </label>
             );
           })}
-          <span className={styles.brandLinks}>
-            {brands.length > BRANDS_SHOWN ? (
-              <button type="button" className={styles.moreLink} onClick={() => setAllBrands((v) => !v)}>
-                {allBrands ? "Fewer brands" : `All ${brands.length} brands`}
-              </button>
-            ) : null}
-            <a className={styles.moreLink} href="/brands">
-              Shop by brand
-            </a>
-          </span>
+          <More
+            what="brands"
+            href={wholeShop ? "/brands" : undefined}
+            all={allBrands && brands.length > TOP_ROWS}
+            hidden={brands.length - topBrands.length}
+            onToggle={() => setAllBrands((v) => !v)}
+          />
         </fieldset>
       ) : null}
 
@@ -170,14 +208,16 @@ function FilterPanel({
           <ListFilter aria-hidden="true" />
           Show
         </legend>
-        <label className={styles.check}>
-          <input type="checkbox" checked={filters.offer} onChange={() => change({ offer: !filters.offer })} />
-          <span>On offer</span>
-        </label>
-        <label className={styles.check}>
-          <input type="checkbox" checked={filters.inStock} onChange={() => change({ inStock: !filters.inStock })} />
-          <span>In stock</span>
-        </label>
+        <div className={styles.pair}>
+          <label className={styles.check}>
+            <input type="checkbox" checked={filters.offer} onChange={() => change({ offer: !filters.offer })} />
+            <span>On offer</span>
+          </label>
+          <label className={styles.check}>
+            <input type="checkbox" checked={filters.inStock} onChange={() => change({ inStock: !filters.inStock })} />
+            <span>In stock</span>
+          </label>
+        </div>
       </fieldset>
     </>
   );
@@ -261,19 +301,26 @@ export function ShelfBrowser({ items, categories, brands: listedBrands, page, in
     });
 
   const sorts = search ? [SEARCH_SORT, ...SORTS] : SORTS;
+  // The Store's home: every product, and no trail (owner request, 2026-12-27). A page that opened as
+  // the home never gets one, and one that opened with it keeps its room, so a tick moves nothing.
+  const wholeShop = !search && !onPage && filters.categories.length === 0 && !filters.offer;
+  const [openedAsHome] = useState(wholeShop);
 
   return (
     <>
-      <Breadcrumbs
-        trail={[...(onPage ? [{ href: "/brands", label: "Brands" }] : []), { label: search ? "Search" : title }]}
-      />
+      {openedAsHome ? null : (
+        <div className={wholeShop ? styles.noTrail : undefined}>
+          <Breadcrumbs
+            trail={[...(onPage ? [{ href: "/brands", label: "Brands" }] : []), { label: search ? "Search" : title }]}
+          />
+        </div>
+      )}
       <div className={styles.shelf}>
         <aside className={styles.filters} aria-label="Filters" onFocus={keepInSight}>
           <FilterPanel
             filters={filters}
             change={change}
             categories={aisles}
-            total={items.length}
             brands={brands}
             topPrice={topPrice}
             search={search}
@@ -388,7 +435,6 @@ export function ShelfBrowser({ items, categories, brands: listedBrands, page, in
                 filters={filters}
                 change={change}
                 categories={aisles}
-                total={items.length}
                 brands={brands}
                 topPrice={topPrice}
                 search={search}

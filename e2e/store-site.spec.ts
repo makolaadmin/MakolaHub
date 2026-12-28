@@ -41,11 +41,24 @@ test("Groceries opens the whole shop: every grocery, with the categories at the 
   await expect(page).toHaveURL(`${store}/`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("All groceries");
   await expect(products(page)).toContainText("Peace Chin Chin");
-  await expect(products(page)).toContainText("Bottled Water");
+  await expect(products(page)).toContainText("Evasda Tom Brown");
   await expect(page.getByRole("main")).not.toContainText("Jollof Rice");
   const aside = page.getByRole("complementary", { name: "Filters" });
-  await expect(aside.getByLabel("All groceries")).toBeChecked();
+  // The home is all the products: no trail, and no option says so (owner request, 2026-12-27).
+  const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(crumbs).toHaveCount(0);
+  await expect(aside.getByLabel("All groceries")).toHaveCount(0);
   await expect(aside.getByLabel("Snacks")).not.toBeChecked();
+
+  // A category ticked here moves nothing: no trail comes in above the list.
+  await shelfLive(page);
+  const snacks = aside.getByLabel("Snacks");
+  const place = (await snacks.boundingBox())!.y;
+  await snacks.check();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Snacks");
+  await expect(crumbs).toHaveCount(0);
+  expect((await snacks.boundingBox())!.y).toBeCloseTo(place, 0);
+  await snacks.uncheck();
 
   // /shop is the same page, and the filters keep the main page's address.
   await shelfLive(page);
@@ -56,10 +69,7 @@ test("Groceries opens the whole shop: every grocery, with the categories at the 
 
   // The landing page's Store tiles open the category's page.
   await page.goto(market);
-  await page
-    .locator("#categories")
-    .getByRole("link", { name: /Snacks/ })
-    .click();
+  await page.locator("#categories").getByRole("link", { name: "Snacks", exact: true }).click();
   await expect(page).toHaveURL(`${store}/category/snacks`);
 });
 
@@ -92,9 +102,10 @@ test("a category's shelf sorts and filters, and the address keeps them", async (
   // At the page's end the filters have gone up under the header; reached by keyboard, one comes back into sight.
   await shelfLive(page);
   await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
-  await aside.getByLabel("All groceries").focus();
+  const top = aside.getByRole("checkbox").first();
+  await top.focus();
   await expect(async () => {
-    const box = (await aside.getByLabel("All groceries").boundingBox())!;
+    const box = (await top.boundingBox())!;
     const header = await page.evaluate(
       () => document.querySelector("[class*=siteHeader]")!.getBoundingClientRect().bottom,
     );
@@ -108,6 +119,39 @@ test("a category's shelf sorts and filters, and the address keeps them", async (
   await expect(page).toHaveURL(`${store}/category/pantry?sort=price-desc`);
 
   expect((await page.goto(`${store}/category/no-such-aisle`))?.status()).toBe(404);
+  // One with nothing for sale keeps its page: the main page may link to it.
+  const { rows } = await sql(
+    `select c.slug, c.name from public.categories c join public.divisions d on d.id = c.division_id
+     where d.code = 'store' and c.slug = 'fresh-produce' and c.is_visible and c.archived_at is null`,
+  );
+  if (rows[0]) {
+    expect((await page.goto(`${store}/category/${rows[0].slug}`))?.status()).toBe(200);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(rows[0].name);
+    await expect(page.getByText("Nothing here right now.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "See all products" })).toHaveAttribute("href", "/");
+  }
+});
+
+test("the side lists four categories and fits the window; More categories opens them all", async ({ page }) => {
+  await page.goto(`${store}/`);
+  await shelfLive(page);
+  const aside = page.getByRole("complementary", { name: "Filters" });
+  // Those with the most products.
+  const listed = aside.getByRole("group", { name: "Categories" }).getByRole("checkbox");
+  expect(await listed.count()).toBeLessThanOrEqual(4);
+  await page.mouse.move(700, 500);
+  await page.mouse.wheel(0, 400);
+  await expect(aside.getByLabel("In stock")).toBeInViewport({ ratio: 1 });
+  expect(await aside.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(false);
+
+  await aside.getByRole("link", { name: "More categories" }).click();
+  await expect(page).toHaveURL(`${store}/categories`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Categories");
+  await page
+    .getByRole("list", { name: "Categories" })
+    .getByRole("link", { name: /^Snacks/ })
+    .click();
+  await expect(page).toHaveURL(`${store}/category/snacks`);
 });
 
 test("categories are ticked one at a time, and the address keeps the choice", async ({ page }) => {
@@ -125,17 +169,19 @@ test("categories are ticked one at a time, and the address keeps the choice", as
   await expect(page).toHaveURL(`${store}/category/snacks`);
   await expect(products(page)).toContainText("Peace Chin Chin");
   await expect(products(page)).not.toContainText("Evasda Tom Brown");
-  await expect(products(page)).not.toContainText("Bottled Water");
 
   await page.reload();
   await shelfLive(page);
   await expect(aside.getByLabel("Snacks")).toBeChecked();
+  const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(crumbs.getByRole("listitem")).toHaveText(["Home", "Snacks"]);
 
-  await aside.getByLabel("All groceries").check();
-  await expect(aside.getByLabel("Snacks")).not.toBeChecked();
+  // Tapped again, it goes, and the whole shop is back.
+  await aside.getByLabel("Snacks").uncheck();
   await expect(page).toHaveURL(`${store}/`);
-  await expect(products(page)).toContainText("Bottled Water");
-  // The title came and went, and the products stayed where they were.
+  await expect(products(page)).toContainText("Evasda Tom Brown");
+  await expect(crumbs).toHaveCount(0);
+  // The title and the trail went, and the products stayed where they were.
   expect((await first.boundingBox())!.y).toBeCloseTo(top, 0);
 });
 
@@ -195,7 +241,8 @@ test("a handle taken before the page is ready follows as soon as it is", async (
   await page.goto(`${store}/category/pantry`, { waitUntil: "commit" });
   const aside = page.getByRole("complementary", { name: "Filters" });
   const highest = aside.getByLabel("Highest price");
-  await expect(highest).toBeVisible();
+  // In sight only once the styles are in: before that the page is one long list.
+  await expect(highest).toBeInViewport();
   const top = Number(await highest.inputValue());
   const line = (await highest.boundingBox())!;
   const at = (dollars: number) => [line.x + (line.width * dollars) / top, line.y + line.height / 2] as const;
@@ -242,8 +289,7 @@ test("brands filter a shelf once products have them", async ({ page }) => {
     await page.mouse.move(600, 400);
     await page.mouse.wheel(0, 180);
     const goya = page.getByRole("complementary", { name: "Filters" }).getByLabel("Goya");
-    // On a 720px window the sidebar scrolls on its own, and Brand is near its end.
-    await goya.scrollIntoViewIfNeeded();
+    // The filters fit a 720px window: nothing scrolls inside them.
     await expect(goya).toBeInViewport();
     await page.waitForTimeout(500);
     const box = (await goya.boundingBox())!;
@@ -299,7 +345,7 @@ test("a brand has its own page, found from its product and from Brands (ADR-150)
     await expect(page).toHaveURL(`${store}/?brand=E2E+Peace&brand=E2E+Other`);
     await expect(products(page).getByRole("article")).toHaveCount(3);
 
-    await filters.getByRole("link", { name: "Shop by brand" }).click();
+    await filters.getByRole("link", { name: "More brands" }).click();
     await expect(page).toHaveURL(`${store}/brands`);
     await expect(title).toHaveText("Brands");
     const tile = page.getByRole("list", { name: "Brands" }).getByRole("link", { name: /^E2E Peace/ });
@@ -524,7 +570,7 @@ test("a product has its own page; an unknown one is not found", async ({ page })
   await expect(cartButton(page)).toHaveAccessibleName("Cart $7.98, 2 items");
 
   expect((await page.goto(`${store}/products/no-such-thing`))?.status()).toBe(404);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("That's not on our shelves.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nothing in here");
 });
 
 test("the groceries under a product are one line that never scrolls sideways, at any width", async ({ page }) => {

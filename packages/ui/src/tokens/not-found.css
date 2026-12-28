@@ -1,15 +1,12 @@
-/* The 404 page (UI_UX §6.3), shown on every host. Its own scope, because
+/* The 404 and error pages (UI_UX §6.3), shown on every host. Its own scope, because
    global-not-found bypasses every layout and theme. */
 :where(.theme-not-found) {
   --nf-bg: #fff8f1;
   --nf-surface: #fff;
   --nf-text: #191919;
-  --nf-muted: #5c5550;
   --nf-red: #b11111;
   --nf-red-hover: #8f0d0d;
   --nf-on-red: #fff;
   --nf-line: #e8ddd3;
   --nf-glow: rgb(177 17 17 / 7%);
-  --nf-shadow: rgb(177 17 17 / 25%);
-  --nf-rim: rgb(255 255 255 / 85%);
 }

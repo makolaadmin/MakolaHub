@@ -8,6 +8,7 @@ import {
   shelfAddress,
   shelfBrands,
   shelfTopPrice,
+  topRows,
   type ShelfItem,
 } from "./store-shop";
 
@@ -28,6 +29,12 @@ const salt = item("salt", 99);
 const shelf = [rice, garri, chips, salt];
 
 describe("store shelves", () => {
+  it("lists the four with the most products, and whatever is ticked", () => {
+    const rows = [3, 9, 1, 9, 5, 2].map((count, i) => ({ id: i, count }));
+    expect(topRows(rows, () => false).map((r) => r.id)).toEqual([1, 3, 4, 0]);
+    expect(topRows(rows, (r) => r.id === 2).map((r) => r.id)).toEqual([1, 3, 4, 0, 2]);
+  });
+
   it("keeps the catalogue's order by default", () => {
     expect(applyFilters(shelf, NO_FILTERS)).toEqual(shelf);
   });

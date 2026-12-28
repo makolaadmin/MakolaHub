@@ -100,17 +100,17 @@ describe("a category card", () => {
   const one = (photo: string | null, more?: Partial<LandingCategory>) =>
     cardViews([{ ...card, photo }], [category("kitchen/beef", more)], places)[0];
 
-  it("shows the page's photo, else the category's, else the site's, else a product's", () => {
+  it("shows the page's photo, else the category's, else a product's", () => {
     const all = { photo: "own.webp", itemPhoto: "item.webp" };
     expect(one("landing/x.webp", all)).toMatchObject({ src: `${places.pictures}landing/x.webp`, zoom: true });
-    expect(one("media:suya.jpg", all)).toMatchObject({ src: "own.webp", zoom: false });
-    expect(one("media:suya.jpg", { itemPhoto: "item.webp" })).toMatchObject({ src: "/media/landing/suya.jpg" });
+    expect(one("media:suya.jpg", all)).toMatchObject({ src: "/media/landing/suya.jpg", zoom: true });
+    expect(one(null, all)).toMatchObject({ src: "own.webp", zoom: false });
     expect(one(null, { itemPhoto: "item.webp" })).toMatchObject({ src: "item.webp", zoom: false });
     expect(one(null)).toMatchObject({ src: null });
   });
 
-  it("is left out when its category is hidden or empty, and stays while the catalogue cannot be read", () => {
-    expect(one(null, { stocked: false })).toBeUndefined();
+  it("stays with nothing for sale or no catalogue, and leaves only with a hidden category", () => {
+    expect(one(null, { stocked: false })).toMatchObject({ name: "Beef" });
     expect(cardViews([card], [], places)).toEqual([]);
     expect(cardViews([{ ...card, category: "" }], null, places)).toEqual([]);
     expect(cardViews([{ ...card, category: "store/meat-fish" }], null, places)[0]).toMatchObject({

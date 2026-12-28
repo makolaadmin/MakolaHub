@@ -152,6 +152,17 @@ export function shelfBrands(items: readonly ShelfItem[]): { name: string; count:
   return [...brands.values()].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 }
 
+/** Categories, and brands, listed at the side before More. */
+export const TOP_ROWS = 4;
+
+/** The rows with the most products, most first; a ticked one is always there, so it can be unticked. */
+export function topRows<Row extends { readonly count: number }>(
+  rows: readonly Row[],
+  ticked: (row: Row) => boolean,
+): Row[] {
+  return [...rows].sort((a, b) => b.count - a.count).filter((row, i) => i < TOP_ROWS || ticked(row));
+}
+
 /**
  * The shelf with its filters applied, in the chosen order. Items come in the
  * catalogue's order (featured first) or, for a search, best match first; both of

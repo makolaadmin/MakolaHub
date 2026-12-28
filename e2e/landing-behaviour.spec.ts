@@ -107,7 +107,7 @@ test("favorites and category tiles open the division's site; the landing page ha
   expect(menu.startsWith(`${origin("kitchen")}/#`)).toBe(true);
   const shelf = (await storeCard(page).getAttribute("href"))!;
   expect(shelf.startsWith(`${origin("store")}/category/`)).toBe(true);
-  await expect(page.locator("#categories").getByRole("link", { name: "Snacks" })).toHaveAttribute(
+  await expect(page.locator("#categories").getByRole("link", { name: "Snacks", exact: true })).toHaveAttribute(
     "href",
     `${origin("store")}/category/snacks`,
   );

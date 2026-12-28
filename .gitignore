@@ -30,3 +30,6 @@ Thumbs.db
 
 # Phase L: the local site stack (scripts/site-dev.mjs)
 .site-dev/
+
+# Raw and edited product photos: kept on this computer, uploaded through the admin site
+/makolaproducts/
