@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Badge } from "@makola/ui";
 import { AdminShell } from "@/components/admin/AdminShell";
@@ -39,14 +38,8 @@ export default async function CustomerPage({ params }: PageProps<"/admin/custome
         <PageHeader
           sticky
           title={customerName(customer)}
-          actions={
-            <>
-              {customer.blocked_at ? <Badge tone="bad">Blocked online</Badge> : null}
-              <Link className={adminStyles.backLink} href="/customers">
-                All customers
-              </Link>
-            </>
-          }
+          parent={{ href: "/customers", label: "Customers" }}
+          badge={customer.blocked_at ? <Badge tone="bad">Blocked online</Badge> : null}
         />
         <CustomerDetailView
           customer={customer}

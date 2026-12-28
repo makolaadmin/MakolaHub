@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ChevronDown, Hash, Mail, Package, Pencil, Phone, Truck, UserRound, Warehouse } from "lucide-react";
+import { ChevronDown, Hash, Mail, Package, Pencil, Phone, Truck, UserRound, Warehouse } from "lucide-react";
 import { Badge, Button, Money, Panel } from "@makola/ui";
 import { DIVISION_WORDS } from "@/lib/admin/division";
 import {
@@ -116,6 +116,7 @@ export function SupplierDetailView({
             {supplier.isActive ? null : <Badge tone="neutral">Off</Badge>}
           </span>
         }
+        parent={{ href: "/suppliers", label: "Suppliers" }}
         actions={
           supplier.canEdit ? (
             <Button onClick={() => setEditing(true)}>
@@ -124,12 +125,7 @@ export function SupplierDetailView({
             </Button>
           ) : null
         }
-      >
-        <Link href="/suppliers" className={styles.back}>
-          <ArrowLeft aria-hidden="true" />
-          Suppliers
-        </Link>
-      </PageHeader>
+      />
 
       <div className={styles.detail} data-contact-only={supplier.seesStock ? undefined : ""}>
         {supplier.seesStock ? (

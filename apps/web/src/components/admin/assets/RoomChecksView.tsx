@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import Link from "next/link";
-import { ArrowLeft, ChevronRight, ClipboardCheck, ScanLine } from "lucide-react";
+import { ChevronRight, ClipboardCheck, ScanLine } from "lucide-react";
 import { Badge, Button, Dialog, Notice } from "@makola/ui";
 import type { AssetSetup } from "@/lib/admin/assets";
 import type { CheckHead, CheckList } from "@/lib/admin/asset-checks";
@@ -10,7 +9,6 @@ import { startRoomCheck } from "@/lib/admin/asset-check-actions";
 import adminStyles from "../admin.module.css";
 import { EmptyList } from "../EmptyList";
 import { PageHeader } from "../PageHeader";
-import assetStyles from "./assets.module.css";
 import styles from "./checks.module.css";
 
 /**
@@ -50,6 +48,7 @@ export function RoomChecksView({ setup, checks }: { setup: AssetSetup; checks: C
     <div className={adminStyles.productsPage}>
       <PageHeader
         title="Room checks"
+        parent={{ href: "/assets", label: "Assets" }}
         actions={
           setup.can.check ? (
             <Button
@@ -61,14 +60,7 @@ export function RoomChecksView({ setup, checks }: { setup: AssetSetup; checks: C
             </Button>
           ) : null
         }
-      >
-        <p className={assetStyles.lead}>
-          <Link href="/assets" className={assetStyles.back}>
-            <ArrowLeft aria-hidden="true" />
-            Assets
-          </Link>
-        </p>
-      </PageHeader>
+      />
 
       {checks.open.length > 0 ? (
         <section className={adminStyles.productsCard} aria-labelledby="checks-open">

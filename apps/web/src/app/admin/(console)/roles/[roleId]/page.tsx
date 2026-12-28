@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminShell } from "@/components/admin/AdminShell";
 import adminStyles from "@/components/admin/admin.module.css";
@@ -20,15 +19,7 @@ export default async function RolePage({ params }: PageProps<"/admin/roles/[role
   return (
     <AdminShell context={context} canvas>
       <div className={adminStyles.editorPage}>
-        <PageHeader
-          sticky
-          title={role.name}
-          actions={
-            <Link className={adminStyles.backLink} href="/roles">
-              All roles
-            </Link>
-          }
-        />
+        <PageHeader sticky title={role.name} parent={{ href: "/roles", label: "Roles" }} />
         {/* A saved change starts the form again from what was saved. */}
         <RoleEditor
           key={`${role.name}|${role.description}|${role.permissions.join()}`}

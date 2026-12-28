@@ -1,55 +1,39 @@
-/* Asset labels on Avery sheets (ADR-128). Every size is in --in, an inch: on screen the
-   preview draws a sheet at 64px to the inch; printed, it is a real inch, so a label falls on
+/* Asset labels on Avery sheets (ADR-128). Every size is in --in, an inch: on screen a
+   sheet is as wide as the panel; printed, it is a real inch, so a label falls on
    the sheet's own label. */
 
-.page {
+.fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-  max-width: 1280px;
-}
-
-.bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 16px 20px;
-  padding: 16px 20px;
-  border: 1px solid var(--a-border);
-  border-radius: 12px;
-  background: var(--a-bg);
-}
-
-.bar > * {
-  min-width: 0;
-}
-
-.sheetField {
-  width: 260px;
-}
-
-.startField {
-  width: 128px;
-}
-
-.perPiece {
-  align-self: center;
+  grid-template-columns: minmax(0, 1fr) 112px;
+  gap: 12px;
 }
 
 .actual {
-  margin-left: auto;
-  align-self: center;
+  flex: 1;
+  min-width: 0;
   color: var(--a-muted);
   font-size: 13px;
 }
 
-.preview {
-  --in: 64px;
+.sheetCount {
+  color: var(--a-muted);
+  font-size: 13px;
+}
 
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px;
-  overflow-x: auto;
+.nothing {
+  margin: 0;
+  color: var(--a-muted);
+}
+
+/* The sheets one under the other, each as wide as the panel. */
+.preview {
+  display: grid;
+  gap: 16px;
+  container-type: inline-size;
+}
+
+.preview .sheet {
+  --in: calc(100cqw / 8.5);
 }
 
 .sheet {
@@ -177,20 +161,5 @@
 
   .print .sheet:last-child {
     break-after: auto;
-  }
-}
-
-@media (width <= 760px) {
-  .preview {
-    --in: 40px;
-  }
-
-  .sheetField,
-  .startField {
-    width: 100%;
-  }
-
-  .actual {
-    margin-left: 0;
   }
 }

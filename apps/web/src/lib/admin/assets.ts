@@ -785,7 +785,7 @@ export function parseAssetQuery(params: Params): AssetQuery {
 export const EMPTY_QUERY: AssetQuery = parseAssetQuery({});
 
 /** The list's address for a query; defaults are left out. */
-export function assetsHref(query: AssetQuery, base = "/assets"): string {
+export function assetsHref(query: AssetQuery): string {
   const params = new URLSearchParams();
   if (query.show !== "all") params.set("show", query.show);
   if (query.q.trim()) params.set("q", query.q.trim());
@@ -796,7 +796,7 @@ export function assetsHref(query: AssetQuery, base = "/assets"): string {
   if (query.dir !== "asc") params.set("dir", query.dir);
   if (query.page > 1) params.set("page", String(query.page));
   const text = params.toString();
-  return text ? `${base}?${text}` : base;
+  return text ? `/assets?${text}` : "/assets";
 }
 
 /** The api.asset_list request for a query. */

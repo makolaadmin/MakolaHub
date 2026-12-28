@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@makola/ui";
 import { AdminShell } from "@/components/admin/AdminShell";
@@ -34,14 +33,8 @@ export default async function StaffMemberPage({ params }: PageProps<"/admin/staf
         <PageHeader
           sticky
           title={member.display_name}
-          actions={
-            <>
-              <Badge tone={status.tone}>{status.label}</Badge>
-              <Link className={adminStyles.backLink} href="/staff">
-                All staff
-              </Link>
-            </>
-          }
+          parent={{ href: "/staff", label: "Staff" }}
+          badge={<Badge tone={status.tone}>{status.label}</Badge>}
         />
         <StaffDetailView member={member} options={options} timeZone={timeZone} />
       </div>

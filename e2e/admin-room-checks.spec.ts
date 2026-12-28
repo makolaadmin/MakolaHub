@@ -87,9 +87,21 @@ test.afterAll(async () => {
 });
 
 test("a label holds the asset's QR code, name, tag and business, and its link opens the asset", async () => {
-  await page.goto(admin(`/assets/labels?id=${FRYER.id}`));
-  await expect(page.getByRole("heading", { name: "Labels" })).toBeVisible();
-  const sheet = page.locator("[aria-label='Sheet 1']").first();
+  // From the list: the assets it shows, in a side panel.
+  await page.goto(admin(`/assets?q=${encodeURIComponent(FRYER.name)}`));
+  await page.getByRole("button", { name: "Print labels" }).click();
+  const listed = page.getByRole("dialog", { name: "Print labels" });
+  await expect(listed.getByRole("group", { name: "Sheet 1" })).toContainText(tags[FRYER.name]!);
+  await expect(listed.getByRole("button", { name: "Print 1 label" })).toBeEnabled();
+  await listed.getByRole("button", { name: "Close" }).click();
+  await expect(listed).toHaveCount(0);
+
+  // From the asset's own page.
+  await page.goto(admin(`/assets/${FRYER.id}`));
+  await page.getByRole("button", { name: `More actions for ${FRYER.name}` }).click();
+  await page.getByRole("menuitem", { name: "Print label" }).click();
+  const panel = page.getByRole("dialog", { name: "Print label" });
+  const sheet = panel.getByRole("group", { name: "Sheet 1" });
   await expect(sheet).toContainText(FRYER.name);
   await expect(sheet).toContainText(tags[FRYER.name]!);
   await expect(sheet).toContainText("Makola · West Bellfort");
@@ -98,7 +110,7 @@ test("a label holds the asset's QR code, name, tag and business, and its link op
 
   // Printed, only the sheets are on paper: the copy beside the page, not the page.
   await page.emulateMedia({ media: "print" });
-  await expect(page.getByRole("heading", { name: "Labels" })).toBeHidden();
+  await expect(panel).toBeHidden();
   await expect(page.locator("body > div [aria-label='Sheet 1']").last()).toBeVisible();
   await page.emulateMedia({ media: "screen" });
 
@@ -211,7 +223,7 @@ test("a finished check says what is missing, here and in the list", async () => 
   const confirm = page.getByRole("dialog", { name: "Finish this check?" });
   await expect(confirm).toContainText("1 asset was not found");
   await confirm.getByRole("button", { name: "Finish check" }).click();
-  await expect(page.getByText(/Room checks · Finished /)).toBeVisible();
+  await expect(page.getByText(/^Finished .+ by /)).toBeVisible();
   await expect(page.getByRole("button", { name: "Finish check" })).toHaveCount(0);
   await expect(page.getByRole("radiogroup", { name: "Show" }).getByRole("radio", { name: /Missing 1/ })).toBeVisible();
 

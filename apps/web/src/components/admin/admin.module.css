@@ -824,6 +824,78 @@
   font-weight: 800;
   letter-spacing: -0.2px;
 }
+/* "Assets › Labels · 4 sheets": the list, the page, and a few words in a pill, on one line.
+   A long name wraps here; the actions keep their place. */
+.pageHeader:has(> [data-path]) {
+  align-items: center;
+}
+.pageTitleBlock[data-path] {
+  flex: 1 1 260px;
+}
+.pagePath {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 38px;
+}
+.pagePath .pageTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pageParent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pageParent a,
+.pageParent button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--a-muted);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 24px;
+  letter-spacing: -0.2px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* Room for a finger, without moving anything. */
+.pageParent a::after,
+.pageParent button::after {
+  content: "";
+  position: absolute;
+  inset: -10px -6px;
+}
+.pageParent a:hover,
+.pageParent button:hover {
+  color: var(--a-text);
+}
+.pageParent a:focus-visible,
+.pageParent button:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--a-text);
+  outline-offset: 3px;
+}
+.pageParent svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--a-muted);
+}
+.pageNote {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--a-chip);
+  color: var(--a-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
 .pageActions {
   display: flex;
   flex-wrap: wrap;
@@ -1136,7 +1208,8 @@
   border-bottom: 0;
   background: var(--a-subtle);
 }
-.editorPage .pageTitle {
+.editorPage .pageTitle,
+.editorPage .pageParent :is(a, button) {
   font-size: 22px;
   line-height: 28px;
 }
@@ -1763,25 +1836,6 @@
   display: block;
   border-radius: 12px;
   background: var(--a-subtle);
-}
-
-/* "All orders" on an order page: a quiet text link back to the list. */
-.backLink {
-  display: inline-flex;
-  align-items: center;
-  height: 38px;
-  padding: 0 14px;
-  border-radius: var(--ui-control-radius);
-  color: var(--a-text);
-  font-weight: 600;
-  text-decoration: none;
-}
-.backLink:hover {
-  background: var(--a-chip);
-}
-.backLink:focus-visible {
-  outline: 2px solid var(--a-text);
-  outline-offset: 2px;
 }
 
 /* Pop-up confirmations, as on the Kitchen page (owner request, 2026-12-21): one

@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Copy, MoreHorizontal, PackagePlus, Pencil, Printer } from "lucide-react";
+import { Copy, MoreHorizontal, PackagePlus, Pencil, Printer } from "lucide-react";
 import { Badge, Button, ConfirmDialog, Dialog, Field, Input, Menu, Money, Panel, type MenuEntry } from "@makola/ui";
 import { DIVISION_WORDS } from "@/lib/admin/division";
 import { openDelivery } from "@/lib/admin/delivery-actions";
@@ -180,6 +180,7 @@ export function OrderView({
             <Badge tone={ORDER_STATUS_TONE[status]}>{ORDER_STATUS_LABEL[status]}</Badge>
           </span>
         }
+        parent={{ href: "/purchase-orders", label: "Purchase orders" }}
         actions={
           <>
             {canOrder && levels && (draft || status === "ordered") ? (
@@ -228,12 +229,7 @@ export function OrderView({
             ) : null}
           </>
         }
-      >
-        <Link href="/purchase-orders" className={supplierStyles.back}>
-          <ArrowLeft aria-hidden="true" />
-          Purchase orders
-        </Link>
-      </PageHeader>
+      />
 
       <div className={supplierStyles.detail}>
         <section className={adminStyles.productsCard} aria-label="Items">

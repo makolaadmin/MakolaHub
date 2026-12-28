@@ -35,6 +35,7 @@ import { exportAssets, findAsset } from "@/lib/admin/asset-actions";
 import { useAdminFlash } from "../AdminFlash";
 import adminStyles from "../admin.module.css";
 import { EmptyList } from "../EmptyList";
+import { LabelsPanel } from "./LabelsPanel";
 import { Overview, type OverviewCard } from "../Overview";
 import styles from "./assets.module.css";
 import { Pager } from "../Pager";
@@ -85,6 +86,7 @@ export function AssetsView({ setup, list, query }: { setup: AssetSetup; list: As
   const { flash, region } = useAdminFlash();
   const [pending, start] = useTransition();
   const [exporting, startExport] = useTransition();
+  const [labels, setLabels] = useState(false);
   const [search, setSearch] = useState(query.q);
   const typed = useRef(query.q);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -132,7 +134,7 @@ export function AssetsView({ setup, list, query }: { setup: AssetSetup; list: As
     startExport(async () => {
       const result = await exportAssets({
         locationId: location.id,
-        query: Object.fromEntries(new URLSearchParams(assetsHref(query).split("?")[1] ?? "")),
+        query: asked(query),
         ids: [...picks.ids],
       });
       if (!result.ok) return flash(result.error, "bad");
@@ -154,7 +156,7 @@ export function AssetsView({ setup, list, query }: { setup: AssetSetup; list: As
             aria-label="Print labels"
             title="Print labels"
             icon={<Printer aria-hidden="true" />}
-            onClick={() => router.push(assetsHref({ ...query, page: 1 }, "/assets/labels"))}
+            onClick={() => setLabels(true)}
           >
             <span className={styles.labelsWord}>Labels</span>
           </Button>
@@ -375,10 +377,20 @@ export function AssetsView({ setup, list, query }: { setup: AssetSetup; list: As
           hrefFor={(page) => assetsHref({ ...query, page })}
         />
       </section>
+      {labels ? (
+        <LabelsPanel
+          title="Print labels"
+          wanted={{ locationId: location.id, query: asked(query) }}
+          onClose={() => setLabels(false)}
+        />
+      ) : null}
       {region}
     </>
   );
 }
+
+/** The register's filters as its address holds them, for the server to read again. */
+const asked = (query: AssetQuery) => Object.fromEntries(new URLSearchParams(assetsHref(query).split("?")[1] ?? ""));
 
 function SortHead({
   sort,

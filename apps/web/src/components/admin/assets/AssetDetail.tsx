@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  ArrowLeft,
   ArrowRightLeft,
   FileText,
   ImageIcon,
@@ -44,9 +43,10 @@ import { AssetHistory } from "./AssetHistory";
 import { BringBackPanel, DeleteAssetPanel, MovePanel, PaperPanel, RemovePaperPanel, RetirePanel } from "./AssetPanels";
 import { CorrectPanel, LogPanel, PlanPanel, TakeBackPanel } from "./ServicePanels";
 import styles from "./assets.module.css";
+import { LabelsPanel } from "./LabelsPanel";
 
 type Open =
-  | { kind: "move" | "retire" | "delete" | "back" | "paper" | "addPlan" }
+  | { kind: "label" | "move" | "retire" | "delete" | "back" | "paper" | "addPlan" }
   | { kind: "remove"; file: AssetFile }
   | { kind: "plan"; plan: Plan }
   | { kind: "log"; planId?: string }
@@ -118,7 +118,7 @@ export function AssetDetail({
           {
             label: "Print label",
             icon: <Printer aria-hidden="true" />,
-            onSelect: () => router.push(`/assets/labels?id=${asset.id}`),
+            onSelect: () => setOpen({ kind: "label" }),
           },
           ...(can.edit || can.retire ? [{ separator: true } as const] : []),
         ]),
@@ -179,6 +179,8 @@ export function AssetDetail({
             <span className={styles.titleTag}>{asset.tag}</span>
           </span>
         }
+        parent={{ href: "/assets", label: "Assets" }}
+        note={`${asset.category}${asset.quantity > 1 ? ` · ${asset.quantity} pieces` : ""}`}
         actions={
           <>
             {more.length > 0 ? (
@@ -203,16 +205,7 @@ export function AssetDetail({
             ) : null}
           </>
         }
-      >
-        <p className={styles.lead}>
-          <Link href="/assets" className={styles.back}>
-            <ArrowLeft aria-hidden="true" />
-            Assets
-          </Link>{" "}
-          · {asset.category}
-          {asset.quantity > 1 ? ` · ${asset.quantity} pieces` : ""}
-        </p>
-      </PageHeader>
+      />
 
       {region}
       {retired ? (
@@ -557,6 +550,12 @@ export function AssetDetail({
 
       {open?.kind === "move" ? (
         <MovePanel asset={asset} setup={setup} onClose={() => setOpen(null)} onDone={done} />
+      ) : open?.kind === "label" ? (
+        <LabelsPanel
+          title="Print label"
+          wanted={{ locationId: setup.location.id, id: asset.id }}
+          onClose={() => setOpen(null)}
+        />
       ) : open?.kind === "retire" ? (
         <RetirePanel asset={asset} today={asset.today} onClose={() => setOpen(null)} onDone={done} />
       ) : open?.kind === "delete" ? (

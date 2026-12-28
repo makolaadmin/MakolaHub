@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { readSupabasePublicEnv } from "@makola/database";
 import { AdminShell } from "@/components/admin/AdminShell";
-import Link from "next/link";
 import adminStyles from "@/components/admin/admin.module.css";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { LiveOrders } from "@/components/admin/orders/LiveOrders";
@@ -41,17 +40,10 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[gr
         <PageHeader
           sticky
           title={`Order ${order.label}`}
-          actions={
-            <>
-              <LiveOrders config={{ url, publishableKey, topics: [`outlet:${order.division_location_id}`] }} />
-              <Link className={adminStyles.backLink} href="/orders">
-                All orders
-              </Link>
-            </>
-          }
-        >
-          <p className={adminStyles.productsCount}>{DIVISION_WORDS[order.division_code].name}</p>
-        </PageHeader>
+          parent={{ href: "/orders", label: "Orders" }}
+          note={DIVISION_WORDS[order.division_code].name}
+          actions={<LiveOrders config={{ url, publishableKey, topics: [`outlet:${order.division_location_id}`] }} />}
+        />
         <OrderDetailView order={order} payments={payments} requests={requests} pickupSlots={pickupSlots} />
       </div>
     </AdminShell>

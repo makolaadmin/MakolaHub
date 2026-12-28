@@ -1,7 +1,8 @@
 "use server";
 
+import { getAppOrigin } from "@makola/config";
 import { requireWorkspace } from "@/lib/auth/staff";
-import { isUuid } from "./assets";
+import { isUuid, parseAssetQuery, type AssetQuery } from "./assets";
 import {
   checkRefusal,
   countRequest,
@@ -12,7 +13,9 @@ import {
   type RoomEnd,
   type RoomScan,
 } from "./asset-check-request";
-import { toCheck, toScan, type Check, type ScanResult } from "./asset-checks";
+import { MAX_LABELS, toCheck, toScan, type Check, type Label, type ScanResult } from "./asset-checks";
+import { loadLabels } from "./asset-checks-server";
+import { assetLocation, loadAssetSetup } from "./assets-server";
 
 /**
  * Room checks (ADR-108 A3, ADR-128). The database checks every permission (assets.check to
@@ -80,4 +83,49 @@ export async function endRoomCheck(input: RoomEnd): Promise<CheckActionResult> {
   const { error } = await (await client()).rpc("end_asset_check", { p: request.p });
   if (error) return checkRefusal(error.message);
   return { ok: true, value: undefined };
+}
+
+/** The labels to print: one asset's, or those of the register as it is filtered. */
+export type LabelsWanted = { readonly locationId: string } & (
+  { readonly id: string } | { readonly query: Partial<Record<keyof AssetQuery, string>> }
+);
+
+export interface LabelsToPrint {
+  readonly labels: readonly Label[];
+  readonly business: string;
+  /** Where a label's link leads (ADR-128, item 2). */
+  readonly adminOrigin: string;
+  /** The register had more than MAX_LABELS: these are the first. */
+  readonly cut: boolean;
+}
+
+/**
+ * Anyone who sees the assets may print their labels; a label holds only the tag, the name and
+ * the business (ADR-128).
+ */
+export async function readLabels(wanted: LabelsWanted): Promise<CheckActionResult<LabelsToPrint>> {
+  if (!isUuid(wanted.locationId) || ("id" in wanted && !isUuid(wanted.id))) {
+    return { ok: false, error: "Reload the page and try again." };
+  }
+  const { context, instances } = await requireWorkspace("admin.assets");
+  const locationId = assetLocation(instances, wanted.locationId);
+  if (locationId !== wanted.locationId) return { ok: false, error: "You don't have access to this location." };
+  const [setup, labels] = await Promise.all([
+    loadAssetSetup(context.client, locationId),
+    loadLabels(
+      context.client,
+      locationId,
+      "id" in wanted ? { ids: [wanted.id] } : { query: parseAssetQuery(wanted.query ?? {}) },
+    ),
+  ]);
+  if (!setup.ok || !labels.ok) return { ok: false, error: "The labels could not be loaded. Try again." };
+  return {
+    ok: true,
+    value: {
+      labels: labels.value,
+      business: ["Makola", setup.value.location.name].filter(Boolean).join(" · "),
+      adminOrigin: getAppOrigin("admin"),
+      cut: labels.value.length >= MAX_LABELS,
+    },
+  };
 }

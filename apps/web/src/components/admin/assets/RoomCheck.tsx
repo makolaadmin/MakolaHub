@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft,
   ArrowRightLeft,
   Camera,
   CameraOff,
@@ -38,7 +37,6 @@ import adminStyles from "../admin.module.css";
 import { EmptyList } from "../EmptyList";
 import { PageHeader } from "../PageHeader";
 import { ViewTiles } from "../ViewTiles";
-import assetStyles from "./assets.module.css";
 import { CheckCamera } from "./CheckCamera";
 import styles from "./checks.module.css";
 
@@ -226,6 +224,14 @@ export function RoomCheck({
     <div className={adminStyles.productsPage}>
       <PageHeader
         title={check.place.name}
+        parent={onBack ? { onBack, label: "Room checks" } : { href: "/assets/checks", label: "Room checks" }}
+        note={
+          open
+            ? `Started ${when(check.startedAt)}${check.startedBy ? ` by ${check.startedBy}` : ""}`
+            : check.state === "given_up"
+              ? `Given up ${when(check.finishedAt)}${check.finishedBy ? ` by ${check.finishedBy}` : ""}`
+              : `Finished ${when(check.finishedAt)}${check.finishedBy ? ` by ${check.finishedBy}` : ""}`
+        }
         actions={
           live ? (
             <>
@@ -245,27 +251,7 @@ export function RoomCheck({
             </>
           ) : null
         }
-      >
-        <p className={assetStyles.lead}>
-          {onBack ? (
-            <button type="button" className={assetStyles.back} onClick={onBack}>
-              <ArrowLeft aria-hidden="true" />
-              Room checks
-            </button>
-          ) : (
-            <Link href="/assets/checks" className={assetStyles.back}>
-              <ArrowLeft aria-hidden="true" />
-              Room checks
-            </Link>
-          )}
-          {" · "}
-          {open
-            ? `Started ${when(check.startedAt)}${check.startedBy ? ` by ${check.startedBy}` : ""}`
-            : check.state === "given_up"
-              ? `Given up ${when(check.finishedAt)}${check.finishedBy ? ` by ${check.finishedBy}` : ""}`
-              : `Finished ${when(check.finishedAt)}${check.finishedBy ? ` by ${check.finishedBy}` : ""}`}
-        </p>
-      </PageHeader>
+      />
 
       {error ? (
         <Notice tone="bad" live>

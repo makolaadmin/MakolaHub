@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Notice } from "@makola/ui";
 import { AdminShell } from "@/components/admin/AdminShell";
 import adminStyles from "@/components/admin/admin.module.css";
@@ -25,11 +24,7 @@ export default async function NewRolePage({ searchParams }: PageProps<"/admin/ro
         <PageHeader
           sticky
           title={from ? `Copy of ${from.name}` : "New role"}
-          actions={
-            <Link className={adminStyles.backLink} href="/roles">
-              All roles
-            </Link>
-          }
+          parent={{ href: "/roles", label: "Roles" }}
         />
         {roles && options ? (
           <RoleEditor role={null} copyOf={from} permissions={options.permissions} />
