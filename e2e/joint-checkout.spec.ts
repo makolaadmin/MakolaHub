@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling, sql } from "./auth-helpers";
 import { IS_LOCAL, origin } from "./env";
 import { expectInCart } from "./cart-helpers";
-import { cancelOpenOrders } from "./order-helpers";
+import { cancelOpenOrders, notYetAccepted } from "./order-helpers";
 
 /**
  * The joint checkout on the main site (roadmap M5.3; ADR-057, ADR-083, ADR-085): dishes and
@@ -122,6 +122,7 @@ test("dishes and groceries make one order, one payment and two parts", async ({ 
   await expect((await page.request.get(`${main}/api/cart`)).json()).resolves.toMatchObject({ count: 0 });
 
   // An order page's old address on either site leads here.
+  if (IS_LOCAL) await notYetAccepted(ref);
   await page.goto(`${origin("kitchen")}/orders/${ref}`);
   await expect(page).toHaveURL(`${main}/orders/${ref}`);
   await page.getByRole("button", { name: "Cancel order" }).click();
@@ -183,6 +184,8 @@ test("while the Store takes no online orders, its items stay in the cart", async
     await expect(items).not.toContainText("Peace Chin Chin");
     const ref = await placeOrder(page, "Abla");
     expect(await facts(ref)).toMatchObject({ parts: ["kitchen"] });
+    await notYetAccepted(ref);
+    await page.reload();
     await page.getByRole("button", { name: "Cancel order" }).click();
     await expect(page.getByText("This order was cancelled. Nothing is owed.")).toBeVisible();
   } finally {

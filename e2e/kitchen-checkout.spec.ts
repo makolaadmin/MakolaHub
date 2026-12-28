@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling, sql } from "./auth-helpers";
 import { IS_LOCAL, origin } from "./env";
 import { checkoutFromCart, checkoutReady, expectInCart } from "./cart-helpers";
-import { cancelOpenOrders } from "./order-helpers";
+import { cancelOpenOrders, notYetAccepted } from "./order-helpers";
 
 /**
  * Checkout of a Kitchen order, on the main site (roadmap M2.4 and M5.3): guest and signed-in pickup orders, the
@@ -58,6 +58,7 @@ test("a guest places a pickup order, sees it, and can cancel it", async ({ page 
 
   await page.getByLabel("Phone").fill("(713) 555-0142");
   await page.getByLabel("Email").fill("ama.guest@example.test");
+  ordered.push("ama.guest@example.test");
   await place(page).click();
 
   await expect(page).toHaveURL(/\/orders\/MK-\d{6}-\d+\?placed=1$/, { timeout: 20_000 });
@@ -71,6 +72,10 @@ test("a guest places a pickup order, sees it, and can cancel it", async ({ page 
   expect(cookies.find((c) => c.name === "mk-orders")?.httpOnly).toBe(true);
   expect(page.url()).not.toMatch(/[0-9a-f]{64}/);
 
+  if (IS_LOCAL) {
+    await notYetAccepted(new URL(page.url()).pathname.split("/")[2]!);
+    await page.reload();
+  }
   await page.getByRole("button", { name: "Cancel order" }).click();
   await expect(page.getByText("Your order has been cancelled.")).toBeVisible();
   await expect(page.getByText("This order was cancelled. Nothing is owed.")).toBeVisible();

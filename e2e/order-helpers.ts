@@ -64,3 +64,16 @@ export async function cancelOpenOrders(where: string, values: unknown[] = []): P
   `);
   return ids.length;
 }
+
+/**
+ * Puts a just-placed order back to waiting for staff, as when Admin does not accept online orders by
+ * itself: a customer can cancel only until then. Only this order changes, never the outlet's setting,
+ * which tests running side by side share. Reload the page after it.
+ */
+export async function notYetAccepted(ref: string): Promise<void> {
+  await sql(
+    `update public.fulfillment_groups g set status = 'pending', accepted_at = null, version = g.version + 1
+     from public.orders o where o.id = g.order_id and o.order_ref = $1 and g.status = 'accepted'`,
+    [ref],
+  );
+}
