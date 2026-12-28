@@ -38,3 +38,56 @@ export function pairsFor(
     .slice(0, PAIRS)
     .map(({ other }) => other);
 }
+
+/** The Store's categories that are not food: soap is never offered with a drink. */
+const NOT_FOOD: ReadonlySet<string> = new Set(["beauty-care", "home-kitchen"]);
+
+/** A steady number for two products, so each page has its own choice and keeps it. */
+function mix(text: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return hash >>> 0;
+}
+
+/**
+ * Goes well with on a grocery's page (UI_UX §5.10): up to three products to add beside it. They
+ * are on sale online now and from other categories, food with food and the rest with the rest;
+ * those with a photo and one pack first, then one from each category before a second. `shown`
+ * are the products already under the page (More from).
+ */
+export function groceryPairs(
+  item: CatalogueItem,
+  items: readonly CatalogueItem[],
+  categories: readonly { readonly id: string; readonly slug: string }[],
+  shown: readonly CatalogueItem[] = [],
+): CatalogueItem[] {
+  const apart = new Set(categories.filter((c) => NOT_FOOD.has(c.slug)).map((c) => c.id));
+  const isFood = (i: CatalogueItem) => !i.categoryIds.some((id) => apart.has(id));
+  const leave = new Set([item, ...shown].map((i) => i.offeringId));
+  const ranked = items
+    .filter(
+      (other) =>
+        !leave.has(other.offeringId) &&
+        other.orderableOnline &&
+        other.variants.some((v) => v.isAvailable) &&
+        isFood(other) === isFood(item) &&
+        !other.categoryIds.some((id) => item.categoryIds.includes(id)),
+    )
+    .map((other) => ({ other, turn: mix(item.offeringId + other.offeringId) }))
+    .sort(
+      (a, b) =>
+        Number(!a.other.imageUrl) - Number(!b.other.imageUrl) ||
+        Number(a.other.variants.length > 1) - Number(b.other.variants.length > 1) ||
+        a.turn - b.turn,
+    )
+    .map(({ other }) => other);
+  const seen = new Set<string>();
+  const first: CatalogueItem[] = [];
+  const second: CatalogueItem[] = [];
+  for (const other of ranked) {
+    const home = other.categoryIds[0] ?? "";
+    (seen.has(home) ? second : first).push(other);
+    seen.add(home);
+  }
+  return [...first, ...second].slice(0, PAIRS);
+}

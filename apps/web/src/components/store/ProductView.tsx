@@ -3,13 +3,13 @@
 import { Check, Minus, Plus, ZoomIn } from "lucide-react";
 import { useId, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import type { CatalogueItem } from "@/lib/catalogue/catalogue";
-import { formatCents } from "@/lib/catalogue/paths";
+import { formatCents, productPath } from "@/lib/catalogue/paths";
 import { variantLabel } from "@/lib/catalogue/shop";
 import { QuantityInput } from "@/components/storefront/QuantityInput";
 import { nowCents, wasCents } from "@/lib/catalogue/pricing";
 import { CART_OPEN_EVENT } from "@/components/storefront/cart-client";
 import { useStoreCart } from "./StoreCart";
-import { mostOf } from "./StoreProductCard";
+import { CardAction, mostOf } from "./StoreProductCard";
 import styles from "./store.module.css";
 
 /** The photos to show for a pack: its own photo first, then the product's. */
@@ -120,10 +120,53 @@ function StepTitle({ done, children }: { done: boolean; children: ReactNode }) {
   );
 }
 
+/**
+ * Goes well with (owner's pick of four designs, 2026-12-27): a few products under the buy card,
+ * each added in one tap, so the side beside the photo is never left empty.
+ */
+function GoesWell({ items }: { items: readonly CatalogueItem[] }) {
+  const id = useId();
+  if (items.length === 0) return null;
+  return (
+    <section className={styles.pairs} aria-labelledby={id}>
+      <h2 id={id}>Goes well with</h2>
+      <ul>
+        {items.map((item) => {
+          const pack = item.variants.length === 1 ? variantLabel(item, item.variants[0]!.variantId) : null;
+          return (
+            <li key={item.offeringId}>
+              <span className={styles.pairPhoto}>
+                {item.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={item.imageUrl} alt="" width={52} height={52} loading="lazy" />
+                ) : (
+                  <span aria-hidden="true">{item.name.charAt(0)}</span>
+                )}
+              </span>
+              <p className={styles.pairName}>
+                {/* Stretched over the row, as on a card: the photo and name open the product. */}
+                <a href={productPath("store", item.slug)}>{item.name}</a>
+                {pack ? <small>{pack}</small> : null}
+              </p>
+              <p className={styles.pairPrice}>
+                {item.variants.length > 1 ? <small>From </small> : null}
+                {formatCents(item.fromPriceCents)}
+              </p>
+              <CardAction item={item} />
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 interface ProductViewProps {
   item: CatalogueItem;
   /** Its brand's page (ADR-150); null when the brand is hidden or there is none. */
   brandHref: string | null;
+  /** Goes well with: what to offer under the buy card. */
+  pairs: readonly CatalogueItem[];
 }
 
 /**
@@ -133,7 +176,7 @@ interface ProductViewProps {
  * gives (pickup place and hours) and no stock line unless it is running low.
  * The server prices the cart; the price here is the catalogue's, the same one the cart shows.
  */
-export function ProductView({ item, brandHref }: ProductViewProps) {
+export function ProductView({ item, brandHref, pairs }: ProductViewProps) {
   const cart = useStoreCart();
   const first = item.variants.find((v) => v.isAvailable && v.isDefault) ?? item.variants.find((v) => v.isAvailable);
   const [variantId, setVariantId] = useState((first ?? item.variants[0])!.variantId);
@@ -336,6 +379,7 @@ export function ProductView({ item, brandHref }: ProductViewProps) {
             </div>
           )}
         </div>
+        <GoesWell items={pairs} />
       </div>
     </div>
   );

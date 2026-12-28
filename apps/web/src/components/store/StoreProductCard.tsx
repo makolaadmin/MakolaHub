@@ -64,7 +64,7 @@ function Stepper({
 }
 
 /** The card's one action: +, the stepper, or › to choose a pack. Nothing when it cannot be added. */
-function CardAction({ item }: { item: CatalogueItem }) {
+export function CardAction({ item }: { item: CatalogueItem }) {
   const cart = useStoreCart();
   const available = item.variants.filter((v) => v.isAvailable);
   if (!item.orderableOnline || available.length === 0) return null;

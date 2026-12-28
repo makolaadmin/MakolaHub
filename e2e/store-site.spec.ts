@@ -573,6 +573,28 @@ test("a product has its own page; an unknown one is not found", async ({ page })
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nothing in here");
 });
 
+test("Goes well with offers other categories' products and adds one in a tap", async ({ page }) => {
+  await page.goto(`${store}/products/chin-chin`);
+  const pairs = page.getByRole("region", { name: "Goes well with" });
+  const names = await pairs.getByRole("link").allTextContents();
+  expect(names.length).toBeGreaterThan(0);
+  expect(names.length).toBeLessThanOrEqual(3);
+  // Never the product itself, nor what More from already shows.
+  const more = await page.getByRole("region", { name: "More from Snacks" }).getByRole("link").allTextContents();
+  for (const name of names) expect(["Peace Chin Chin", ...more]).not.toContain(name);
+
+  await live(page);
+  const add = pairs.getByRole("button", { name: /^Add to cart, / }).first();
+  const name = (await add.getAttribute("aria-label"))!.replace("Add to cart, ", "");
+  const before = (await pairs.boundingBox())!;
+  await add.click();
+  await expect(page.getByRole("dialog", { name: "Your cart" })).toContainText(name);
+  await continueShopping(page);
+  await expect(pairs.getByRole("group", { name: `${name} in cart` })).toBeVisible();
+  // The + became − n + in its place: the list keeps its size.
+  expect((await pairs.boundingBox())!.height).toBe(before.height);
+});
+
 test("the groceries under a product are one line that never scrolls sideways, at any width", async ({ page }) => {
   // In no category, so it lists as many groceries as fit.
   await page.goto(`${store}/products/chin-chin`);

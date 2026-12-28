@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogueItem, CatalogueVariant, ModifierGroup } from "./catalogue";
-import { pairsFor } from "./pairs";
+import { groceryPairs, pairsFor } from "./pairs";
 
 const size = (id: string, over: Partial<CatalogueVariant> = {}): CatalogueVariant => ({
   variantId: `v-${id}`,
@@ -80,5 +80,59 @@ describe("Goes well with", () => {
       dish("sobolo", "drinks"),
     ];
     expect(ids(pairsFor(rice, menu, {}))).toEqual(["suya", "stew", "sobolo"]);
+  });
+});
+
+describe("Goes well with on a grocery's page", () => {
+  const categories = [
+    { id: "drinks", slug: "drinks" },
+    { id: "snacks", slug: "snacks" },
+    { id: "pantry", slug: "pantry" },
+    { id: "beauty", slug: "beauty-care" },
+    { id: "home", slug: "home-kitchen" },
+  ];
+  const grocery = (...args: Parameters<typeof dish>) => ({ ...dish(...args), division: "store" as const });
+  const sobolo = grocery("sobolo", "drinks");
+
+  it("offers only other categories' products that can be bought online now", () => {
+    const shop = [
+      sobolo,
+      grocery("malt", "drinks"),
+      grocery("chin-chin", "snacks"),
+      grocery("gari", "pantry", {}, [size("gari", { isAvailable: false })]),
+      grocery("goat", "pantry", { orderableOnline: false }),
+    ];
+    expect(ids(groceryPairs(sobolo, shop, categories))).toEqual(["chin-chin"]);
+  });
+
+  it("keeps food and the rest of the shop apart", () => {
+    const soap = grocery("soap", "beauty");
+    const shop = [sobolo, soap, grocery("bucket", "home"), grocery("gari", "pantry")];
+    expect(ids(groceryPairs(sobolo, shop, categories))).toEqual(["gari"]);
+    expect(ids(groceryPairs(soap, shop, categories))).toEqual(["bucket"]);
+  });
+
+  it("takes one from each category before a second, at most three", () => {
+    const shop = [sobolo, ...["a", "b", "c", "d"].map((id) => grocery(id, "snacks")), grocery("gari", "pantry")];
+    const pairs = groceryPairs(sobolo, shop, categories);
+    expect(pairs).toHaveLength(3);
+    expect(
+      pairs
+        .slice(0, 2)
+        .map((i) => i.categoryIds[0])
+        .sort(),
+    ).toEqual(["pantry", "snacks"]);
+    expect(ids(groceryPairs(sobolo, [...shop].reverse(), categories))).toEqual(ids(pairs));
+  });
+
+  it("puts a photo and one pack first, and leaves out what the page already shows", () => {
+    const shop = [
+      sobolo,
+      grocery("plain", "pantry", { imageUrl: null }),
+      grocery("cashews", "nuts", {}, [size("x"), size("y", { isDefault: false })]),
+      grocery("chin-chin", "snacks"),
+    ];
+    expect(ids(groceryPairs(sobolo, shop, categories))).toEqual(["chin-chin", "cashews", "plain"]);
+    expect(ids(groceryPairs(sobolo, shop, categories, [shop[3]!]))).toEqual(["cashews", "plain"]);
   });
 });

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { productMetadata } from "@/lib/catalogue/metadata";
+import { groceryPairs } from "@/lib/catalogue/pairs";
 import { isSlug } from "@/lib/catalogue/paths";
 import { homeCategory, inCategory, loadStore } from "@/components/store/load";
 import { ProductView } from "@/components/store/ProductView";
@@ -38,7 +39,11 @@ export default async function ProductPage({ params }: Props) {
             { label: item.name },
           ]}
         />
-        <ProductView item={item} brandHref={brand ? `/brand/${brand.slug}` : null} />
+        <ProductView
+          item={item}
+          brandHref={brand ? `/brand/${brand.slug}` : null}
+          pairs={groceryPairs(item, items, categories, more)}
+        />
         {more.length > 0 ? (
           <Shelf
             title={category ? `More from ${category.name}` : "More groceries"}
