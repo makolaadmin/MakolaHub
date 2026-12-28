@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { Button, ConfirmDialog, Dialog, Field, Input, Money, Switch } from "@makola/ui";
+import { ConfirmDialog, Money } from "@makola/ui";
 import type { TotalsRow } from "@makola/ui/pos";
 import {
   cartDivisions,
@@ -26,9 +26,9 @@ import { formatCents } from "@/lib/catalogue/paths";
 import { settle as settleTenders, type Tender } from "@/lib/pos/tender";
 import type { PosAddon, PosOrder, PosQuote, PosRegisterInfo } from "@/lib/pos/types";
 import { savingLabel } from "./catalogue";
+import { ExtrasDialog } from "./ExtrasDialog";
 import { ApprovalDialog } from "./PosApproval";
 import type { DetailField } from "./PosOrderDetails";
-import styles from "./register.module.css";
 
 /** How the customer pays now: everything taken in the tender window (ADR-109). */
 export type Payment = readonly Tender[];
@@ -383,84 +383,25 @@ export function useOrder({
 
   const dialogs: ReactNode = (
     <>
-      <Dialog
+      <ExtrasDialog
         open={extras}
         onClose={closeExtras}
-        title="Extras"
-        size="sm"
-        footer={
-          <Button variant="primary" onClick={closeExtras}>
-            Done
-          </Button>
-        }
-      >
-        <div className={styles.extrasBody}>
-          <div>
-            {code && quote?.code?.applied ? (
-              <div className={styles.savingApplied}>
-                <span>
-                  Code <strong>{code}</strong> · −<Money cents={quote.code.amount_cents} />
-                </span>
-                <Button size="sm" onClick={() => onDetails({ code: null })}>
-                  Remove
-                </Button>
-              </div>
-            ) : (
-              <form
-                className={styles.codeRow}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  applyCode();
-                }}
-              >
-                <Field label="Promo code">
-                  <Input
-                    value={codeInput}
-                    onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                    autoComplete="off"
-                    spellCheck={false}
-                    maxLength={20}
-                  />
-                </Field>
-                <Button type="submit" disabled={!codeInput.trim() || code !== null}>
-                  Apply
-                </Button>
-              </form>
-            )}
-            {/* Its line is always there, so a refused code moves nothing. */}
-            <p className={styles.codeNote} data-tone={savingNote?.tone} role="status">
-              {extras ? savingNote?.text : null}
-            </p>
-          </div>
-          {program ? (
-            <Switch
-              label={`Use ${program.reward_points.toLocaleString("en-US")} points for ${formatCents(program.reward_value_cents)} off`}
-              hint={
-                enough
-                  ? `${program.balance.toLocaleString("en-US")} points.${code ? " Remove the code to use them." : ""}`
-                  : `${program.balance.toLocaleString("en-US")} of ${program.reward_points.toLocaleString("en-US")} points.`
-              }
-              checked={rewardOn}
-              disabled={!enough || code !== null}
-              onChange={(e) => {
-                setSavingNote(null);
-                onDetails({ useReward: e.target.checked });
-              }}
-            />
-          ) : null}
-          {/* A new customer's email, kept with their record. */}
-          {!addon && !saved && phone && info.can_create_customers ? (
-            <Field label="Customer email">
-              <Input
-                value={details.email}
-                onChange={(e) => onDetails({ email: e.target.value })}
-                type="email"
-                autoComplete="off"
-              />
-            </Field>
-          ) : null}
-        </div>
-      </Dialog>
+        code={code}
+        codeCents={quote?.code?.applied ? quote.code.amount_cents : null}
+        input={codeInput}
+        onInput={setCodeInput}
+        onApply={applyCode}
+        onRemove={() => onDetails({ code: null })}
+        note={extras ? savingNote : null}
+        program={program}
+        pointsOn={rewardOn}
+        onPoints={(useReward) => {
+          setSavingNote(null);
+          onDetails({ useReward });
+        }}
+        email={!addon && !saved && phone && info.can_create_customers ? details.email : null}
+        onEmail={(email) => onDetails({ email })}
+      />
 
       <ApprovalDialog
         open={asking === "approve"}

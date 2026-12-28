@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Minus, Plus, ScanBarcode, TicketPercent, Trash2, UserPlus } from "lucide-react";
-import { Button, Dialog, Field, Input, Money } from "@makola/ui";
+import { Money } from "@makola/ui";
 import { formatCents } from "@/lib/catalogue/paths";
 import {
   formatWeight,
@@ -21,10 +21,11 @@ import type { PosCategory, PosOrder, PosRegisterInfo } from "@/lib/pos/types";
 import type { PosFailure } from "@/lib/pos/actions";
 import { CategoryIcon } from "@/components/kitchen/CategoryIcon";
 import { addsDirectly } from "./catalogue";
+import { CustomerDialog } from "./CustomerDialog";
 import { useCustomerPart } from "./customer-feed";
 import { PayPad, type KeypadEntry, type PadMessage } from "./PayPad";
 import type { PosTileItem } from "./PosMenuGrid";
-import { PosOrderDetails, type DetailField } from "./PosOrderDetails";
+import type { DetailField } from "./PosOrderDetails";
 import { TenderWindow } from "./TenderWindow";
 import { useOrder } from "./useOrder";
 import styles from "./checkout.module.css";
@@ -404,42 +405,20 @@ export function CheckoutSale({
       />
       {order.dialogs}
 
-      <Dialog
+      <CustomerDialog
         open={customer}
         onClose={() => setCustomer(false)}
-        title="Customer"
-        size="md"
-        footer={
-          <Button variant="primary" onClick={() => setCustomer(false)}>
-            Done
-          </Button>
-        }
-      >
-        <div className={styles.customer}>
-          <PosOrderDetails
-            details={details}
-            onChange={onDetails}
-            locationId={info.location?.id ?? ""}
-            canFind={info.can_find_customers}
-            timezone={info.location?.timezone ?? "America/Chicago"}
-            slots={slots}
-            openNow={openNow}
-            wrong={wrong}
-            addon={addon}
-            walkIn
-            onDone={() => setCustomer(false)}
-            onFailure={onFailure}
-          />
-          <Field label="Order note">
-            <Input
-              autoComplete="off"
-              maxLength={500}
-              value={details.note}
-              onChange={(e) => onDetails({ note: e.target.value })}
-            />
-          </Field>
-        </div>
-      </Dialog>
+        details={details}
+        onChange={onDetails}
+        locationId={info.location?.id ?? ""}
+        canFind={info.can_find_customers}
+        canCreate={info.can_create_customers}
+        timezone={info.location?.timezone ?? "America/Chicago"}
+        slots={slots}
+        openNow={openNow}
+        wrong={wrong}
+        onFailure={onFailure}
+      />
     </>
   );
 }

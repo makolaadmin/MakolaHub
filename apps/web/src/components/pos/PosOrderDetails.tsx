@@ -4,13 +4,12 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Check, Clock, Phone, User } from "lucide-react";
 import { Input, SegmentedControl } from "@makola/ui";
 import { readablePhone, toE164, type OrderDetails, type OrderType } from "@/lib/pos/cart";
+import { partContact } from "@/lib/pos/customer-lookup";
 import { findCustomers, type PosFailure } from "@/lib/pos/actions";
 import type { PosAddon, PosCustomer } from "@/lib/pos/types";
 import { PosPickup } from "./PosPickup";
+import { dayLabel, pickupLabel } from "./pickup-label";
 import styles from "./register.module.css";
-
-const DAY = { weekday: "short", month: "short", day: "numeric" } as const;
-const dayLabel = (date: Date, timeZone: string) => new Intl.DateTimeFormat("en-US", { timeZone, ...DAY }).format(date);
 
 export type DetailField = "name" | "phone" | "pickup";
 
@@ -27,8 +26,6 @@ interface Props {
   /** Fields that stop the order, marked red once the cashier has tried to submit. */
   readonly wrong: readonly DetailField[];
   readonly addon: PosAddon | null;
-  /** In Checkout the sale is always a walk-in: no order type to choose. */
-  readonly walkIn?: boolean;
   /** Enter in the last field goes on to the item search. */
   readonly onDone: () => void;
   readonly onFailure: (failure: PosFailure) => void;
@@ -49,7 +46,6 @@ export function PosOrderDetails({
   openNow,
   wrong,
   addon,
-  walkIn = false,
   onDone,
   onFailure,
 }: Props) {
@@ -100,7 +96,8 @@ export function PosOrderDetails({
             return;
           }
           setActive(-1);
-          setFound({ query, list: result.customers });
+          // What is typed here is a name or a number: nobody is listed for their email (ADR-151).
+          setFound({ query, list: result.customers.filter((c) => c.found_by !== "email") });
         })
         // No connection: the details can still be typed.
         .catch(() => undefined);
@@ -150,22 +147,11 @@ export function PosOrderDetails({
 
   // ── Pickup ────────────────────────────────────────────────────────────────
   const canPick = slots !== null && (slots.length > 0 || openNow);
-  const format = (options: Intl.DateTimeFormatOptions) =>
-    details.slot
-      ? new Intl.DateTimeFormat("en-US", { timeZone: timezone, ...options }).format(new Date(details.slot))
-      : null;
-  const day = format(DAY);
-  const pickupText = day
-    ? `${day === today ? "Today" : day}, ${format({ hour: "numeric", minute: "2-digit" })}`
-    : slots === null
-      ? "Now"
-      : openNow && details.asap
-        ? "ASAP"
-        : null;
+  const pickupText = pickupLabel({ slot: details.slot, asap: details.asap, slots, openNow, timezone, today });
   return (
     <section className={styles.orderDetails} aria-label="Order details">
       <div className={styles.detailsRow}>
-        {addon || (walkIn && details.orderType === "pos") ? null : (
+        {addon ? null : (
           <SegmentedControl<OrderType>
             label="Order type"
             className={styles.typeField}
@@ -243,25 +229,23 @@ export function PosOrderDetails({
                 }}
               >
                 <span>{c.name ?? "No name"}</span>
-                <span>{c.blocked ? "Cannot place orders" : c.phone ? readablePhone(c.phone) : (c.email ?? "")}</span>
+                <span>{c.blocked ? "Cannot place orders" : partContact(c)}</span>
               </li>
             ))}
           </ul>
         </div>
-        {walkIn && slots === null ? null : (
-          <button
-            type="button"
-            className={styles.pickupButton}
-            aria-label={`Pickup time: ${pickupText ?? "not chosen"}`}
-            data-empty={pickupText ? undefined : ""}
-            data-wrong={wrong.includes("pickup") ? "" : undefined}
-            disabled={!canPick}
-            onClick={() => setPicking(true)}
-          >
-            <Clock aria-hidden="true" />
-            <span>{pickupText ?? "Pickup time"}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          className={styles.pickupButton}
+          aria-label={`Pickup time: ${pickupText ?? "not chosen"}`}
+          data-empty={pickupText ? undefined : ""}
+          data-wrong={wrong.includes("pickup") ? "" : undefined}
+          disabled={!canPick}
+          onClick={() => setPicking(true)}
+        >
+          <Clock aria-hidden="true" />
+          <span>{pickupText ?? "Pickup time"}</span>
+        </button>
       </div>
 
       {picking && slots ? (

@@ -1166,25 +1166,6 @@
   scrollbar-gutter: stable;
 }
 
-/* Room for the list of saved customers under the fields. */
-.customer {
-  display: grid;
-  gap: 18px;
-  align-content: start;
-  min-height: 210px;
-}
-
-/* On the till's Order side this section has its own place in the page's grid. */
-.customer > section {
-  grid-area: auto;
-  margin: 0;
-}
-
-.customer > section ul {
-  width: 100%;
-  max-height: 164px;
-}
-
 /* ── Smaller tills ───────────────────────────────────────────────────────── */
 @media (max-width: 1240px) {
   .headButton span {

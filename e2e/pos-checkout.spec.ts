@@ -363,14 +363,15 @@ test("a customer is added to the sale, and every till size keeps its buttons on 
   await scan(PLANTAIN);
   await page.getByRole("button", { name: "Customer", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Customer" });
-  await dialog.getByLabel("Customer name").fill("Kwame");
+  // A name is enough for a walk-in; pos-customer.spec tests finding and adding a customer.
+  await dialog.getByLabel("Find a customer").fill("Kw");
   // A sale here is a walk-in: there is no order type to choose.
   await expect(dialog.getByRole("radiogroup", { name: "Order type" })).toHaveCount(0);
   await dialog.getByLabel("Order note").fill("Leave the bag open");
   await shot("checkout-customer");
   await axe();
   await dialog.getByRole("button", { name: "Done" }).click();
-  await expect(page.getByRole("button", { name: "Kwame", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Kw", exact: true })).toBeVisible();
   for (const [width, height] of [
     [1024, 768],
     [1280, 640],

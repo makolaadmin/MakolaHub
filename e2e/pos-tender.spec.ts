@@ -88,7 +88,8 @@ test.beforeAll(async ({ browser }) => {
   const side = page.getByRole("radiogroup", { name: "Till side" }).getByRole("radio", { name: "Checkout" });
   await expect(async () => {
     await side.click({ timeout: 2_000 });
-    await expect(side).toBeChecked({ timeout: 2_000 });
+    // The page itself, not only the switch: a click before it is ready is undone.
+    await expect(page.getByRole("region", { name: "Sale 1" })).toBeVisible({ timeout: 2_000 });
   }).toPass();
 });
 
@@ -375,7 +376,7 @@ test("customer, discount and hold from the window", async () => {
   await openWindow();
   await more("Customer");
   const customer = page.getByRole("dialog", { name: "Customer" });
-  await customer.getByLabel("Customer name").fill("Kwame");
+  await customer.getByLabel("Find a customer").fill("Kwame");
   await customer.getByRole("button", { name: "Done" }).click();
   await expect(pay()).toContainText("Sale 1 · Kwame");
   await more("Discount");

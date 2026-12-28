@@ -3317,6 +3317,26 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 
 **Built in:** migration 0167; `lib/admin/brands.ts`, `lib/admin/brand-actions.ts`, `components/admin/BrandsManager.tsx`, `components/admin/BrandField.tsx`; `app/store/brand/[slug]`, `app/store/brands`, `components/store/ShelfBrowser.tsx`. **Tests:** pgTAP `88_brands` (34); Vitest `store-shop`; e2e `admin-store`, `store-site`, `a11y`.
 
+## ADR-151 — The till finds a saved customer as the cashier types
+
+**Status: Accepted (owner, 2026-12-27: "there is a customer dialog. that dialog looks unecessarily big, not sleek … also, that customer dialog should pop existing customers if exists").** Extends ADR-058 and ADR-096. The owner chose the same partly hidden numbers for the Order side's list the same day.
+
+**Context.** Checkout's Customer window was 760px wide for three fields, with room left empty for a list. It did search, but only from three letters of a name or seven digits, never by email, and it said nothing while searching, when nobody was found or when the search failed. The till saves a new customer without looking for the same number first, so a missed match became a second record.
+
+**Decision.**
+1. **One box: name, phone or email.** From three letters, or the last four digits. A row is tapped, or chosen with the arrows and Enter. A whole number that is one customer's picks them at once, also when it is typed for a new customer.
+2. **Nobody found: the same words start the new customer.** Enter or **Add "…"** opens name, phone and email in the same window, already filled in with what was typed. A name alone is still enough for a walk-in and saves no record.
+3. **The list shows a name and part of the contact:** "(713) •••-0142", or "ef•••@example.com" when that was searched or is all there is. The customer who is picked shows the whole number, as before. This is for eyes on the screen: the browser still receives the whole number, which `customers.view` already allows.
+4. **Who may search is unchanged:** `customers.view` at the till's location, with the till unlocked, eight rows at most. Adding someone needs `customers.create`; without it a cashier can give the sale a name only.
+5. **The search matches less by accident.** Four to six digits are the end of a number (they matched anywhere, so an area code listed strangers); an email matches from its start only (or "gmail" would list everyone); a search of only `%` or `_` finds nobody (it listed the first eight customers).
+6. **The Order side works as it did,** and its list hides part of each number in the same way. It has a name box and a number box, so people found by email are not listed there.
+
+**Alternatives.** Whole numbers in the list: anyone at the counter could read them. The last four digits alone, without the area code: harder to tell two people of one name apart. Picking the first match on Enter: it would put the wrong person on a sale; Enter marks the first row, and a second Enter picks it.
+
+**Consequences.** A number shared by two customers picks nobody: the window says how many have it and offers to show them. A new customer's email is not checked against saved ones while it is typed in the new customer's form, only in the search box. Searches are not limited per minute (SECURITY §5).
+
+**Built in:** migration 0168; `lib/pos/customer-lookup.ts`; `components/pos/CustomerDialog.tsx`, `DialogLine.tsx`, `small-dialog.module.css` and `pickup-label.ts`. **Tests:** pgTAP `89_till_customer_search` (13); Vitest `customer-lookup` (6); e2e `pos-customer` (9, one for the Order side's list and one for Extras), `pos-checkout`, `pos-tender`.
+
 ## ADR-152 — The till reads a scan wherever the cursor is
 
 **Status: Accepted (owner, 2026-12-27: "on the pos interface, i am not sure the scan works. can we work on the scan?", with CediPulse POS as the till to learn from).** Replaces point 5 of ADR-096; a scanner is still a keyboard, with no driver and no bridge.

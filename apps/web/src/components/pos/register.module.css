@@ -594,36 +594,6 @@
   content: "";
 }
 
-.extrasBody {
-  display: grid;
-  gap: 12px;
-}
-
-.codeNote {
-  min-height: 20px;
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.codeNote[data-tone="bad"] {
-  color: var(--bad);
-}
-
-.codeRow {
-  --ui-field-h: 48px;
-
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-}
-
-.codeRow > :first-child {
-  flex: 1;
-  min-width: 0;
-}
-
 /* As tall as the totals that replace it. */
 .quoting {
   display: grid;
@@ -858,23 +828,6 @@
 }
 
 /* An applied promo code (ADR-079). */
-.savingApplied {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--good-line);
-  border-radius: 10px;
-  background: var(--good-soft);
-  color: var(--ink);
-  font-size: 14px;
-}
-
-.savingApplied strong {
-  letter-spacing: 0.04em;
-}
-
 /* ── Add-on orders (ADR-080) ───────────────────────────────────────────── */
 .addonBanner {
   display: flex;

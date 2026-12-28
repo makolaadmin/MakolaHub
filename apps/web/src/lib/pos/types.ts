@@ -207,6 +207,8 @@ export interface PosCustomer {
   readonly phone: string | null;
   readonly email: string | null;
   readonly blocked: boolean;
+  /** What the search matched (ADR-151). */
+  readonly found_by?: "name" | "phone" | "email";
 }
 
 export interface PosQuote {

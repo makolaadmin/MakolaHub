@@ -159,10 +159,11 @@ Guard rules, enforced in the staff API (ADR-073: `api.assign_staff_role`, `api.r
 - **Guests** get a 256-bit random token at order placement. Only its SHA-256 is stored. `api.get_order_by_token` returns a minimal projection: status per group, items, totals and pickup information. It never returns email, phone or address beyond what the guest entered. Tokens are rate-limited per IP.
 - **Guest order pages** (M2.4): after placing an order, the browser keeps `{order_ref, token}` for its last five guest orders in the host-only HttpOnly cookie `mk-orders` on the main site (ADR-085; `kitchen.` and `store.` redirect there), so the confirmation URL (`/orders/<ref>`) carries no token; another browser gets 404. The emailed tracking link `/track/<token>` is a capability for that one order (not a session); the page sends `Referrer-Policy: no-referrer` and is never indexed. Customers cancel only through `api.cancel_my_order` (owner) or `api.cancel_order_by_token`, inside the outlet's window and only while unpaid. **Not built yet:** the per-IP rate limit on token lookups (R-38, M3.8).
 - Customers cannot modify orders after placement. They can cancel within the window (`api.cancel_order`, while every group is `pending`/`held` and nothing is paid), or place an add-on order (ADR-034).
-- **POS customer lookup** (`api.find_customers`):
-  - requires `customers.view` and at least 7 digits or 3 name characters;
-  - returns at most 10 masked results (`(713) ***-0123`);
-  - is rate-limited per staff member (30/min).
+- **POS customer lookup** (`api.pos_find_customers`, ADR-058, ADR-151):
+  - requires `customers.view` at the till's location and an unlocked till;
+  - the database answers from 2 characters of a name or an email's start, or the last 4 digits of a number (any part of it from 7); the till asks from 3 characters or 4 digits;
+  - returns at most 8 customers. The list, on both sides of the till, shows part of each number or email (`(713) •••-0123`) until one is picked. That is on the screen only: the answer holds the whole number and email, which `customers.view` allows;
+  - **not built:** a limit per staff member (30 a minute was planned).
 - **The global cart** (ADR-049) is an HttpOnly parent-domain cookie holding only ids and quantities. Prices are never read from it: `GET /api/cart` prices it from the catalogue through RLS, `POST /api/cart` validates each new line and requires `x-makola-client: web` and a same-origin `Origin` (403 otherwise), and staff hosts answer 404. Malformed cookies are dropped.
 - **Data minimisation:** no dates of birth or government ids. Payment card data never touches Makola servers (Stripe Elements / terminal SDK).
 - **Error reports and logs** (ADR-048): Sentry receives no cookies, request headers, bodies or user objects, no query strings or fragments (auth links, handoff and guest-tracking secrets), and masked email addresses and opaque path tokens (`lib/observability/sentry-options.ts`, unit-tested). Deploy workflows never dump the database into CI artifacts.

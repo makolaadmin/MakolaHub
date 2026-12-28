@@ -87,11 +87,20 @@ export default defineConfig({
       expect: { timeout: 15_000 },
     },
     {
+      // Who a Checkout sale is for (ADR-151): its own till and customers. It opens both outlets all day
+      // and lends a pack a barcode, so it never runs beside pos-checkout or pos-tender.
+      name: "pos-customer",
+      testMatch: /pos-customer\.spec\.ts/,
+      dependencies: ["pos-tender"],
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1366, height: 768 } },
+      expect: { timeout: 15_000 },
+    },
+    {
       // Scanning on the till (ADR-152): its own till. It opens both outlets all day and lends two packs
-      // a barcode, so it never runs beside pos-checkout or pos-tender.
+      // a barcode, so it never runs beside pos-checkout, pos-tender or pos-customer.
       name: "pos-scan",
       testMatch: /pos-scan\.spec\.ts/,
-      dependencies: ["pos-tender"],
+      dependencies: ["pos-customer"],
       use: { ...devices["Desktop Chrome"], viewport: { width: 1366, height: 768 } },
       expect: { timeout: 15_000 },
     },
