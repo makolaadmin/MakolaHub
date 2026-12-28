@@ -156,7 +156,7 @@
 /* Fixed columns: the seconds can grow without moving anything beside them. */
 .sync {
   display: grid;
-  grid-template-columns: 8px 50px 46px;
+  grid-template-columns: 8px 50px minmax(46px, auto);
   align-items: center;
   gap: 7px;
   margin-right: 6px;

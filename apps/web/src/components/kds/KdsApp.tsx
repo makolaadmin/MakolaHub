@@ -7,7 +7,7 @@ import { deviceBoard, deviceMove, devicePick, deviceStart, forgetScreen } from "
 import { boardDays } from "@/lib/kds/days";
 import { displayWords, withPicks } from "@/lib/kds/packing";
 import { stepSize, TEXT_SIZES, useRemembered } from "@/lib/kds/prefs";
-import { toMake } from "@/lib/kds/ticket";
+import { lasted, toMake } from "@/lib/kds/ticket";
 import { amountWords } from "@/lib/catalogue/pieces";
 import type { BoardResult, KdsBoard, KdsItem, KdsTicket as Ticket, MoveResult } from "@/lib/kds/types";
 import { KdsDialog } from "./KdsDialog";
@@ -64,7 +64,7 @@ function chime(context: AudioContext | null) {
 
 function since(seconds: number): string {
   if (seconds < 60) return `${Math.max(0, Math.floor(seconds))} s`;
-  return `${Math.floor(seconds / 60)} min`;
+  return lasted(seconds);
 }
 
 export function KdsApp({ initial, realtime }: KdsAppProps) {

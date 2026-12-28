@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { StickyNote } from "lucide-react";
 import { otherPartCount, otherPartLine, pickOrder, pickedCount, type DisplayWords } from "@/lib/kds/packing";
-import { amount, dueAt, dueText, lineText, type DueText } from "@/lib/kds/ticket";
+import { amount, dueAt, dueText, lasted, lineText, type DueText } from "@/lib/kds/ticket";
 import type { KdsItem, KdsTicket as Ticket } from "@/lib/kds/types";
 import styles from "./kds.module.css";
 
@@ -47,8 +47,7 @@ function clock(iso: string | null, timeZone: string): string {
 }
 
 function ago(seconds: number): string {
-  const m = Math.floor(Math.max(0, seconds) / 60);
-  return m < 1 ? "Just now" : `${m} min ago`;
+  return seconds < 60 ? "Just now" : `${lasted(seconds)} ago`;
 }
 
 function countdown(seconds: number): string {

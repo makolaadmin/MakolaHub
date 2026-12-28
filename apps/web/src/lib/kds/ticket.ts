@@ -41,6 +41,16 @@ export function dueText(iso: string, now: number, timeZone: string): DueText {
   };
 }
 
+/** How long: "14 min", "2 h 5 min", "3 h", then "1 day", "2 days" (owner, 2026-12-28: never "3017 min"). */
+export function lasted(seconds: number): string {
+  const minutes = Math.floor(Math.max(0, seconds) / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
 /** "2 Large", "2 × 500 ml", "2" when there is no size, "2 Plates = 4 pcs" when it is counted in pieces (ADR-146). */
 export const amount = (item: Pick<KdsItem, "variant" | "quantity" | "pieces">) =>
   amountWords(item.quantity, item.variant, piecesOf(item.quantity, item.pieces));

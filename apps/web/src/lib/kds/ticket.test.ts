@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amount, dueAt, dueText, lineText, toMake } from "./ticket";
+import { amount, dueAt, dueText, lasted, lineText, toMake } from "./ticket";
 import type { KdsItem, KdsTicket } from "./types";
 
 const item = (
@@ -10,6 +10,20 @@ const item = (
   pieces: number | null = null,
 ) => ({ id: `${name}-${variant}-${quantity}`, name, quantity, variant, picked, pieces }) as KdsItem;
 const ticket = (status: KdsTicket["status"], items: KdsItem[]) => ({ status, items }) as unknown as KdsTicket;
+
+describe("how long an order has waited", () => {
+  it.each([
+    [-5, "0 min"],
+    [59 * 60 + 59, "59 min"],
+    [60 * 60, "1 h"],
+    [125 * 60, "2 h 5 min"],
+    [24 * 60 * 60 - 1, "23 h 59 min"],
+    [24 * 60 * 60, "1 day"],
+    [3017 * 60, "2 days"],
+  ])("%i seconds is %s", (seconds, text) => {
+    expect(lasted(seconds)).toBe(text);
+  });
+});
 
 describe("due time", () => {
   const base = {
