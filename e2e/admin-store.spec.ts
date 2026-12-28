@@ -59,10 +59,25 @@ test.afterAll(async () => {
   await returnSold(`Store ${run.toString(36)}`, `Both ${run.toString(36)}`);
 });
 
+/** Searches a list, which comes a page at a time, until it shows the item. */
+const find = async (list: "products" | "stock", item: string) => {
+  const search = page.getByRole("searchbox", { name: `Search ${list}` }).last();
+  // The page may not be listening yet.
+  await expect(async () => {
+    await search.fill("");
+    await search.fill(item);
+    await expect(page.getByRole("table").first()).toContainText(item, { timeout: 2_000 });
+  }).toPass();
+  return search;
+};
+
 test("a Store manager sees the Store only", async () => {
   const table = page.getByRole("table", { name: "Store products" });
-  await expect(table).toContainText("Evasda Tom Brown");
-  await expect(table).not.toContainText("Jollof Rice");
+  const search = await find("products", "Evasda Tom Brown");
+  await search.fill("jollof rice");
+  await expect(page.getByRole("link", { name: /Tom Brown/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Jollof Rice/ })).toHaveCount(0);
+  await search.fill("");
   await expect(table.getByRole("columnheader", { name: "Prep time" })).toHaveCount(0);
   const rail = page.getByRole("navigation", { name: "Admin" });
   await expect(rail.getByRole("link", { name: "Categories" })).toHaveAttribute("href", "/categories");
@@ -93,12 +108,12 @@ test("a Store manager sees the Store only", async () => {
   // Products too: old links arrive on the one list.
   await page.goto(admin("/kitchen/products"));
   await expect(page).toHaveURL(admin("/products?show=kitchen"));
-  await expect(page.getByRole("table", { name: "Store products" })).toContainText("Evasda Tom Brown");
+  await expect(page.getByRole("table", { name: "Store products" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Kitchen or Store" })).toHaveCount(0);
   // Stock too: the Store's items, whichever division the link names.
   await page.goto(admin("/kitchen/stock"));
   await expect(page).toHaveURL(admin("/stock?show=kitchen"));
-  await expect(page.getByRole("table")).toContainText("Evasda Tom Brown");
+  await find("stock", "Evasda Tom Brown");
   await expect(page.getByRole("combobox", { name: "Kitchen or Store" })).toHaveCount(0);
 });
 
@@ -254,6 +269,7 @@ test("its stock is received in the Store", async () => {
   await page.goto(admin("/stock"));
   const row = page.getByRole("row").filter({ hasText: name }).filter({ hasText: "5 lb bag" });
   await receiveItems(page, { supplier, items: [{ name: `${name} 5 lb`, quantity: "24" }] });
+  await find("stock", name);
   await expect(row).toContainText("24");
   // The old address of Receiving opens the history on its kind (ADR-092, ADR-112).
   await page.goto(admin("/store/stock/received"));
@@ -265,6 +281,7 @@ test("its stock is received in the Store", async () => {
 test("loose stock is received by weight", async () => {
   await page.goto(admin("/stock"));
   const row = page.getByRole("row").filter({ hasText: name }).filter({ hasText: "Per lb" });
+  await find("stock", name);
   await expect(row).toContainText("0 lb");
   const panel = page.getByRole("dialog", { name: "Receive items" });
   await expect(async () => {
@@ -326,6 +343,7 @@ test("a shared product keeps its own price in each division", async () => {
   const [kitchen, store] = [await priceOf("kitchen"), await priceOf("store")];
   const setPrice = async (text: string) => {
     await page.goto(admin("/products"));
+    await find("products", "Bottled Water");
     await page.getByRole("link", { name: "Bottled Water", exact: true }).click();
     await page.getByRole("textbox", { name: "Price" }).fill(text);
     await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -338,6 +356,7 @@ test("a shared product keeps its own price in each division", async () => {
   await setPrice((Number(store) / 100).toFixed(2));
 
   // Its name is the Kitchen's too: a Store manager alone cannot change it.
+  await find("products", "Bottled Water");
   await page.getByRole("link", { name: "Bottled Water", exact: true }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Store Water");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -450,6 +469,7 @@ test("EBT SNAP is off until groceries are marked and it is switched on (ADR-109)
 
     // Each product has its own switch, and saving it changes nothing else.
     await page.goto(admin("/products"));
+    await find("products", name);
     await page.getByRole("link", { name }).first().click();
     const eligible = page.getByRole("switch", { name: "EBT eligible" });
     const was = await eligible.isChecked();
@@ -820,6 +840,7 @@ test("Stock lists the Kitchen and the Store together, and each keeps its own cou
         .getByRole("row")
         .filter({ has: page.getByRole("button", { name: "Bottled Water", exact: true }) })
         .filter({ has: page.getByRole("cell", { name: side, exact: true }) });
+    await find("stock", "Bottled Water");
     await expect(line("Kitchen")).toHaveCount(1);
     const store = await line("Store").textContent();
 
@@ -913,11 +934,12 @@ test("Products lists the Kitchen and the Store together, and asks whose a new on
         .getByRole("row")
         .filter({ has: page.getByRole("link", { name: "Bottled Water", exact: true }) })
         .filter({ has: page.getByRole("cell", { name: side, exact: true }) });
-    await expect(table).toContainText("Jollof Rice");
-    await expect(table).toContainText("Evasda Tom Brown");
+    await find("products", "Jollof Rice");
     // Sold by both: a row, and a price, for each.
+    const search = await find("products", "Bottled Water");
     await expect(water("Kitchen")).toHaveCount(1);
     await expect(water("Store")).toHaveCount(1);
+    await search.fill("");
 
     // One side: its rows, its categories, and New product goes straight to its form.
     await expect(async () => {
@@ -946,10 +968,12 @@ test("Products lists the Kitchen and the Store together, and asks whose a new on
     await page.getByRole("button", { name: "Cancel" }).click();
 
     // Each row opens its own side's product.
+    await find("products", "Bottled Water");
     await water("Store").getByRole("link").click();
     await expect(page.getByText("Store product", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Prep time")).toHaveCount(0);
     await page.getByRole("button", { name: "Cancel" }).click();
+    await find("products", "Bottled Water");
     await water("Kitchen").getByRole("link").click();
     await expect(page.getByText("Kitchen dish", { exact: true })).toBeVisible();
     const id = page.url().split("/").at(-1)!;
@@ -993,7 +1017,7 @@ test("Promotions is one list, and a new one is made for the Kitchen or the Store
     await expect(offer.getByRole("checkbox", { name: "Jollof Rice", exact: true })).toBeVisible();
     await side.getByRole("radio", { name: "Store" }).click();
     await expect(offer.getByRole("radio", { name: "Products", exact: true })).toBeChecked();
-    await expect(offer.getByRole("checkbox", { name: "Evasda Tom Brown" })).toBeVisible();
+    await expect(offer.getByRole("checkbox", { name: "Evasda Tom Brown" }).first()).toBeVisible();
     await expect(offer.getByRole("checkbox", { name: "Jollof Rice", exact: true })).toHaveCount(0);
     await offer.getByRole("button", { name: "Cancel" }).click();
 
@@ -1081,14 +1105,27 @@ test("Categories lists both sides, with All first (ADR-093)", async () => {
      where s.username = 'smanager' and r.key = 'division_manager' and d.code = 'kitchen' returning id`,
   );
   const category = `Test both ${run.toString(36)}`;
+  // A name from each side that nothing on the other side has in it.
+  const nameOf = async (side: "kitchen" | "store"): Promise<string> =>
+    (
+      await sql(
+        `select c.name from public.categories c join public.divisions d on d.id = c.division_id
+         where d.code = $1 and c.archived_at is null and not exists (
+           select 1 from public.categories o where o.division_id <> c.division_id and o.archived_at is null
+             and position(lower(c.name) in lower(o.name)) > 0)
+         order by length(c.name) desc limit 1`,
+        [side],
+      )
+    ).rows[0].name;
+  const [dishes, groceries] = [await nameOf("kitchen"), await nameOf("store")];
   try {
     await page.goto(admin("/categories"));
     const filter = page.getByRole("combobox", { name: "Kitchen or Store" });
     const table = page.getByRole("table", { name: "Categories" });
     await expect(filter.locator("option")).toHaveText(["All categories", "Kitchen", "Store"]);
     await expect(filter).toHaveValue("all");
-    await expect(table).toContainText("Jollof Rice");
-    await expect(table).toContainText("African pantry");
+    await expect(table).toContainText(dishes);
+    await expect(table).toContainText(groceries);
     // Each side keeps its own order: the Store's first one cannot move up into the Kitchen's.
     const store = table.getByRole("row").filter({ has: page.getByRole("cell", { name: "Store", exact: true }) });
     await expect(store.first().getByRole("button", { name: /^Move .* up$/ })).toBeDisabled();
@@ -1110,13 +1147,13 @@ test("Categories lists both sides, with All first (ADR-093)", async () => {
 
     await filter.selectOption("kitchen");
     await expect(page).toHaveURL(admin("/categories?show=kitchen"));
-    await expect(table).not.toContainText("African pantry");
+    await expect(table).not.toContainText(groceries);
     await filter.selectOption("store");
-    await expect(table).not.toContainText("Jollof Rice");
-    await expect(table).toContainText("African pantry");
+    await expect(table).not.toContainText(dishes);
+    await expect(table).toContainText(groceries);
     await page.reload();
     await expect(filter).toHaveValue("store");
-    await expect(table).not.toContainText("Jollof Rice");
+    await expect(table).not.toContainText(dishes);
   } finally {
     await sql("update public.categories set archived_at = now() where name = $1 and archived_at is null", [category]);
     await sql("delete from public.staff_role_assignments where id = $1", [rows[0].id]);

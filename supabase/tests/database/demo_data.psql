@@ -1,0 +1,35 @@
+-- The demo data as the seed has it, for the test file that includes this right after `begin;`:
+--   \ir demo_data.psql
+-- On a fresh database, as in CI, it changes nothing. On a computer whose owner has archived demo
+-- items, made roles, connected a shop server or turned on auto-accept in Admin, those are set aside
+-- until the test's rollback: nothing is written to the real data. (Not a test: pg_prove runs .sql only.)
+
+-- Without triggers: this is not a change to sync, audit or refuse.
+set local session_replication_role = replica;
+
+-- Demo items (ids 0000000dxxxx) and their Kitchen categories are for sale.
+update public.division_offerings set status = 'active', archived_at = null
+where id::text like '00000000-0000-4000-8000-0000000d%' and status = 'archived';
+update public.categories c set archived_at = null
+from public.divisions d
+where d.id = c.division_id and d.code = 'kitchen' and c.archived_at is not null
+  and c.slug in ('drinks', 'sides', 'soups', 'goat-meat', 'fried-rice', 'waakye');
+insert into public.category_assignments (category_id, offering_id)
+select c.id, o.id
+from (values ('drinks', 'chilled-sobolo'), ('drinks', 'bottled-water'), ('sides', 'sweet-fried-plantain'),
+             ('soups', 'goat-light-soup')) x (category, product)
+join public.divisions d on d.code = 'kitchen'
+join public.categories c on c.division_id = d.id and c.slug = x.category
+join public.products p on p.slug = x.product
+join public.division_offerings o on o.product_id = p.id and o.division_id = d.id
+on conflict do nothing;
+
+-- Online orders wait to be accepted; the till's do not.
+update public.division_locations set auto_accept_online = false, auto_accept_pos = true
+where id in ('00000000-0000-4000-8000-00000000a0c1', '00000000-0000-4000-8000-00000000a0c2');
+
+-- Roles made in Admin allow nothing, and no shop server is connected.
+delete from public.role_permissions rp using public.roles r where r.id = rp.role_id and not r.is_system;
+delete from public.sites;
+
+set local session_replication_role = origin;

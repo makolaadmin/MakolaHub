@@ -80,7 +80,10 @@ test("the categories stay just under the header at every height it has, to the v
 
 test("a landing category link opens that category", async ({ page }) => {
   await page.goto(`${origin("kitchen")}/#soups`);
-  await expect(sidebar(page).getByRole("button", { name: "Soups" })).toHaveAttribute("aria-pressed", "true");
+  await expect(sidebar(page).getByRole("button", { name: "Soups", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(dishes(page)).toContainText("Goat Light Soup");
 });
 
@@ -316,7 +319,7 @@ test("Popular narrows the menu, also inside a category", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Popular dishes");
   await expect(dishes(page)).toContainText("Jollof Rice");
   await expect(dishes(page)).not.toContainText("Goat Light Soup");
-  await sidebar(page).getByRole("button", { name: "Soups" }).click();
+  await sidebar(page).getByRole("button", { name: "Soups", exact: true }).click();
   await expect(popular).toHaveAttribute("aria-pressed", "false");
   await expect(dishes(page)).toContainText("Goat Light Soup");
 });
@@ -415,7 +418,7 @@ test("on a phone the categories are one row over the dishes, and there is one ca
   await page.goto(`${origin("kitchen")}/`);
   await expectInCart(page, 0);
   const all = (await sidebar(page).getByRole("button", { name: "All dishes" }).boundingBox())!;
-  const next = (await sidebar(page).getByRole("button", { name: "Jollof Rice" }).boundingBox())!;
+  const next = (await sidebar(page).getByRole("button").nth(1).boundingBox())!;
   expect(next.y).toBe(all.y);
   // The red bar is one line, with the longest hours there are too.
   const bar = page.getByRole("link", { name: /^Call us \(\d{3}\)/ }).locator("..");

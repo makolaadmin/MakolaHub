@@ -2,6 +2,7 @@
 -- what goes with them; why the others are kept; who may; the audit; the photos' files; and
 -- prices still refusing every other delete.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(31);
 

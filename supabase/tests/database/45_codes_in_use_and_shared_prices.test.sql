@@ -1,6 +1,7 @@
 -- Codes belong to what is in use, sizes can swap theirs, and a product both divisions sell gets
 -- its new size's price in each (ADR-100, 0090). Runs against the demo seed.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(24);
 

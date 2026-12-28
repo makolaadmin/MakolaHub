@@ -3,6 +3,7 @@
 -- customer owes only for what is left; a card payment is refunded the difference at once;
 -- a refund of one part needs payments.refund for that part's outlet only.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(35);
 

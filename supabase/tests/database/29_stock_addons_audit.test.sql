@@ -2,6 +2,7 @@
 -- adjusting and counting with their permissions, sold out at zero on the menu, add-ons made
 -- only at the till for an open order, and the audit log for the admin only.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(70);
 

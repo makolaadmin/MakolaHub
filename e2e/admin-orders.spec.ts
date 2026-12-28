@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { resetThrottling, signInStaff, sql } from "./auth-helpers";
 import { origin } from "./env";
+import { cancelOpenOrders } from "./order-helpers";
 
 /**
  * Kitchen orders in Makola Admin (M2.5: FR-S-01…03, FR-S-07). A guest places a
@@ -35,6 +36,7 @@ const email = `mixed-${Date.now().toString(36)}@example.test`;
 const digits = String(Date.now()).slice(-4);
 const phone = `+1832556${digits}`;
 let page: Page;
+let autoAccept = false;
 let groupId = "";
 let kitchenOnlyId = "";
 
@@ -66,6 +68,10 @@ async function guestOrder(name: string, withStore: boolean): Promise<string> {
 
 test.beforeAll(async ({ browser }) => {
   await resetThrottling();
+  // Staff accept the order here (the seed's setting, which Admin can change).
+  autoAccept = (await sql("select auto_accept_online as on from public.division_locations where id = $1", [id("a0c1")]))
+    .rows[0].on;
+  await sql("update public.division_locations set auto_accept_online = false where id = $1", [id("a0c1")]);
   // Earlier runs' test orders (@example.test) are cancelled the customer's way
   // (stock goes back), so the Scheduled tab's 100-row page cannot fill up and
   // hide this run's order.
@@ -81,7 +87,9 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(async () => {
-  await page.close();
+  await page?.close();
+  await sql("update public.division_locations set auto_accept_online = $2 where id = $1", [id("a0c1"), autoAccept]);
+  await cancelOpenOrders("o.contact_email = $1", [email]);
 });
 
 test("the list shows the Kitchen part of a mixed order, without the Store items", async () => {

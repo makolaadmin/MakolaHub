@@ -1,6 +1,7 @@
 -- Customer orders (0012; roadmap M2.4): pickup times, the customer's order view,
 -- "my orders", and cancellation by the customer (FR-C-14, FR-C-30…34, FR-C-48).
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(31);
 

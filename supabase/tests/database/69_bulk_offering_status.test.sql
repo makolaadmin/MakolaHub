@@ -1,6 +1,7 @@
 -- The Products bulk bar's status change (0133, ADR-127): every product in one call, all or
 -- nothing, with save_offering's checks and audit for each, and the product a refusal was about.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(11);
 

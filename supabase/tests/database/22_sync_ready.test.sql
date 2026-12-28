@@ -4,6 +4,7 @@
 -- group, the site-owned 86 switch, and the sync tables closed to the API roles.
 -- The schema-wide rules (every table classified and guarded) are in 00_schema_rules.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(56);
 

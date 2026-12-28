@@ -2,6 +2,7 @@
 -- ADR-038): pairing codes, device tokens, revocation and rotation, the board's
 -- projection, and device transitions through the shared transition function.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(100);
 

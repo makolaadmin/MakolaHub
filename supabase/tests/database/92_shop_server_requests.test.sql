@@ -1,6 +1,7 @@
 -- Requests between a shop server and the online system, the 72-hour limit, the flags and the
 -- file rules (0173; ADR-157). One database plays both sides: private.deployment is switched.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(53);
 

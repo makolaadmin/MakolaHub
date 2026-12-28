@@ -4,6 +4,7 @@
 -- D-8 (0160, owner 2026-12-26): and no further ahead than the 3 days the checkout offers; the
 -- till keeps 14 days.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(11);
 

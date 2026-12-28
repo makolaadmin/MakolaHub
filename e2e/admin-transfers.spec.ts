@@ -46,9 +46,9 @@ const counts = async () =>
       `select string_agg(coalesce((
          select trim_scale(l.on_hand) from public.inventory_levels l
          join public.inventory_locations il on il.id = l.inventory_location_id
-         join public.product_variants v on v.id = l.variant_id join public.products p on p.id = v.product_id
-         where p.name = w.item and il.division_location_id = w.outlet), 0)::text, '/' order by w.place) as n
-       from (values (1, 'Bottled Water', $1::uuid), (2, 'Bottled Water', $2::uuid), (3, 'Evasda Tom Brown', $2::uuid))
+         join public.product_variants v on v.id = l.variant_id and v.is_default join public.products p on p.id = v.product_id
+         where p.slug = w.item and il.division_location_id = w.outlet), 0)::text, '/' order by w.place) as n
+       from (values (1, 'bottled-water', $1::uuid), (2, 'bottled-water', $2::uuid), (3, 'tom-brown', $2::uuid))
          w (place, item, outlet)`,
       [KITCHEN, STORE],
     )
@@ -70,8 +70,9 @@ test.beforeAll(async ({ browser }) => {
   // One of each came in at a price before, so what moves has a cost.
   await sql(
     `select private.apply_movement(il.id, v.id, 1, 'receipt', true, null, $1::text, x.cents::bigint)
-     from (values ('Bottled Water', 40), ('Evasda Tom Brown', 525)) x (name, cents)
-     join public.products p on p.name = x.name join public.product_variants v on v.product_id = p.id
+     from (values ('bottled-water', 40), ('tom-brown', 525)) x (slug, cents)
+     join public.products p on p.slug = x.slug
+     join public.product_variants v on v.product_id = p.id and v.is_default
      join public.inventory_locations il on il.division_location_id = $2`,
     [NOTE, STORE],
   );
@@ -131,8 +132,9 @@ test("stock moves from the Store to the Kitchen", async () => {
   // Only what is counted can move.
   await finder.fill("Onions, sack");
   await expect(panel.getByText("Not in stock list")).toBeVisible();
-  await finder.fill("tom brown");
-  await finder.press("Enter");
+  // By its whole name: other products are called Tom Brown too, some with a size after it.
+  await finder.fill("evasda tom brown");
+  await panel.getByRole("option", { name: "Evasda Tom Brown", exact: true }).click();
   await page.keyboard.type("9999");
   await finder.fill("bottled water");
   await finder.press("Enter");

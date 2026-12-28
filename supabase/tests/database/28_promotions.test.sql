@@ -1,6 +1,7 @@
 -- Promotions (0053; roadmap M3.5; ADR-079): offers on the menu and on orders, promo
 -- codes against offers, points earned and spent, menu banners, and who may change them.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(81);
 

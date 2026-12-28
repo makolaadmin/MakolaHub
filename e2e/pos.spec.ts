@@ -121,7 +121,7 @@ test("a device that is not a till cannot sell; a till pairs with its own code on
   await expect(categories).toHaveCount(6);
   await page.getByRole("radio", { name: "Kitchen" }).click();
   await expect(categories).toHaveCount(6);
-  await expect(rail.getByRole("button", { name: "Soups" })).toHaveCount(0);
+  await expect(rail.getByRole("button", { name: "Soups", exact: true })).toHaveCount(0);
   await page.getByLabel("Scan or search an item").fill("soups");
   await expect(page.getByRole("button", { name: /Goat Light Soup/ })).toBeVisible();
   await page.getByLabel("Scan or search an item").fill("");

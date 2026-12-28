@@ -1,6 +1,7 @@
 -- The tender window (0101; ADR-109): several tenders in one payment, all or nothing; check and
 -- direct payments; and EBT SNAP, for eligible groceries only and without their tax.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(48);
 

@@ -2,6 +2,7 @@
 -- gets one reminder halfway, and is cancelled as "Not collected" after the
 -- outlet's deadline. Payment status is kept apart from the order status.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(17);
 

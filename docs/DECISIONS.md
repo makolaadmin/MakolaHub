@@ -338,7 +338,7 @@ Details: [SECURITY_AND_PERMISSIONS.md](SECURITY_AND_PERMISSIONS.md).
 
 **Decision.**
 - `packages/*`: Vitest unit tests (domain rules, URL helpers, host resolver, env validation).
-- Database: pgTAP tests in `supabase/tests/database/*.test.sql`, run by `supabase test db` against the real local Supabase stack (real `auth` schema, roles, RLS). These cover RLS per role, pricing, the order state machine, idempotency and immutability triggers.
+- Database: pgTAP tests in `supabase/tests/database/*.test.sql`, run by `supabase test db` against the real local Supabase stack (real `auth` schema, roles, RLS). These cover RLS per role, pricing, the order state machine, idempotency and immutability triggers. A test that uses the demo data starts with `\ir demo_data.psql`, which sets aside what was changed in Admin on that computer until the test's rollback.
 - E2E: Playwright against `pnpm dev` on the real subdomains (Chromium resolves `*.localhost`).
 - Concurrency tests (double submit, inventory races) use a small Node script with parallel connections against the local stack.
 

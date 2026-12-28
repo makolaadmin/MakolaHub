@@ -4,6 +4,7 @@
 -- checks as Admin's form, a dry run that writes nothing, all or nothing for real, and
 -- products already in the Store skipped.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(46);
 

@@ -24,6 +24,8 @@ const isLocal = /^(localhost|localtest\.me)(:\d+)?$/.test(root);
 
 export default defineConfig({
   testDir: "e2e",
+  // The demo items the specs name are for sale while a run lasts.
+  globalSetup: "./e2e/demo-shelf.ts",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,

@@ -1,6 +1,7 @@
 -- Pieces (0161, ADR-146): a size can say how many pieces it holds. Saving a size keeps, changes
 -- or clears the number; an order line keeps the number it was placed with; the price never moves.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(19);
 

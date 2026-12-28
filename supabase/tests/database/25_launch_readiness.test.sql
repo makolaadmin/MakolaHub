@@ -5,6 +5,7 @@
 --   3. The customer auth throttle (R-38), the health check, contact corrections,
 --      auto-accept, the till switch (R-46) and pairing by kind (R-50).
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(52);
 

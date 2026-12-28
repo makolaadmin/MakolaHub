@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { expect, test as base, type Page } from "@playwright/test";
 import { sql } from "./auth-helpers";
 import { FIXED_TIME, IS_LOCAL, origin } from "./env";
 import { expectInCart, expectListFollows, expectMapWindow, expectUnderCart } from "./cart-helpers";
@@ -30,6 +31,33 @@ async function continueShopping(page: Page) {
   await cart.getByRole("button", { name: "Continue shopping" }).click({ timeout: 15_000 });
   await expect(cart).toBeHidden();
 }
+
+/**
+ * `shelf`: a category of the test's own with two products, Evasda Tom Brown ($6.49) and African
+ * Blends Roasted Peanuts ($4.49), so a count or an order never depends on what else is for sale.
+ */
+const SHELF = "E2E shelf";
+const test = base.extend<{ shelf: string }>({
+  shelf: async ({}, run, testInfo) => {
+    testInfo.skip(!IS_LOCAL, "adds a category to the local database");
+    const slug = `e2e-shelf-${randomUUID().slice(0, 8)}`;
+    try {
+      await sql(
+        `with shelf as (
+           insert into public.categories (division_id, slug, name, sort_order)
+           select id, $1, $2, 999 from public.divisions where code = 'store' returning id, division_id)
+         insert into public.category_assignments (category_id, offering_id)
+         select shelf.id, o.id from shelf
+         join public.division_offerings o on o.division_id = shelf.division_id
+         join public.products p on p.id = o.product_id and p.slug in ('tom-brown', 'roasted-peanuts')`,
+        [slug, SHELF],
+      );
+      await run(`${store}/category/${slug}`);
+    } finally {
+      await sql("delete from public.categories where slug = $1", [slug]);
+    }
+  },
+});
 
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(FIXED_TIME);
@@ -79,12 +107,12 @@ test("the filters stay just under the header at every height it has, to the very
   await expectListFollows(page, page.getByRole("complementary", { name: "Filters" }));
 });
 
-test("a category's shelf sorts and filters, and the address keeps them", async ({ page }) => {
-  await page.goto(`${store}/category/pantry`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("African pantry");
+test("a category's shelf sorts and filters, and the address keeps them", async ({ page, shelf }) => {
+  await page.goto(shelf);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(SHELF);
   await expect(page.getByRole("status").filter({ hasText: "products" })).toHaveText("2 products");
   const aside = page.getByRole("complementary", { name: "Filters" });
-  await expect(aside.getByLabel("African pantry")).toBeChecked();
+  await expect(aside.getByLabel(SHELF)).toBeChecked();
 
   await shelfLive(page);
   await page.getByLabel("Sort by").selectOption("price-desc");
@@ -93,7 +121,7 @@ test("a category's shelf sorts and filters, and the address keeps them", async (
     "African Blends Roasted Peanuts",
   ]);
   await aside.getByLabel("Highest price").fill("5");
-  await expect(page).toHaveURL(`${store}/category/pantry?sort=price-desc&price=0-5`);
+  await expect(page).toHaveURL(`${shelf}?sort=price-desc&price=0-5`);
   await expect(products(page).getByRole("heading", { level: 3 })).toHaveText(["African Blends Roasted Peanuts"]);
 
   await page.reload();
@@ -116,7 +144,7 @@ test("a category's shelf sorts and filters, and the address keeps them", async (
   await expect(page.getByText("Nothing matches these filters.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).first().click();
   await expect(page.getByRole("status").filter({ hasText: "products" })).toHaveText("2 products");
-  await expect(page).toHaveURL(`${store}/category/pantry?sort=price-desc`);
+  await expect(page).toHaveURL(`${shelf}?sort=price-desc`);
 
   expect((await page.goto(`${store}/category/no-such-aisle`))?.status()).toBe(404);
   // One with nothing for sale keeps its page: the main page may link to it.
@@ -163,7 +191,10 @@ test("categories are ticked one at a time, and the address keeps the choice", as
   const top = (await first.boundingBox())!.y;
 
   await aside.getByLabel("Snacks").check();
-  await expect(aside.getByLabel("African pantry")).not.toBeChecked();
+  // The pantry's own tick went: one at a time.
+  await expect(aside.getByRole("group", { name: "Categories" }).getByRole("checkbox", { checked: true })).toHaveCount(
+    1,
+  );
   await expect(title).toHaveText("Snacks");
   await expect(page).toHaveTitle("Snacks | Makola Store");
   await expect(page).toHaveURL(`${store}/category/snacks`);
@@ -187,8 +218,9 @@ test("categories are ticked one at a time, and the address keeps the choice", as
 
 test("the price range is dragged by its handles or worked by keyboard, and all of it means any price", async ({
   page,
+  shelf,
 }) => {
-  await page.goto(`${store}/category/pantry`);
+  await page.goto(shelf);
   await shelfLive(page);
   const aside = page.getByRole("complementary", { name: "Filters" });
   const lowest = aside.getByLabel("Lowest price");
@@ -218,19 +250,19 @@ test("the price range is dragged by its handles or worked by keyboard, and all o
   await expect(names).toHaveCount(2);
   await page.mouse.up();
   await expect(names).toHaveText(["African Blends Roasted Peanuts"]);
-  await expect(page).toHaveURL(`${store}/category/pantry?price=0-5`);
+  await expect(page).toHaveURL(`${shelf}?price=0-5`);
 
   await highest.focus();
   await page.keyboard.press("End");
   await expect(names).toHaveCount(2);
-  await expect(page).toHaveURL(`${store}/category/pantry`);
+  await expect(page).toHaveURL(shelf);
   await lowest.focus();
   await page.keyboard.press("ArrowRight");
   await expect(lowest).toHaveValue("0.25");
-  await expect(page).toHaveURL(`${store}/category/pantry?price=0.25-`);
+  await expect(page).toHaveURL(`${shelf}?price=0.25-`);
 });
 
-test("a handle taken before the page is ready follows as soon as it is", async ({ page }) => {
+test("a handle taken before the page is ready follows as soon as it is", async ({ page, shelf }) => {
   // The page is drawn, but its scripts are held back.
   let release = () => {};
   const held = new Promise<void>((done) => (release = done));
@@ -238,7 +270,7 @@ test("a handle taken before the page is ready follows as soon as it is", async (
     await held;
     await route.continue();
   });
-  await page.goto(`${store}/category/pantry`, { waitUntil: "commit" });
+  await page.goto(shelf, { waitUntil: "commit" });
   const aside = page.getByRole("complementary", { name: "Filters" });
   const highest = aside.getByLabel("Highest price");
   // In sight only once the styles are in: before that the page is one long list.
@@ -259,7 +291,7 @@ test("a handle taken before the page is ready follows as soon as it is", async (
   await expect(highest).toHaveValue("2.5");
   await expect(aside.getByLabel("Lowest price")).toHaveValue("0");
   await page.mouse.up();
-  await expect(page).toHaveURL(`${store}/category/pantry?price=0-2.5`);
+  await expect(page).toHaveURL(`${shelf}?price=0-2.5`);
 });
 
 test("on a phone the title leads, and Filters and Sort by share the line under it", async ({ page }) => {
@@ -341,9 +373,18 @@ test("a brand has its own page, found from its product and from Brands (ADR-150)
     await expect(title).toHaveText("E2E Peace");
 
     // Another brand beside it makes it a filter of the whole shop.
-    await filters.getByLabel("E2E Other").check();
-    await expect(page).toHaveURL(`${store}/?brand=E2E+Peace&brand=E2E+Other`);
-    await expect(products(page).getByRole("article")).toHaveCount(3);
+    // Whichever the side lists, as it lists only those with the most products.
+    const other = filters
+      .getByRole("group", { name: "Brand" })
+      .locator("label")
+      .filter({ has: page.getByRole("checkbox", { checked: false }) })
+      .first();
+    const name = (await other.locator("span").textContent())!;
+    const count = Number(await other.locator("small").textContent());
+    await other.click();
+    await expect.poll(() => new URL(page.url()).searchParams.getAll("brand")).toEqual(["E2E Peace", name]);
+    expect(new URL(page.url()).pathname).toBe("/");
+    await expect(products(page).getByRole("article")).toHaveCount(2 + count);
 
     await filters.getByRole("link", { name: "More brands" }).click();
     await expect(page).toHaveURL(`${store}/brands`);
@@ -527,7 +568,8 @@ test("an item sold by weight is shown for the store only and cannot be added", a
   await card(page, "Goat Meat").getByRole("link", { name: "Goat Meat" }).click();
   await expect(page).toHaveURL(`${store}/products/goat-meat`);
   await expect(page.getByText("Sold by weight at the counter. Visit the store to buy it.")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Add to cart/ })).toHaveCount(0);
+  // Its own button; Goes well with has one for each of its products ("Add to cart, …").
+  await expect(page.getByRole("button", { name: "Add to cart", exact: true })).toHaveCount(0);
 
   // The server refuses it too, whatever the page sends.
   const { rows } = await sql(
@@ -596,17 +638,19 @@ test("Goes well with offers other categories' products and adds one in a tap", a
 });
 
 test("the groceries under a product are one line that never scrolls sideways, at any width", async ({ page }) => {
-  // In no category, so it lists as many groceries as fit.
   await page.goto(`${store}/products/chin-chin`);
   const slugs = await page.evaluate(async () => {
     const html = await (await fetch("/")).text();
     return [...new Set([...html.matchAll(/href="\/products\/([a-z0-9-]+)"/g)].map((m) => m[1]!))];
   });
-  const most: Record<number, number> = {};
+  // One line of five or three; on phones two lines of two.
+  const most: Record<number, number> = { 1366: 5, 1100: 5, 900: 3, 390: 4, 320: 4 };
+  let rows = 0;
   for (const slug of ["chin-chin", ...slugs.filter((s) => s !== "chin-chin").slice(0, 5)]) {
     await page.goto(`${store}/products/${slug}`);
     const row = page.getByRole("region", { name: /^More / }).getByRole("list");
     if ((await row.count()) === 0) continue;
+    rows++;
     for (const width of [1366, 1100, 900, 390, 320]) {
       await page.setViewportSize({ width, height: 800 });
       const seen = await row.evaluate((list) => {
@@ -614,17 +658,18 @@ test("the groceries under a product are one line that never scrolls sideways, at
         const cards = [...list.children].map((c) => c.getBoundingClientRect()).filter((c) => c.width > 0);
         return {
           cards: cards.length,
+          of: list.children.length,
           scrolls: list.scrollWidth > list.clientWidth || /auto|scroll/.test(getComputedStyle(list).overflowX),
           outside: cards.filter((c) => c.right > box.right + 1 || c.left < box.left - 1).length,
           page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         };
       });
       expect(seen, `${slug} at ${width}`).toMatchObject({ scrolls: false, outside: 0, page: 0 });
-      most[width] = Math.max(most[width] ?? 0, seen.cards);
+      // All that fit: fewer only when its category has fewer.
+      expect(seen.cards, `${slug} at ${width}`).toBe(Math.min(most[width]!, seen.of));
     }
   }
-  // One line of five or three; on phones two lines of two.
-  expect(most).toEqual({ 1366: 5, 1100: 5, 900: 3, 390: 4, 320: 4 });
+  expect(rows).toBeGreaterThan(0);
 });
 
 test("extra photos show on the product's page", async ({ page }) => {
@@ -680,7 +725,10 @@ test("every Store page keeps the marketplace's header, and its logo leads back t
   await expect(page).toHaveURL(market);
 });
 
-test("low stock shows how many are left and the stepper stops there; none left is sold out", async ({ page }) => {
+test("low stock shows how many are left and the stepper stops there; none left is sold out", async ({
+  page,
+  shelf,
+}) => {
   test.skip(!IS_LOCAL, "sets stock in the local database");
   // This spec's own product: no other spec counts it.
   const level = `where variant_id = (select v.id from public.product_variants v
@@ -690,7 +738,7 @@ test("low stock shows how many are left and the stepper stops there; none left i
   const peanuts = (p: Page) => card(p, "Roasted Peanuts");
   try {
     await sql(`update public.inventory_levels set on_hand = 2 ${level}`);
-    await page.goto(`${store}/category/pantry`);
+    await page.goto(shelf);
     await live(page);
     await expect(peanuts(page)).toContainText("Only 2 left");
     await peanuts(page)

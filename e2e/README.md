@@ -120,6 +120,18 @@ the back office are live. The `Deploy` workflow runs it after every deployment.
 To check the launch gate locally: `pnpm build`, then `MAKOLA_LIVE_APPS=landing,kitchen pnpm start`
 and `pnpm test:hosts` (it reuses the running server).
 
+## The demo products are for sale while a run lasts
+
+Specs order, search and count a few demo items: Bottled Water (Kitchen and Store), Goat Meat, Roasted
+Peanuts, and the Kitchen's Drinks, Sides, Soups, Goat Meat, Fried Rice and Waakye categories. When the
+local catalogue is also used for real work, some may be archived. `demo-shelf.ts` (Playwright's global
+set-up) puts back on sale those that are, and archives them again, with their old dates, when the run
+ends. On a fresh database it changes nothing. A run that is killed is put right at the end of the next one.
+
+In a new spec, do not count what a real shelf holds or name what a list shows only while it is short (the
+Store's side lists four categories and four brands): make your own, like the `shelf` in
+`store-site.spec.ts`. If you need another demo item, add it to the lists in `demo-shelf.ts`.
+
 ## Cleaning up after test runs
 
 Specs that place orders cancel the ones still open when they end, with `cancelOpenOrders`

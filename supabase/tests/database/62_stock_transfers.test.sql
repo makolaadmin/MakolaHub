@@ -1,6 +1,7 @@
 -- Transfers (0128, ADR-119): stock moves between the Kitchen and the Store at once, is added where
 -- the item is counted, keeps its cost from the last price paid, and is undone whole.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(44);
 

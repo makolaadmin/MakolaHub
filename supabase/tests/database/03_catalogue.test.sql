@@ -3,6 +3,7 @@
 -- outlet; location override wins; Kitchen staff cannot edit Store offerings; shared
 -- product edits need catalogue.shared.edit. Runs against the demo seed.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(49);
 

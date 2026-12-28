@@ -2,6 +2,7 @@
 -- deliveries that count what came, closed or cancelled; costs only for those who order or pay;
 -- and each division's own.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(70);
 

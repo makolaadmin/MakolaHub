@@ -2,6 +2,7 @@
 -- api.place_order; api.place_guest_order is the server's (service_role), with limits per
 -- network address and per location that no change of contact details gets around.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(20);
 

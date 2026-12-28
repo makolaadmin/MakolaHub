@@ -3,6 +3,7 @@
 -- machine, scheduled release, allocation (10,000-cart property test), division
 -- visibility, per-location numbering, counter payments and realtime signals.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(106);
 

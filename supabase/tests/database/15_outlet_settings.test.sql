@@ -2,6 +2,7 @@
 -- who reads and changes them, validation, hours and special days as the ordering
 -- rules see them, and pausing online orders while the till keeps selling.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(69);
 

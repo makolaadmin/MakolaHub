@@ -3,6 +3,7 @@
 -- one (history is kept, and pricing uses the new rate at once); "confirmed" and the note
 -- change in place; a category without a rate is listed; every change is audited.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(43);
 

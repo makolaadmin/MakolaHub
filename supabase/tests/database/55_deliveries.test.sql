@@ -2,6 +2,7 @@
 -- that arrived; all or nothing, once however often it is sent; what is owed and paid, seen only
 -- by those who pay; taken back when it was recorded wrongly; and each division's own.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(74);
 

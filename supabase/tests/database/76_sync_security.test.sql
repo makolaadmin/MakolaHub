@@ -3,6 +3,7 @@
 -- platform admins and without tokens; and what a site uploads may change only
 -- rows it owns, at its location, within the rules the tables keep outside sync.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(38);
 

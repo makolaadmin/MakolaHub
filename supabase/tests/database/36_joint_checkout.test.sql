@@ -1,6 +1,7 @@
 -- The joint checkout (0069; roadmap M5.3; ADR-057, ADR-083, ADR-085): Kitchen and Store
 -- items from the main site become one order, one payment and one group per division.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(14);
 

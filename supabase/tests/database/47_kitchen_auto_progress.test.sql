@@ -5,6 +5,7 @@
 -- manager settles it (0095: also through the ordinary buttons), though a till payment still
 -- closes it. A staff Undo, or the toggle off, stops the automation.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(46);
 

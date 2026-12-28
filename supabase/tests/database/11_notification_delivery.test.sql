@@ -1,6 +1,7 @@
 -- Notification delivery (0015; ADR-053): the notify-outbox Edge Function claims due
 -- outbox rows, sends them, and reports back. Only service_role may do either.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(22);
 

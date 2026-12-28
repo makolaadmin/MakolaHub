@@ -3,6 +3,7 @@
 -- handoff secrets, sign-out and suspension, default workspaces, manager approvals,
 -- sign-in throttling and the server-only functions.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(90);
 

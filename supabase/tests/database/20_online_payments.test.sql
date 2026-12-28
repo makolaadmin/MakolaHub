@@ -4,6 +4,7 @@
 -- payments refunded through a queue that retries, refunds as a ledger (several
 -- made at Stripe, then a staff refund of the rest), chargebacks, and the switch.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(81);
 

@@ -2,6 +2,7 @@
 -- change them, one pop-up and three flyers per page, links that vanish with their dish, and
 -- the pictures' storage rule.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(29);
 

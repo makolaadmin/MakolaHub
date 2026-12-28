@@ -2,6 +2,7 @@
 -- back what it sold less what was taken out as missing (ADR-090: those were not
 -- there), whichever way it is cancelled; a part with nothing taken out gives back all.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(7);
 

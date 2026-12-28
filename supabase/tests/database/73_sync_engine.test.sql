@@ -5,6 +5,7 @@
 -- (capture, upload bookkeeping, the replica rule). One database plays both sides:
 -- private.deployment is switched to the site for the last part.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(50);
 

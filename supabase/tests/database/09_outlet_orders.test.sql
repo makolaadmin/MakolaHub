@@ -2,6 +2,7 @@
 -- (ADR-036), "Start now" for a scheduled group, and pickup time / phone changes
 -- before Ready (FR-S-02, FR-S-03, FR-S-08).
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(32);
 

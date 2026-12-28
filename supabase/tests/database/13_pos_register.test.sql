@@ -2,6 +2,7 @@
 -- terminals, one order per transaction with one group per division, payments on
 -- the till, the catalogue and order reads, voids and the idle lock.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(63);
 

@@ -4,6 +4,7 @@
 -- step; ticks are saved and never change the order; a mixed order's Store ticket says how
 -- far the Kitchen part is, and changes when it moves.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
 select plan(30);
 

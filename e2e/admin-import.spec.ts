@@ -119,7 +119,11 @@ test("a Store manager imports products from a spreadsheet: checked first, all or
   await panel.getByRole("button", { name: "Import 2", exact: true }).click();
   await expect(manager.getByText("2 products imported as drafts.")).toBeVisible({ timeout: 15_000 });
   await expect(panel).toHaveCount(0);
+  // Searched for, as the list comes a page at a time.
+  const find = manager.getByRole("searchbox", { name: "Search products" }).last();
+  await find.fill(flour);
   await expect(manager.getByRole("table", { name: "Store products" })).toContainText(flour);
+  await find.fill("");
   await shot("import-done");
   const saved = await sql(
     `select p.name, o.status, o.inventory_mode, c.name as category, v.name as pack, v.barcode,
