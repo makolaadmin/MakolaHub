@@ -94,6 +94,14 @@ describe("Goes well with on a grocery's page", () => {
   const grocery = (...args: Parameters<typeof dish>) => ({ ...dish(...args), division: "store" as const });
   const sobolo = grocery("sobolo", "drinks");
 
+  it("offers nothing for a product with several packs, even when only one is left", () => {
+    const shop = [sobolo, grocery("gari", "pantry")];
+    const packs = grocery("rice", "pantry", {}, [size("5 lb"), size("25 lb", { isDefault: false })]);
+    expect(groceryPairs(packs, [...shop, packs], categories)).toEqual([]);
+    const left = grocery("rice", "pantry", {}, [size("5 lb"), size("25 lb", { isDefault: false, isAvailable: false })]);
+    expect(groceryPairs(left, [...shop, left], categories)).toEqual([]);
+  });
+
   it("offers only other categories' products that can be bought online now", () => {
     const shop = [
       sobolo,

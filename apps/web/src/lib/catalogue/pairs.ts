@@ -50,7 +50,8 @@ function mix(text: string): number {
 }
 
 /**
- * Goes well with on a grocery's page (UI_UX §5.10): up to three products to add beside it. They
+ * Goes well with on a grocery's page (UI_UX §5.10): up to three products to add beside it, and only
+ * when it comes in one pack: with several, the choice of pack fills the place (owner, 2026-12-27). They
  * are on sale online now and from other categories, food with food and the rest with the rest;
  * those with a photo and one pack first, then one from each category before a second. `shown`
  * are the products already under the page (More from).
@@ -61,6 +62,7 @@ export function groceryPairs(
   categories: readonly { readonly id: string; readonly slug: string }[],
   shown: readonly CatalogueItem[] = [],
 ): CatalogueItem[] {
+  if (item.variants.length > 1) return [];
   const apart = new Set(categories.filter((c) => NOT_FOOD.has(c.slug)).map((c) => c.id));
   const isFood = (i: CatalogueItem) => !i.categoryIds.some((id) => apart.has(id));
   const leave = new Set([item, ...shown].map((i) => i.offeringId));

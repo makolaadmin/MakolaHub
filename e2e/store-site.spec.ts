@@ -637,6 +637,20 @@ test("Goes well with offers other categories' products and adds one in a tap", a
   expect((await pairs.boundingBox())!.height).toBe(before.height);
 });
 
+test("a product with several packs has no Goes well with", async ({ page }) => {
+  test.skip(!IS_LOCAL, "finds one in the local database");
+  const { rows } = await sql(
+    `select p.slug from public.products p
+     join public.division_offerings o on o.product_id = p.id and o.status = 'active'
+     join public.divisions d on d.id = o.division_id and d.code = 'store'
+     join public.product_variants v on v.product_id = p.id and v.archived_at is null
+     group by p.slug having count(*) > 1 order by p.slug limit 1`,
+  );
+  await page.goto(`${store}/products/${rows[0].slug}`);
+  await expect(page.getByRole("group", { name: "Pack" }).getByRole("radio").nth(1)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Goes well with" })).toHaveCount(0);
+});
+
 test("the groceries under a product are one line that never scrolls sideways, at any width", async ({ page }) => {
   await page.goto(`${store}/products/chin-chin`);
   const slugs = await page.evaluate(async () => {

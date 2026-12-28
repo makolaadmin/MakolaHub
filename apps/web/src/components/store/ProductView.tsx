@@ -122,7 +122,7 @@ function StepTitle({ done, children }: { done: boolean; children: ReactNode }) {
 
 /**
  * Goes well with (owner's pick of four designs, 2026-12-27): a few products under the buy card,
- * each added in one tap, so the side beside the photo is never left empty.
+ * each added in one tap, so the side beside the photo is not left empty when there is no pack to choose.
  */
 function GoesWell({ items }: { items: readonly CatalogueItem[] }) {
   const id = useId();
@@ -165,7 +165,7 @@ interface ProductViewProps {
   item: CatalogueItem;
   /** Its brand's page (ADR-150); null when the brand is hidden or there is none. */
   brandHref: string | null;
-  /** Goes well with: what to offer under the buy card. */
+  /** Goes well with: what to offer under the buy card; empty for a product with several packs. */
   pairs: readonly CatalogueItem[];
 }
 
