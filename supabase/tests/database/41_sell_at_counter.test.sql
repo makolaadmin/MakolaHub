@@ -1,8 +1,9 @@
 -- Checkout on the till (0084, 0101; ADR-096, ADR-109): a sale and its payment in one transaction, retried
 -- safely, refused whole; and barcodes in the till's catalogue.
 begin;
+\ir demo_data.psql
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(29);
 
 update public.staff_members s set username = 'seed-' || s.username
   from auth.users u where u.id = s.auth_user_id and u.email like '%@staff-login.%';
@@ -188,6 +189,39 @@ select ok((select bool_and(v ? 'barcode') from jsonb_array_elements(api.pos_cata
 reset role;
 select ok(not has_function_privilege('anon', 'api.sell_at_counter(jsonb, jsonb)', 'execute'),
           'nobody sells without signing in');
+
+-- ── After hours (0174, ADR-158) ──────────────────────────────────────────────
+-- Groceries at the counter are sold at any hour; what the Kitchen makes, or someone collects later, is not.
+delete from public.division_location_hours where division_location_id in (pg_temp.id('a0c1'), pg_temp.id('a0c2'));
+create function pg_temp.part(p_sale jsonb, p_division text, p_with jsonb default '{}') returns jsonb language sql as $$
+  select p_sale || jsonb_build_object(
+    'groups', (select jsonb_agg(g || p_with) from jsonb_array_elements(p_sale -> 'groups') g
+               where g ->> 'division_id' = pg_temp.id(p_division)::text),
+    'lines', (select jsonb_agg(l) from jsonb_array_elements(p_sale -> 'lines') l
+              where l ->> 'division_id' = pg_temp.id(p_division)::text));
+$$;
+grant execute on all functions in schema pg_temp to anon, authenticated;
+select pg_temp.as_user('both', (select token from t_dev));
+set local role authenticated;
+insert into t_n (name, n) select 'late total', (api.quote_cart(
+  pg_temp.part(pg_temp.sale(null, null), 'd2') - 'idempotency_key' - 'expected_total_cents') ->> 'total_cents')::bigint;
+select lives_ok($$ insert into t_n (name, j) select 'late sale', api.sell_at_counter(
+                     pg_temp.part(pg_temp.sale(pg_temp.id('1a7e'), (select n from t_n where name = 'late total')), 'd2'),
+                     pg_temp.one('card_present', (select n from t_n where name = 'late total'))) $$,
+                'a cashier sells groceries after closing, with nobody''s approval');
+select throws_like($$ select api.quote_cart(pg_temp.sale(null, null) - 'idempotency_key' - 'expected_total_cents') $$,
+                   'MAKOLA_OUTLET_CLOSED%', 'with Kitchen food in it, the sale still needs the Kitchen''s word');
+select throws_like($$ select api.quote_cart(pg_temp.part(pg_temp.sale(null, null), 'd1')
+                                            - 'idempotency_key' - 'expected_total_cents') $$,
+                   'MAKOLA_OUTLET_CLOSED%', 'and so does Kitchen food alone');
+select throws_like($$ select api.quote_cart(pg_temp.part(pg_temp.sale(null, null, '{"channel":"phone"}'), 'd2',
+                                                         '{"method":"pickup"}')
+                                            - 'idempotency_key' - 'expected_total_cents') $$,
+                   'MAKOLA_OUTLET_CLOSED%', 'groceries someone comes back for keep the last-order time');
+reset role;
+select is((select count(*) from public.order_events e join public.orders o on o.id = e.order_id
+           where o.id = (select (j ->> 'id')::uuid from t_n where name = 'late sale') and e.event_type = 'cutoff_overridden'), 0::bigint,
+          'and no override is recorded for the groceries');
 
 select * from finish();
 rollback;

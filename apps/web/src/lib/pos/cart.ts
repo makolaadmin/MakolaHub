@@ -165,6 +165,14 @@ export function methodFor(outlet: PosOutlet, orderType: OrderType): PosMethod | 
   return null;
 }
 
+/**
+ * Groceries taken along at the counter are sold at any hour (ADR-158). What the Kitchen makes, or
+ * someone comes back for, has a last-order time. The database has the same rule.
+ */
+export function hasLastOrderTime(outlet: PosOutlet, method: PosMethod | null): boolean {
+  return method !== "counter_handover" || outlet.division_code === "kitchen";
+}
+
 /** The pickup times every one of these outlets offers; null when there is nothing to collect later. */
 export function sharedSlots(outlets: readonly PosOutlet[]): readonly string[] | null {
   const [first, ...others] = outlets.map((o) => o.slots);

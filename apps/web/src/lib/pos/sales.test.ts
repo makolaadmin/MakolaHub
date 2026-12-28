@@ -9,6 +9,7 @@ import {
   nextCustomer,
   openSale,
   startSale,
+  takeOrder,
   type Sales,
 } from "./sales";
 
@@ -47,6 +48,20 @@ describe("waiting sales", () => {
     const second = openSale(clearSale(openSale(sell(startSale(sell(firstSale("a")), "b")), "a"), "c"), "b");
     expect(numbers(nextCustomer(second))).toEqual([2]);
     expect(numbers(nextCustomer(clearSale(second, "d")))).toEqual([1]);
+  });
+  it("takes an order to be paid as a sale of its own, and the one on the screen waits", () => {
+    const order = activeSale(sell(firstSale("o")));
+    const beside = takeOrder(sell(firstSale("a")), order)!;
+    expect(numbers(beside)).toEqual([1, 2]);
+    expect(activeSale(beside)).toMatchObject({ id: "o", key: "o", number: 2, lines: [line] });
+    expect(activeSale(openSale(beside, "a")).lines).toEqual([line]);
+    // An empty sale is not kept waiting.
+    expect(takeOrder(firstSale("a"), order)!.list).toEqual([{ ...order, number: 1 }]);
+  });
+  it("takes no order when no more sales can wait", () => {
+    let sales = sell(firstSale("0"));
+    for (let n = 1; n < MAX_SALES; n += 1) sales = sell(startSale(sales, String(n)));
+    expect(takeOrder(sales, activeSale(sell(firstSale("o"))))).toBeNull();
   });
   it("stops at the most tabs that fit", () => {
     let sales = firstSale("0");

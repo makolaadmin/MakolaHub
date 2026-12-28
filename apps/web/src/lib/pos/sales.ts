@@ -2,8 +2,9 @@ import { NO_DETAILS, type OrderDetails, type PosCartLine } from "./cart";
 import type { PosAddon } from "./types";
 
 /**
- * The till's sales (ADR-096): one is on the screen, the others wait. The Order and the Checkout
- * side show the same one, so switching never loses an item. They live in the till's memory only.
+ * The till's sales (ADR-096, ADR-158). Checkout has several: one is on the screen, the others wait.
+ * The Order side has one of its own, so a customer can be checked out while an order is being
+ * taken. They live in the till's memory only.
  */
 export interface Sale {
   /** Also the key of its order until that is confirmed, so a retry cannot send it twice. */
@@ -51,12 +52,28 @@ export function changeActive(sales: Sales, change: (sale: Sale) => Sale): Sales 
   return { ...sales, list: sales.list.map((s) => (s === active ? change(s) : s)) };
 }
 
+const freeNumber = (list: readonly Sale[]) => {
+  let number = 1;
+  while (list.some((s) => s.number === number)) number += 1;
+  return number;
+};
+const inOrder = (list: readonly Sale[]) => [...list].sort((a, b) => a.number - b.number);
+
 /** Holds the sale on the screen and starts another; an empty one is simply used. */
 export function startSale(sales: Sales, id: string): Sales {
   if (isEmpty(activeSale(sales)) || sales.list.length >= MAX_SALES) return sales;
-  let number = 1;
-  while (sales.list.some((s) => s.number === number)) number += 1;
-  return { list: [...sales.list, fresh(id, number)].sort((a, b) => a.number - b.number), activeId: id };
+  return { list: inOrder([...sales.list, fresh(id, freeNumber(sales.list))]), activeId: id };
+}
+
+/**
+ * An order moved to Checkout to be paid (ADR-158): a sale of its own, on the screen. What was there
+ * waits, unless it was empty. Null when no more can wait.
+ */
+export function takeOrder(sales: Sales, order: Sale): Sales | null {
+  const active = activeSale(sales);
+  const waiting = isEmpty(active) ? sales.list.filter((s) => s !== active) : sales.list;
+  if (waiting.length >= MAX_SALES) return null;
+  return { list: inOrder([...waiting, { ...order, number: freeNumber(waiting) }]), activeId: order.id };
 }
 
 /** Brings a waiting sale back; the one left waits, unless it is empty. */

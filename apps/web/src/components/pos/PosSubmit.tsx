@@ -11,14 +11,14 @@ interface Props extends OrderInput {
   /** An item in the cart cannot be sold any more. */
   readonly unavailable: boolean;
   readonly offline: boolean;
-  /** Set when this sale is paid for before it leaves (ADR-096): the button goes to Checkout. */
+  /** Set when this order is paid for before it leaves (ADR-096): the button moves it to Checkout. */
   readonly onCheckout: (() => void) | null;
 }
 
 /**
  * The foot of the cart (UI_UX §3.4, FR-P-08…10, FR-P-13): order note, extras, subtotal and tax, and Submit with the total.
  * One tap sends the order, and what stops it is said above the totals. Groceries a walk-in takes
- * along are paid for first, so then the button opens Checkout with the same sale. It is mounted
+ * along are paid for first, so then the button moves the order to Checkout. It is mounted
  * while the cart has items.
  */
 export function PosSubmit({ unavailable, offline, onCheckout, ...input }: Props) {

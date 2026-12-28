@@ -34,6 +34,8 @@ import {
   nextCustomer,
   openSale,
   startSale,
+  takeOrder,
+  MAX_SALES,
   type Sales,
 } from "@/lib/pos/sales";
 import { listOrders, lockRegister, touchRegister, type PosFailure } from "@/lib/pos/actions";
@@ -122,19 +124,22 @@ export function PosRegister({
   );
   const [category, setCategory] = useState<string>("all");
   const [search, setSearch] = useState("");
-  // The sale on the screen and those waiting (ADR-096). Both sides of the till show the same one.
-  const [sales, setSales] = useState<Sales>(() => firstSale(newKey()));
-  const sale = activeSale(sales);
-  const { lines, details, addon } = sale;
-  const newRequestKey = useCallback(
-    () => setSales((current) => changeActive(current, (s) => ({ ...s, key: newKey() }))),
-    [],
-  );
-  const setLines = (change: (lines: readonly PosCartLine[]) => readonly PosCartLine[]) =>
-    setSales((current) => changeActive(current, (s) => ({ ...s, lines: change(s.lines) })));
   // Checkout takes payment, so only who may record one has it.
   const canCheckout = info.outlets.some((o) => o.can_record_payment);
   const [side, setSide] = useState<Side>(canCheckout ? initialSide : "order");
+  // Each side has its own cart (ADR-158), so a customer can be checked out while an order is being
+  // taken: the order on the Order side, and Checkout's sale with those waiting (ADR-096).
+  const [taking, setTaking] = useState<Sales>(() => firstSale(newKey()));
+  const [counter, setCounter] = useState<Sales>(() => firstSale(newKey()));
+  const setSales = side === "checkout" ? setCounter : setTaking;
+  const sale = activeSale(side === "checkout" ? counter : taking);
+  const { lines, details, addon } = sale;
+  const newRequestKey = useCallback(
+    () => setSales((current) => changeActive(current, (s) => ({ ...s, key: newKey() }))),
+    [setSales],
+  );
+  const setLines = (change: (lines: readonly PosCartLine[]) => readonly PosCartLine[]) =>
+    setSales((current) => changeActive(current, (s) => ({ ...s, lines: change(s.lines) })));
   const [paid, setPaid] = useState<PaidSale | null>(null);
   /** The category open over the sale in Checkout, "all", or null for the sale itself. */
   const [browse, setBrowse] = useState<string | null>(null);
@@ -410,7 +415,7 @@ export function PosRegister({
   const changeDetails = useCallback(
     (next: Partial<OrderDetails>) =>
       setSales((current) => changeActive(current, (s) => ({ ...s, details: { ...s.details, ...next } }))),
-    [],
+    [setSales],
   );
   // Collected later: the cart's outlets, or every outlet while it is empty. Store items of a
   // walk-in sale are handed over at once, so they have no pickup time.
@@ -481,6 +486,20 @@ export function PosRegister({
     // For this sign-in only: the next one starts on the till's own side again (ADR-097).
     const secure = window.location.protocol === "https:" ? "; secure" : "";
     document.cookie = `${SIDE_COOKIE}=${sideCookie(next, stay)}; path=/; samesite=lax${secure}`;
+  }
+
+  /** An order paid for before it leaves becomes a sale of its own in Checkout; Order is free for the next. */
+  function moveToCheckout() {
+    if (sending.current) return;
+    const next = takeOrder(counter, activeSale(taking));
+    if (!next) {
+      setNotice(`${MAX_SALES} sales are waiting in Checkout. Finish one, then try again.`);
+      return;
+    }
+    setCounter(next);
+    setTaking((current) => clearSale(current, newKey()));
+    setPaid(null);
+    changeSide("checkout");
   }
 
   /** Checkout adds what was scanned last at the end, which it shows first. */
@@ -580,6 +599,11 @@ export function PosRegister({
     <PosTop
       side={side}
       onSide={canCheckout ? (next) => away(() => changeSide(next)) : null}
+      waiting={
+        side === "checkout"
+          ? itemCount(activeSale(taking).lines)
+          : counter.list.reduce((sum, s) => sum + itemCount(s.lines), 0)
+      }
       scanRef={scanRef}
       search={search}
       onSearch={(text) => {
@@ -648,7 +672,7 @@ export function PosRegister({
           items={items}
           categories={catalogue.categories}
           live={live}
-          sales={sales}
+          sales={counter}
           paid={paid}
           offline={offline}
           locked={locked}
@@ -831,7 +855,7 @@ export function PosRegister({
                     addon={addon}
                     requestKey={sale.key}
                     onNewKey={newRequestKey}
-                    onCheckout={paidFirst ? () => changeSide("checkout") : null}
+                    onCheckout={paidFirst ? moveToCheckout : null}
                     onSending={onSending}
                     onPlaced={placed}
                     onFailure={onFailure}

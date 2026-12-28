@@ -112,7 +112,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-P-10 | **Submit**, one tap in the cart with no checkout step (owner request, 2026-12-22), creates one order with one fulfillment group per division, through the same order core as online orders | B | P1 |
 | FR-P-11 | Confirmation card: display number, group labels (`1042-K`, `1042-S`), customer, payment status, estimated ready time, **New Order** | B/R | P1 |
 | FR-P-12 | Order history: the cashier's own orders from today, plus all POS orders today for supervisors; search by number, name or phone. Order detail shows the **whole transaction with each group's live status** (Kitchen: preparing · Store: handed over) and print status. | B | P1 |
-| FR-P-13 | Past last-order cutoff: the cashier must confirm "Kitchen confirmed" (needs `pos.order.override_cutoff`); a cashier without it gets a manager's approval first, then the total and Submit. The override is recorded. | R | P1 |
+| FR-P-13 | Past last-order cutoff (not for groceries handed over at the counter, which are sold at any hour: ADR-158): the cashier must confirm "Kitchen confirmed" (needs `pos.order.override_cutoff`); a cashier without it gets a manager's approval first, then the total and Submit. The override is recorded. | R | P1 |
 | FR-P-14 | Works on tablets in landscape (1024–1366 px) as the primary target, and on desktop; usable on phones | B/R | P1 |
 | FR-P-15 | Offline banner; building the cart keeps working; sending is disabled until the connection returns (ADR-039) | R | P1 |
 | FR-P-16 | Idle lock after 10 minutes; the password is required to continue; session cap 12 h (ADR-013) | B | P1 |
@@ -122,7 +122,7 @@ Staff use **separate staff accounts** (username + password) that are never valid
 | FR-P-20 | Full Kitchen queue view in the POS. P1 covers live group status in history (FR-P-12). | R | Phase 6 |
 | FR-P-21 | **Unpaid list:** today's unpaid POS orders, with record payment, and void for supervisors (`pos.order.void_unpaid`, with a reason). A tab of Orders; its own button was removed (owner request, 2026-12-22) | A (review F-19) | P1 |
 | FR-P-22 | **Registered terminal:** the POS works only on tablets paired as POS terminals by a location manager. Orders and payments record the terminal (receipt routing, audit). | A (ADR-031, **proposed**, Q-24) | P1 if approved |
-| FR-P-24 | **Checkout side:** a switch Order / Checkout on one shared cart; scan or search, keypad for cash, quantity and weight, Card and Cash, a change screen, the Order side's sidebar for what has no barcode (owner request, 2026-12-23) | A (ADR-096) | P1 |
+| FR-P-24 | **Checkout side:** a switch Order / Checkout, each with its own cart (ADR-158); scan or search, keypad for cash, quantity and weight, Card and Cash, a change screen, the Order side's sidebar for what has no barcode (owner request, 2026-12-23) | A (ADR-096) | P1 |
 | FR-P-25 | **Starting side per till:** Admin → Devices sets whether a till opens on Order or Checkout at each sign-in; cashiers can still switch. The top bar with the switch is the same on both sides (owner request, 2026-12-23) | A (ADR-097) | P1 |
 | FR-P-26 | **Customer's screen:** a second window of the till on the monitor facing the customer: a welcome, the items and the total, the shop's Zelle code with the amount to enter, thanks and the change. The code is set by the admin in Settings (owner request, 2026-12-24) | A (ADR-111) | **Built** |
 | FR-P-23 | Print or reprint a customer receipt for an order (`print.reprint`), when printing is enabled | B | 3b |

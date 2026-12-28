@@ -2114,7 +2114,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 **Context.** The till was made for taking orders: a menu to tap, then Submit. In the shop a cashier scans packs, weighs meat, takes money and gives change, with a line of people waiting. A list of products is in the way there, and an unpaid order for groceries that already left the shop is a loss.
 
 **Decision.**
-1. **One till, two sides, one cart.** A switch, **Order | Checkout**, on the same page. What is in the cart, the customer, the code and the note stay when the side changes. Each till remembers its side (a cookie, `mk-till-side`). The switch shows only to someone who may record a payment.
+1. **One till, two sides, ~~one cart~~.** A switch, **Order | Checkout**, on the same page. ~~What is in the cart, the customer, the code and the note stay when the side changes.~~ **Since 2026-12-27 each side has its own cart (ADR-158).** Each till remembers its side (a cookie, `mk-till-side`). The switch shows only to someone who may record a payment.
 2. **Checkout lists no products.** The left holds the sale, newest item first; the right holds the total, a keypad and two buttons, **Card** and **Cash**. There is no Pay step. ~~Six quick items without a barcode sit at the foot (Featured ones first, then Admin's order), and **All** opens the menu.~~ **Since 2026-12-23 (owner request) Checkout keeps the Order side's sidebar**: a category or **All** opens its items over the sale, and a second tap, X or adding an item goes back. The quick items are gone, and so is "Goes to the kitchen when paid" on each line (the paid screen says what the kitchen is making).
 3. **A sale and its payment are saved together** (migration 0084, `api.sell_at_counter`): it calls `api.place_order`, then `api.record_counter_payment`, in one transaction. If the payment is refused, no order is left behind. Prices, permissions and the total are still the server's. The till's retry key is per sale, so a lost answer never makes a second sale or a second payment.
 4. **Walk-in groceries are always paid in Checkout.** On the Order side, a walk-in cart with Store items has a **Checkout** button in place of Submit. Kitchen-only orders and phone orders keep Submit and can be paid later. Kitchen food sold in Checkout goes to the kitchen when it is paid.
@@ -3454,3 +3454,20 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 **Consequences.** An update builds for a few minutes on the server, while the shop keeps working on the old version. Files kept online before a shop goes live are not copied to it (R-151).
 
 **Tests.** pgTAP `92_shop_server_requests` (53); Vitest `files`, `shop-request`, `database`, `staff-password`. The package itself in Docker on a development computer, 2026-12-27: a first copy of 5,152 rows and 794 pictures, sign-in, live signals, a pause and order changes in both directions (5 to 10 seconds), a sale while cut off, a hard stop of every container, an invoice going up.
+
+## ADR-158 — Order and Checkout each have their own cart, and groceries have no last-order time
+
+**Status: Accepted (owner, 2026-12-27: "when a cashier is taking an order, they can also switch to checkout, check a customer out, and go back to continue the order"; the owner chose each point below).** Amends ADR-096 points 1 and 4, and FR-P-13.
+
+**Context.** Both sides of the till showed one cart. A cashier who left an order half-taken to serve someone at the counter had to know to press **+** in Checkout first; otherwise two customers were on one sale. And from 15 minutes before closing the till asked "Has the kitchen agreed to take this order?" before it sold a pack of rice, and recorded an override for it.
+
+**Decision.**
+1. **Each side has its own cart.** Order holds the one order being taken, with its customer, note and code. Checkout holds its sales and their tabs. The switch moves nothing. The side out of sight shows how many items wait there, beside its name.
+2. **An order that is paid before it leaves moves to Checkout with its own button.** A walk-in order with groceries has **Checkout** in place of Submit. The whole order becomes a sale of its own there, on the screen; a sale already there waits in its tab, and Order is empty for the next customer. It keeps its retry key. With six sales waiting it stays where it is and the till says why.
+3. **Groceries handed over at the counter are sold at any hour,** with no question and no override recorded (migration 0174, `private.resolve_cart`). Anything the Kitchen makes keeps the last-order time, so a sale with Kitchen food in it still asks. So do groceries someone comes back for (a call-in order), but the question no longer names the kitchen.
+
+**Alternatives.** Tabs on the Order side too, for several half-taken orders: not needed yet. Taking the payment inside Order: two places to pay.
+
+**Consequences.** Migration 0174 must be applied with this version of the app: without it the database refuses late groceries that the till no longer asks about. A half-taken order is lost when the page is reloaded, as a waiting sale is (R-82).
+
+**Tests.** pgTAP `41_sell_at_counter` (29); Vitest `sales.test.ts`; e2e `pos-checkout` (an order beside a sale, moving it, groceries after closing) and `pos-scan`.

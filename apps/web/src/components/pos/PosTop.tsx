@@ -13,6 +13,8 @@ interface Props {
   readonly side: Side;
   /** Null for a cashier who may not take payment: there is no other side. */
   readonly onSide: ((side: Side) => void) | null;
+  /** How many items wait in the other side's cart. */
+  readonly waiting: number;
   readonly scanRef: RefObject<HTMLInputElement | null>;
   readonly search: string;
   readonly onSearch: (text: string) => void;
@@ -48,6 +50,7 @@ const initials = (name: string) => {
 export function PosTop({
   side,
   onSide,
+  waiting,
   scanRef,
   search,
   onSearch,
@@ -130,7 +133,7 @@ export function PosTop({
           <SiteSyncLight />
         </div>
       ) : null}
-      {onSide ? <SideSwitch side={side} onChange={onSide} /> : null}
+      {onSide ? <SideSwitch side={side} waiting={waiting} onChange={onSide} /> : null}
       <form
         role="search"
         className={styles.scan}

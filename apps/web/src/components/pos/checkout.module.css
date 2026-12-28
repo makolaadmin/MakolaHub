@@ -79,6 +79,16 @@
   cursor: pointer;
 }
 
+/* What waits on the other side. It stands in the gap, so the bar never moves when it comes. */
+.switch small {
+  position: relative;
+  left: 4px;
+  width: 0;
+  margin-left: -8px;
+  color: var(--sel-ink);
+  font: 600 13px/20px var(--font-ui);
+}
+
 .switch input {
   width: 20px;
   height: 20px;

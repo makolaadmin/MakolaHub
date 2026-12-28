@@ -6,6 +6,7 @@ import type { TotalsRow } from "@makola/ui/pos";
 import {
   cartDivisions,
   customerOf,
+  hasLastOrderTime,
   methodFor,
   toE164,
   type CheckoutInput,
@@ -147,7 +148,9 @@ export function useOrder({
 
   // Past the last-order time (FR-P-13): whoever may override says so when submitting; anyone else
   // needs a manager's approval first, because the server gives no total without it.
-  const late = groups.filter((g) => g.outlet && !g.outlet.open && !(g.method === "pickup" && slot));
+  const late = groups.filter(
+    (g) => g.outlet && !g.outlet.open && !(g.method === "pickup" && slot) && hasLastOrderTime(g.outlet, g.method),
+  );
   const lateText = `${late.map((g) => g.outlet.division_name).join(" and ")} ${late.length > 1 ? "are past their" : "is past its"} last-order time.`;
   const overridesAlone = late.length > 0 && late.every((g) => g.outlet.can_override_cutoff);
   const approved = approval?.key === key && late.every((g) => approval.byOutlet[g.outlet.id]) ? approval : null;
@@ -417,7 +420,11 @@ export function useOrder({
       <ConfirmDialog
         open={asking === "confirm"}
         title="Past the last-order time"
-        body="Has the kitchen agreed to take this order? Your override is recorded."
+        body={
+          late.some((g) => g.outlet.division_code === "kitchen")
+            ? "Has the kitchen agreed to take this order? Your override is recorded."
+            : `${lateText} Take the order anyway? Your override is recorded.`
+        }
         confirmLabel={asked ? "Yes, take payment" : "Yes, submit"}
         cancelLabel="Go back"
         tone="primary"

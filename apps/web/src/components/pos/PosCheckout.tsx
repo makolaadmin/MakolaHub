@@ -75,7 +75,8 @@ interface Props {
 
 /**
  * The till's Checkout side (ADR-096, design D): scan, Tender, done. The sale
- * is the same one the Order side shows, and other sales wait in the tabs. The scan box is in the
+ * is its own, never the order being taken on the Order side (ADR-158), and other sales wait in the
+ * tabs. The scan box is in the
  * top bar, and the categories in the sidebar: both sides share them (PosTop, PosRegister).
  */
 export function PosCheckout({

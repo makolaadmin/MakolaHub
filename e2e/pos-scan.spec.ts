@@ -138,7 +138,7 @@ test("on the Order side a scan from the customer's name adds the item, not digit
   await name.fill("Efua");
   await scan(CHIN_CHIN);
   await expect(name).toHaveValue("Efua");
-  await expect(page.getByRole("region", { name: /Order Cart/ })).toContainText("6");
+  await expect(page.getByRole("region", { name: "Order Cart (1)" })).toContainText("Peace Chin Chin");
   await scan("12345670");
   await expect(page.getByText("No item has the barcode 12345670.")).toBeVisible();
   await expect(name).toHaveValue("Efua");
@@ -147,8 +147,9 @@ test("on the Order side a scan from the customer's name adds the item, not digit
   await page.keyboard.type("4006381", { delay: 90 });
   await expect(name).toHaveValue("4006381");
   await name.fill("");
+  // The order has its own cart (ADR-158): the sale in Checkout is as it was.
   await side("Checkout").click();
-  await quantity("Peace Chin Chin", 6);
+  await quantity("Peace Chin Chin", 5);
 });
 
 test("a scan on the locked till is not tried as a password", async () => {

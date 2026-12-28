@@ -272,18 +272,44 @@ test("the keypad types a quantity and a weight, and shows what the weight costs"
   await axe();
 });
 
-test("one cart on both sides; another customer's sale waits", async () => {
-  await side("Order").click();
+test("each side has its own cart; an order with groceries moves to Checkout as a sale of its own", async () => {
+  // Checkout's sale stays where it is while an order is taken, and the switch says it waits (ADR-158).
   const cart = page.getByRole("region", { name: /Order Cart/ });
-  await expect(cart).toContainText("Goat Meat");
-  await expect(cart).toContainText("Bottled Water");
-  // Groceries in a walk-in sale are paid for before they leave: there is no Submit.
+  const bar = await page.getByRole("radiogroup", { name: "Till side" }).boundingBox();
+  await side("Order").click();
+  await expect(cart).toContainText("Tap an item to start the order.");
+  await expect(side("Checkout")).toHaveAccessibleName(/^Checkout, \d+ items waiting$/);
+  expect(await page.getByRole("radiogroup", { name: "Till side" }).boundingBox()).toEqual(bar);
+  await page.getByLabel("Customer name").fill("Efua");
+  await scan(PLANTAIN);
+  await expect(cart).toContainText("Goya Sweet Plantain");
+  await shot("order-beside-a-sale");
+
+  // Back to the customer at the counter: their sale, and nothing of the order in it.
+  await side("Checkout").click();
+  await expect(items()).toHaveCount(3);
+  await expect(side("Order")).toHaveAccessibleName("Order, 1 item waiting");
+  // And the order goes on where it was.
+  await side("Order").click();
+  await expect(page.getByLabel("Customer name")).toHaveValue("Efua");
+  await expect(cart).toContainText("Goya Sweet Plantain");
+
+  // Groceries in a walk-in order are paid for before they leave: there is no Submit.
   await expect(page.getByRole("button", { name: /^Submit/ })).toHaveCount(0);
   await cart.getByRole("button", { name: /^Checkout \$/ }).click();
-  await expect(items()).toHaveCount(3);
-
-  await page.getByRole("button", { name: "Hold this sale and start another" }).click();
+  await expect(side("Checkout")).toBeChecked();
+  await expect(items()).toHaveCount(1);
+  await expect(items().first()).toContainText("Goya Sweet Plantain");
+  await expect(page.getByRole("group", { name: "Sales" }).getByRole("button", { name: /^Sale \d/ })).toHaveCount(2);
+  await side("Order").click();
+  await expect(cart).toContainText("Tap an item to start the order.");
+  await expect(page.getByLabel("Customer name")).toHaveValue("");
+  await side("Checkout").click();
+  await page.getByRole("button", { name: "Clear sale 2" }).click();
+  await page.getByRole("button", { name: "Clear sale", exact: true }).click();
   await expect(items()).toHaveCount(0);
+
+  // Another customer's sale waits in the tabs.
   await scan(CHIN_CHIN);
   await expect(items()).toHaveCount(1);
   await page.getByRole("button", { name: /^Sale 1/ }).click();
@@ -435,6 +461,35 @@ test("an earlier unpaid order is found in Orders and paid in the same window", a
     payment_status: "paid",
     payments: [`cash:${waiting.total}:${2000 - waiting.total}`],
   });
+});
+
+test("after closing, groceries are still sold with nobody asked; Kitchen food needs its word (ADR-158)", async () => {
+  const note = `Till ${stamp}`;
+  await sql(
+    `insert into public.division_location_special_hours (division_location_id, date, is_closed, note)
+     select unnest($1::uuid[]), (now() at time zone 'America/Chicago')::date, true, $2`,
+    [[id("a0c1"), id("a0c2")], note],
+  );
+  try {
+    await page.reload();
+    await scan(PLANTAIN);
+    await expect(tender()).toBeEnabled();
+    await tender().click();
+    await expect(money()).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Past the last-order time" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(money()).toBeHidden();
+    await page.getByLabel("Scan or search an item").fill("bottled water");
+    await page
+      .getByRole("button", { name: /Bottled Water.*\$1\.50/ })
+      .first()
+      .click();
+    await expect(page.getByText("Makola Kitchen is past its last-order time.").first()).toBeVisible();
+  } finally {
+    await sql("delete from public.division_location_special_hours where note = $1", [note]);
+  }
+  await page.reload();
+  await expect(page.getByText("Scan the first item")).toBeVisible();
 });
 
 test("the till opens on the side set in Admin; a switch lasts for that sign-in", async () => {

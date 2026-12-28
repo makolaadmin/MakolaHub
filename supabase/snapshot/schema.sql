@@ -23051,7 +23051,11 @@ begin
     if v_online and v_dl.ordering_paused_until > now() then
       raise exception 'MAKOLA_OUTLET_CLOSED: ordering is paused' using errcode = 'P0001';
     end if;
-    if v_scheduled is null then
+    -- ADR-158: groceries a customer takes along at the counter are sold at any hour. Only what the
+    -- Kitchen has to make, or someone has to come back for, has a last-order time.
+    if v_scheduled is null
+       and (v_online or v_method <> 'counter_handover'
+            or exists (select 1 from public.divisions d where d.id = v_division_id and d.code = 'kitchen')) then
       v_open := private.outlet_is_open(v_dl.id, now())
                 and private.outlet_is_open(v_dl.id, now() + make_interval(mins => v_dl.last_order_cutoff_minutes));
       if not v_open then
