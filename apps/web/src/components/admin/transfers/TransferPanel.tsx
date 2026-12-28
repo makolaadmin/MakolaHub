@@ -98,7 +98,7 @@ export function TransferPanel({
         className={styles.panel}
         title="Undo this transfer?"
         onClose={onClose}
-        dismissOnBackdrop={!pending}
+        busy={pending}
         error={error}
         footer={
           <>

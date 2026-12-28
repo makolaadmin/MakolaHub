@@ -220,7 +220,7 @@ function Frame({
         </>
       }
       onClose={onClose}
-      dismissOnBackdrop={!busy}
+      busy={busy}
       error={error}
       footer={footer}
     >

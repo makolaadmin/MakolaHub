@@ -125,7 +125,7 @@ export function MovePanel({ asset, setup, onClose, onDone }: PanelProps & { setu
       title={`Move ${asset.name}`}
       description={asset.tag}
       onClose={onClose}
-      dismissOnBackdrop={!changed && !note}
+      unsaved={changed || Boolean(note)}
       error={error}
       footer={
         <>
@@ -255,7 +255,7 @@ export function RetirePanel({ asset, today, onClose, onDone }: PanelProps & { to
       title={`Retire ${asset.name}`}
       description={asset.tag}
       onClose={onClose}
-      dismissOnBackdrop={!edited}
+      unsaved={edited}
       error={error}
       footer={
         <>
@@ -332,7 +332,7 @@ export function BringBackPanel({ asset, onClose, onDone }: PanelProps) {
       title={`Bring back ${asset.name}`}
       description={asset.tag}
       onClose={onClose}
-      dismissOnBackdrop={!reason}
+      unsaved={Boolean(reason)}
       error={error}
       footer={
         <>
@@ -395,7 +395,7 @@ export function PaperPanel({ asset, onClose, onDone }: PanelProps) {
       title="Add a paper"
       description={asset.tag}
       onClose={onClose}
-      dismissOnBackdrop={!kind && !title && !file}
+      unsaved={Boolean(kind || title || file)}
       error={error}
       footer={
         <>
@@ -470,7 +470,7 @@ export function RemovePaperPanel({ asset, file, onClose, onDone }: PanelProps & 
       title="Remove this paper?"
       description={file.title}
       onClose={onClose}
-      dismissOnBackdrop={!reason}
+      unsaved={Boolean(reason)}
       error={error}
       footer={
         <>

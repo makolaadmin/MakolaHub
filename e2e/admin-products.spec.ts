@@ -189,7 +189,7 @@ test("Options & extras: a manager creates a group with extra prices, then archiv
   await expect(row).toHaveCount(0);
 });
 
-test("Categories: a manager creates one, moves it up, and archives it", async () => {
+test("Categories: a manager creates one, moves it up, gives it a photo, and archives it", async ({ browser }) => {
   const category = `Small chops ${Date.now().toString(36)}`;
   await page.goto(`${origin("admin")}/kitchen/categories`);
   const dialog = page.getByRole("dialog", { name: "New category" });
@@ -207,6 +207,62 @@ test("Categories: a manager creates one, moves it up, and archives it", async ()
   await expect(rows.last()).toContainText(category);
   await row.getByRole("button", { name: `Move ${category} up` }).click();
   await expect(rows.nth(-2)).toContainText(category);
+
+  // Its photo takes the icon's place, here and beside the dishes (ADR-154).
+  await sql(
+    `insert into public.category_assignments (offering_id, category_id)
+     select o.id, c.id from public.categories c
+     join public.division_offerings o on o.division_id = c.division_id
+     join public.products p on p.id = o.product_id where p.name = 'Jollof Rice' and c.name = $1`,
+    [category],
+  );
+  const edit = async (change: () => Promise<void>) => {
+    await row.getByRole("button", { name: `Actions for ${category}` }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await change();
+    await panel.getByRole("button", { name: /^Save/ }).click();
+    await expect(panel).toBeHidden();
+  };
+  // A click outside closes the panel; with something typed, the first one says it is not saved.
+  const panel = page.getByRole("dialog", { name: category });
+  const outside = () => page.mouse.click(40, 600);
+  await row.getByText(category).click();
+  await expect(panel).toBeVisible();
+  await outside();
+  await expect(panel).toBeHidden();
+  await row.getByText(category).click();
+  await panel.getByPlaceholder("e.g. Small chops").fill("Something else");
+  await outside();
+  await expect(panel.getByRole("status")).toHaveText("Not saved. Click again to close.");
+  await outside();
+  await expect(panel).toBeHidden();
+  await expect(row).toBeVisible();
+
+  const menu = await browser.newPage();
+  const entry = menu.getByRole("navigation", { name: "Menu" }).getByRole("button", { name: category });
+  try {
+    await expect(row.locator("img")).toHaveCount(0);
+    await edit(() => panel.getByLabel("Category photo").setInputFiles(PICTURE));
+    await expect(row.locator("img")).toBeVisible();
+    const { rows: stored } = await sql("select image_path from public.categories where name = $1", [category]);
+    const picture: string = stored[0].image_path;
+    expect(await storedPictures([picture])).toEqual([picture]);
+    await menu.goto(origin("kitchen"));
+    await expect(entry.locator("img")).toHaveAttribute("src", new RegExp(picture));
+
+    await edit(() => panel.getByRole("button", { name: "Remove photo" }).click());
+    await expect(row.locator("img")).toHaveCount(0);
+    expect(await storedPictures([picture])).toEqual([]);
+    await menu.reload();
+    await expect(entry).toBeVisible();
+    await expect(entry.locator("img")).toHaveCount(0);
+  } finally {
+    await menu.close();
+    await sql(
+      "delete from public.category_assignments where category_id in (select id from public.categories where name = $1)",
+      [category],
+    );
+  }
 
   await row.getByRole("button", { name: `Actions for ${category}` }).click();
   await page.getByRole("menuitem", { name: /^Archive/ }).click();

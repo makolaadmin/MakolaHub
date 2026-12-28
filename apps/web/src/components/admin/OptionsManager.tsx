@@ -258,7 +258,7 @@ function GroupDialog({
       }
       onClose={onClose}
       error={error}
-      dismissOnBackdrop={false}
+      unsaved="typed"
       footer={
         canEdit ? (
           <>

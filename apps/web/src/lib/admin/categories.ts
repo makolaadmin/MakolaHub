@@ -9,7 +9,7 @@ export interface AdminCategoryRow {
   readonly name: string;
   readonly slug: string;
   readonly icon: string | null;
-  /** The Store's tile photo (0091). */
+  /** Its photo (0091): the Store's tile, the Kitchen's menu; without one, the icon. */
   readonly imageUrl: string | null;
   readonly isVisible: boolean;
   /** Products in it, archived ones left out. */

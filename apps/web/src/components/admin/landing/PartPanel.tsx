@@ -131,7 +131,7 @@ export function PartPanel({
     <SidePanel
       title={PART_NAME[part]}
       onClose={onClose}
-      dismissOnBackdrop={false}
+      unsaved="typed"
       footer={<Footer canManage pending={pending} error={error} label="Save" onClose={onClose} onSave={save} />}
     >
       {part === "hero" || isMiddle(part) ? (

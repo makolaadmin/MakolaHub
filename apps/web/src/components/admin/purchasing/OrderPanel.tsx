@@ -232,7 +232,7 @@ export function OrderPanel({
       className={styles.panel}
       title={order ? `Edit ${order.number}` : "New purchase order"}
       onClose={onClose}
-      dismissOnBackdrop={!order && !supplierId && !lines.length && !note}
+      unsaved={order ? "typed" : Boolean(supplierId || lines.length || note)}
       error={error}
       footer={
         <>

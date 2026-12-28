@@ -159,7 +159,7 @@ export function StockPanel({
       title={name}
       description={`${at ? `${at} · ` : ""}${formatQuantity(item.onHand, item.unit)} on hand`}
       onClose={onClose}
-      dismissOnBackdrop={false}
+      unsaved={Boolean(quantity || note) || low !== savedLow}
       footer={
         action ? (
           <>

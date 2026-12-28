@@ -87,7 +87,6 @@ export function ProductImport({ onClose, onDone }: { onClose: () => void; onDone
       onClose={() => {
         if (busy !== "import") onClose();
       }}
-      dismissOnBackdrop={false}
       footer={
         <>
           <Button onClick={onClose} disabled={busy === "import"}>

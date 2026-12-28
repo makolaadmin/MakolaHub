@@ -372,7 +372,7 @@ export function OfferPanel({ offer, side, choices, both, onClose, onSaved }: Pan
       title={offer ? offer.label : "New offer"}
       description={sideName(side, both)}
       onClose={onClose}
-      dismissOnBackdrop={false}
+      unsaved="typed"
       footer={
         <Footer
           canManage={canManage}
@@ -513,7 +513,7 @@ export function CodePanel({ code, side, choices, both, onClose, onSaved }: Panel
       title={code ? code.code : "New promo code"}
       description={sideName(side, both)}
       onClose={onClose}
-      dismissOnBackdrop={false}
+      unsaved="typed"
       footer={
         <Footer
           canManage={canManage}
@@ -654,7 +654,7 @@ export function BannerPanel({ banner, side, choices, both, onClose, onSaved }: P
       title={banner ? banner.title : "New banner"}
       description={sideName(side, both)}
       onClose={onClose}
-      dismissOnBackdrop={false}
+      unsaved="typed"
       footer={
         <Footer
           canManage={canManage}

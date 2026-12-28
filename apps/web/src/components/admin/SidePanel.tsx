@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useHoldPageScroll } from "@makola/ui";
@@ -9,7 +9,8 @@ import styles from "./side-panel.module.css";
 /**
  * The right-hand panel of Admin pages, as on Kitchen displays (owner request,
  * 2026-12-21): a white card on the right over a dark backdrop, a scrolling body and
- * a footer that stays put. Escape, × or a click on the backdrop closes it; the first
+ * a footer that stays put. Escape, × or a click outside closes it; with something entered and
+ * not saved, the first click outside only says so (owner request, 2026-12-27). The first
  * field takes focus when it opens, and focus returns to the opener when it closes.
  * The page's content and the sidebar sit under the backdrop while it is open; only
  * the top bar stays light and usable (owner request, 2026-12-22).
@@ -20,7 +21,8 @@ export function SidePanel({
   footer,
   error,
   onClose,
-  dismissOnBackdrop = true,
+  unsaved = false,
+  busy = false,
   wide = false,
   className,
   children,
@@ -31,8 +33,10 @@ export function SidePanel({
   /** Why the last save was refused: beside the buttons, so it is in view however far the body is scrolled. */
   error?: string | null;
   onClose: () => void;
-  /** False while a form has unsaved input. */
-  dismissOnBackdrop?: boolean;
+  /** Something is entered and not saved. "typed": the panel sees it for itself, from its fields and buttons. */
+  unsaved?: boolean | "typed";
+  /** A save is under way: a click outside waits for it. */
+  busy?: boolean;
   /** Room for a list with columns: the stock history, a delivery (ADR-112). */
   wide?: boolean;
   /** A page's own class on the panel, for type it scopes (the asset pages, ADR-108). */
@@ -43,6 +47,18 @@ export function SidePanel({
   const titleId = useId();
   const descriptionId = useId();
   const onCloseRef = useRef(onClose);
+  const touched = useRef(false);
+  /** A click outside was answered with "Not saved"; the next one closes. */
+  const [warned, setWarned] = useState(false);
+  const edit = () => {
+    touched.current = true;
+    setWarned(false);
+  };
+  const clickOutside = () => {
+    if (busy) return;
+    if (!warned && (unsaved === "typed" ? touched.current : unsaved)) return setWarned(true);
+    onClose();
+  };
   useHoldPageScroll(true);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -75,13 +91,7 @@ export function SidePanel({
   if (typeof document === "undefined") return null;
   return createPortal(
     <div className={styles.layer}>
-      <div
-        className={styles.scrim}
-        aria-hidden="true"
-        onClick={() => {
-          if (dismissOnBackdrop) onClose();
-        }}
-      />
+      <div className={styles.scrim} aria-hidden="true" onClick={clickOutside} />
       <aside
         ref={ref}
         className={[styles.panel, wide && styles.widePanel, className].filter(Boolean).join(" ")}
@@ -106,12 +116,26 @@ export function SidePanel({
             <X aria-hidden="true" />
           </button>
         </header>
-        <div className={styles.body} data-panel-body="">
+        <div
+          className={styles.body}
+          data-panel-body=""
+          onChangeCapture={edit}
+          onDropCapture={edit}
+          onClickCapture={(e) => {
+            // Add, Remove and the like change the form too; what only opens a list does not.
+            const button = (e.target as Element).closest("button");
+            if (button && !button.hasAttribute("aria-expanded") && !button.hasAttribute("aria-haspopup")) edit();
+          }}
+        >
           {children}
         </div>
-        {footer || error ? (
+        {footer || error || warned ? (
           <footer className={styles.foot}>
-            {error ? (
+            {warned ? (
+              <p className={styles.warning} role="status">
+                Not saved. Click again to close.
+              </p>
+            ) : error ? (
               <p className={styles.error} role="alert">
                 {error}
               </p>

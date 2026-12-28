@@ -81,7 +81,7 @@ export function AddInvoicePanel({
       title={!scanning ? "Add invoice" : pages.length ? `Scan page ${pages.length + 1}` : "Scan invoice"}
       description={scanning ? undefined : supplier}
       onClose={scanning ? scanner.close : onClose}
-      dismissOnBackdrop={!pages.length && !scanning}
+      unsaved={pages.length > 0 && !scanning}
       error={error}
       footer={
         scanning ? (

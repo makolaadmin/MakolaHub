@@ -162,7 +162,7 @@ export function AdvertPanel({
     <SidePanel
       title={advert ? advert.name : "New advert"}
       onClose={onClose}
-      dismissOnBackdrop={false}
+      unsaved="typed"
       footer={
         <Footer
           canManage={canManage}

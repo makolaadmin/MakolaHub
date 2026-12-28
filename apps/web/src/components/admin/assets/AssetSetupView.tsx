@@ -274,7 +274,7 @@ function PlacePanel({
       className={styles.detail}
       title={place ? place.name : "New place"}
       onClose={onClose}
-      dismissOnBackdrop={name === (place?.name ?? "") && active === (place?.isActive ?? true)}
+      unsaved={name !== (place?.name ?? "") || active !== (place?.isActive ?? true)}
       error={error}
       footer={
         place && deleting ? (
@@ -367,7 +367,7 @@ function CategoryPanel({
       className={styles.detail}
       title={category ? category.name : "New category"}
       onClose={onClose}
-      dismissOnBackdrop={false}
+      unsaved="typed"
       error={error}
       footer={
         category && deleting ? (

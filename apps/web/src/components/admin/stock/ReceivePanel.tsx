@@ -234,7 +234,7 @@ export function ReceivePanel({
       title={!scanning ? "Receive items" : pages.length ? `Scan page ${pages.length + 1}` : "Scan invoice"}
       // From the scanner, Escape and × go back to the form.
       onClose={scanning ? scanner.close : onClose}
-      dismissOnBackdrop={!edited && !scanning}
+      unsaved={edited && !scanning}
       error={error}
       footer={
         scanning ? (

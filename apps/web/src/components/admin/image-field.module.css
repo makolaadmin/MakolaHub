@@ -1,0 +1,86 @@
+/* One picture in a side panel (ADR-154): brands and categories. */
+.field {
+  display: grid;
+  gap: 8px;
+}
+.label {
+  font: var(--ui-label-font);
+  color: var(--ui-label-color);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.tile {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  overflow: hidden;
+  border: 1.5px solid var(--a-outline);
+  border-radius: 14px;
+  background: var(--a-subtle);
+  color: var(--a-muted);
+  font-size: 28px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+.tile:has(input:disabled) {
+  cursor: default;
+}
+.tile:not(:has(input:disabled)):hover,
+.row[data-over] .tile {
+  border-color: var(--a-text);
+}
+.tile[data-has-image] {
+  background: var(--a-bg);
+}
+.tile > span {
+  display: grid;
+  place-items: center;
+}
+.tile svg {
+  width: 30px;
+  height: 30px;
+  stroke-width: 1.6;
+}
+.tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tile[data-whole] img {
+  padding: 8px;
+  object-fit: contain;
+}
+.tile input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.side {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.hint {
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile {
+    transition: none;
+  }
+}

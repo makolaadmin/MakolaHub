@@ -167,7 +167,7 @@ function EditDetails({ member, onClose }: { member: StaffDetail; onClose: () => 
       title="Edit details"
       className={styles.quiet}
       onClose={onClose}
-      dismissOnBackdrop={!dirty}
+      unsaved={dirty}
       footer={
         <>
           <p className={styles.footError} role="alert">

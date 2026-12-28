@@ -167,7 +167,7 @@ export function PlanPanel({ target, suppliers, today, plan, onClose, onDone }: C
       title={plan ? "Edit plan" : "New plan"}
       description={target.tag}
       onClose={onClose}
-      dismissOnBackdrop={!edited}
+      unsaved={edited}
       error={error}
       footer={
         plan && deleting ? (
@@ -405,7 +405,7 @@ export function LogPanel({
       title="Log work"
       description={`${target.name} · ${target.tag}`}
       onClose={onClose}
-      dismissOnBackdrop={!edited}
+      unsaved={edited}
       error={error}
       footer={
         <>
@@ -575,7 +575,7 @@ export function CorrectPanel({ target, suppliers, today, record, onClose, onDone
       title={`Correct ${record.kind}`}
       description={target.tag}
       onClose={onClose}
-      dismissOnBackdrop={!edited}
+      unsaved={edited}
       error={error}
       footer={
         <>
@@ -648,7 +648,7 @@ export function TakeBackPanel({
       title={`Take back ${record.kind}?`}
       description={`${formatDay(record.doneOn)} · ${record.work}`}
       onClose={onClose}
-      dismissOnBackdrop={!reason}
+      unsaved={Boolean(reason)}
       error={error}
       footer={
         <>

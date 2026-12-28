@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Award, ImagePlus, MoreVertical, Plus, Search } from "lucide-react";
+import { Award, MoreVertical, Plus, Search } from "lucide-react";
 import { Button, ConfirmDialog, Field, Input, Menu, Switch } from "@makola/ui";
 import type { AdminAccess } from "@/lib/admin/catalogue";
 import type { AdminBrandRow } from "@/lib/admin/brands";
@@ -11,6 +11,7 @@ import { productsPath } from "@/lib/admin/product-paths";
 import { fitPhotos, PICTURE_UNREADABLE } from "@/lib/admin/shrink-photo";
 import { useAdminFlash } from "./AdminFlash";
 import { EmptyList } from "./EmptyList";
+import { ImageField } from "./ImageField";
 import { Pager } from "./Pager";
 import { PanelSection, SidePanel } from "./SidePanel";
 import { usePages } from "./usePages";
@@ -244,7 +245,7 @@ function BrandPanel({
       }
       onClose={onClose}
       error={error}
-      dismissOnBackdrop={false}
+      unsaved="typed"
       footer={
         canEdit ? (
           <>
@@ -268,54 +269,24 @@ function BrandPanel({
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
-      </PanelSection>
-      <PanelSection title="Logo">
-        <label className={`${styles.photo} ${own.logoPhoto}`} data-has-image={preview ? true : undefined}>
-          {preview ? (
-            <>
-              {/* A local preview (blob URL) or the stored logo. */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={preview} alt="" />
-              <span className={styles.photoChange}>
-                <ImagePlus aria-hidden="true" />
-                Replace logo
-              </span>
-            </>
-          ) : (
-            <span className={styles.photoPrompt}>
-              <span className={styles.photoIcon}>
-                <ImagePlus aria-hidden="true" />
-              </span>
-              <span className={styles.photoTitle}>Add a logo</span>
-              <span className={styles.photoHint}>JPG, PNG or WebP</span>
-            </span>
-          )}
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            aria-label="Brand logo"
-            disabled={!canEdit}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
-              setError(null);
-              setLogo(file);
-              setPreview(URL.createObjectURL(file));
-            }}
-          />
-        </label>
-        {preview && canEdit ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setLogo(null);
-              setPreview(null);
-            }}
-          >
-            Remove logo
-          </Button>
-        ) : null}
+        <ImageField
+          label="Logo"
+          name="Brand logo"
+          url={preview}
+          fallback={name.trim().charAt(0).toUpperCase() || <Award />}
+          whole
+          disabled={!canEdit}
+          onPick={(file) => {
+            setError(null);
+            setLogo(file);
+            setPreview(URL.createObjectURL(file));
+          }}
+          onRemove={() => {
+            setLogo(null);
+            setPreview(null);
+          }}
+          onError={setError}
+        />
       </PanelSection>
       <PanelSection title="Store">
         <Switch

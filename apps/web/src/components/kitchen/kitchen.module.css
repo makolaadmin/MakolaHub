@@ -110,6 +110,15 @@
   height: 21px;
   stroke-width: 1.8;
 }
+/* Its photo in the icon's place; the names stay in line with those beside an icon. */
+.sideItem img {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin-inline: -4.5px;
+  border-radius: 50%;
+  object-fit: cover;
+}
 .sideItem:hover {
   background: var(--sf-bg-subtle);
 }

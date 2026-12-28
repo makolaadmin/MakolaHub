@@ -122,7 +122,7 @@ export function RecordDepositPanel({
       title="Record deposit"
       description={payouts.locations.length > 1 ? payouts.location.name : undefined}
       onClose={onClose}
-      dismissOnBackdrop={!edited}
+      unsaved={edited}
       error={error}
       footer={
         <>
@@ -261,7 +261,7 @@ export function DepositPanel({
       title={`${DEPOSIT_LABEL[d.method]} deposit`}
       description={formatDay(d.depositedOn)}
       onClose={onClose}
-      dismissOnBackdrop={!voiding || !reason}
+      unsaved={voiding && Boolean(reason)}
       footer={
         d.voidedAt ? (
           <Button onClick={onClose}>Close</Button>

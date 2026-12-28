@@ -2,16 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import {
-  ArrowDown,
-  ArrowUp,
-  FolderTree,
-  ImagePlus,
-  MoreVertical,
-  Plus,
-  ShoppingBasket,
-  UtensilsCrossed,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, FolderTree, MoreVertical, Plus, ShoppingBasket, UtensilsCrossed } from "lucide-react";
 import type { DivisionCode } from "@makola/config";
 import { Button, ConfirmDialog, Field, Input, Menu, Switch } from "@makola/ui";
 import type { AdminAccess } from "@/lib/admin/catalogue";
@@ -28,6 +19,7 @@ import { categoriesPath } from "@/lib/admin/product-paths";
 import { CATEGORY_ICONS, CategoryIcon } from "@/components/kitchen/CategoryIcon";
 import { fitPhotos, PICTURE_UNREADABLE } from "@/lib/admin/shrink-photo";
 import { EmptyList } from "./EmptyList";
+import { ImageField } from "./ImageField";
 import { useAdminFlash } from "./AdminFlash";
 import { PanelSection, SidePanel } from "./SidePanel";
 import { DivisionFilter } from "./DivisionFilter";
@@ -47,7 +39,7 @@ export interface CategorySide {
 /**
  * Categories (ADR-068, owner request 2026-12-21): the menu's or the Store's sections in the
  * products page's card. Rows move up and down (the menu's order), a switch hides one
- * from the menu, and one panel creates or edits a category with its icon. Whoever sees both
+ * from the menu, and one panel creates or edits a category with its photo and icon. Whoever sees both
  * divisions has them in one list, the Kitchen's first, with a filter (ADR-093); each keeps
  * its own order.
  */
@@ -202,9 +194,7 @@ export function CategoriesManager({ sides }: { sides: readonly CategorySide[] })
                       ) : null}
                       <td>
                         <span className={styles.categoryCell}>
-                          <span className={styles.categoryIcon}>
-                            <CategoryIcon name={c.icon} division={code} />
-                          </span>
+                          <CategoryPicture url={c.imageUrl} icon={c.icon} code={code} />
                           <span className={styles.optionGroupName}>{c.name}</span>
                         </span>
                       </td>
@@ -320,6 +310,20 @@ export function CategoriesManager({ sides }: { sides: readonly CategorySide[] })
   );
 }
 
+/** Its photo, or its icon until it has one. */
+function CategoryPicture({ url, icon, code }: { url: string | null; icon: string | null; code: DivisionCode }) {
+  return (
+    <span className={styles.categoryIcon} aria-hidden="true">
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt="" />
+      ) : (
+        <CategoryIcon name={icon} division={code} />
+      )}
+    </span>
+  );
+}
+
 function CategoryDialog({
   code,
   category,
@@ -341,7 +345,7 @@ function CategoryDialog({
   const [visible, setVisible] = useState(category?.isVisible ?? true);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  // The Store's tile photo (ADR-101): a new file, or the stored one taken away.
+  // Its photo, in either division (ADR-101): a new file, or the stored one taken away.
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(category?.imageUrl ?? null);
   const [removePhoto, setRemovePhoto] = useState(false);
@@ -353,7 +357,7 @@ function CategoryDialog({
       if (!result.ok) return setError(result.error ?? "Something went wrong.");
       const done = category ? `${name.trim()} was saved.` : `${name.trim()} was created.`;
       const id = category?.id ?? result.id;
-      if (store && id && (photo || removePhoto)) {
+      if (id && (photo || removePhoto)) {
         const form = new FormData();
         form.set("categoryId", id);
         if (photo) form.set("photo", photo);
@@ -381,7 +385,7 @@ function CategoryDialog({
       }
       onClose={onClose}
       error={error}
-      dismissOnBackdrop={false}
+      unsaved="typed"
       footer={
         canEdit ? (
           <>
@@ -405,65 +409,26 @@ function CategoryDialog({
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
-        <span className={styles.categoryPreview} aria-hidden="true">
-          <span className={styles.categoryIcon}>
-            <CategoryIcon name={icon} division={code} />
-          </span>
-          {name.trim() || "Category name"}
-        </span>
+        <ImageField
+          label="Photo"
+          name="Category photo"
+          url={preview}
+          fallback={<CategoryIcon name={icon} division={code} />}
+          disabled={!canEdit}
+          onPick={(file) => {
+            setError(null);
+            setPhoto(file);
+            setRemovePhoto(false);
+            setPreview(URL.createObjectURL(file));
+          }}
+          onRemove={() => {
+            setPhoto(null);
+            setPreview(null);
+            setRemovePhoto(Boolean(category?.imageUrl));
+          }}
+          onError={setError}
+        />
       </PanelSection>
-      {store ? (
-        <PanelSection title="Photo">
-          <label className={`${styles.photo} ${styles.categoryPhoto}`} data-has-image={preview ? true : undefined}>
-            {preview ? (
-              <>
-                {/* A local preview (blob URL) or the stored photo. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={preview} alt="" />
-                <span className={styles.photoChange}>
-                  <ImagePlus aria-hidden="true" />
-                  Replace photo
-                </span>
-              </>
-            ) : (
-              <span className={styles.photoPrompt}>
-                <span className={styles.photoIcon}>
-                  <ImagePlus aria-hidden="true" />
-                </span>
-                <span className={styles.photoTitle}>Add a photo</span>
-                <span className={styles.photoHint}>For the Store&apos;s category tile · JPG, PNG or WebP</span>
-              </span>
-            )}
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              aria-label="Category photo"
-              disabled={!canEdit}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                setError(null);
-                setPhoto(file);
-                setRemovePhoto(false);
-                setPreview(URL.createObjectURL(file));
-              }}
-            />
-          </label>
-          {preview && canEdit ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setPhoto(null);
-                setPreview(null);
-                setRemovePhoto(Boolean(category?.imageUrl));
-              }}
-            >
-              Remove photo
-            </Button>
-          ) : null}
-        </PanelSection>
-      ) : null}
       <PanelSection title="Icon">
         <fieldset className={styles.iconPicker} disabled={!canEdit}>
           <legend className="sr-only">Icon</legend>

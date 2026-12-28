@@ -91,7 +91,7 @@ export function SupplierPanel({
       className={styles.quiet}
       title={supplier ? supplier.name : "New supplier"}
       onClose={onClose}
-      dismissOnBackdrop={!edited}
+      unsaved={edited}
       error={error}
       footer={
         deleting ? (

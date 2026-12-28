@@ -113,7 +113,7 @@ export function PayPanel({
         </>
       }
       onClose={onClose}
-      dismissOnBackdrop={false}
+      unsaved="typed"
       error={error}
       footer={
         <>
@@ -275,7 +275,7 @@ export function PickupPanel({
         </>
       }
       onClose={onClose}
-      dismissOnBackdrop={!name}
+      unsaved={Boolean(name)}
       error={error}
       footer={
         <>

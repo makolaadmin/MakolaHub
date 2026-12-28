@@ -1438,7 +1438,7 @@ Line, group and order amounts always reconcile exactly. This gives correct per-d
 - **Admin → Catalogue → Categories** (`/kitchen/categories`): the products page's card; rows in menu order with up and down arrows, the icon beside the name, the product count (archived products left out), an **On the menu** switch that saves at once, and ⋮ Edit / Archive…. **New category** opens one dialog: Name, an icon picker (26 food icons, the same list the menu draws), Show on the menu.
 - The menu's icon list (`components/kitchen/CategoryIcon.tsx`) grows from 10 to 26 icons and is the one list both sides use.
 
-**Consequences.** Not built: sub-categories (the table has `parent_id`), Store categories (the Store is not open), drag to reorder, and a category photo.
+**Consequences.** Not built: sub-categories (the table has `parent_id`), Store categories (the Store is not open), and drag to reorder. A photo came with ADR-101 (Store) and ADR-154 (Kitchen).
 
 ---
 
@@ -3355,3 +3355,34 @@ The 15 minutes allow for the time the customer spends on the page: a first slot 
 **Alternatives.** A page to scan pack after pack: built, then removed at the owner's request; one more place for something that belongs to the product. Giving a barcode at the till: a cashier would choose in a hurry, and may not edit products.
 
 **Tests.** pgTAP `90_barcodes` (2); Vitest `barcode`, `checkout`; e2e `product-codes` (4), `pos-scan`.
+
+## ADR-154 — Every category can have a photo
+
+**Status: Accepted (owner, 2026-12-27: "just like how brand has option for image, categories should have some, not just icons").** Extends ADR-068 and ADR-101.
+
+**Context.** Only Store categories had a photo box, and the Categories list drew icons for all of them, so a photo already given was not seen there.
+
+**Decision.**
+1. **The photo box is in every category's panel**, Kitchen and Store. The database already took one for both (0091); no migration.
+2. **The Categories list shows the photo**, in the icon's tile and at its size.
+3. **The Kitchen's menu shows it beside the category's name**, as a small circle in the icon's place. The rows keep their height.
+4. **The icon stays:** it is shown until there is a photo, and the till always uses it.
+5. **One small image field for brands and categories** (`ImageField`; owner, same day: the large dashed boxes were not liked). Under Name, an 88px tile with the picture, or the icon or first letter until there is one; **Upload**, or **Replace** and **Remove**, beside it. A file can be dropped on it.
+
+**Tests.** e2e `admin-products` (a Kitchen category: photo added, shown in Admin and on the menu, removed, its file deleted), `admin-store`.
+
+## ADR-155 — A click outside closes every side panel of Admin
+
+**Status: Accepted (owner, 2026-12-27: "on admin, all the side modals should close by clicking outside them").**
+
+**Context.** Forms ignored a click outside: some always, some once something was typed, and nothing said why.
+
+**Decision.**
+1. **A click outside closes the panel**, on every page of Admin.
+2. **With something entered and not saved, the first click says "Not saved. Click again to close."** beside the buttons, and the next one closes. A stray click does not lose a delivery of twenty lines. Typing again starts over.
+3. While a save that must finish is under way, a click outside does nothing. From the invoice scanner it goes back to the form, as Escape does.
+4. The centred dialogs keep their own rule (`Dialog`).
+
+**How.** `SidePanel` takes `unsaved`: true or false from a form that knows, or `"typed"`, where the panel watches its own fields and buttons.
+
+**Tests.** e2e `admin-products` (Categories).

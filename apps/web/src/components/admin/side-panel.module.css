@@ -127,7 +127,8 @@
   padding: 16px 24px;
   border-top: 1px solid var(--a-border);
 }
-.error {
+.error,
+.warning {
   flex: 1;
   align-self: center;
   min-width: 0;
@@ -135,6 +136,9 @@
   color: var(--a-danger);
   font-size: 12px;
   line-height: 16px;
+}
+.warning {
+  color: var(--a-text);
 }
 .section {
   position: relative;

@@ -116,7 +116,7 @@ export function TransferForm({
       title="New transfer"
       description={routes.length > 1 ? undefined : routeLabel(route)}
       onClose={onClose}
-      dismissOnBackdrop={!lines.length && !note}
+      unsaved={lines.length > 0 || Boolean(note)}
       error={error}
       footer={
         <>

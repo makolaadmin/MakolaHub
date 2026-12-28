@@ -141,7 +141,7 @@ export function RecordRefundPanel({
       title="Record refund"
       description={order ? `${orderWords(order)} · ${formatCents(order.totalCents)}` : location.name}
       onClose={onClose}
-      dismissOnBackdrop={!edited}
+      unsaved={edited}
       error={error}
       footer={
         order && !payment ? (
@@ -311,7 +311,7 @@ export function RefundPanel({
       title={`Refund of ${formatCents(r.amountCents)}`}
       description={`${orderWords(r)} · ${formatDay(r.day)}`}
       onClose={onClose}
-      dismissOnBackdrop={!settling || !code}
+      unsaved={settling && Boolean(code)}
       error={error}
       footer={
         settling ? (

@@ -8,7 +8,7 @@ import { keepInSight } from "@/components/storefront/keep-in-sight";
 import styles from "./kitchen.module.css";
 
 interface Props {
-  categories: Pick<CatalogueCategory, "id" | "name" | "icon">[];
+  categories: Pick<CatalogueCategory, "id" | "name" | "icon" | "imageUrl">[];
   /** "all", a category's id, or null while Popular or Favorites is what is shown. */
   selected: string | null;
   onSelect: (id: string) => void;
@@ -28,7 +28,18 @@ export function KitchenSidebar({ categories, selected, onSelect }: Props) {
     <nav aria-label="Menu" onFocus={keepInSight} className={styles.sidebar}>
       <ul>
         {row("all", "All dishes", <LayoutGrid aria-hidden="true" />)}
-        {categories.map((c) => row(c.id, c.name, <CategoryIcon name={c.icon} division="kitchen" />))}
+        {categories.map((c) =>
+          row(
+            c.id,
+            c.name,
+            c.imageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={c.imageUrl} alt="" width={30} height={30} />
+            ) : (
+              <CategoryIcon name={c.icon} division="kitchen" />
+            ),
+          ),
+        )}
       </ul>
     </nav>
   );

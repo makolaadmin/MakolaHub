@@ -1,4 +1,4 @@
-/* Brands (ADR-150): the list's logo, the panel's logo box and the product's Brand box. */
+/* Brands (ADR-150): the list's logo and the product's Brand box. */
 .logo {
   display: grid;
   flex: none;
@@ -22,19 +22,6 @@
   padding: 3px;
   object-fit: contain;
 }
-label.logoPhoto {
-  aspect-ratio: 16 / 9;
-  max-width: 280px;
-  margin-bottom: 8px;
-}
-label.logoPhoto[data-has-image] {
-  background: var(--a-bg);
-}
-label.logoPhoto img {
-  padding: 16px;
-  object-fit: contain;
-}
-
 .box {
   position: relative;
 }
