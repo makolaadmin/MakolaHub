@@ -7,16 +7,17 @@
   - Never copy their source code. Reproduce designs from `docs/UI_UX_DESIGN_SYSTEM.md`.
   - Media assets may be copied, but only as specified in ADR-018.
 - Next.js 16 differs from older versions (`proxy.ts`, not `middleware.ts`). Check the docs in `node_modules/next/dist/docs/` for the installed version before using an API.
-- Schema changes go through new files in `supabase/migrations/` only. Never edit an applied migration. Run `pnpm db:snapshot` after migrating.
+- Schema changes go through new files in `supabase/migrations/` only. Never edit an applied migration. Run `pnpm db:types` and `pnpm db:snapshot` after migrating. A migration must keep the previous release working: never drop or rename an `api` function, or a `public` table, view or column, that the released app uses (ADR-144, `pnpm check:migrations`).
 - Never put a price, availability or stock column on `products` (ADR-005). Every price question needs a division (and, for availability, stock and overrides, an outlet: ADR-024).
-- Orders are created only through `api.place_order`. Never trust client prices, totals, permissions or division.
+- Orders are created only through `api.place_order`, or `api.place_guest_order` for guests, which only the server may call (ADR-130). Never trust client prices, totals, permissions or division.
 - Never hard-code hostnames. Use `getAppUrl()` and the app registry in `@makola/config`.
-- Never expose `SUPABASE_SECRET_KEY`. Use it only through `packages/database/src/admin.ts`. Devices (KDS, Local Bridge, POS terminals) never receive it: they use the publishable key plus their own device token.
-- Customer and staff audiences never share a host. Staff pages live only on `admin.` and `pos.`; `kitchen.` and `store.` are customer-only (ADR-040, ADR-042). Session cookies are always HttpOnly; never put a session token in a URL or `localStorage`.
+- Never expose `SUPABASE_SECRET_KEY`. Use it only through `packages/database/src/admin.ts`. Devices (KDS, Local Bridge, POS terminals) never receive it: they use the publishable key plus their own device token. The shop server has its own Supabase and key, and never the cloud's secret key (ADR-157).
+- Customer and staff audiences never share a host. Staff pages live only on `admin.` and `pos.`; the main site, `kitchen.` and `store.` are customer-only (ADR-040, ADR-042, ADR-051). Session cookies are always HttpOnly; never put a session token in a URL or `localStorage`.
 - The KDS and the bridge are views and printers, not ordering channels: they never create or edit orders. Realtime messages are data-free signals; clients refetch by group id (ADR-028, ADR-038).
 - Print jobs are created only inside the order transaction, through `route_print_jobs` with a `dedupe_key`. Never auto-reprint a job in the `unknown` state (ADR-030).
 - Do not write Local Bridge code (`apps/bridge`) until ADR-029 is approved and the hardware spike (M3b.1) passes.
-- Never claim offline operation. Outages follow the manual fallback (ADR-039).
+- Never claim offline operation. The shop server and sync (`apps/sync`, `infra/site`) are built but on trial; outages follow the manual fallback (ADR-039) until the pilot (L6) passes.
 - Major decisions get a new ADR in `docs/DECISIONS.md`. Keep the docs in sync with the code in the same change.
+- Run `pnpm check` before calling a change finished, plus `pnpm db:test` for database changes and the matching Playwright project for UI changes (`e2e/README.md`).
 - Do not mark a milestone done until its acceptance criteria are verified.
-- The landing visual baselines in `e2e/reference/` are screenshots of the reference page. Never regenerate them from this app (`--update-snapshots` without `MAKOLA_VISUAL_TARGET`); see `e2e/README.md`.
+- The landing visual baselines in `e2e/reference/` are screenshots of the reference page, which our landing page no longer copies (ADR-049). Never regenerate them from this app (`--update-snapshots` without `MAKOLA_VISUAL_TARGET`); see `e2e/README.md`.
