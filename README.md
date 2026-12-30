@@ -101,7 +101,6 @@ Schema changes go in new files in `supabase/migrations/` only; run `pnpm db:type
 | [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | Milestones and launch gates |
 | [DECISIONS.md](docs/DECISIONS.md) | Architectural decision record (ADR-001 to ADR-146) |
 | [KNOWN_ISSUES_AND_RISKS.md](docs/KNOWN_ISSUES_AND_RISKS.md) | Owner questions, risks, the audit backlog |
-| [security/](docs/security/) | Penetration test reports (2026-12-24) |
 
 ## Reference projects
 

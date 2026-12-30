@@ -33,3 +33,4 @@ Thumbs.db
 
 # Raw and edited product photos: kept on this computer, uploaded through the admin site
 /makolaproducts/
+/docs/security/
